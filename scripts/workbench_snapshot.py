@@ -11,16 +11,21 @@
   记过就不再改 (ON CONFLICT DO NOTHING, 同一天重拍也改不了它)。
   · workflow_run       夜跑同步 (Daily TV sync) 跑完了, 不管成没成。触发它的那一趟是定时起的 (NIGHTLY_EVENT = schedule)、
                        而且是今天 (北京) 起的 (NIGHTLY_CREATED_AT), 才拍。手动跑的夜跑不拍 (可能只跑一个项目、可能 dry run);
-                       夜跑过了北京零点才跑完也不拍。这一支不查 GitHub。
+                       夜跑过了北京零点才跑完也不拍。夜跑的结论 (NIGHTLY_CONCLUSION) 是 success / failure 就不查 GitHub;
+                       别的结论 (cancelled: 超时、被人取消、排队时被同组的新一趟挤掉) 和兜底一样查「今天的夜跑跑完没有」。
   · schedule           兜底定时 (一天三趟; GitHub 的定时实测晚 4 到 11 小时才起跑, 排的时刻不是起跑的时刻): 今天定时的夜跑
                        跑完了、今天还没拍好, 才拍。夜跑还没跑完 (过了零点起跑的, 看到的是新的一天, 也是还没跑完)、
                        读不到夜跑的运行记录、今天已经拍好了, 都不动。读不到「今天拍没拍」就照拍: 同一天重拍只是替换。
   · workflow_dispatch  在 Actions 里手动点: 今天定时的夜跑跑完了才拍 (同一天就替换); 没跑完、读不到, 打一行不拍。
-                       勾了 force (FORCE=true, 本机加 --force) 就照拍。
-「今天的夜跑跑完没有」看 Daily TV sync (NIGHTLY_FILE) 今天 (北京日期, 按运行的创建时刻) 定时那一趟的 status, 跑完了就算,
-  不管成没成。「今天拍没拍」看这个 workflow 自己今天的运行记录: 拍成了的那一趟, 后面「拍好了」那一步会跑, 没拍成就跳过
-  (MARKER_STEP)。都只读 GitHub 的运行记录 (GITHUB_TOKEN, actions: read), 不读库: workbench 不在 PostgREST 上,
-  快照表谁都没有直接读的权限。
+                       勾了 force (FORCE=true, 本机加 --force) 就照拍; 这时夜跑还没跑完 (或读不到), 这一份不算「今天拍过」
+                       (不写 taken=true, 「拍好了」那一步不跑), 夜跑跑完之后那一趟和兜底照常拍、替换它。
+  三支都一样: 拍之前再看一眼钟, 离北京零点不到 MIDNIGHT_MARGIN 就不拍 (函数按库里的钟定哪一天, 调晚了会把这一天夜跑的数
+  记到第二天)。
+「今天的夜跑跑完没有」看 Daily TV sync (NIGHTLY_FILE) 今天 (北京日期, 按运行的创建时刻) 定时那一趟: 跑完了、结论是 success /
+  failure 就算, 不管成没成; 别的结论 (cancelled 等) 要它入库那一步 (NIGHTLY_SYNC_STEP) 跑完了才算, 没跑到就当那天没跑。
+  「今天拍没拍」看这个 workflow 自己今天的运行记录: 拍成了的那一趟, 后面「拍好了」那一步会跑, 没拍成就跳过 (MARKER_STEP);
+  只有夜跑跑完之后拍的才写 taken=true。都只读 GitHub 的运行记录 (GITHUB_TOKEN, actions: read), 不读库: workbench 不在
+  PostgREST 上, 快照表谁都没有直接读的权限。
 
 不让任何 job 变红: 缺 secret、没装依赖、SQL 没跑、调失败, 都只打一行说明, 退出码 0 (--strict 才给非 0, 人手动排查时用)。
 打出来的只有计数和状态词: 没有 note_id、账号、项目代号、库地址、报错正文。
@@ -28,7 +33,7 @@
 用法:
     cd scripts && python workbench_snapshot.py                 # 手动: 今天的夜跑跑完了才拍 (要 SUPABASE_URL、SUPABASE_SERVICE_ROLE_KEY、
                                                               #   GH_TOKEN、GITHUB_REPOSITORY; 读不到夜跑的运行记录就不拍)
-    python workbench_snapshot.py --force                      # 手动, 不看夜跑跑完没有, 照拍
+    python workbench_snapshot.py --force                      # 手动, 夜跑没跑完也照拍 (这一份不算「今天拍过」)
     python workbench_snapshot.py --event schedule             # 兜底那一趟的判法
 守卫: scripts/check_workbench_snapshot.py (CI 的 python job; 全是合成数据, 不连库、不联网)。
 """
@@ -50,8 +55,11 @@ sys.path.insert(0, str(HERE))
 FUNCTION = "workbench_take_snapshot"          # truth_vault 里的那个函数; EXECUTE 只给 service_role
 WORKFLOW_FILE = "workbench-snapshot.yml"
 NIGHTLY_FILE = "daily-sync.yml"               # 夜跑同步 (Daily TV sync); 兜底和手动那一趟看它今天定时那一趟跑完没有
+NIGHTLY_FINISHED = ("success", "failure")     # 夜跑这两种结论算跑完; 别的 (cancelled: 超时、被人取消、排队时被挤掉) 看下一行
+NIGHTLY_SYNC_STEP = "feishu → TV (per project from mappings/)"   # 夜跑的入库那一步 (daily-sync.yml, 守卫钉着同名)
 MARKER_STEP = "拍好了"                         # workflow 里拍成了才跑的那一步; 兜底那一趟靠它认今天拍没拍
 BJ = timezone(timedelta(hours=8))             # 北京时间, 没有夏令时
+MIDNIGHT_MARGIN = timedelta(minutes=2)        # 拍之前离北京零点不到这么久就不拍: 函数按库里的钟 (now()) 定哪一天
 REQUIRED_ENV = ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
 EVENTS = {"workflow_run": "夜跑跑完之后那一趟", "schedule": "兜底定时", "workflow_dispatch": "手动"}
 # 函数回的每块行数 → 人话。键是 workbench.snapshot_items.block 的 CHECK 里那七个 (守卫钉着)。
@@ -80,9 +88,10 @@ def say(msg: str) -> None:
 
 def decide(event: str, now_bj: datetime, *, nightly: Callable[[], Optional[bool]],
            taken: Callable[[], Optional[bool]], upstream_event: str = "", upstream_created: Optional[datetime] = None,
-           force: bool = False) -> tuple[str, Optional[bool]]:
+           upstream_conclusion: str = "", force: bool = False) -> tuple[str, Optional[bool]]:
     """→ (动作, 查到的「今天拍没拍」: True / False / None = 查不到或没查)。
-    动作: take / skip_taken / skip_not_nightly / skip_stale / skip_wait / skip_unknown。
+    动作: take / take_early / skip_taken / skip_not_nightly / skip_stale / skip_not_synced / skip_wait / skip_unknown。
+    take_early: 手动勾了 force, 而今天定时的夜跑还没跑完 (或读不到): 照拍, 但不算「今天拍过」(不写 taken=true)。
     nightly(): 今天 (北京) 定时的夜跑跑完没有 (None = 读不到); taken(): 今天拍好了没有。只有兜底那一趟才查 taken。"""
     today = now_bj.date()
     if event == "workflow_run":
@@ -90,10 +99,15 @@ def decide(event: str, now_bj: datetime, *, nightly: Callable[[], Optional[bool]
             return "skip_not_nightly", None
         if upstream_created is None or upstream_created.astimezone(BJ).date() != today:
             return "skip_stale", None
-        return "take", None
-    if event == "workflow_dispatch" and force:
-        return "take", None
+        if upstream_conclusion in NIGHTLY_FINISHED:
+            return "take", None
+        done = nightly()            # 被取消了 (超时也是 cancelled): 入库那一步跑完了才算跑完
+        if done is None:
+            return "skip_unknown", None
+        return ("take" if done is True else "skip_not_synced"), None
     done = nightly()
+    if event == "workflow_dispatch" and force:
+        return ("take" if done is True else "take_early"), None
     if done is None:
         return "skip_unknown", None
     if done is not True:
@@ -134,8 +148,16 @@ def taken_today(api: Callable[[str], Any], today_bj: date, own_run_id: str) -> O
         return None
 
 
+def _sync_step_ran(api: Callable[[str], Any], run_id: Any) -> bool:
+    """夜跑那一趟的入库那一步 (NIGHTLY_SYNC_STEP) 跑完了没有 (success / failure)。排队时就被取消的一步都没有。"""
+    jobs = api(f"actions/runs/{int(run_id)}/jobs?per_page=10").get("jobs") or []
+    return any(step.get("name") == NIGHTLY_SYNC_STEP and step.get("conclusion") in NIGHTLY_FINISHED
+               for job in jobs for step in (job.get("steps") or []))
+
+
 def nightly_done_today(api: Callable[[str], Any], today_bj: date) -> Optional[bool]:
-    """今天 (北京日期, 按运行的创建时刻) 起的那一趟定时夜跑跑完了没有, 不管成没成。手动跑的夜跑不算。查不到 → None。"""
+    """今天 (北京日期, 按运行的创建时刻) 起的那一趟定时夜跑跑完了没有。手动跑的夜跑不算。查不到 → None。
+    跑完了、结论是 success / failure 就算, 不管成没成; 别的结论 (cancelled 等) 要入库那一步跑完了才算。"""
     try:
         runs = api(f"actions/workflows/{NIGHTLY_FILE}/runs?event=schedule&per_page=10").get("workflow_runs") or []
         for run in runs:
@@ -144,7 +166,9 @@ def nightly_done_today(api: Callable[[str], Any], today_bj: date) -> Optional[bo
             created = _parse_ts(run.get("created_at"))
             if created is None or created.astimezone(BJ).date() != today_bj:
                 continue
-            if run.get("status") == "completed":
+            if run.get("status") != "completed":
+                continue
+            if run.get("conclusion") in NIGHTLY_FINISHED or _sync_step_ran(api, run["id"]):
                 return True
         return False
     except Exception:  # noqa: BLE001 — 查不到就是查不到, 由调用方不拍
@@ -267,6 +291,11 @@ def report(event: str, action: str, seen: Optional[bool], status: str, detail: A
     hint = FORCE_HINT if event == "workflow_dispatch" else ""
     if action == "skip_taken":
         return [head + f"今天 (北京 {now_bj:%Y-%m-%d}) 已经拍过了, 这一趟不动"]
+    if action == "skip_midnight":
+        return [head + f"现在是北京 {now_bj:%m-%d %H:%M}, 离零点不到 {MIDNIGHT_MARGIN.seconds // 60} 分钟 (或者已经过了): "
+                "这时调, 快照和满 7 / 14 天那一笔可能记到第二天、用的却是这一天夜跑的数, 不拍"]
+    if action == "skip_not_synced":
+        return [head + "今天定时的夜跑被取消了 (超时、被人取消或者排队时被挤掉), 入库那一步没跑完, 当它没跑, 不拍"]
     if action == "skip_not_nightly":
         return [head + "触发这一趟的夜跑不是定时起的 (手动跑的夜跑可能只跑一个项目、可能 dry run), 不拍"]
     if action == "skip_stale":
@@ -293,8 +322,12 @@ def report(event: str, action: str, seen: Optional[bool], status: str, detail: A
         lines = [head + f"撞了 PostgREST 的 8 秒上限 ({TIMEOUT_CODE}), 没拍成{retry}"]
     else:
         lines = [head + f"调用失败 ({detail}), 没拍成, 正文不打印{retry}"]
-    if forced:
-        lines.append("  勾了 force: 没看今天定时的夜跑跑完没有, 照拍")
+    if forced and action == "take_early":
+        lines.append("  勾了 force: 今天定时的夜跑还没跑完 (或者读不到), 照拍" + (
+            "; 这一份不算今天拍过 (「拍好了」那一步不跑), 夜跑跑完之后照常拍、替换它; 满 7 / 14 天那一笔不跟着换"
+            if status == "taken" else ""))
+    elif forced:
+        lines.append("  勾了 force: 今天定时的夜跑已经跑完了, 和不勾一样")
     if event == "schedule" and seen is None:
         lines.append("  查不到今天拍没拍 (读不到这个 workflow 的运行记录), 照拍; 同一天重拍只是替换")
     return lines
@@ -314,7 +347,8 @@ def _quiet_logs() -> None:
 
 
 def main(argv: Optional[list[str]] = None, *, call: Callable[[], Any] = default_call,
-         api: Optional[Callable[[str], Any]] = None, now: Optional[datetime] = None, env=None) -> int:
+         api: Optional[Callable[[str], Any]] = None, now: "Optional[datetime | Callable[[], datetime]]" = None,
+         env=None) -> int:
     env = os.environ if env is None else env
     ap = argparse.ArgumentParser(description="工作台每天的快照 (一次 PostgREST 调用; 打出来的只有计数和状态词)")
     ap.add_argument("--event", default=env.get("GITHUB_EVENT_NAME") or "workflow_dispatch",
@@ -326,19 +360,25 @@ def main(argv: Optional[list[str]] = None, *, call: Callable[[], Any] = default_
     _quiet_logs()
     force = args.force or (env.get("FORCE") or "").strip().lower() == "true"
     status = _run(args.event, call=call, api=api, now=now, env=env, force=force)
-    _set_output(status == "taken", env)        # 只写一次: workflow 里「拍好了」那一步看它
-    if status == "taken" or status.startswith("skip_"):
+    # 只写一次: workflow 里「拍好了」那一步看它。夜跑跑完之前勾 force 拍的 (taken_early) 不算, 兜底照常补
+    _set_output(status == "taken", env)
+    if status in ("taken", "taken_early") or status.startswith("skip_"):
         return 0
     return 2 if args.strict else 0
 
 
-def _run(event: str, *, call: Callable[[], Any], api: Optional[Callable[[str], Any]], now: Optional[datetime],
-         env, force: bool = False) -> str:
-    """拍或不拍, 打字; 回状态词。"""
+def _run(event: str, *, call: Callable[[], Any], api: Optional[Callable[[str], Any]],
+         now: "Optional[datetime | Callable[[], datetime]]", env, force: bool = False) -> str:
+    """拍或不拍, 打字; 回状态词。now: 测试用的钟 (一个时刻, 或者每次调都回当时时刻的函数)。"""
     if event not in EVENTS:
         say("工作台快照: 不认识的触发方式, 什么都没做")
         return "bad_event"
-    now_bj = (now or datetime.now(timezone.utc)).astimezone(BJ)
+
+    def clock() -> datetime:
+        t = now() if callable(now) else now
+        return (t or datetime.now(timezone.utc)).astimezone(BJ)
+    now_bj = clock()
+    forced = force and event == "workflow_dispatch"
 
     def github() -> Optional[Callable[[str], Any]]:
         if api is not None:
@@ -357,19 +397,24 @@ def _run(event: str, *, call: Callable[[], Any], api: Optional[Callable[[str], A
     upstream_created = _parse_ts(env.get("NIGHTLY_CREATED_AT"))
     action, seen = decide(event, now_bj, nightly=nightly, taken=seen_today,
                           upstream_event=(env.get("NIGHTLY_EVENT") or "").strip(), upstream_created=upstream_created,
-                          force=force)
-    if action != "take":
+                          upstream_conclusion=(env.get("NIGHTLY_CONCLUSION") or "").strip(), force=forced)
+    missing = [n for n in REQUIRED_ENV if not (env.get(n) or "").strip()]
+    if action in ("take", "take_early") and not missing:
+        # 上面读 GitHub 要几秒到一分钟; 函数按调用那一刻库里的钟定哪一天。再看一眼钟, 离北京零点太近就不拍
+        late = clock()
+        if (late + MIDNIGHT_MARGIN).date() != now_bj.date():
+            action, now_bj = "skip_midnight", late
+    if action not in ("take", "take_early"):
         for line in report(event, action, seen, "", None, now_bj, upstream_created):
             say(line)
         return action
-    missing = [n for n in REQUIRED_ENV if not (env.get(n) or "").strip()]
     if missing:
         status, detail = "no_env", "、".join(missing)
     else:
         status, detail = take(call)
-    for line in report(event, action, seen, status, detail, now_bj, forced=force and event == "workflow_dispatch"):
+    for line in report(event, action, seen, status, detail, now_bj, forced=forced):
         say(line)
-    return status
+    return "taken_early" if status == "taken" and action == "take_early" else status
 
 
 if __name__ == "__main__":

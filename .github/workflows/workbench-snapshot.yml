@@ -4,12 +4,14 @@
 # 什么时候拍 (判法在 scripts/workbench_snapshot.py)。总的一条: 只在今天 (北京日期) 定时的夜跑跑完之后、北京零点之前拍。
 #   早了拍的是前一天的数, 而满 7 / 14 天那一笔记过就不再改 (同一天重拍也改不了它)。
 #   ① 夜跑同步 (Daily TV sync) 定时那一趟跑完之后, 不管成没成: 拍。手动跑的夜跑跑完不拍 (可能只跑一个项目、可能 dry run);
-#      夜跑过了北京零点才跑完也不拍。
+#      夜跑过了北京零点才跑完也不拍。夜跑被取消了 (超时也是 cancelled) 要它入库那一步 (feishu → TV) 跑完了才拍。
 #   ② 兜底定时一天三趟 03:53 / 05:53 / 07:53 UTC。GitHub 的定时本仓实测晚 4 到 11 小时才起跑, 排的时刻不是起跑的时刻。
 #      每一趟起来先看: 今天定时的夜跑跑完没有、本 workflow 今天拍好了没有 (「拍好了」那一步跑没跑)。夜跑跑完了、还没拍好,
 #      才拍; 别的时候打一行就结束 (过了北京零点起跑的, 看到的是新的一天, 夜跑还没跑)。它只补「夜跑跑完那一趟没拍成」
 #      (调失败了、那一趟没起来), 而且要有一趟正好落在夜跑跑完之后、北京零点之前, 不保证; 夜跑那天根本没跑就不拍。
-#   ③ 手动 Run workflow: 今天定时的夜跑跑完了才拍 (同一天就替换); 没跑完要勾 force 才拍。
+#   ③ 手动 Run workflow: 今天定时的夜跑跑完了才拍 (同一天就替换); 没跑完要勾 force 才拍, 这样拍的不算「今天拍过」
+#      (「拍好了」那一步不跑), 夜跑跑完之后①②照常拍、替换它。
+#   三种都一样: 离北京零点不到 2 分钟就不拍 (函数按库里的钟定哪一天, 调晚了会记到第二天)。
 # 开关: owner 跑过 schemas/workbench_v1.sql 之后才真的拍; 没跑之前打一行「还没建」就结束。
 #       要停: 在 Actions 里把这个 workflow 停用 (Disable workflow)。看门狗认得「手动停用」, 不会因此报红。
 # 不拦任何夜跑: 单独的 workflow, 和 daily-sync / features-sync / 首图那一步不共用 job、锁和行; 自己也不会让 job 变红
@@ -34,7 +36,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: "今天 (北京) 定时的夜跑还没跑完也照拍。拍的是前一天的数, 满 7 / 14 天那一笔会按这时的数记下、之后不再改。一般不勾"
+        description: "今天 (北京) 定时的夜跑还没跑完也照拍。拍的是前一天的数, 满 7 / 14 天那一笔会按这时的数记下、之后不再改; 这一份不算今天拍过, 夜跑跑完之后照常拍、替换快照。一般不勾"
         type: boolean
         default: false
 
@@ -68,9 +70,11 @@ jobs:
         timeout-minutes: 3
         working-directory: scripts
         env:
-          # 夜跑跑完之后那一趟: 触发它的那趟夜跑是怎么起的 (schedule / workflow_dispatch)、什么时候起的; 别的起法下是空的
+          # 夜跑跑完之后那一趟: 触发它的那趟夜跑是怎么起的 (schedule / workflow_dispatch)、什么时候起的、什么结论;
+          # 别的起法下是空的
           NIGHTLY_EVENT: ${{ github.event.workflow_run.event }}
           NIGHTLY_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+          NIGHTLY_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           # 手动点时勾没勾 force; 别的起法下是空的
           FORCE: ${{ inputs.force }}
         run: |
