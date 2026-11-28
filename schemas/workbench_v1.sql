@@ -24,7 +24,8 @@
 -- 设密码: 密码只用字母和数字, 32 位以上 (别的字符会弄坏连接串)。不要在 SQL editor 里写明文密码: 生产库 log_statement = ddl,
 --   ALTER ROLE 那一句会原样进 Postgres 日志。在本机跑 python3 scripts/workbench_role_password.py, 它生成密码和 SCRAM 校验串,
 --   把它打出来的那一句 (只有校验串, 没有明文) 贴进 SQL editor; 明文只填进 Vercel。
--- 每天谁调快照: 还没有。v0 先手动在 SQL editor 跑 select truth_vault.workbench_take_snapshot(); 每天的 workflow 是下一个 PR。
+-- 每天谁调快照: .github/workflows/workbench-snapshot.yml (11-28; 夜跑同步跑完之后一趟, 兜底定时北京 22:53, 判法在
+--   scripts/workbench_snapshot.py)。它合进 main 之前, 手动在 SQL editor 跑 select truth_vault.workbench_take_snapshot();
 -- 参数 p_day 只给 CI 的合成数据用: 它按今天库里的数算「那一天」, 不是回放历史。真跑不传。
 --
 -- 这份 SQL 就是开关: 没跑之前页面写「还没建」。要撤:

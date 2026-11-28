@@ -908,7 +908,12 @@ def check_wiring() -> None:
         assert "first_image" not in (wf_dir / other).read_text(encoding="utf-8"), f"{other} 里不该有首图步骤"
     wd = (wf_dir / "sync-watchdog.yml").read_text(encoding="utf-8")
     assert '("first-image-sync.yml",' in wd, "看门狗名单里要有它"
-    assert 'MAY_BE_OFF = {"first-image-sync.yml"}' in wd, "文档写的停法是停用 workflow: 看门狗要认得, 而且只对首图这一趟认 (check_sync_watchdog.py ⑬)"
+    # 文档写的停法是停用 workflow: 看门狗要认得 (check_sync_watchdog.py ⑬)。MAY_BE_OFF 里另有工作台快照 (W-63, docs/35 第 4 节,
+    # 它的停法也是停用 workflow); 夜跑那几趟不许进: 它们被停用是故障, 不是开关
+    m_off = re.search(r"^\s*MAY_BE_OFF = (\{[^}]*\})", wd, re.M)
+    off = ast.literal_eval(m_off.group(1)) if m_off else set()
+    assert "first-image-sync.yml" in off, "看门狗的 MAY_BE_OFF 里要有首图这一趟"
+    assert not off & {"daily-sync.yml", "features-sync.yml", "feature-discovery.yml"}, f"夜跑那几趟不许进 MAY_BE_OFF: {sorted(off)}"
     assert "pillow" not in (HERE / "requirements.lock").read_text(encoding="utf-8").lower(), "夜跑的 lock 不动"
 
     src = (HERE / "first_image_pass.py").read_text(encoding="utf-8")

@@ -187,6 +187,16 @@ assert code == 1 and "一趟 schedule 都没有" in out, f"⑬d 夜跑被停用�
 code, out = run_with({**both_ok, FI_WF: [mkrun(5, "failure")]}, states={FI_WF: "disabled_manually"})
 assert code == 1 and "没有一趟成功" in out, f"⑬e 窗口里跑了没成, 不因为之后停用就放过: {code} {out}"
 
+# ⑭ 工作台快照 (W-63, docs/35 第 4 节) 的停法也是在 Actions 里 Disable: 停用之后窗口里没有兜底定时 → 只说一声, 不红;
+#    没停用却没跑 → 红; 跑了 (它自己从不让 job 变红, success 就是「起跑了、跑完了」) → OK。
+WB_WF = "workbench-snapshot.yml"
+code, out = run_with({**both_ok, WB_WF: [mkrun(72, "success")]}, states={WB_WF: "disabled_manually"})
+assert code == 0 and "被停用了" in out and WB_WF in out, f"⑭a 工作台快照手动停用不该红: {code} {out}"
+code, out = run_with({**both_ok, WB_WF: [mkrun(72, "success")]})
+assert code == 1 and "一趟 schedule 都没有" in out and WB_WF in out, f"⑭b 工作台快照没停用却没跑该红: {code} {out}"
+code, out = run_with({**both_ok, WB_WF: [mkrun(9, "success")]})
+assert code == 0 and f"({WB_WF}): OK" in out, f"⑭c 兜底定时跑完了该绿: {code} {out}"
+
 print("  ✓ 看门狗自检: 都成功→绿 / 全失败或取消→红 / cron 没触发→红 / 新上线→放行 /"
       " API 查不动→红 / 还在跑→放行 / 一个都没验成→红 / 在跑+失败→照报失败 /"
-      " pending→当没跑完 / 单个 403 不被别人验成掩盖 / 在跑的不算验过 / 季度过了日子没跑→红 / 首图手动停用→放行")
+      " pending→当没跑完 / 单个 403 不被别人验成掩盖 / 在跑的不算验过 / 季度过了日子没跑→红 / 首图、工作台快照手动停用→放行")

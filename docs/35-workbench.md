@@ -6,7 +6,7 @@
 
 **先说一句最要紧的：「爆」实际上是一条评论数线，里面有我们自己铺的评论。** W-64：7 个记评论数的巡检项目里，最终评论 ≥45 条把 75/75 个爆和 1,211/1,213 个趴分开；434 个爆里 142 个是铺评、合成或推算出来的。所以这一页上的「过评论线」都按这个读，页头写明。
 
-这份文档先写的设计。11-25 v0 写好了 SQL 文件、页面和 CI 检查（第 9 节）；合并它们也不改库（SQL 要 owner 自己跑）、不花钱。每天拍快照的 workflow 还没写，是下一个 PR。文中只有计数和项目代号。
+这份文档先写的设计。11-25 v0 写好了 SQL 文件、页面和 CI 检查（第 9 节）；合并它们也不改库（SQL 要 owner 自己跑）、不花钱。每天拍快照的 workflow 11-28 写好了（第 4 节「每天谁调快照」），合进 main 之后才起跑。文中只有计数和项目代号。
 
 ## 1. 是什么，谁看
 
@@ -436,9 +436,15 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 
 **每天谁调快照**
 
-- 单独的 workflow（暂名 `workbench-snapshot.yml`，**Workbench snapshot**）。夜跑同步跑完之后起一趟，经 PostgREST 调一次 `truth_vault.workbench_take_snapshot()`。另有一个兜底定时（北京约 23 点），当天已经有快照就不动。
+- 单独的 workflow `.github/workflows/workbench-snapshot.yml`（**Workbench snapshot**，11-28 写好，合进 main 之后才起跑），判法在 `scripts/workbench_snapshot.py`。每一趟经 PostgREST 调一次 `truth_vault.workbench_take_snapshot()`，不传参数。
+- 三种起法：
+  - 夜跑同步（**Daily TV sync**）跑完之后起一趟，不管夜跑成没成，都拍。手动跑的夜跑跑完也算；同一天重拍就替换当天。
+  - 兜底定时 14:53 UTC（北京 22:53）。今天（北京日期）已经拍过就不动；夜跑那一趟没起来、或者调失败了，靠它补。起跑漂过了北京零点也不动：新的一天夜跑还没跑，这时拍的是旧数，而满 7 / 14 天那一笔记过就不再改。
+  - 在 Actions 里手动点 Run workflow：拍。
+- 「今天拍没拍」看这个 workflow 自己今天的运行记录：拍成了的那一趟，最后「拍好了」那一步会跑，没拍成就跳过。只用 GitHub 自带的 `GITHUB_TOKEN` 只读运行记录，不读库（`workbench` 不在 PostgREST 上）。读不到运行记录就照拍，同一天重拍只是替换。
 - 用 GitHub 上已有的 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`，不加新 secret。
-- 和首图那一步一样（`docs/34` 第 4 节）：不和夜跑共用 job、锁和行；SQL 没跑、缺 secret、调失败，都只打一行说明，退出码 0，不让任何 job 变红。Summary 里只有计数和状态词。看门狗名单里加它，只盯「有没有起跑、有没有跑完」。
+- 和首图那一步一样（`docs/34` 第 4 节）：不和夜跑共用 job、锁和行（concurrency 组是它自己的）；SQL 没跑、缺 secret、调失败，都只打一行说明，退出码 0，不让任何 job 变红。Summary 里只有计数和状态词：每块几行、几个活跃项目、新记了几笔、用时。看门狗名单里加了它，只盯兜底定时「有没有起跑、有没有跑完」；它被停用时看门狗只说一声，不红。
+- CI 的 python job 跑 `scripts/check_workbench_snapshot.py`：合成数据，不连库、不联网。
 - 不加灯（`docs/29`）：页头就写着快照时刻；快照超过一天没更新，页头写「快照是 N 天前的」。
 
 **这份 SQL 就是开关。**
@@ -550,7 +556,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 
 - `tv_wb` 的 path 是 `/console`，不是 `/console/workbench`。别的路径照样带不上它。
 - 快照函数多一个参数 `p_day`，只给 CI 的合成数据用。它按今天库里的数算那一天，不是回放历史。真跑不传。
-- 每天的快照 workflow（第 4 节）还没写。在那之前要看页面，就在 SQL editor 手动跑 `select truth_vault.workbench_take_snapshot();`，一天一次。
+- 每天的快照 workflow（第 4 节）11-28 写好了。合进 main 之前要看页面，就在 SQL editor 手动跑 `select truth_vault.workbench_take_snapshot();`，一天一次；合进之后不用手动跑，要补拍就在 Actions 里点 **Workbench snapshot** 的 Run workflow。
 - 块 2 计数表数的是定级为爆或大爆（≥7 天前发、已定级的帖），页面上叫「爆」。影子核对的「过评论线」按满 7 天那天评论数 ≥45 条。两处分开叫，页面上都写明了。
 - 影子核对按块分组，块 1 多一组「没有账号」。
 - 块 3a 的线用 `mid_rank`，不用 W-64 写的第 90 百分位（2.3 节，第 8 节第 7 条）。
@@ -589,5 +595,5 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 2. 本机跑 `python3 scripts/workbench_role_password.py`，把它打出的 `ALTER ROLE ... PASSWORD 'SCRAM-SHA-256$…';` 贴进 SQL editor 跑。不要在 SQL editor 里写明文密码（`log_statement = ddl`，会进日志）。密码只用字母和数字，32 位以上；脚本生成的就是。
 3. Vercel 加 `WORKBENCH_DATABASE_URL`（连接池事务模式，用户 `tv_workbench_ro.<项目 ref>`，密码是上一步脚本打出的那个，只配 Production）。
 4. Vercel 加 `WORKBENCH_PASSWORD`（只配 Production，只有 owner 知道，20 位以上的随机串）。
-5. 快照 workflow 上线之前，想看页面就每天手动跑一次快照（上面那句）。
+5. 快照 workflow 合进 main 之前，想看页面就每天手动跑一次快照（上面那句）；合进之后不用再手动跑。
 6. 第一次直接打开 `/console/workbench`，先过团队口令，再输 owner 口令。之后座舱首页才有「工作台」入口。

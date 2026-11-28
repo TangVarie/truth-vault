@@ -1,0 +1,65 @@
+# 工作台每天的快照 (W-63, D-169; 读法在 docs/35-workbench.md 第 4 节「每天谁调快照」)。
+# 做什么: 经 PostgREST 调一次 truth_vault.workbench_take_snapshot() (schemas/workbench_v1.sql)。函数按北京今天算五块、写进
+#         workbench 的快照表, 同一天重拍就替换当天; 看板 /console/workbench 只读最近一份快照。不调模型、不花钱。
+# 什么时候拍 (判法在 scripts/workbench_snapshot.py):
+#   ① 夜跑同步 (Daily TV sync) 跑完之后, 不管成没成: 拍。
+#   ② 兜底定时 14:53 UTC = 北京 22:53: 今天 (北京日期) 已经拍过就不动; 夜跑那一趟没起来、或者调失败了, 靠它补。
+#      起跑漂过了北京零点也不动 (新的一天夜跑还没跑)。「今天拍没拍」看本 workflow 自己今天的运行记录里「拍好了」那一步跑没跑。
+#   ③ 手动 Run workflow: 拍 (同一天就替换)。
+# 开关: owner 跑过 schemas/workbench_v1.sql 之后才真的拍; 没跑之前打一行「还没建」就结束。
+#       要停: 在 Actions 里把这个 workflow 停用 (Disable workflow)。看门狗认得「手动停用」, 不会因此报红。
+# 不拦任何夜跑: 单独的 workflow, 和 daily-sync / features-sync / 首图那一步不共用 job、锁和行; 自己也不会让 job 变红
+#     (缺 secret、SQL 没跑、调失败, 都只打一行说明, 退出码 0; 步骤另带 continue-on-error)。拍没拍成看这次运行的 Summary,
+#     里面只有计数和状态词。
+# 只用已有的 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY, 不加新 secret; GITHUB_TOKEN 只读本 workflow 自己的运行记录。
+name: Workbench snapshot
+
+on:
+  workflow_run:
+    # 按 workflow 的 name 认 (不是文件名): daily-sync.yml 改名要一起改, scripts/check_workbench_snapshot.py 钉着
+    workflows: ["Daily TV sync"]
+    types: [completed]
+  schedule:
+    # 14:53 UTC = 22:53 北京时间。夜跑同步最晚约 12:00 UTC 跑完 (sync-watchdog.yml 的估计); 非整点分钟同 D-064。
+    - cron: '53 14 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: workbench-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read      # 兜底那一趟读本 workflow 今天的运行记录; 只读
+      contents: read
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps (夜跑的 lockfile; 装不上不红, 下一步自己会报没装)
+        continue-on-error: true
+        timeout-minutes: 6
+        run: pip install -r scripts/requirements.lock
+      - name: 拍快照 (一次 PostgREST 调用 · 不会让 job 变红)
+        id: snap
+        continue-on-error: true
+        timeout-minutes: 3
+        working-directory: scripts
+        run: |
+          # 打出来的只有计数和状态词 (scripts/check_workbench_snapshot.py 钉着); 同一份进这次运行的 Summary
+          python workbench_snapshot.py --event "$GITHUB_EVENT_NAME" > "$RUNNER_TEMP/workbench-snapshot.txt" || echo "::warning::工作台快照这一步没有正常结束 (不影响别的夜跑)"
+          cat "$RUNNER_TEMP/workbench-snapshot.txt"
+          cat "$RUNNER_TEMP/workbench-snapshot.txt" >> "$GITHUB_STEP_SUMMARY"
+      # 这一步只在这一趟真拍成了才跑。兜底定时靠它认「今天拍过了」: 改名要和 workbench_snapshot.py 的 MARKER_STEP 一起改
+      - name: 拍好了
+        if: steps.snap.outputs.taken == 'true'
+        timeout-minutes: 1
+        run: echo "这一趟拍好了今天的快照"
