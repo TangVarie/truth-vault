@@ -1,17 +1,21 @@
 # 工作台每天的快照 (W-63, D-169; 读法在 docs/35-workbench.md 第 4 节「每天谁调快照」)。
 # 做什么: 经 PostgREST 调一次 truth_vault.workbench_take_snapshot() (schemas/workbench_v1.sql)。函数按北京今天算五块、写进
 #         workbench 的快照表, 同一天重拍就替换当天; 看板 /console/workbench 只读最近一份快照。不调模型、不花钱。
-# 什么时候拍 (判法在 scripts/workbench_snapshot.py):
-#   ① 夜跑同步 (Daily TV sync) 跑完之后, 不管成没成: 拍。
-#   ② 兜底定时 14:53 UTC = 北京 22:53: 今天 (北京日期) 已经拍过就不动; 夜跑那一趟没起来、或者调失败了, 靠它补。
-#      起跑漂过了北京零点也不动 (新的一天夜跑还没跑)。「今天拍没拍」看本 workflow 自己今天的运行记录里「拍好了」那一步跑没跑。
-#   ③ 手动 Run workflow: 拍 (同一天就替换)。
+# 什么时候拍 (判法在 scripts/workbench_snapshot.py)。总的一条: 只在今天 (北京日期) 定时的夜跑跑完之后、北京零点之前拍。
+#   早了拍的是前一天的数, 而满 7 / 14 天那一笔记过就不再改 (同一天重拍也改不了它)。
+#   ① 夜跑同步 (Daily TV sync) 定时那一趟跑完之后, 不管成没成: 拍。手动跑的夜跑跑完不拍 (可能只跑一个项目、可能 dry run);
+#      夜跑过了北京零点才跑完也不拍。
+#   ② 兜底定时一天三趟 03:53 / 05:53 / 07:53 UTC。GitHub 的定时本仓实测晚 4 到 11 小时才起跑, 排的时刻不是起跑的时刻。
+#      每一趟起来先看: 今天定时的夜跑跑完没有、本 workflow 今天拍好了没有 (「拍好了」那一步跑没跑)。夜跑跑完了、还没拍好,
+#      才拍; 别的时候打一行就结束 (过了北京零点起跑的, 看到的是新的一天, 夜跑还没跑)。它只补「夜跑跑完那一趟没拍成」
+#      (调失败了、那一趟没起来), 而且要有一趟正好落在夜跑跑完之后、北京零点之前, 不保证; 夜跑那天根本没跑就不拍。
+#   ③ 手动 Run workflow: 今天定时的夜跑跑完了才拍 (同一天就替换); 没跑完要勾 force 才拍。
 # 开关: owner 跑过 schemas/workbench_v1.sql 之后才真的拍; 没跑之前打一行「还没建」就结束。
 #       要停: 在 Actions 里把这个 workflow 停用 (Disable workflow)。看门狗认得「手动停用」, 不会因此报红。
 # 不拦任何夜跑: 单独的 workflow, 和 daily-sync / features-sync / 首图那一步不共用 job、锁和行; 自己也不会让 job 变红
 #     (缺 secret、SQL 没跑、调失败, 都只打一行说明, 退出码 0; 步骤另带 continue-on-error)。拍没拍成看这次运行的 Summary,
 #     里面只有计数和状态词。
-# 只用已有的 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY, 不加新 secret; GITHUB_TOKEN 只读本 workflow 自己的运行记录。
+# 只用已有的 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY, 不加新 secret; GITHUB_TOKEN 只读本 workflow 和夜跑的运行记录。
 name: Workbench snapshot
 
 on:
@@ -20,9 +24,19 @@ on:
     workflows: ["Daily TV sync"]
     types: [completed]
   schedule:
-    # 14:53 UTC = 22:53 北京时间。夜跑同步最晚约 12:00 UTC 跑完 (sync-watchdog.yml 的估计); 非整点分钟同 D-064。
-    - cron: '53 14 * * *'
+    # 三趟都排在夜跑的定时 (02:17 UTC) 之后、北京零点 (16:00 UTC) 之前: 起跑只会晚不会早, 排在零点之后的永远赶不上。
+    # 照本仓实测的漂法挑的 (夜跑 02:17 的排程 11 月 08:56–12:26 UTC 才起跑, 跑 45–240 分钟; 首图 15:37 的排程 21:05 UTC
+    # 到第二天 02:33 UTC 才起跑), 想让至少一趟落在夜跑跑完之后、北京零点之前。时刻只管补得上的机会多不多, 拍不拍由脚本
+    # 看夜跑的运行记录定, 不看钟点。非整点分钟同 D-064。
+    - cron: '53 3 * * *'
+    - cron: '53 5 * * *'
+    - cron: '53 7 * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: "今天 (北京) 定时的夜跑还没跑完也照拍。拍的是前一天的数, 满 7 / 14 天那一笔会按这时的数记下、之后不再改。一般不勾"
+        type: boolean
+        default: false
 
 concurrency:
   group: workbench-snapshot
@@ -33,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      actions: read      # 兜底那一趟读本 workflow 今天的运行记录; 只读
+      actions: read      # 兜底和手动那一趟读夜跑和本 workflow 今天的运行记录; 只读
       contents: read
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -53,6 +67,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         working-directory: scripts
+        env:
+          # 夜跑跑完之后那一趟: 触发它的那趟夜跑是怎么起的 (schedule / workflow_dispatch)、什么时候起的; 别的起法下是空的
+          NIGHTLY_EVENT: ${{ github.event.workflow_run.event }}
+          NIGHTLY_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+          # 手动点时勾没勾 force; 别的起法下是空的
+          FORCE: ${{ inputs.force }}
         run: |
           # 打出来的只有计数和状态词 (scripts/check_workbench_snapshot.py 钉着); 同一份进这次运行的 Summary
           python workbench_snapshot.py --event "$GITHUB_EVENT_NAME" > "$RUNNER_TEMP/workbench-snapshot.txt" || echo "::warning::工作台快照这一步没有正常结束 (不影响别的夜跑)"

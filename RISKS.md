@@ -588,7 +588,7 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 | `TIKHUB_API_KEY` | — | — | — | — | — | — | ✓ external-corpus · cover-pilot | ✓ refresh + Railway | — | — |
 | `SOCIALDATAX_API_KEY` (linkcheck 的第二个数据源) | — | — | — | — | — | — | — | ✓ refresh + Railway | — | — |
 | `RAILWAY_PROJECT_TOKEN` / `RAILWAY_API_TOKEN` (linkcheck 面板管自己的定时服务; 可选) | — | — | — | — | — | — | — | ✓ Railway 面板 | — | — |
-| `GITHUB_TOKEN` (自动) | ✓ sync-watchdog · workbench-snapshot (只读本 workflow 的运行记录) | — | — | — | — | — | — | — | — | — |
+| `GITHUB_TOKEN` (自动) | ✓ sync-watchdog · workbench-snapshot (只读夜跑和本 workflow 的运行记录) | — | — | — | — | — | — | — | — | — |
 
 - **轮换 SOP (照矩阵走, 一行一行勾)**: ① Supabase 控制台生成新 service_role → ② 按列更新 TV Actions 10 个
   workflow 共用的 repo secret (1 处)、TV Railway 3 服务、aw Railway 2 服务、Jev Railway 1 服务、Jev Actions
