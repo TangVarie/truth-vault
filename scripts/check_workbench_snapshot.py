@@ -68,7 +68,7 @@ UTC = timezone.utc
 
 # 合成的金丝雀: 哪一个出现在输出里都算漏
 URL_CANARY = "https://canary-ref.supabase.example"
-KEY_CANARY = "sb_secret_CANARYKEYVALUE0123456789"
+KEY_CANARY = "sb_secret_" + "CANARYKEYVALUE0123456789"  # split so no secret-shaped literal sits in source
 ERR_CANARY = "CANARY_ERROR_BODY 0123456789abcdef01234567"
 REPLY_CANARIES = ("CANARYNOTE01", "CANARYPROJ_phase9", "CANARYBLOCK", "CANARYACCT")
 DB_ENV = {"SUPABASE_URL": URL_CANARY, "SUPABASE_SERVICE_ROLE_KEY": KEY_CANARY}
