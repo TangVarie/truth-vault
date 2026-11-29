@@ -10,20 +10,22 @@
 scripts/check_on_demand_backfill.py 拿真的 Python 判据和 transform_row 核过同一份期望)。
 
 seed: 清掉上一次的夹具和备份表 → 铺 5 个项目 + TXQ_phase1 (不在范围里) 的合成篇 → 把夹具的期望数写进库级设置
-      tv.i40_expected (owner SQL 只在 CI 库名上认它; 生产认写死的 109 / 28 / 2,003) → 模拟最坏的默认授权。
+      tv.i40_expected (owner SQL 只在 CI 库名上认它; 生产认写死的 109 / 24 / 129 / 25 / 2,003) → 模拟最坏的默认授权。
 check (第一遍之后):
-  A  判据对齐: SQL 的 i40_done_labels / i40_pin_cell / i40_codes 和 json 里的期望 (= Python) 逐条一样;
-     认不了的格子形状 (数字、嵌套、text 不是字符串) 回 NULL
+  A  判据对齐: SQL 的 i40_done_labels / i40_pin_cell / i40_codes / i40_status_hit 和 json 里的期望 (= Python) 逐条一样
+     (⑤ 的每一格再放进 raw_extra._undeclared 经 i40_cm_cell 判一次); 认不了的格子形状 (数字、嵌套、text 不是字符串) 回 NULL
   B  第一遍的结果: 每一篇的 data_quality_flags / raw_extra 逐字节等于期望 —— 做过的写 起量后干预 (原有 routes 合并、
-     按码位排、reason 接在后面), 只有待办 / 做不成的不写, 逗号 / 顿号 / 换行 / 全角分号都切; 旧键换成 _commenter_codes;
+     按码位排、reason 接在后面), 只有待办 / 做不成的不写, 逗号 / 顿号 / 换行 / 全角分号都切; 评论状态命中的也写, 那一句
+     接在置顶 / 控评那几句后面 (按 改评发布 / 二次评论 / 改评显示 的顺序第一个含的, 不是位置在前的; 在 _undeclared 里的
+     也认; 富文本拆成两段的不算); 旧键换成 _commenter_codes;
      别的键、pinned_comment、TXQ_phase1 一个字不变; 备份表正好是改了的那几篇、存的是改之前的整份、reason 对;
      备份表开了 RLS、默认授权下 anon / authenticated 碰不到, 表注释里有回滚
   C  第二遍: 打「都已经跑过」, 一行不改 (updated_at、audit_log 行数、备份表都不变)
-  D  不给夹具的期望数 (设成空) → 用写死的 109 / 28 / 2,003 → 对不上, RAISE「库变了」, 一行不改
-  E  期望数差 1 (NUC_phase1 做过的 +1) → RAISE「库变了」, 一行不改
+  D  不给夹具的期望数 (设成空) → 用写死的 109 / 24 / 129 / 25 / 2,003 → 对不上, RAISE「库变了」, 一行不改
+  E  期望数差 1 (NUC_phase1 的四个数各 +1 一次: 做过的 / 评论状态命中的 / 要写的 / 只有待办的) → 各自 RAISE「库变了」, 一行不改
   F  跑过之后改了一半 (一篇做过的 起量后干预 被拿掉) → RAISE「改了一半」, 一行不改
   G  认不了的格子: owner SQL 3 节 odd 的每一条各插一篇 (旧键 12.5 / 置顶格子 [5] / pinned_comment 带 NaN /
-     data_quality_flags、raw_extra 不是对象 / 原有 routes 是字符串、里有数字 / 原有 reason 不是字符串), 一次一篇,
+     data_quality_flags、raw_extra、raw_extra._undeclared 不是对象 / 原有 routes 是字符串、里有数字 / 原有 reason 不是字符串), 一次一篇,
      期望数照「拿掉这条检查时会数出来的」给 → 各自 RAISE「格子形状本文件认不了」并点名这一篇、这一条, 一行不改
   H  文件末尾注释掉的回滚整段照跑 → 每一篇回到改之前的样子 (只还原那 5 个键); 这时 5 个项目都还没跑, 再动 NUC_phase1
      一篇, 'pending' 的三个条件各拦一种 (一篇做过的已是跑过的样子、旧键都在 / 一篇旧键被手删 / 一篇旧键旁边已有
@@ -32,7 +34,7 @@ check (第一遍之后):
 收尾: 夹具的篇、它们的 audit_log、空项目删掉; 库级设置 RESET; 备份表留着 —— ci.yml 最后一步 check_verify_rows_pg.py 的
 #92 = 0 (登记了) / #92b = 0 (客户端角色碰不到) 连它一起核。
 
-反证 (11-29 实跑 31 条, 把 owner SQL 改坏之后, 除最后一条都红):
+反证 (11-29 实跑 46 条, 把 owner SQL 改坏之后, 除最后一条都红; 后 15 条是判据点 ⑤ 的):
   · 切分正则去掉顿号 → A 红; 去掉 \\n → 第一遍的数就对不上, RAISE (CI 里 psql 那一行红)
   · 待办正则去掉 ^ (「补控成功后待复查」被当成待办) → A 红
   · pinned_comment 不还原、直接 to_jsonb(TEXT) 判 → 第一遍的数对不上, RAISE
@@ -41,11 +43,18 @@ check (第一遍之后):
   · 删旧键时没删 → B、C、E、G 红                   · 空编号也写 [] → B 红
   · 备份每遍都插 (去掉 ON CONFLICT) → H 红 (回滚后再跑主键冲突)
   · 去掉期望数检查 → D、E 红                       · 'mixed' 当成 'pending' / 没跑过的都当 'pending' → F、H 红
-  · 'pending' 拿掉一个条件 (a_todo = want_done / b_todo = want_persona / has_codes_key = 0, 各拿一个) → H 那一种红
+  · 'pending' 拿掉一个条件 (a_todo = want_cm / b_todo = want_persona / has_codes_key = 0, 各拿一个) → H 那一种红
   · 认不了的形状不停 → G 红                        · 去掉 REVOKE → B 红
-  · 3 节 odd 拿掉任何一条 (置顶格子 / 旧键 / NaN / data_quality_flags / raw_extra / reason / routes 整条, 或 routes
-    只看是不是数组) → G 那一篇红
+  · 3 节 odd 拿掉任何一条 (置顶格子 / 旧键 / NaN / data_quality_flags / raw_extra / raw_extra._undeclared / reason /
+    routes 整条, 或 routes 只看是不是数组) → G 那一篇红
   · 回滚段不还原 comment_maintained* → H 红
+  · ⑤ 词序换了 / 命中几个写几个 (不停在第一个) → A 红 (all_three_first_wins / order_is_tuple_order_not_position)
+  · ⑤ 把各段字符串拼起来再找 → A 红 (list_split_across_elements、object_key); 只认顶层字符串格 → 第一遍的数对不上, RAISE;
+    不看对象的键 → A 红 (object_key)
+  · ⑤ 的格子不经 i40_cm_cell (不看 _undeclared) → 第一遍的数对不上, RAISE (nrt2_status_undeclared)
+  · ⑤ 那一句排到置顶 / 控评那几句前面 / 差一个字 / 总写第一个词 → B 红; 命中了却不写那一句 / 只在 ③ ④ 也命中时才写
+    → 第一遍的数对不上, RAISE
+  · 'pending' 还拿 ③ ④ 的数比 a_todo → 第一遍就 RAISE「改了一半」 · 不核 ⑤ 命中数 / 不核要写的数 → E 那一种红
   · 夹具期望数不看库名 (生产也认) → 这里测不出 (CI 的库名总是对的), 由 check_on_demand_backfill.py §5 守 (它的反证会红)
 """
 from __future__ import annotations
@@ -116,14 +125,18 @@ def guard_db() -> None:
 
 
 def expected_counts(extra: dict | None = None) -> dict:
-    out = {p: [0, 0, 0] for p in FIVE}
+    """{项目: [③④ 做过的, ⑤ 命中的, 要写 起量后干预 的, 格子非空却什么都不写的, 带旧键的]} (owner SQL 2 节那五列)。"""
+    out = {p: [0, 0, 0, 0, 0] for p in FIVE}
     for n in CASES["notes"]:
         if n.get("other_project"):
             continue
         c = out[n["project"]]
-        c[0] += n["posthoc"] == "done"
-        c[1] += n["posthoc"] == "pending"
-        c[2] += "_comment_text_persona" in (n["db"]["raw_extra"] or {})
+        done, hit = n["posthoc"] == "done", bool(n.get("status"))
+        c[0] += done
+        c[1] += hit
+        c[2] += done or hit
+        c[3] += n["posthoc"] == "pending" and not hit
+        c[4] += "_comment_text_persona" in (n["db"]["raw_extra"] or {})
     for p, d in (extra or {}).items():
         out[p] = [a + b for a, b in zip(out[p], d)]
     return out
@@ -197,6 +210,7 @@ def check_a() -> None:
     labels = ", ".join(f"({i}, {J(c['cell'])})" for i, c in enumerate(CASES["labels"]))
     pins = ", ".join(f"({i}, {T(c['text'])})" for i, c in enumerate(CASES["pins"]))
     codes = ", ".join(f"({i}, {J(c['cell'])})" for i, c in enumerate(CASES["codes"]))
+    st = ", ".join(f"({i}, {J(c['cell'])})" for i, c in enumerate(CASES["status"]))
     ul = ", ".join(f"({i}, {J(c)})" for i, c in enumerate(CASES["unsupported"]["labels"]))
     uc = ", ".join(f"({i}, {J(c)})" for i, c in enumerate(CASES["unsupported"]["codes"]))
     got = last_json(sql(helpers_sql() + f"""
@@ -204,14 +218,22 @@ def check_a() -> None:
           'labels', (SELECT jsonb_agg(to_jsonb(pg_temp.i40_done_labels(c)) ORDER BY i) FROM (VALUES {labels}) v(i, c)),
           'pins', (SELECT jsonb_agg(to_jsonb(pg_temp.i40_done_labels(pg_temp.i40_pin_cell(t))) ORDER BY i) FROM (VALUES {pins}) v(i, t)),
           'codes', (SELECT jsonb_agg(pg_temp.i40_codes(c) ORDER BY i) FROM (VALUES {codes}) v(i, c)),
+          'status', (SELECT jsonb_agg(to_jsonb(pg_temp.i40_status_hit(c)) ORDER BY i) FROM (VALUES {st}) v(i, c)),
+          'status_und', (SELECT jsonb_agg(to_jsonb(pg_temp.i40_status_hit(pg_temp.i40_cm_cell(
+                             jsonb_build_object('评论状态', '[]'::jsonb, '_undeclared', jsonb_build_object('评论状态', c)), '评论状态')))
+                         ORDER BY i) FROM (VALUES {st}) v(i, c)),
           'ul', (SELECT jsonb_agg(to_jsonb(pg_temp.i40_done_labels(c)) ORDER BY i) FROM (VALUES {ul}) v(i, c)),
           'uc', (SELECT jsonb_agg(pg_temp.i40_codes(c) ORDER BY i) FROM (VALUES {uc}) v(i, c)));"""))
     for key, field in (("labels", "done"), ("pins", "done"), ("codes", "codes")):
         for c, g in zip(CASES[key], got[key]):
             want(g == c[field], f"A {key}/{c['id']}: SQL 判出 {g}, Python 是 {c[field]}")
+    for key in ("status", "status_und"):
+        for c, g in zip(CASES["status"], got[key]):
+            want(g == c["hit"], f"A {key}/{c['id']}: SQL 的 ⑤ 命中 {g!r}, Python 是 {c['hit']!r}")
     want(all(g is None for g in got["ul"]), f"A 认不了的置顶格子该回 NULL, 实得 {got['ul']}")
     want(all(g is None for g in got["uc"]), f"A 认不了的编号格子该回 NULL, 实得 {got['uc']}")
-    print(f"  ✓ A 判据对齐: {len(CASES['labels'])} 个格子 / {len(CASES['pins'])} 个 TEXT / {len(CASES['codes'])} 个编号格子和 Python 一样,"
+    print(f"  ✓ A 判据对齐: {len(CASES['labels'])} 个格子 / {len(CASES['pins'])} 个 TEXT / {len(CASES['status'])} 个评论状态 (顶层、_undeclared 各一次)"
+          f" / {len(CASES['codes'])} 个编号格子和 Python 一样,"
           f" {len(got['ul']) + len(got['uc'])} 个认不了的回 NULL")
 
 
@@ -267,20 +289,22 @@ def expect_abort(tag: str, proc: subprocess.CompletedProcess, needle: str, befor
 # RAISE 里点名这一篇时括号里该是的那一句 = 正好这一条检查、没有别的)。期望数照「拿掉这一条检查时 SQL 会数出来的」加,
 # 所以拦下它的只能是这一条: 拿掉哪一条, 那一篇要么照跑 (rc 0), 要么撞上别的 RAISE (「改了一半」), 都红。
 ODD = (
-    ("旧键是 12.5", "odd_persona", "NRT_phase2", None, {"_comment_text_persona": 12.5}, None, [0, 0, 1],
+    ("旧键是 12.5", "odd_persona", "NRT_phase2", None, {"_comment_text_persona": 12.5}, None, [0, 0, 0, 0, 1],
      "_comment_text_persona 的形状认不了"),
-    ("置顶格子是 [5], Python 会 str() 成做过的 '5'", "odd_label", "NUC_phase1", None, {"爆帖置顶评论": [5]}, None, [0, 1, 0],
+    ("置顶格子是 [5], Python 会 str() 成做过的 '5'", "odd_label", "NUC_phase1", None, {"爆帖置顶评论": [5]}, None, [0, 0, 0, 1, 0],
      "置顶 / 控评格子的形状认不了"),
-    ("pinned_comment 是带 NaN 的 JSON", "odd_nan", "NUC_phase1", '["成功", NaN]', {}, None, [1, 0, 0],
+    ("pinned_comment 是带 NaN 的 JSON", "odd_nan", "NUC_phase1", '["成功", NaN]', {}, None, [1, 0, 1, 0, 0],
      "pinned_comment 像带 NaN / Infinity 的 JSON (Python 认、库不认)"),
-    ("data_quality_flags 是数组", "odd_dqf", "NUC_phase1", '["成功"]', {}, ["x"], [1, 0, 0], "data_quality_flags 不是对象"),
-    ("raw_extra 是数组, ? 会认成有旧键", "odd_rx", "NRT_phase2", None, ["_comment_text_persona"], None, [0, 0, 1],
+    ("data_quality_flags 是数组", "odd_dqf", "NUC_phase1", '["成功"]', {}, ["x"], [1, 0, 1, 0, 0], "data_quality_flags 不是对象"),
+    ("raw_extra 是数组, ? 会认成有旧键", "odd_rx", "NRT_phase2", None, ["_comment_text_persona"], None, [0, 0, 0, 0, 1],
      "raw_extra 不是对象"),
-    ("原有 routes 是字符串", "odd_routes_str", "NUC_phase1", '["成功"]', {}, {"comment_maintained_routes": "铺评工单"}, [1, 0, 0],
+    ("raw_extra._undeclared 是数组, Python 的 _cm_cell 会在 .get 上崩、SQL 当没有", "odd_und", "NRT_phase2", None,
+     {"_undeclared": ["评论状态"]}, None, [0, 0, 0, 0, 0], "raw_extra._undeclared 不是对象"),
+    ("原有 routes 是字符串", "odd_routes_str", "NUC_phase1", '["成功"]', {}, {"comment_maintained_routes": "铺评工单"}, [1, 0, 1, 0, 0],
      "原有 routes 不是字符串数组"),
     ("原有 routes 里有数字", "odd_routes_num", "NUC_phase1", '["成功"]', {}, {"comment_maintained_routes": ["铺评工单", 3]},
-     [1, 0, 0], "原有 routes 不是字符串数组"),
-    ("原有 reason 不是字符串", "odd_reason", "NUC_phase1", '["成功"]', {}, {"comment_maintained_reason": ["x"]}, [1, 0, 0],
+     [1, 0, 1, 0, 0], "原有 routes 不是字符串数组"),
+    ("原有 reason 不是字符串", "odd_reason", "NUC_phase1", '["成功"]', {}, {"comment_maintained_reason": ["x"]}, [1, 0, 1, 0, 0],
      "原有 reason 不是字符串"),
 )
 
@@ -317,8 +341,11 @@ def check() -> None:
 
     # D 不给夹具的期望数 → 写死的 109 / 28 / 2,003
     expect_abort("D 写死的期望数", run_owner(""), "库变了", first)
-    # E 期望数差 1
-    expect_abort("E 期望数差 1", run_owner(compact(expected_counts({"NUC_phase1": [1, 0, 0]}))), "库变了", first)
+    # E 期望数差 1: 四个数各差一次 (带旧键的那一列差了是「改了一半」, 由 H 管)
+    for i, col in enumerate(("做过的", "评论状态命中的", "要写的", "只有待办的")):
+        bump = [0, 0, 0, 0, 0]
+        bump[i] = 1
+        expect_abort(f"E 期望数差 1 ({col})", run_owner(compact(expected_counts({"NUC_phase1": bump}))), "库变了", first)
     # F 改了一半: 一篇做过的拿掉 起量后干预 (同一个会话里改, 改完跑, 整个会话回滚不了 —— 跑完手动还原)
     victim = P + "nrt3_done"
     sql(f"UPDATE truth_vault.notes SET data_quality_flags = NULL WHERE note_id = '{victim}'")

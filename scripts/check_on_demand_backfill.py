@@ -1,33 +1,43 @@
 #!/usr/bin/env python3
 """CI 守卫 (python job): I-40 owner SQL schemas/notes_v1_36_on_demand_posthoc_backfill.sql 和 Python 判据对得上。
 
-按需 B 族 5 个项目的飞书表回 TableIdNotFound, 补跑不了; owner SQL 在库里补上补跑本该写的两样 (D-175: 起量后干预只认做过的、
-素人编号换成 _commenter_codes)。SQL 的判据是把 Python 的照抄一遍, 这里拿真的 Python 核同一份夹具:
+按需 B 族 5 个项目的飞书表回 TableIdNotFound, 补跑不了; owner SQL 在库里补上补跑本该写的 (D-175: 起量后干预只认做过的、
+素人编号换成 _commenter_codes; 外加 comment_maintained 这一块库里能重算的另一条: 判据点 ⑤「评论状态」)。SQL 的判据是把
+Python 的照抄一遍, 这里拿真的 Python 核同一份夹具:
 
   §1 labels: _common.posthoc_done_labels(格子) = 期望 (raw_extra 里的 爆帖控评置顶 / 爆帖置顶评论)
+  §1b status: 「评论状态」一格交给真的 transform_row (放在 raw_extra 顶层跑一次、按未声明列放进 _undeclared 再跑一次) →
+             写没写 起量后干预、reason 里是哪个词 = 期望 (⑤: str() 之后按 _COMMENT_MAINTAINED_STATUS 的顺序第一个含的)
   §2 pins:   gate2_run.pinned_done_labels(TEXT) = 期望 (typed 列 pinned_comment 先还原成同步当时的值再判)
   §3 codes:  sync.commenter_codes(格子) = 期望
   §4 notes:  每一篇用这个项目自己的 mapping 跑一遍真的 transform_row (feishu 那一行):
              · db 就是旧同步存进库的样子 (pinned_comment 的 JSON 串 / raw_extra 里的格子 / 旧键 _comment_text_persona = 原格子);
-             · posthoc 分类 (done / pending / 不沾) = transform_row 写没写 comment_maintained;
+             · 分类按 transform_row 写的 reason 一句一句认: ③ ④ 的句子 (posthoc: done / 格子非空却没有 = pending / 不沾),
+               ⑤ 的句子 (status = 哪个词); 句子的顺序就是同步追加的顺序 (③ ④ 在前、⑤ 在后);
              · expect 的 comment_maintained* = transform_row 写的 (原来就有 routes 的: 合并、sorted()、reason 接在后面);
              · expect 的 raw_extra = db 去掉旧键、加上 transform_row 写的 _commenter_codes, 别的键原样;
              · 别的项目 / 不沾的篇 expect 就是 db。
              (SQL 那一半: scripts/check_on_demand_backfill_pg.py 在 sql job 里拿 owner SQL 真跑, 核同一份 expect)
   §5 SQL 文本: 5 个项目 = mapping 里 on_demand、表连不上的那 5 个 (不含 TXQ_phase1), 每个都把「随贴评论素人」映成
              _commenter_codes; 切分 / 待办正则和 Python 的一样, Python 的空白 (str.isspace 那 29 个字符) 一个不差;
-             reason 三句 = transform_row ③ ④ 的原文、顺序同 _CM_POSTHOC_COLS; 写死的期望数合计 109 / 28 / 2,003;
+             reason 三句 = transform_row ③ ④ 的原文、顺序同 _CM_POSTHOC_COLS; ⑤ 那一句的模板 = 真的 transform_row 对
+             每个词写的那一句 (三个词套进去都对上); ⑤ 的词 = _COMMENT_MAINTAINED_STATUS、顺序一样, 而且全是可打印的非 ASCII
+             字符 (SQL 按「某个字符串含这个词」找, 只在这个前提下才等于 Python 的 str() 里含; 见 owner SQL 文件头);
+             写死的期望数合计 109 / 24 / 129 / 25 / 2,003、每个项目 max(③④, ⑤) ≤ 写的 ≤ ③④ + ⑤;
              夹具的期望数只在 CI 库名上认; 回滚段整段注释掉
   §6 接线: ci.yml sql job 有 seed → psql -f owner SQL → check 那一步、python job 跑本文件; 备份表登记在
              docs/backup-registry.md 和 verify #92; scripts/README.md Step 0 列了这份文件
   反证 (每次都跑): 置顶 TEXT 不还原直接判 / reason 改一个字 / 空白少一个 \\u3000 / 期望数改一个 / 登记册删掉 /
-             项目列表多一个 TXQ_phase1 / 夹具期望数不看库名 → 红
+             项目列表多一个 TXQ_phase1 / 夹具期望数不看库名 / ⑤ 的词序换了 / ⑤ 的 reason 改一个字 / ⑤ 的词里混进 ASCII /
+             ⑤ 的期望数改一个 / 夹具里 ⑤ 那句挪到置顶那句前面 / 夹具里 ⑤ 该命中的词换成位置在前的那个 → 红
 
 跑法: python3 scripts/check_on_demand_backfill.py (仓库根目录或 scripts/ 都行)
 """
 from __future__ import annotations
 
+import copy
 import json
+import logging
 import re
 import sys
 from pathlib import Path
@@ -48,6 +58,56 @@ FIVE = ("HXZ_FB", "HXZ_QD", "NRT_phase2", "NRT_phase3", "NUC_phase1")
 BACKUP = "truth_vault.backup_notes_i40_20261129"
 CM_KEYS = ("comment_maintained", "comment_maintained_routes", "comment_maintained_reason")
 PIN_REASON = f"[{s._CM_ROUTE_POSTHOC}] typed 列 pinned_comment 非空 = 做了置顶"
+STATUS_COL = "评论状态"
+NEEDLES = tuple(s._COMMENT_MAINTAINED_STATUS)
+logging.disable(logging.WARNING)   # transform_row 对夹具里故意的形状打 warning, 这里只看结果
+
+
+def run_row(project: str, feishu: dict, undeclared: tuple[str, ...] = ()) -> dict:
+    """真的 transform_row, 用这个项目自己的 mapping; undeclared 里的列按未声明列跑 (D-055: 进 raw_extra._undeclared)。"""
+    m = copy.deepcopy(load_mapping(project))
+    if undeclared:
+        m["project_specific_fields_to_raw_extra"] = [c for c in m.get("project_specific_fields_to_raw_extra") or []
+                                                     if c not in undeclared]
+        m["field_mapping"] = {k: v for k, v in m["field_mapping"].items() if k not in undeclared}
+    note, _, _ = s.transform_row(m, "recCII40", feishu)
+    return note
+
+
+def status_template() -> tuple[str | None, list[str]]:
+    """⑤ 那一句的模板 (词的位置写 %s), 从真的 transform_row 推: 每个词单独放进「评论状态」跑一遍, reason 只有一句,
+    去掉这个词剩下的前后缀三个词都一样 → 模板。推不出来 (前后缀不一样 / 写了别的) → (None, 原因)。"""
+    fails, tmpl = [], None
+    for h in NEEDLES:
+        flags = run_row("NUC_phase1", {STATUS_COL: h}).get("data_quality_flags") or {}
+        r = flags.get("comment_maintained_reason") or ""
+        if flags.get("comment_maintained_routes") != [s._CM_ROUTE_POSTHOC] or "; " in r or r.count(h) != 1:
+            fails.append(f"「评论状态」= {h!r} 时 transform_row 写的不是一句 ⑤: {flags}")
+            continue
+        t = r.replace(h, "%s")
+        if tmpl not in (None, t):
+            fails.append(f"⑤ 的 reason 三个词套不进同一个模板: {tmpl!r} / {t!r}")
+        tmpl = t
+    return (None if fails else tmpl), fails
+
+
+def needle_precondition(needles=NEEDLES) -> list[str]:
+    """SQL 按「格子里某个字符串含这个词」找 ⑤; 只有词全是可打印的非 ASCII 字符时, 这才等于 Python 的「str(格子) 里含」
+    (repr 原样留着这种字符, 加的引号 / 逗号 / 转义全是 ASCII)。"""
+    bad = [h for h in needles if not h or any(ord(c) < 128 or not c.isprintable() for c in h)]
+    return [f"§5 _COMMENT_MAINTAINED_STATUS 里有词不全是可打印的非 ASCII 字符 {bad}: owner SQL 的 i40_status_hit 不再等于 str() 里含"] if bad else []
+
+
+def status_hit_of(flags: dict, tmpl: str) -> tuple[str | None, list[str]]:
+    """reason 一句一句认: ⑤ 的句子 → 哪个词; 其余的句子原样回。"""
+    hit, rest = None, []
+    for part in (flags.get("comment_maintained_reason") or "").split("; ") if flags.get("comment_maintained") else []:
+        hs = [h for h in NEEDLES if part == tmpl % h]
+        if hs:
+            hit = hs[0]
+        else:
+            rest.append(part)
+    return hit, rest
 
 
 def py_ws_class() -> str:
@@ -81,6 +141,9 @@ def merge_ref(old: dict | None, new: dict) -> dict:
 
 def check_cases(cases: dict, pin_judge=gate2_run.pinned_done_labels) -> list[str]:
     fails: list[str] = []
+    tmpl, tfails = status_template()
+    if tmpl is None:
+        return [f"§1b {f}" for f in tfails]
     for c in cases["labels"]:
         got = posthoc_done_labels(c["cell"])
         if got != c["done"]:
@@ -89,11 +152,22 @@ def check_cases(cases: dict, pin_judge=gate2_run.pinned_done_labels) -> list[str
         got = pin_judge(c["text"])
         if got != c["done"]:
             fails.append(f"§2 pins/{c['id']}: pinned_done_labels → {got}, 夹具写的 {c['done']}")
+    for c in cases["status"]:
+        for und in (False, True):
+            note = run_row("NUC_phase1", {STATUS_COL: c["cell"]}, (STATUS_COL,) if und else ())
+            rx = note.get("raw_extra") or {}
+            where = (rx.get("_undeclared") or {}) if und else rx
+            if STATUS_COL not in where or where[STATUS_COL] != c["cell"] or (not und and "_undeclared" in rx):
+                fails.append(f"§1b status/{c['id']}: transform_row 没把这一格原样放在 {'_undeclared' if und else '顶层'}: {rx}")
+            flags = note.get("data_quality_flags") or {}
+            hit, rest = status_hit_of(flags, tmpl)
+            if hit != c["hit"] or rest or set(flags) - set(CM_KEYS) \
+                    or (hit and flags.get("comment_maintained_routes") != [s._CM_ROUTE_POSTHOC]):
+                fails.append(f"§1b status/{c['id']}{' (_undeclared)' if und else ''}: transform_row 写了 {flags}, 夹具写的命中 {c['hit']!r}")
     for c in cases["codes"]:
         got = s.commenter_codes(c["cell"])
         if got != c["codes"]:
             fails.append(f"§3 codes/{c['id']}: commenter_codes → {got}, 夹具写的 {c['codes']}")
-    mappings: dict[str, dict] = {}
     for n in cases["notes"]:
         tag, db = f"§4 notes/{n['id']}", n["db"]
         if n.get("other_project"):
@@ -103,8 +177,7 @@ def check_cases(cases: dict, pin_judge=gate2_run.pinned_done_labels) -> list[str
         if n["project"] not in FIVE:
             fails.append(f"{tag}: 项目 {n['project']} 不在那 5 个里")
             continue
-        m = mappings.setdefault(n["project"], load_mapping(n["project"]))
-        note, _, _ = s.transform_row(m, "recCII40", n["feishu"])
+        note = run_row(n["project"], n["feishu"], tuple(n.get("undeclared") or ()))
         rx_new = note.get("raw_extra") or {}
         rx_db = db["raw_extra"] or {}
         # db 就是旧同步存的样子
@@ -115,7 +188,7 @@ def check_cases(cases: dict, pin_judge=gate2_run.pinned_done_labels) -> list[str
             ok = db["pinned_comment"] == pin
         if not ok:
             fails.append(f"{tag}: db.pinned_comment {db['pinned_comment']!r} 不是同步存 {pin!r} 的样子")
-        for col in s._CM_POSTHOC_COLS:
+        for col in (*s._CM_POSTHOC_COLS, STATUS_COL):
             if rx_new.get(col) != rx_db.get(col) or (rx_new.get("_undeclared") or {}).get(col) != (rx_db.get("_undeclared") or {}).get(col):
                 fails.append(f"{tag}: db.raw_extra 里「{col}」的位置 / 值和同步存的不一样")
         if "随贴评论素人" in n["feishu"]:
@@ -123,12 +196,17 @@ def check_cases(cases: dict, pin_judge=gate2_run.pinned_done_labels) -> list[str
                 fails.append(f"{tag}: db 的旧键 _comment_text_persona 该是原格子")
         elif "_comment_text_persona" in rx_db:
             fails.append(f"{tag}: feishu 里没有「随贴评论素人」, db 却有旧键")
-        # 分类
+        # 分类: reason 一句一句认 (③ ④ 的句子 / ⑤ 的句子), ⑤ 只能在最后 (同步先判 ③ ④、再判 ⑤)
         flags = note.get("data_quality_flags") or {}
+        hit, rest = status_hit_of(flags, tmpl)
         cells = [n["feishu"].get(c) for c in (*s._CM_POSTHOC_COLS,)]
-        kind = "done" if flags.get("comment_maintained") else "pending" if any(v not in (None, "", []) for v in cells) else None
+        kind = "done" if rest else "pending" if any(v not in (None, "", []) for v in cells) else None
         if kind != n["posthoc"]:
             fails.append(f"{tag}: transform_row 判成 {kind}, 夹具写的 {n['posthoc']}")
+        if hit != n.get("status"):
+            fails.append(f"{tag}: transform_row 的 ⑤ 命中 {hit!r}, 夹具写的 {n.get('status')!r}")
+        if hit and not flags["comment_maintained_reason"].endswith(tmpl % hit):
+            fails.append(f"{tag}: ⑤ 那一句该接在最后: {flags['comment_maintained_reason']}")
         # 期望
         if flags.get("comment_maintained"):
             new_cm = {k: flags[k] for k in CM_KEYS}
@@ -157,13 +235,15 @@ def check_cases(cases: dict, pin_judge=gate2_run.pinned_done_labels) -> list[str
         if (exp["raw_extra"] or {}) != want_rx:
             fails.append(f"{tag}: expect.raw_extra {exp['raw_extra']} ≠ 同步会写的 {want_rx}")
     kinds = {k: sum(n.get("posthoc") == k for n in cases["notes"]) for k in ("done", "pending")}
+    kinds["status"] = sum(bool(n.get("status")) for n in cases["notes"])
+    kinds["status_and_cells"] = sum(bool(n.get("status")) and n.get("posthoc") is not None for n in cases["notes"])
     if min(kinds.values()) < 3:
-        fails.append(f"§4 夹具里做过 / 只有待办的篇太少 {kinds}")
+        fails.append(f"§4 夹具里做过 / 只有待办 / ⑤ 命中 / ⑤ 和格子都有的篇太少 {kinds}")
     return fails
 
 
-def check_sql(src: str) -> list[str]:
-    fails: list[str] = []
+def check_sql(src: str, needles=NEEDLES) -> list[str]:
+    fails: list[str] = needle_precondition(needles)
     # 5 个项目 = on_demand 而且不是 TXQ_phase1 (它的表还在, 照常补跑)
     lists = re.findall(r"project_id IN \(([^)]*)\)", src)
     want = ", ".join(f"'{p}'" for p in FIVE)
@@ -175,12 +255,19 @@ def check_sql(src: str) -> list[str]:
             fails.append(f"§5 {p} 不是 on_demand 了 —— 夜跑会补跑它, 本文件不该再碰")
         if (m.get("field_mapping") or {}).get("随贴评论素人") != "_commenter_codes":
             fails.append(f"§5 {p} 的 mapping 没把「随贴评论素人」映成 _commenter_codes")
-    exp_rows = re.findall(r"\('(\w+)',\s*(\d+),\s*(\d+),\s*(\d+)\)", src.split("INSERT INTO i40_expect VALUES", 1)[-1].split(";", 1)[0])
+    exp_rows = re.findall(r"\('(\w+)',\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\)",
+                          src.split("INSERT INTO i40_expect VALUES", 1)[-1].split(";", 1)[0])
     if sorted(r[0] for r in exp_rows) != list(FIVE):
         fails.append(f"§5 期望数表的项目不对: {exp_rows}")
-    sums = [sum(int(r[i]) for r in exp_rows) for i in (1, 2, 3)]
-    if sums != [109, 28, 2003]:
-        fails.append(f"§5 写死的期望数合计 {sums}, 该是 109 / 28 / 2,003 (11-29 只读)")
+    sums = [sum(int(r[i]) for r in exp_rows) for i in (1, 2, 3, 4, 5)]
+    if sums != [109, 24, 129, 25, 2003]:
+        fails.append(f"§5 写死的期望数合计 {sums}, 该是 109 / 24 / 129 / 25 / 2,003 (11-29 只读)")
+    for r in exp_rows:
+        done, hit, cm = int(r[1]), int(r[2]), int(r[3])
+        if not max(done, hit) <= cm <= done + hit:
+            fails.append(f"§5 {r[0]} 要写的 {cm} 篇不在 max(③④ {done}, ⑤ {hit}) 和两者之和之间")
+    if "(109 / 24 / 129 / 25 / 2,003)" not in src:
+        fails.append("§5 期望数表的合计自检没跟着改 (109 / 24 / 129 / 25 / 2,003)")
     if "(current_database() LIKE 'tv\\_ci%' OR current_database() IN ('tv_repair', 'tv_full_ci'))" not in src:
         fails.append("§5 夹具给的期望数 (tv.i40_expected) 要只在 CI 库名上认")
     ws = py_ws_class()
@@ -192,10 +279,18 @@ def check_sql(src: str) -> list[str]:
         fails.append(f"§5 owner SQL 里没有 posthoc 切分正则 '{_CM_POSTHOC_SPLIT_RE.pattern}'")
     if f"!~ '{_CM_POSTHOC_PENDING_RE.pattern}'" not in src:
         fails.append(f"§5 owner SQL 里没有待办正则 !~ '{_CM_POSTHOC_PENDING_RE.pattern}'")
-    want_reasons = [f"[{s._CM_ROUTE_POSTHOC}] 挂了爆帖控评/置顶列「{c}」" for c in s._CM_POSTHOC_COLS] + [PIN_REASON]
+    tmpl, tfails = status_template()
+    fails += [f"§5 {f}" for f in tfails]
+    want_reasons = [f"[{s._CM_ROUTE_POSTHOC}] 挂了爆帖控评/置顶列「{c}」" for c in s._CM_POSTHOC_COLS] + [PIN_REASON, tmpl]
     got_reasons = re.findall(r"\(\d, '[^']*',\s*'(\[[^']*)'\)", src)
     if got_reasons != want_reasons:
-        fails.append(f"§5 reason 三句 {got_reasons} ≠ 同步写的 {want_reasons}")
+        fails.append(f"§5 reason 四句 {got_reasons} ≠ 同步写的 {want_reasons}")
+    m = re.search(r"unnest\(ARRAY\[([^\]]*)\]\) WITH ORDINALITY AS h\(w, o\)", src)
+    got_needles = re.findall(r"'([^']*)'", m.group(1)) if m else None
+    if got_needles != list(needles):
+        fails.append(f"§5 owner SQL ⑤ 的词 {got_needles} ≠ _COMMENT_MAINTAINED_STATUS {list(needles)} (顺序也要一样: 第一个含的才算)")
+    if "pg_temp.i40_status_hit(pg_temp.i40_cm_cell(n.raw_extra, '评论状态'))" not in src:
+        fails.append("§5 ⑤ 的格子要和同步的 _cm_cell 一样取 (顶层是空就看 _undeclared)")
     if src.count(f"'[\"{s._CM_ROUTE_POSTHOC}\"]'") < 3:
         fails.append(f"§5 route 名不是 {s._CM_ROUTE_POSTHOC}")
     m = re.search(r"-- >>> i40 undo\n(.*?)-- <<< i40 undo", src, re.S)
@@ -230,6 +325,23 @@ def check_wiring(ci: str, registry: str, verify: str, readme: str) -> list[str]:
     return fails
 
 
+def swap_status_first(cases: dict) -> dict:
+    """反证用: 夹具里一篇 ③ ④ 和 ⑤ 都有的, 把 ⑤ 那句挪到前面 (同步不是这个顺序)。"""
+    out = copy.deepcopy(cases)
+    n = next(x for x in out["notes"] if x["id"] == "nuc_pin_and_status")
+    parts = n["expect"]["data_quality_flags"]["comment_maintained_reason"].split("; ")
+    n["expect"]["data_quality_flags"]["comment_maintained_reason"] = "; ".join(parts[::-1])
+    return out
+
+
+def status_by_position(cases: dict) -> dict:
+    """反证用: ⑤ 按字符串里先出现的词算 (同步是按 _COMMENT_MAINTAINED_STATUS 的顺序) —— 夹具改成那样必须红。"""
+    out = copy.deepcopy(cases)
+    c = next(x for x in out["status"] if x["id"] == "order_is_tuple_order_not_position")
+    c["hit"] = min((h for h in NEEDLES if h in c["cell"]), key=c["cell"].index)
+    return out
+
+
 def main() -> int:
     src = OWNER.read_text(encoding="utf-8")
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
@@ -243,7 +355,13 @@ def main() -> int:
         "置顶 TEXT 不还原、直接按串判": lambda: check_cases(CASES, pin_judge=posthoc_done_labels),
         "reason 改一个字": lambda: check_sql(src.replace("= 做了置顶'", "= 置顶了'", 1)),
         "空白少一个 \\u3000": lambda: check_sql(src.replace(ws, ws.replace("\\u3000", ""), 1)),
-        "期望数改一个": lambda: check_sql(src.replace("('NUC_phase1', 71, 11, 642)", "('NUC_phase1', 82, 0, 642)", 1)),
+        "期望数改一个": lambda: check_sql(src.replace("('NUC_phase1', 71,  3, 72, 10, 642)", "('NUC_phase1', 82,  3, 72,  0, 642)", 1)),
+        "⑤ 的期望数改一个": lambda: check_sql(src.replace("('NRT_phase2',  0, 17, 17,  0, 472)", "('NRT_phase2',  0,  0,  0,  0, 472)", 1)),
+        "⑤ 的词序换了": lambda: check_sql(src.replace("ARRAY['改评发布', '二次评论', '改评显示']", "ARRAY['二次评论', '改评发布', '改评显示']", 1)),
+        "⑤ 的 reason 改一个字": lambda: check_sql(src.replace("= 起量后的二次干预'", "= 起量后二次干预'", 1)),
+        "⑤ 的词里混进 ASCII": lambda: needle_precondition((*NEEDLES, "OK")),
+        "夹具里 ⑤ 那句挪到置顶那句前面": lambda: check_cases(swap_status_first(CASES)),
+        "夹具里 ⑤ 该命中的词换成位置在前的那个": lambda: check_cases(status_by_position(CASES)),
         "备份登记册删掉这一条": lambda: check_wiring(ci, registry.replace("backup_notes_i40_20261129", "backup_notes_i4x_20261129"),
                                              verify, readme),
         "项目列表多一个 TXQ_phase1": lambda: check_sql(src.replace("'NUC_phase1')", "'NUC_phase1', 'TXQ_phase1')", 1)),
@@ -258,7 +376,8 @@ def main() -> int:
     if fails:
         print(f"❌ I-40 owner SQL v1_36: {len(fails)} 条不过")
         return 1
-    print(f"✅ I-40 owner SQL v1_36: {len(CASES['labels'])} 个格子 / {len(CASES['pins'])} 个置顶 TEXT / {len(CASES['codes'])} 个编号格子"
+    print(f"✅ I-40 owner SQL v1_36: {len(CASES['labels'])} 个格子 / {len(CASES['pins'])} 个置顶 TEXT / {len(CASES['status'])} 个评论状态"
+          f" / {len(CASES['codes'])} 个编号格子"
           f"和 Python 判据一致, {len(CASES['notes'])} 篇的期望 = transform_row 会写的; SQL 文本 / 接线都对; {len(mutants)} 条反证都红了")
     return 0
 

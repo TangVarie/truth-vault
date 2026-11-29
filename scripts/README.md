@@ -167,8 +167,10 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #   - schemas/notes_v1_35_l2_outcomes.sql → 新视图 v_l2_outcomes (W-64 ①): 不含我方铺评的学习结果 (阅读过本项目中位数) 和
 #         y_hit 并排。只加视图, 不动表, 不改任何默认。不是同步的前置。要在 v1_15、v1_22、v1_27 之后; 可重跑 (夹具 check_l2_outcomes.sql)。
 #   - schemas/notes_v1_36_on_demand_posthoc_backfill.sql → 数据补写 (owner 跑一次, I-40): 按需 B 族 5 个项目 (飞书表 TableIdNotFound,
-#         补跑不了) 在库里补上补跑会写的两样 (D-175): 置顶 / 控评格子里有做过的标签 → 起量后干预 (109 篇), 旧键 _comment_text_persona
-#         → _commenter_codes (2,003 篇)。先整份备份 data_quality_flags / raw_extra; 期望数写死, 库里对不上就停、什么都不改。
+#         补跑不了) 在库里补上补跑会写的 (D-175): 置顶 / 控评格子里有做过的标签、或「评论状态」含 改评发布 / 二次评论 / 改评显示
+#         → 起量后干预 (129 篇 = 格子 109 + 只靠评论状态的 20; reason 和补跑一字不差), 旧键 _comment_text_persona → _commenter_codes
+#         (2,003 篇)。synthetic / paid_promoted 要的格子不在库里, 写不了 (文件头写了)。先整份备份 data_quality_flags / raw_extra
+#         (2,005 篇); 期望数写死, 库里对不上就停、什么都不改。
 #         不是同步的前置。可重跑 (第二遍 0 行变化; 夹具 check_on_demand_backfill_pg.py / check_on_demand_backfill.py)。
 #   - autowriter-migrations/001_create_autowriter_schema.sql → 把 autowriter 表从 public 迁到 autowriter schema
 #   - autowriter-migrations/002_add_external_source.sql     → items 加 (external_source, external_source_id) 列
