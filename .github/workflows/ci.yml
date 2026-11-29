@@ -96,6 +96,8 @@ jobs:
             scripts/check_tier_vocab.py \
             scripts/check_direction_switch.py \
             scripts/check_paid_boost.py \
+            scripts/check_on_demand_backfill.py \
+            scripts/check_on_demand_backfill_pg.py \
             scripts/gate3_score.py \
             scripts/check_gate3.py \
             scripts/model_prices.py \
@@ -1616,6 +1618,8 @@ jobs:
       - name: 投流证据链 F1 (D-133) · 元素精确匹配 / 整行三态 / 改坏代码反证 / SQL 与 Python 字面量一致 / 禁整块扫 🍟
         working-directory: scripts
         run: python check_paid_boost.py
+      - name: I-40 owner SQL v1_36 = Python 判据 / transform_row (共用夹具 check_on_demand_backfill_cases.json; 反证在文件头)
+        run: python3 scripts/check_on_demand_backfill.py
       - name: 评价来源不得伪造成人工 (TV-01)
         working-directory: scripts
         run: |
@@ -7241,6 +7245,11 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_34_shelf_account_prior.sql -f schemas/notes_v1_34_shelf_account_prior.sql -f scripts/check_shelf_account_prior.sql
       - name: v1.35 学习结果视图 v_l2_outcomes (W-64)
         run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_35_l2_outcomes.sql -f schemas/notes_v1_35_l2_outcomes.sql -f scripts/check_l2_outcomes.sql
+      - name: owner SQL v1_36 I-40 按需项目补写 (第二遍不改 / 期望数不对就停 / 回滚段; 夹具 check_on_demand_backfill_pg.py)
+        run: |
+          python3 scripts/check_on_demand_backfill_pg.py seed
+          psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_36_on_demand_posthoc_backfill.sql
+          python3 scripts/check_on_demand_backfill_pg.py check
       - name: Verify rows + AU-F02b owner SQL on PG (batch 1)
         run: python3 scripts/check_verify_rows_pg.py
 
