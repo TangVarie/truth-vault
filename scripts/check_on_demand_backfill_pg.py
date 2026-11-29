@@ -21,14 +21,18 @@ check (第一遍之后):
   C  第二遍: 打「都已经跑过」, 一行不改 (updated_at、audit_log 行数、备份表都不变)
   D  不给夹具的期望数 (设成空) → 用写死的 109 / 28 / 2,003 → 对不上, RAISE「库变了」, 一行不改
   E  期望数差 1 (NUC_phase1 做过的 +1) → RAISE「库变了」, 一行不改
-  F  改了一半 (一篇做过的 起量后干预 被拿掉) → RAISE「改了一半」, 一行不改
-  G  认不了的格子 (旧键是 12.5) → RAISE「形状认不了」, 一行不改
-  H  文件末尾注释掉的回滚整段照跑 → 每一篇回到改之前的样子 (只还原那 5 个键); 再跑一遍 owner SQL → 又是 B 的结果,
+  F  跑过之后改了一半 (一篇做过的 起量后干预 被拿掉) → RAISE「改了一半」, 一行不改
+  G  认不了的格子: owner SQL 3 节 odd 的每一条各插一篇 (旧键 12.5 / 置顶格子 [5] / pinned_comment 带 NaN /
+     data_quality_flags、raw_extra 不是对象 / 原有 routes 是字符串、里有数字 / 原有 reason 不是字符串), 一次一篇,
+     期望数照「拿掉这条检查时会数出来的」给 → 各自 RAISE「格子形状本文件认不了」并点名这一篇、这一条, 一行不改
+  H  文件末尾注释掉的回滚整段照跑 → 每一篇回到改之前的样子 (只还原那 5 个键); 这时 5 个项目都还没跑, 再动 NUC_phase1
+     一篇, 'pending' 的三个条件各拦一种 (一篇做过的已是跑过的样子、旧键都在 / 一篇旧键被手删 / 一篇旧键旁边已有
+     _commenter_codes) → 各自 RAISE「改了一半」、一行不改, 还原; 再跑一遍 owner SQL → 又是 B 的结果,
      备份表还是第一遍那几行 (backed_up_at 不变)
 收尾: 夹具的篇、它们的 audit_log、空项目删掉; 库级设置 RESET; 备份表留着 —— ci.yml 最后一步 check_verify_rows_pg.py 的
 #92 = 0 (登记了) / #92b = 0 (客户端角色碰不到) 连它一起核。
 
-反证 (11-29 实跑 19 条, 把 owner SQL 改坏之后, 除最后一条都红):
+反证 (11-29 实跑 31 条, 把 owner SQL 改坏之后, 除最后一条都红):
   · 切分正则去掉顿号 → A 红; 去掉 \\n → 第一遍的数就对不上, RAISE (CI 里 psql 那一行红)
   · 待办正则去掉 ^ (「补控成功后待复查」被当成待办) → A 红
   · pinned_comment 不还原、直接 to_jsonb(TEXT) 判 → 第一遍的数对不上, RAISE
@@ -36,8 +40,11 @@ check (第一遍之后):
   · 编号不去重 / 整数写成 15.0 → A、B 红           · 不限项目 → B 红 (TXQ_phase1 被改)
   · 删旧键时没删 → B、C、E、G 红                   · 空编号也写 [] → B 红
   · 备份每遍都插 (去掉 ON CONFLICT) → H 红 (回滚后再跑主键冲突)
-  · 去掉期望数检查 → D、E 红                       · 'mixed' 当成 'pending' → F 红
+  · 去掉期望数检查 → D、E 红                       · 'mixed' 当成 'pending' / 没跑过的都当 'pending' → F、H 红
+  · 'pending' 拿掉一个条件 (a_todo = want_done / b_todo = want_persona / has_codes_key = 0, 各拿一个) → H 那一种红
   · 认不了的形状不停 → G 红                        · 去掉 REVOKE → B 红
+  · 3 节 odd 拿掉任何一条 (置顶格子 / 旧键 / NaN / data_quality_flags / raw_extra / reason / routes 整条, 或 routes
+    只看是不是数组) → G 那一篇红
   · 回滚段不还原 comment_maintained* → H 红
   · 夹具期望数不看库名 (生产也认) → 这里测不出 (CI 的库名总是对的), 由 check_on_demand_backfill.py §5 守 (它的反证会红)
 """
@@ -247,12 +254,49 @@ def check_backup_acl() -> None:
     want(got == ["f", "t", "t"], f"B 备份表: 客户端角色有权限 / 没开 RLS / 注释没写回滚 (anon|auth 有权限, RLS, 回滚) = {got}")
 
 
-def expect_abort(tag: str, proc: subprocess.CompletedProcess, needle: str, before: dict) -> None:
+def expect_abort(tag: str, proc: subprocess.CompletedProcess, needle: str, before: dict, detail: str = "") -> None:
     want(proc.returncode != 0, f"{tag}: 该 RAISE 停下, 却跑完了")
     want(needle in proc.stderr, f"{tag}: 报错里该有「{needle}」, 实得 {proc.stderr[-400:]}")
+    want(detail in proc.stderr, f"{tag}: 报错里该点名「{detail}」, 实得 {proc.stderr[-400:]}")
     want(snapshot() == before, f"{tag}: 停下之后不该改任何东西")
-    if proc.returncode != 0 and needle in proc.stderr:
-        print(f"  ✓ {tag}: RAISE「{needle}」, 一行没改")
+    if proc.returncode != 0 and needle in proc.stderr and detail in proc.stderr:
+        print(f"  ✓ {tag}: RAISE「{needle}」{'「' + detail + '」' if detail else ''}, 一行没改")
+
+
+# G: owner SQL 3 节 odd 的每一条一篇 (说明, 行号后缀, 项目, pinned_comment, raw_extra, data_quality_flags, 期望数加多少,
+# RAISE 里点名这一篇时括号里该是的那一句 = 正好这一条检查、没有别的)。期望数照「拿掉这一条检查时 SQL 会数出来的」加,
+# 所以拦下它的只能是这一条: 拿掉哪一条, 那一篇要么照跑 (rc 0), 要么撞上别的 RAISE (「改了一半」), 都红。
+ODD = (
+    ("旧键是 12.5", "odd_persona", "NRT_phase2", None, {"_comment_text_persona": 12.5}, None, [0, 0, 1],
+     "_comment_text_persona 的形状认不了"),
+    ("置顶格子是 [5], Python 会 str() 成做过的 '5'", "odd_label", "NUC_phase1", None, {"爆帖置顶评论": [5]}, None, [0, 1, 0],
+     "置顶 / 控评格子的形状认不了"),
+    ("pinned_comment 是带 NaN 的 JSON", "odd_nan", "NUC_phase1", '["成功", NaN]', {}, None, [1, 0, 0],
+     "pinned_comment 像带 NaN / Infinity 的 JSON (Python 认、库不认)"),
+    ("data_quality_flags 是数组", "odd_dqf", "NUC_phase1", '["成功"]', {}, ["x"], [1, 0, 0], "data_quality_flags 不是对象"),
+    ("raw_extra 是数组, ? 会认成有旧键", "odd_rx", "NRT_phase2", None, ["_comment_text_persona"], None, [0, 0, 1],
+     "raw_extra 不是对象"),
+    ("原有 routes 是字符串", "odd_routes_str", "NUC_phase1", '["成功"]', {}, {"comment_maintained_routes": "铺评工单"}, [1, 0, 0],
+     "原有 routes 不是字符串数组"),
+    ("原有 routes 里有数字", "odd_routes_num", "NUC_phase1", '["成功"]', {}, {"comment_maintained_routes": ["铺评工单", 3]},
+     [1, 0, 0], "原有 routes 不是字符串数组"),
+    ("原有 reason 不是字符串", "odd_reason", "NUC_phase1", '["成功"]', {}, {"comment_maintained_reason": ["x"]}, [1, 0, 0],
+     "原有 reason 不是字符串"),
+)
+
+
+def half_touched(first: dict) -> list[tuple[str, str, str, object]]:
+    """H: 回滚之后 (5 个项目都还没跑), 各动 NUC_phase1 一篇, 每种只让 'pending' 的一个条件不成立
+    (a_todo = want_done / b_todo = want_persona / has_codes_key = 0), 别的两个照旧成立: (说明, 篇, 列, 改成什么)。"""
+    by_id = {n["id"]: n for n in CASES["notes"]}
+    rx = by_id["nuc_pending"]["db"]["raw_extra"]
+    assert "_comment_text_persona" in rx and by_id["nuc_done"]["posthoc"] == "done"
+    return [
+        ("一篇做过的已经是跑过的样子, 旧键都还在", "nuc_done", "data_quality_flags", first["notes"][P + "nuc_done"][0]),
+        ("一篇的旧键被手删了, 没有新键", "nuc_pending", "raw_extra", {k: v for k, v in rx.items() if k != "_comment_text_persona"}),
+        ("一篇旧键旁边已经有 _commenter_codes", "nuc_pending", "raw_extra",
+         {**rx, "_commenter_codes": by_id["nuc_pending"]["expect"]["raw_extra"]["_commenter_codes"]}),
+    ]
 
 
 def check() -> None:
@@ -281,12 +325,14 @@ def check() -> None:
     mid = snapshot()
     expect_abort("F 改了一半", run_owner(), "改了一半", mid)
     sql(f"UPDATE truth_vault.notes SET data_quality_flags = {J(first['notes'][victim][0])} WHERE note_id = '{victim}'")
-    # G 认不了的格子
-    sql(f"INSERT INTO truth_vault.notes (note_id, project_id, raw_content, raw_extra) VALUES "
-        f"('{P}odd', 'NRT_phase2', 'c', '{{\"_comment_text_persona\": 12.5}}')")
-    mid = snapshot()
-    expect_abort("G 认不了的格子", run_owner(compact(expected_counts({"NRT_phase2": [0, 0, 1]}))), "形状认不了", mid)
-    sql(f"DELETE FROM truth_vault.notes WHERE note_id = '{P}odd'")
+    # G 认不了的格子: 3 节 odd 的每一条各插一篇, 一次一篇, 各自 RAISE「格子形状本文件认不了」并点名这一篇、这一条, 一行不改, 跑完删掉
+    for tag, suffix, project, pin, rx, dqf, extra, why in ODD:
+        sql(f"INSERT INTO truth_vault.notes (note_id, project_id, raw_content, pinned_comment, raw_extra, data_quality_flags) "
+            f"VALUES ('{P}{suffix}', '{project}', 'c', {T(pin)}, {J(rx)}, {J(dqf)})")
+        mid = snapshot()
+        expect_abort(f"G 认不了的格子 ({tag})", run_owner(compact(expected_counts({project: extra}))), "格子形状本文件认不了", mid,
+                     detail=f"{P}{suffix} ({why})")
+        sql(f"DELETE FROM truth_vault.notes WHERE note_id = '{P}{suffix}'")
 
     # H 回滚段照跑, 再跑一遍
     sql(undo_sql())
@@ -296,6 +342,13 @@ def check() -> None:
         want(dqf == n["db"]["data_quality_flags"] and rx == n["db"]["raw_extra"] and pin == n["db"]["pinned_comment"],
              f"H 回滚之后 {n['id']} 没回到改之前: {dqf} / {rx}")
     want(back["backup"] == first["backup"], "H 回滚不该动备份表")
+    # H 还没跑、但被动过一篇的项目: 'pending' 的三个条件各拦一种, 一次一种, 各自 RAISE「改了一半」、一行不改, 跑完还原
+    for tag, nid, col, val in half_touched(first):
+        sql(f"UPDATE truth_vault.notes SET {col} = {J(val)} WHERE note_id = '{P}{nid}'")
+        mid = snapshot()
+        expect_abort(f"H 改了一半 ({tag})", run_owner(), "改了一半", mid)
+        sql(f"UPDATE truth_vault.notes SET data_quality_flags = {J(back['notes'][P + nid][0])}, "
+            f"raw_extra = {J(back['notes'][P + nid][1])} WHERE note_id = '{P}{nid}'")
     p = run_owner()
     want(p.returncode == 0, f"H 回滚之后再跑失败了: {p.stderr[-600:]}")
     again = snapshot()
