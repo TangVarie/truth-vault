@@ -15,7 +15,7 @@
 --          不再往下找 (同 transform_row 的 break), reason 写「评论状态「<它>」= 起量后的二次干预」。
 --       「做过」= _common.posthoc_done_labels: 按 [,，、;；换行] 切开、去掉首尾空白、去掉以「待」「等」开头或带「无法」的。
 --       pinned_comment 是 TEXT, 先还原成同步当时判的那个值 (同 gate2_run.pinned_done_labels): 同步拿到的字符串多选是 list,
---       存进 TEXT 成了 JSON 串 ('["待置顶"]'; 生产这一列非空的 125 篇全是这样), 解析回 list 再判。不还原、直接按串判的话,
+--       存进 TEXT 成了 JSON 串 ('["待置顶"]'; 这 5 个项目这一列非空的 125 篇全是这样, 全库 127 篇也全是), 解析回 list 再判。不还原、直接按串判的话,
 --       '["待置顶"]' 不以「待」开头, NUC 会数成 82 / 0、NRT3 41 / 2 —— 待办全被当成做过。
 --       ⑤ 的 str(): 字符串格就是它自己; 多选 / 富文本 / 对象 str() 成 Python 的 repr ("['正常发布', '改评显示']")。这三个词
 --       全是可打印的非 ASCII 字符, repr 原样留着这种字符、加进去的引号 / 逗号 / 转义全是 ASCII, 所以「str() 里含这个词」
@@ -116,7 +116,7 @@ $$;
 
 -- typed 列 pinned_comment 是 TEXT: 还原成同步当时判的那个值 (同 gate2_run.pinned_done_labels / _pin_sync_kept)。
 -- 同步拿到不全是 {text} 的 list (字符串多选) 或勾选格的 true / false, 原样写进 TEXT 列就成了 JSON 串 ('["待置顶"]');
--- 生产 11-29 这一列非空的 125 篇全是这种 JSON 列表。整串 (前后没有空白) 是 JSON、解析出来是这两种 → 用解析出来的;
+-- 生产 11-29 这 5 个项目这一列非空的 125 篇 (全库 127 篇) 全是这种 JSON 列表。整串 (前后没有空白) 是 JSON、解析出来是这两种 → 用解析出来的;
 -- 别的 (文本格、全是 {text} 的多选同步当时已拼成串) 原样当串判。
 CREATE OR REPLACE FUNCTION pg_temp.i40_pin_cell(t text) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE AS $$
