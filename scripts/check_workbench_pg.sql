@@ -2,7 +2,15 @@
 --   psql -v ON_ERROR_STOP=1 -q -f scripts/check_workbench_pg.sql   (在仓库根目录跑; 任何一条对不上 → RAISE → 这一步红)
 -- 全是合成数据: 项目 CI_WB_A (小红书, 活跃)、CI_WB_B (小红书, 60 天前停了)、CI_WB_C (抖音, 活跃)、
 --   CI_WB_D (小红书, 活跃; 只放块 4 的笔记 ID 来源: 帖都在 6 天内、没账号、没定级, 不动 A / C 的任何计数); 账号都以 ci_wb_ 开头。
--- 固定「今天」= 2026-11-25 (周三), 先给 11-15 拍一份快照, 再给 11-25 拍两遍 (第二遍替换当天)。最后删干净。
+-- 固定「今天」= 2026-11-25 (周三), 先给 11-15 拍一份快照, 再给 11-25 拍两遍 (第二遍替换当天)。最后 ROLLBACK, 什么都不留。
+-- 只核夹具自己的帖, 和真实日期无关 (改之前 2026-11-29 16:00 UTC 起红过一个北京日: 前面一步 NOW() - 14 天的那篇落到北京 11-16,
+--   有 11-15 的快照可分组、11-25 才记 = 第 9 天, 晚记那一行多出「没有账号:0/0」; 同样的窗口 2027-01-15、2027-12-21 还会再来):
+--   · 快照函数和视图按全库算 (v_shadow_check 不分项目; 块 1 的二档看同平台别的项目)。CI 库里还有前面步骤留下的帖, 有的
+--     日期是 NOW() - N 天 (北京日期还随 UTC 16 点翻), 落到 11-15 之后几天就会进影子核对的分组。所以整份在一个事务里跑,
+--     一开头把夹具以外所有帖的 publish_time 置空 (快照函数只看有发布时间的帖, 别的表都经由这些帖、活跃项目进来),
+--     拍完核快照里只有 CI_WB_* 的项目, 末尾 ROLLBACK 之后再核别的步骤的帖原样回来了、夹具一行没留。
+--   · 夹具自己不读当前时间: 24h / 72h 快照的 collected_at = 发布时刻 + hours_since_publish, 120 天前那份快照的 taken_at
+--     也按固定的「今天」算。块 5 读的 v_paid_boost_* 按真实的今天解析日期, 投流日 11-20 早于此后任何一天, 核的又只是「缺的点是 NULL」。
 --
 -- 守的是:
 --   A 权限: anon / authenticated / service_role 没有 workbench 的 USAGE; 表、视图、函数对 PUBLIC / anon / authenticated 一个授权都没有;
@@ -22,7 +30,7 @@
 --   G 块 5: 一个投流事件; 缺的点是 NULL 不是 0; 视图里没有 event_id、note_id
 --   H 影子核对: 满 7 天那一笔按发布前最近一份快照分组 (一档 / 二档 / 降档 / 名单外有历史 / 新号 / 没有账号);
 --     第一份快照之前就发了的帖不分组; 同一天重跑不重复记; 90 天前的快照被删; 「已定级为爆」只数爆 / 趴 (评估中是 NULL);
---     满了之后晚 2 天以上才记的 (第 9 天以后) 单独一行「晚记」
+--     满了之后晚 2 天以上才记的 (第 9 天以后) 单独一行「晚记」; 块 1 每一组几篇 (含没有账号那一组)、准时 / 晚记各几篇都逐行核
 --   I 打码: 读视图的人看到的码是 8 位十六进制, 名字提示是首字加 **, 任何视图的任何一行里都没有原始 account_id / note_id
 -- 反证 (改坏之后必须变红):
 --   函数里把 c_hit_lag_days 改成 0 → B 红 (3 天前爆的号进一档); other 那段去掉 platform 条件 → B 红 (抖音号进二档);
@@ -33,12 +41,17 @@
 --   xid 去掉「平台是小红书」的条件 → F 红 (DY 用了继承来的小红书 ID, 成了 20 点); hour_status 去掉抖音那一支 → F 红;
 --   视图里加一列 i.account_id → A、I 红; GRANT SELECT ... TO anon → A 红; 去掉函数的 REVOKE ... FROM PUBLIC → A 红;
 --   wb_lab 去掉 nf.body_len = 0 的条件 → C 红 (空正文的「未出现」算成不提品牌); outcomes 的 hit 改回 tier IN (...) → H 红;
---   v_shadow_check 不分晚记 → H 红; line_now 的 >= c_mid_rank 改成 >= c_p90 的百分位 → D 红。
+--   v_shadow_check 不分晚记 → H 红; line_now 的 >= c_mid_rank 改成 >= c_p90 的百分位 → D 红;
+--   准时 / 晚记: days_since 少一天、多一天、一律按准时记 → H 红; 晚记的线改成第 8 天 / 第 10 天、块 1 不分晚记 → H 红 (准时那一行);
+--   满 7 天差一天 (< 或 +1)、分组用发布当天或今天的快照、拿掉「没有账号」那一支 → H 红; 过评论线改成 > 45 → H 红 (g5 正好 45 条);
+--   wb_nb 把没有发布时间的帖也算进来 → 隔离那一条红。
+--   (11-29 实跑以上 31 条, 也在一份塞满别的项目的帖 —— 有账号、有爆、有评论数、有 24h / 72h 快照、有投流, 发布日从 11-25 往前
+--    铺 46 天 —— 的库上跑过, 全红、不改时全过; 改之前的夹具在那份库上 B、H、I 都红。)
 
 \set QUIET on
 SET client_min_messages = warning;
 
--- ═══ 准备: 清掉上一轮, 造数 ═══════════════════════════════════════════
+-- ═══ 准备: 清掉上一轮 (老版本夹具中途红了会留行; 这一段在事务外, 删了就是删了) ═══════════
 TRUNCATE workbench.snapshot_runs, workbench.snapshot_items, workbench.snapshot_outcomes;
 DELETE FROM truth_vault.comments WHERE project_id LIKE 'CI\_WB\_%';
 DELETE FROM truth_vault.note_feature_answers WHERE subject_id LIKE 'CI\_WB\_%';
@@ -47,7 +60,17 @@ DELETE FROM truth_vault.note_sync_runs WHERE project_id LIKE 'CI\_WB\_%';
 DELETE FROM truth_vault.notes WHERE project_id LIKE 'CI\_WB\_%';
 DELETE FROM truth_vault.projects WHERE project_id LIKE 'CI\_WB\_%';
 DELETE FROM truth_vault.accounts WHERE account_id LIKE 'ci\_wb\_%';
+DELETE FROM truth_vault.audit_log WHERE row_id LIKE 'CI\_WB\_%' OR row_id LIKE 'ci\_wb\_%';
+-- 别的步骤留下的、有发布时间的帖: 末尾 ROLLBACK 之后逐篇核它们原样回来了 (临时表在事务外建, ROLLBACK 不带走它)
+CREATE TEMP TABLE wb_foreign_before AS
+    SELECT note_id, publish_time FROM truth_vault.notes WHERE publish_time IS NOT NULL AND project_id NOT LIKE 'CI\_WB\_%';
 
+BEGIN;
+
+-- ═══ 隔离: 只让快照函数看见夹具的帖 ═══════════════════════════════════
+UPDATE truth_vault.notes SET publish_time = NULL WHERE publish_time IS NOT NULL AND project_id NOT LIKE 'CI\_WB\_%';
+
+-- ═══ 造数 ═════════════════════════════════════════════════════════════
 CREATE TEMP TABLE wb_ci AS SELECT DATE '2026-11-25' AS d;
 
 INSERT INTO truth_vault.projects (project_id, brand, product, category, platform) VALUES
@@ -82,7 +105,7 @@ CROSS JOIN LATERAL (VALUES
     ('A', 'dy',        'dy',     2, NULL,   NULL, NULL, NULL, NULL, 'xiaohongshu', NULL, NULL),
     ('A', 'new',       'new',    1, NULL,   NULL, NULL, NULL, NULL, 'xiaohongshu', NULL, NULL),
     ('A', 'fill_g4',   'fill',   7, '评估中', 5,  NULL, NULL, NULL, 'xiaohongshu', NULL, NULL),
-    ('A', 'g5',        'g5',     9, NULL,   46,   NULL, NULL, NULL, 'xiaohongshu', NULL, NULL),
+    ('A', 'g5',        'g5',     9, NULL,   45,   NULL, NULL, NULL, 'xiaohongshu', NULL, NULL),  -- 正好 45 条: 线上 (≥45)
     ('A', 'null_g6',   NULL,     8, NULL,   0,    NULL, NULL, NULL, 'xiaohongshu', NULL, NULL),
     -- 块 3a (W4 在 5 天窗外, 但算 W1 / W2 的「更早的帖」)
     ('A', 'w1',        'w1',     2, NULL,   60,   NULL, 'positive', NULL, 'xiaohongshu', NULL, NULL),
@@ -145,22 +168,32 @@ INSERT INTO truth_vault.notes (note_id, project_id, account_id, raw_content, pub
 SELECT 'CI_WB_A_f' || lpad(k::text, 2, '0'), 'CI_WB_A', 'ci_wb_fill', 'c', (w.d - (10 + k))::timestamp - interval '8 hours', 1000
 FROM wb_ci w, generate_series(1, 20) AS k;
 
+-- 快照时刻 = 发布时刻 + hours_since_publish (都早于固定的「今天」, 不读当前时间; publish_time 是 UTC 的无时区值)
 INSERT INTO truth_vault.metric_snapshots (note_id, collected_at, window_label, hours_since_publish, comments_count, impressions, reads)
-SELECT 'CI_WB_A_f' || lpad(k::text, 2, '0'), now(), '24h', 16, CASE WHEN k <= 10 THEN 0 ELSE k - 10 END, NULL, NULL
-FROM generate_series(1, 20) AS k
-UNION ALL SELECT * FROM (VALUES
-    ('CI_WB_A_w1', now(), '24h', 16, 12,   NULL::int, NULL::int),
-    ('CI_WB_A_w2', now(), '24h', 16, 10,   NULL, NULL),
-    ('CI_WB_A_w3', now(), '24h', 16, NULL, NULL, NULL),
-    ('CI_WB_A_w4', now(), '24h', 16, 50,   NULL, NULL),
-    ('CI_WB_C_p1', now(), '24h', 16, 1,    NULL, NULL),
-    ('CI_WB_C_p2', now(), '24h', 16, 2,    NULL, NULL),
-    ('CI_WB_C_c1', now(), '24h', 16, 3,    NULL, NULL),
-    ('CI_WB_A_x1', now(), '72h', 110, NULL, 500,  50),
-    ('CI_WB_A_x2', now(), '72h', 100, NULL, 800,  40),
-    ('CI_WB_A_x3', now(), '72h', 60,  NULL, 300,  30),
-    ('CI_WB_A_x4', now(), '72h', 120, NULL, 5000, 500)
-) AS s(note_id, collected_at, window_label, h, cc, imp, rd);
+SELECT s.note_id, (n.publish_time + make_interval(hours => s.h)) AT TIME ZONE 'UTC', s.window_label, s.h, s.cc, s.imp, s.rd
+FROM (
+    SELECT 'CI_WB_A_f' || lpad(k::text, 2, '0'), '24h', 16, CASE WHEN k <= 10 THEN 0 ELSE k - 10 END, NULL::int, NULL::int
+    FROM generate_series(1, 20) AS k
+    UNION ALL VALUES
+    ('CI_WB_A_w1', '24h', 16, 12,   NULL, NULL),
+    ('CI_WB_A_w2', '24h', 16, 10,   NULL, NULL),
+    ('CI_WB_A_w3', '24h', 16, NULL, NULL, NULL),
+    ('CI_WB_A_w4', '24h', 16, 50,   NULL, NULL),
+    ('CI_WB_C_p1', '24h', 16, 1,    NULL, NULL),
+    ('CI_WB_C_p2', '24h', 16, 2,    NULL, NULL),
+    ('CI_WB_C_c1', '24h', 16, 3,    NULL, NULL),
+    ('CI_WB_A_x1', '72h', 110, NULL, 500,  50),
+    ('CI_WB_A_x2', '72h', 100, NULL, 800,  40),
+    ('CI_WB_A_x3', '72h', 60,  NULL, 300,  30),
+    ('CI_WB_A_x4', '72h', 120, NULL, 5000, 500)
+) AS s(note_id, window_label, h, cc, imp, rd)
+JOIN truth_vault.notes n ON n.note_id = s.note_id;
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM truth_vault.metric_snapshots WHERE note_id LIKE 'CI\_WB\_%') <> 31 THEN
+        RAISE EXCEPTION '造数: 24h / 72h 快照不是 31 行 (note_id 拼错了?)';
+    END IF;
+END $$;
 
 -- 标签: dg_pa 老答案「未出现」(另一个抽取器, 早一次)、新答案「中间」→ 取中间; e4 只有 retest 的答案; e3 的答案无效 → 都算没标;
 --   t2dg_pa 抽特征那一次正文是空的 (body_len = 0): 「未出现」两题都按没标算; t1_hit 正文 300 字, 照常算;
@@ -192,7 +225,8 @@ INSERT INTO truth_vault.note_sync_runs (run_id, project_id, started_at, complete
 VALUES ('ci_wb_run1', 'CI_WB_A', '2026-11-24 12:00+00', '2026-11-24 12:30+00', 45);
 
 -- 一份 120 天前的快照: 拍 11-25 那一趟要把它删掉
-INSERT INTO workbench.snapshot_runs (day, taken_at, rule_version) VALUES (DATE '2026-11-25' - 120, now(), 'wb-v1');
+INSERT INTO workbench.snapshot_runs (day, taken_at, rule_version)
+VALUES (DATE '2026-11-25' - 120, ((DATE '2026-11-25' - 120) + TIME '23:00') AT TIME ZONE 'Asia/Shanghai', 'wb-v1');
 
 -- ═══ 拍快照: 11-15 一份, 11-25 两遍 ════════════════════════════════════
 SELECT truth_vault.workbench_take_snapshot(DATE '2026-11-15') IS NOT NULL AS ok \gset
@@ -208,6 +242,22 @@ CREATE TEMP TABLE wb_first_pass AS
     SELECT block, count(*) AS n FROM workbench.snapshot_items WHERE day = DATE '2026-11-25' GROUP BY block;
 CREATE TEMP TABLE wb_outcomes_first AS SELECT count(*) AS n FROM workbench.snapshot_outcomes;
 SELECT truth_vault.workbench_take_snapshot(DATE '2026-11-25') IS NOT NULL AS ok \gset
+
+-- 隔离起作用了: 三趟快照里只有夹具的项目 (红了 = 快照函数读到了 publish_time 以外的来源, 开头的隔离要跟着加)
+DO $$
+DECLARE
+    bad TEXT;
+BEGIN
+    SELECT string_agg(DISTINCT q.x, ', ') INTO bad FROM (
+        SELECT 'snapshot_items:' || i.project_id AS x FROM workbench.snapshot_items i WHERE i.project_id NOT LIKE 'CI\_WB\_%'
+        UNION ALL
+        SELECT 'snapshot_outcomes:' || o.project_id FROM workbench.snapshot_outcomes o WHERE o.project_id NOT LIKE 'CI\_WB\_%'
+        UNION ALL
+        SELECT 'snapshot_runs.projects:' || (p.j ->> 'project_id')
+        FROM workbench.snapshot_runs r CROSS JOIN LATERAL jsonb_array_elements(r.projects) AS p(j)
+        WHERE p.j ->> 'project_id' NOT LIKE 'CI\_WB\_%') q;
+    IF bad IS NOT NULL THEN RAISE EXCEPTION '隔离: 快照里进了夹具以外的项目: %', bad; END IF;
+END $$;
 
 -- ═══ A 权限 ═══════════════════════════════════════════════════════════
 DO $$
@@ -574,9 +624,17 @@ BEGIN
         RAISE EXCEPTION 'H: 块 1 晚记的那一行不对, 实得 %', got;
     END IF;
     -- 「已定级为爆」只数定级为爆 / 趴的: 名单外有历史那一组只有 fill_g4 (评估中), n 该是 0
-    --   (没有账号那一组混着别的 CI 步骤留下的帖, 不在这里核)
     IF (SELECT n FROM wb_seen_shadow WHERE block = '1' AND grp = '名单外有历史' AND measure = '已定级为爆') IS DISTINCT FROM 0 THEN
         RAISE EXCEPTION 'H: 「已定级为爆」把没定级的帖 (评估中) 算成了没爆';
+    END IF;
+    -- 开头把别的 CI 步骤的帖隔离了, 块 1 每一组都只有夹具的帖, 另外两种看什么也逐行核。
+    --   「其中有投流记录」不会是 NULL, n 就是组里的篇数: 没有账号 = null_g6 和 C 项目的 p1、p2; 分组的帖一篇都没定级为爆 / 趴
+    SELECT string_agg(CASE WHEN measure LIKE '已定级为爆%' THEN '爆' ELSE '投流' END || CASE WHEN measure LIKE '%晚记%' THEN '晚记' ELSE '' END
+                      || ' ' || grp || ':' || n || '/' || n_yes, ',' ORDER BY measure COLLATE "C", grp COLLATE "C") INTO got
+      FROM wb_seen_shadow WHERE block = '1' AND measure NOT LIKE '满 7 天过评论线%';
+    IF got IS DISTINCT FROM '投流 二档:1/0,投流 名单外有历史:1/0,投流 新号:1/0,投流 没有账号:3/0,投流 降档:1/0,投流晚记 一档:1/0,投流晚记 新号:1/0,'
+                            '爆 二档:0/0,爆 名单外有历史:0/0,爆 新号:0/0,爆 没有账号:0/0,爆 降档:0/0,爆晚记 一档:0/0,爆晚记 新号:0/0' THEN
+        RAISE EXCEPTION 'H: 块 1 每组的篇数 (其中有投流记录) / 已定级为爆不对, 实得 %', got;
     END IF;
     SELECT string_agg(note_id || ':' || coalesce(tier, '-') || ':' || coalesce(hit::text, '-'), ',' ORDER BY note_id COLLATE "C") INTO got
       FROM workbench.snapshot_outcomes
@@ -586,14 +644,26 @@ BEGIN
     END IF;
 END $$;
 
--- ═══ 清理 ═════════════════════════════════════════════════════════════
-TRUNCATE workbench.snapshot_runs, workbench.snapshot_items, workbench.snapshot_outcomes;
-DELETE FROM truth_vault.comments WHERE project_id LIKE 'CI\_WB\_%';
-DELETE FROM truth_vault.note_feature_answers WHERE subject_id LIKE 'CI\_WB\_%';
-DELETE FROM truth_vault.metric_snapshots WHERE note_id LIKE 'CI\_WB\_%';
-DELETE FROM truth_vault.note_sync_runs WHERE project_id LIKE 'CI\_WB\_%';
-DELETE FROM truth_vault.notes WHERE project_id LIKE 'CI\_WB\_%';
-DELETE FROM truth_vault.projects WHERE project_id LIKE 'CI\_WB\_%';
-DELETE FROM truth_vault.accounts WHERE account_id LIKE 'ci\_wb\_%';
-DELETE FROM truth_vault.audit_log WHERE row_id LIKE 'CI\_WB\_%' OR row_id LIKE 'ci\_wb\_%';
+-- ═══ 收尾: ROLLBACK 带走夹具的一切 (帖、快照、audit_log), 别的步骤的帖拿回 publish_time ═══════
+ROLLBACK;
+DO $$
+DECLARE
+    bad TEXT;
+BEGIN
+    SELECT string_agg(note_id, ', ') INTO bad FROM (
+        (SELECT note_id, publish_time FROM wb_foreign_before
+         EXCEPT SELECT note_id, publish_time FROM truth_vault.notes WHERE publish_time IS NOT NULL AND project_id NOT LIKE 'CI\_WB\_%')
+        UNION ALL
+        (SELECT note_id, publish_time FROM truth_vault.notes WHERE publish_time IS NOT NULL AND project_id NOT LIKE 'CI\_WB\_%'
+         EXCEPT SELECT note_id, publish_time FROM wb_foreign_before)) d;
+    IF bad IS NOT NULL THEN RAISE EXCEPTION '收尾: 别的步骤的帖的发布时间没还原: %', bad; END IF;
+    IF EXISTS (SELECT 1 FROM truth_vault.notes WHERE project_id LIKE 'CI\_WB\_%')
+       OR EXISTS (SELECT 1 FROM truth_vault.projects WHERE project_id LIKE 'CI\_WB\_%')
+       OR EXISTS (SELECT 1 FROM truth_vault.accounts WHERE account_id LIKE 'ci\_wb\_%')
+       OR EXISTS (SELECT 1 FROM truth_vault.audit_log WHERE row_id LIKE 'CI\_WB\_%' OR row_id LIKE 'ci\_wb\_%')
+       OR EXISTS (SELECT 1 FROM workbench.snapshot_runs) THEN
+        RAISE EXCEPTION '收尾: 夹具的行没走干净';
+    END IF;
+END $$;
+DROP TABLE wb_foreign_before;
 \echo 'check_workbench_pg: 权限 / 五块 / 影子核对 / 打码 全过'
