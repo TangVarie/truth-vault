@@ -9,8 +9,9 @@
 --     日期是 NOW() - N 天 (北京日期还随 UTC 16 点翻), 落到 11-15 之后几天就会进影子核对的分组。所以整份在一个事务里跑,
 --     一开头把夹具以外所有帖的 publish_time 置空 (快照函数只看有发布时间的帖, 别的表都经由这些帖、活跃项目进来),
 --     拍完核快照里只有 CI_WB_* 的项目, 末尾 ROLLBACK 之后再核别的步骤的帖原样回来了、夹具一行没留。
---   · 夹具自己不读当前时间: 24h / 72h 快照的 collected_at = 发布时刻 + hours_since_publish, 120 天前那份快照的 taken_at
---     也按固定的「今天」算。块 5 读的 v_paid_boost_* 按真实的今天解析日期, 投流日 11-20 早于此后任何一天, 核的又只是「缺的点是 NULL」。
+--   · 夹具自己不读当前时间: 24h / 72h 快照的 collected_at、120 天前那份快照的 taken_at 都是夹具里固定的「现在」(北京 11-25 23:00),
+--     故意不跟 hours_since_publish、day 对齐, 函数改读这两列就红 (见反证: 留 90 天、3b 的小时数)。块 5 读的 v_paid_boost_* 按真实的
+--     今天解析日期, 投流日 11-20 早于此后任何一天, 核的又只是「缺的点是 NULL」。
 --
 -- 守的是:
 --   A 权限: anon / authenticated / service_role 没有 workbench 的 USAGE; 表、视图、函数对 PUBLIC / anon / authenticated 一个授权都没有;
@@ -44,9 +45,14 @@
 --   v_shadow_check 不分晚记 → H 红; line_now 的 >= c_mid_rank 改成 >= c_p90 的百分位 → D 红;
 --   准时 / 晚记: days_since 少一天、多一天、一律按准时记 → H 红; 晚记的线改成第 8 天 / 第 10 天、块 1 不分晚记 → H 红 (准时那一行);
 --   满 7 天差一天 (< 或 +1)、分组用发布当天或今天的快照、拿掉「没有账号」那一支 → H 红; 过评论线改成 > 45 → H 红 (g5 正好 45 条);
---   wb_nb 把没有发布时间的帖也算进来 → 隔离那一条红。
---   (11-29 实跑以上 31 条, 也在一份塞满别的项目的帖 —— 有账号、有爆、有评论数、有 24h / 72h 快照、有投流, 发布日从 11-25 往前
---    铺 46 天 —— 的库上跑过, 全红、不改时全过; 改之前的夹具在那份库上 B、H、I 都红。)
+--   wb_nb 把没有发布时间的帖也算进来 → 隔离那一条红;
+--   留 90 天改成按 taken_at 删 (比 v_d0 前 90 天的北京零点早, 或比 clock_timestamp() 早 90 天), 单用或跟 day 用 OR 拼 → H 红
+--   (11-24 那份被删); 跟 day 用 AND 拼 → H 红 (7-28 那份没删; 按 clock_timestamp() 的那种只抓到 2027-02-23, 夹具不读时钟);
+--   3b 的小时数改用 collected_at - publish_time → E 红 (X3 成了 119 小时)。
+--   (3a 只取 collected_at 在 v_d0 当天以内的 24h 快照: 这个夹具抓不到, 不算反证。生产不传 p_day, 快照都早于今天结束, 加不加一样。)
+--   (11-29 实跑以上 38 条, 也在一份塞满别的项目的帖 —— 有账号、有爆、有评论数、有 24h / 72h 快照、有投流, 发布日从 11-25 往前
+--    铺 46 天 —— 的库上跑过, 全红、不改时全过; 改之前的夹具在那份库上 B、H、I 都红。按 clock_timestamp() 的三条又用 libfaketime
+--    拨到 2027-02-23 前后和 2028-06 跑过: 只有跟 day 用 AND 拼的那条过了 2027-02-23 15:00 UTC 不红。)
 
 \set QUIET on
 SET client_min_messages = warning;
@@ -71,7 +77,8 @@ BEGIN;
 UPDATE truth_vault.notes SET publish_time = NULL WHERE publish_time IS NOT NULL AND project_id NOT LIKE 'CI\_WB\_%';
 
 -- ═══ 造数 ═════════════════════════════════════════════════════════════
-CREATE TEMP TABLE wb_ci AS SELECT DATE '2026-11-25' AS d;
+-- d = 固定的「今天」; t = 夹具里的「现在」(北京 11-25 23:00): 24h / 72h 快照的 collected_at、120 天前那份快照的 taken_at 都是它
+CREATE TEMP TABLE wb_ci AS SELECT DATE '2026-11-25' AS d, TIMESTAMPTZ '2026-11-25 23:00+08' AS t;
 
 INSERT INTO truth_vault.projects (project_id, brand, product, category, platform) VALUES
     ('CI_WB_A', 'b', 'p', '保健品', 'xiaohongshu'),
@@ -168,10 +175,11 @@ INSERT INTO truth_vault.notes (note_id, project_id, account_id, raw_content, pub
 SELECT 'CI_WB_A_f' || lpad(k::text, 2, '0'), 'CI_WB_A', 'ci_wb_fill', 'c', (w.d - (10 + k))::timestamp - interval '8 hours', 1000
 FROM wb_ci w, generate_series(1, 20) AS k;
 
--- 快照时刻 = 发布时刻 + hours_since_publish (都早于固定的「今天」, 不读当前时间; publish_time 是 UTC 的无时区值)
+-- 快照时刻一律是夹具的「现在」(collected_at 和 publish_time 一样是 UTC 的无时区值), 不读当前时间。它故意和 hours_since_publish
+--   对不上 (发布后 47 小时到 31 天不等): 函数该读 hours_since_publish; 3b 的小时数改用 collected_at - publish_time → E 红 (X3 成了 119 小时)
 INSERT INTO truth_vault.metric_snapshots (note_id, collected_at, window_label, hours_since_publish, comments_count, impressions, reads)
-SELECT s.note_id, (n.publish_time + make_interval(hours => s.h)) AT TIME ZONE 'UTC', s.window_label, s.h, s.cc, s.imp, s.rd
-FROM (
+SELECT s.note_id, w.t AT TIME ZONE 'UTC', s.window_label, s.h, s.cc, s.imp, s.rd
+FROM wb_ci w CROSS JOIN (
     SELECT 'CI_WB_A_f' || lpad(k::text, 2, '0'), '24h', 16, CASE WHEN k <= 10 THEN 0 ELSE k - 10 END, NULL::int, NULL::int
     FROM generate_series(1, 20) AS k
     UNION ALL VALUES
@@ -186,14 +194,7 @@ FROM (
     ('CI_WB_A_x2', '72h', 100, NULL, 800,  40),
     ('CI_WB_A_x3', '72h', 60,  NULL, 300,  30),
     ('CI_WB_A_x4', '72h', 120, NULL, 5000, 500)
-) AS s(note_id, window_label, h, cc, imp, rd)
-JOIN truth_vault.notes n ON n.note_id = s.note_id;
-DO $$
-BEGIN
-    IF (SELECT count(*) FROM truth_vault.metric_snapshots WHERE note_id LIKE 'CI\_WB\_%') <> 31 THEN
-        RAISE EXCEPTION '造数: 24h / 72h 快照不是 31 行 (note_id 拼错了?)';
-    END IF;
-END $$;
+) AS s(note_id, window_label, h, cc, imp, rd);
 
 -- 标签: dg_pa 老答案「未出现」(另一个抽取器, 早一次)、新答案「中间」→ 取中间; e4 只有 retest 的答案; e3 的答案无效 → 都算没标;
 --   t2dg_pa 抽特征那一次正文是空的 (body_len = 0): 「未出现」两题都按没标算; t1_hit 正文 300 字, 照常算;
@@ -224,9 +225,13 @@ INSERT INTO truth_vault.comments (comment_id, note_id, project_id, content, comm
 INSERT INTO truth_vault.note_sync_runs (run_id, project_id, started_at, completed_at, seen_count)
 VALUES ('ci_wb_run1', 'CI_WB_A', '2026-11-24 12:00+00', '2026-11-24 12:30+00', 45);
 
--- 一份 120 天前的快照: 拍 11-25 那一趟要把它删掉
+-- 留 90 天按 day 删, 不看 taken_at。两份反着放的快照, 拍 11-15 那一趟之后核:
+--   7-28 那份 (120 天前) 在夹具的「现在」拍 → 要删; 11-24 那份 taken_at 写成 7-28 (比 day 还早, 现实里没有, 只为反证) → 要留。
+--   按 taken_at 删 (比 v_d0 前 90 天的北京零点早、或比 clock_timestamp() 早 90 天) → H 红, 跟真实日期无关。
+--   11-24 那份核完就删: 它比 11-15 晚, 不改「第一份快照」; 11-15 那一趟只给 11-08 以前发的帖分组, 也用不上它; 后面 11-25 两趟看不见它
 INSERT INTO workbench.snapshot_runs (day, taken_at, rule_version)
-VALUES (DATE '2026-11-25' - 120, ((DATE '2026-11-25' - 120) + TIME '23:00') AT TIME ZONE 'Asia/Shanghai', 'wb-v1');
+SELECT w.d - 120, w.t, 'wb-v1' FROM wb_ci w
+UNION ALL VALUES (DATE '2026-11-24', TIMESTAMPTZ '2026-07-28 23:00+08', 'wb-v1');
 
 -- ═══ 拍快照: 11-15 一份, 11-25 两遍 ════════════════════════════════════
 SELECT truth_vault.workbench_take_snapshot(DATE '2026-11-15') IS NOT NULL AS ok \gset
@@ -236,7 +241,11 @@ BEGIN
         -- 11-15 那一趟只删 11-15 往前 90 天以前的: 120 天前那份 (7-28) 应该已经没了
         RAISE EXCEPTION 'H: 90 天前的快照没删';
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM workbench.snapshot_runs WHERE day = DATE '2026-11-24') THEN
+        RAISE EXCEPTION 'H: 90 天内的快照 (11-24, taken_at 很早) 被删了: 留 90 天该看 day, 不看 taken_at';
+    END IF;
 END $$;
+DELETE FROM workbench.snapshot_runs WHERE day = DATE '2026-11-24';
 SELECT truth_vault.workbench_take_snapshot(DATE '2026-11-25') IS NOT NULL AS ok \gset
 CREATE TEMP TABLE wb_first_pass AS
     SELECT block, count(*) AS n FROM workbench.snapshot_items WHERE day = DATE '2026-11-25' GROUP BY block;
