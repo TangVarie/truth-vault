@@ -434,7 +434,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 3. 在 Vercel 加 `WORKBENCH_PASSWORD`，只配 Production，只有 owner 知道。用 20 位以上的随机串（收口令的路由没有限次）。
 4. 第一次直接打开 `/console/workbench`：先过团队口令，再输 owner 口令。之后座舱首页 `/console` 才有「工作台」入口。
 
-**每天谁调快照**
+**每天谁调快照**（D-185）
 
 - 单独的 workflow `.github/workflows/workbench-snapshot.yml`（**Workbench snapshot**，11-28 写好，合进 main 之后才起跑），判法在 `scripts/workbench_snapshot.py`。每一趟经 PostgREST 调一次 `truth_vault.workbench_take_snapshot()`，不传参数。
 - 只在今天（北京日期）定时的夜跑跑完之后、北京零点之前拍。早了拍的是前一天的数：快照记在今天，满 7 / 14 天那一笔也按前一天的数记下，而那一笔记过就不再改（`ON CONFLICT DO NOTHING`，同一天重拍也改不了它）。
