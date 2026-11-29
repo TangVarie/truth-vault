@@ -76,6 +76,16 @@ LANGUAGE sql IMMUTABLE AS $$
     SELECT CASE WHEN rx -> col IS NULL OR rx -> col IN ('null', '""', '[]') THEN rx -> '_undeclared' -> col ELSE rx -> col END
 $$;
 
+-- 同步取 _undeclared 是 `raw_extra.get("_undeclared") or {}`: Python 当假的值 (null / false / 0 / "" / []) 就是 {}, 当没有;
+-- i40_cm_cell 对这些也回 NULL (-> 在不是对象的值上回 NULL), 一样。别的不是对象的 (非空数组 / 非空串 / 非零的数 / true),
+-- Python 的 _cm_cell 去里面找格子时 .get 会崩、补跑写不出来 —— 本文件不猜, 3 节当认不了的形状停下。
+-- 哪些值 Python 崩、哪些不崩, check_on_demand_backfill.py §1c 拿真的 transform_row 逐个核过, 和这里的判法逐个对 (pg 夹具 A)。
+CREATE OR REPLACE FUNCTION pg_temp.i40_und_odd(rx jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT coalesce(jsonb_typeof(rx) = 'object' AND rx ? '_undeclared' AND jsonb_typeof(rx -> '_undeclared') <> 'object'
+                    AND rx -> '_undeclared' NOT IN ('null', 'false', '0', '""', '[]'), false)
+$$;
+
 -- posthoc_done_labels 的前半: 一格 → 要切的那几段文字。多选是数组 (元素是字符串或 {text}); null / true / false 跳过。
 -- 数字、嵌套数组、text 不是字符串的 {text}: Python 会 str() 一下, 这里不猜, 回 NULL。
 CREATE OR REPLACE FUNCTION pg_temp.i40_items(cell jsonb) RETURNS text[]
@@ -256,8 +266,7 @@ UPDATE i40_scan s SET
              THEN 'pinned_comment 像带 NaN / Infinity 的 JSON (Python 认、库不认)' END,
         CASE WHEN s.dqf IS NOT NULL AND jsonb_typeof(s.dqf) <> 'object' THEN 'data_quality_flags 不是对象' END,
         CASE WHEN s.rx IS NOT NULL AND jsonb_typeof(s.rx) <> 'object' THEN 'raw_extra 不是对象' END,
-        CASE WHEN jsonb_typeof(s.rx) = 'object' AND s.rx ? '_undeclared' AND jsonb_typeof(s.rx -> '_undeclared') <> 'object'
-             THEN 'raw_extra._undeclared 不是对象' END,
+        CASE WHEN pg_temp.i40_und_odd(s.rx) THEN 'raw_extra._undeclared 不是对象也不是空' END,
         CASE WHEN s.dqf ? 'comment_maintained_routes'
                   AND (jsonb_typeof(s.dqf -> 'comment_maintained_routes') <> 'array'
                        OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s.dqf -> 'comment_maintained_routes') = 'array'

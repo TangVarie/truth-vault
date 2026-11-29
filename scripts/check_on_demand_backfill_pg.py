@@ -13,7 +13,9 @@ seed: 清掉上一次的夹具和备份表 → 铺 5 个项目 + TXQ_phase1 (不
       tv.i40_expected (owner SQL 只在 CI 库名上认它; 生产认写死的 109 / 24 / 129 / 25 / 2,003) → 模拟最坏的默认授权。
 check (第一遍之后):
   A  判据对齐: SQL 的 i40_done_labels / i40_pin_cell / i40_codes / i40_status_hit 和 json 里的期望 (= Python) 逐条一样
-     (⑤ 的每一格再放进 raw_extra._undeclared 经 i40_cm_cell 判一次); 认不了的格子形状 (数字、嵌套、text 不是字符串) 回 NULL
+     (⑤ 的每一格再放进 raw_extra._undeclared 经 i40_cm_cell 判一次); 认不了的格子形状 (数字、嵌套、text 不是字符串) 回 NULL;
+     raw_extra._undeclared 整个是一个值时 i40_und_odd 停不停 = Python 崩不崩 (json 的 undeclared, python job §1c 拿真的
+     transform_row 核过), 不是对象的 i40_cm_cell 都当没有 (回 NULL)
   B  第一遍的结果: 每一篇的 data_quality_flags / raw_extra 逐字节等于期望 —— 做过的写 起量后干预 (原有 routes 合并、
      按码位排、reason 接在后面), 只有待办 / 做不成的不写, 逗号 / 顿号 / 换行 / 全角分号都切; 评论状态命中的也写, 那一句
      接在置顶 / 控评那几句后面 (按 改评发布 / 二次评论 / 改评显示 的顺序第一个含的, 不是位置在前的; 在 _undeclared 里的
@@ -25,8 +27,9 @@ check (第一遍之后):
   E  期望数差 1 (NUC_phase1 的四个数各 +1 一次: 做过的 / 评论状态命中的 / 要写的 / 只有待办的) → 各自 RAISE「库变了」, 一行不改
   F  跑过之后改了一半 (一篇做过的 起量后干预 被拿掉) → RAISE「改了一半」, 一行不改
   G  认不了的格子: owner SQL 3 节 odd 的每一条各插一篇 (旧键 12.5 / 置顶格子 [5] / pinned_comment 带 NaN /
-     data_quality_flags、raw_extra、raw_extra._undeclared 不是对象 / 原有 routes 是字符串、里有数字 / 原有 reason 不是字符串), 一次一篇,
-     期望数照「拿掉这条检查时会数出来的」给 → 各自 RAISE「格子形状本文件认不了」并点名这一篇、这一条, 一行不改
+     data_quality_flags、raw_extra 不是对象 / raw_extra._undeclared 是非空数组 / 原有 routes 是字符串、里有数字 / 原有 reason
+     不是字符串), 一次一篇, 期望数照「拿掉这条检查时会数出来的」给 → 各自 RAISE「格子形状本文件认不了」并点名这一篇、这一条,
+     一行不改; 反面: _undeclared 是 Python 当空的 null / false / 0 / 0.0 / "" / [] 的一篇, 各插一次 → 不停, 打「都已经跑过」, 一行不改
   H  文件末尾注释掉的回滚整段照跑 → 每一篇回到改之前的样子 (只还原那 5 个键); 这时 5 个项目都还没跑, 再动 NUC_phase1
      一篇, 'pending' 的三个条件各拦一种 (一篇做过的已是跑过的样子、旧键都在 / 一篇旧键被手删 / 一篇旧键旁边已有
      _commenter_codes) → 各自 RAISE「改了一半」、一行不改, 还原; 再跑一遍 owner SQL → 又是 B 的结果,
@@ -34,7 +37,7 @@ check (第一遍之后):
 收尾: 夹具的篇、它们的 audit_log、空项目删掉; 库级设置 RESET; 备份表留着 —— ci.yml 最后一步 check_verify_rows_pg.py 的
 #92 = 0 (登记了) / #92b = 0 (客户端角色碰不到) 连它一起核。
 
-反证 (11-29 实跑 46 条, 把 owner SQL 改坏之后, 除最后一条都红; 后 15 条是判据点 ⑤ 的):
+反证 (11-29 实跑 50 条, 把 owner SQL 改坏之后, 除「夹具期望数不看库名」那一条都红; ⑤ 那 15 条之后的 4 条是 _undeclared 的):
   · 切分正则去掉顿号 → A 红; 去掉 \\n → 第一遍的数就对不上, RAISE (CI 里 psql 那一行红)
   · 待办正则去掉 ^ (「补控成功后待复查」被当成待办) → A 红
   · pinned_comment 不还原、直接 to_jsonb(TEXT) 判 → 第一遍的数对不上, RAISE
@@ -56,6 +59,8 @@ check (第一遍之后):
     → 第一遍的数对不上, RAISE
   · 'pending' 还拿 ③ ④ 的数比 a_todo → 第一遍就 RAISE「改了一半」 · 不核 ⑤ 命中数 / 不核要写的数 → E 那一种红
   · 夹具期望数不看库名 (生产也认) → 这里测不出 (CI 的库名总是对的), 由 check_on_demand_backfill.py §5 守 (它的反证会红)
+  · _undeclared 是 Python 当空的值也停 (i40_und_odd 回到只看是不是对象) → A、G 反面红; 只拿掉 '0' 或 'false' 那一个
+    → A 红 (zero / zero_float, false)、G 反面红; i40_und_odd 总回 false → A 红、G 红 (odd_und)
 """
 from __future__ import annotations
 
@@ -211,6 +216,7 @@ def check_a() -> None:
     pins = ", ".join(f"({i}, {T(c['text'])})" for i, c in enumerate(CASES["pins"]))
     codes = ", ".join(f"({i}, {J(c['cell'])})" for i, c in enumerate(CASES["codes"]))
     st = ", ".join(f"({i}, {J(c['cell'])})" for i, c in enumerate(CASES["status"]))
+    und = ", ".join(f"({i}, {J({'评论状态': [], '_undeclared': c['value']})})" for i, c in enumerate(CASES["undeclared"]))
     ul = ", ".join(f"({i}, {J(c)})" for i, c in enumerate(CASES["unsupported"]["labels"]))
     uc = ", ".join(f"({i}, {J(c)})" for i, c in enumerate(CASES["unsupported"]["codes"]))
     got = last_json(sql(helpers_sql() + f"""
@@ -222,6 +228,10 @@ def check_a() -> None:
           'status_und', (SELECT jsonb_agg(to_jsonb(pg_temp.i40_status_hit(pg_temp.i40_cm_cell(
                              jsonb_build_object('评论状态', '[]'::jsonb, '_undeclared', jsonb_build_object('评论状态', c)), '评论状态')))
                          ORDER BY i) FROM (VALUES {st}) v(i, c)),
+          'und_odd', (SELECT jsonb_agg(to_jsonb(pg_temp.i40_und_odd(rx)) ORDER BY i) FROM (VALUES {und}) v(i, rx)),
+          'und_cell', (SELECT jsonb_agg(coalesce(pg_temp.i40_cm_cell(rx, '评论状态'), '"<NULL>"') ORDER BY i) FROM (VALUES {und}) v(i, rx)),
+          'und_edge', jsonb_build_array(pg_temp.i40_und_odd(NULL), pg_temp.i40_und_odd('{{}}'), pg_temp.i40_und_odd('["_undeclared"]'),
+                                        pg_temp.i40_und_odd('"_undeclared"')),
           'ul', (SELECT jsonb_agg(to_jsonb(pg_temp.i40_done_labels(c)) ORDER BY i) FROM (VALUES {ul}) v(i, c)),
           'uc', (SELECT jsonb_agg(pg_temp.i40_codes(c) ORDER BY i) FROM (VALUES {uc}) v(i, c)));"""))
     for key, field in (("labels", "done"), ("pins", "done"), ("codes", "codes")):
@@ -230,10 +240,19 @@ def check_a() -> None:
     for key in ("status", "status_und"):
         for c, g in zip(CASES["status"], got[key]):
             want(g == c["hit"], f"A {key}/{c['id']}: SQL 的 ⑤ 命中 {g!r}, Python 是 {c['hit']!r}")
+    for c, odd, cell in zip(CASES["undeclared"], got["und_odd"], got["und_cell"]):
+        # 停 = Python 会崩 (§1c 拿真的 transform_row 核过); 不停的、不是对象的 = 当没有 (同步的 `or {}`), 格子回 NULL
+        want(odd == (c["python"] == "crash"), f"A undeclared/{c['id']}: i40_und_odd = {odd}, Python 是 {c['python']}")
+        if not isinstance(c["value"], dict):
+            want(cell == "<NULL>", f"A undeclared/{c['id']}: 顶层空、_undeclared 不是对象时 i40_cm_cell 该回 NULL, 实得 {cell!r}")
+        else:
+            want(cell == ((c["value"].get("评论状态")) or "<NULL>"), f"A undeclared/{c['id']}: i40_cm_cell 该取 _undeclared 里那一格, 实得 {cell!r}")
+    want(got["und_edge"] == [False, False, False, False],
+         f"A i40_und_odd 在没有 _undeclared / raw_extra 是 NULL 或不是对象时该是 false (后者另有一条停), 实得 {got['und_edge']}")
     want(all(g is None for g in got["ul"]), f"A 认不了的置顶格子该回 NULL, 实得 {got['ul']}")
     want(all(g is None for g in got["uc"]), f"A 认不了的编号格子该回 NULL, 实得 {got['uc']}")
     print(f"  ✓ A 判据对齐: {len(CASES['labels'])} 个格子 / {len(CASES['pins'])} 个 TEXT / {len(CASES['status'])} 个评论状态 (顶层、_undeclared 各一次)"
-          f" / {len(CASES['codes'])} 个编号格子和 Python 一样,"
+          f" / {len(CASES['undeclared'])} 个 _undeclared 形状 (停不停、当不当没有) / {len(CASES['codes'])} 个编号格子和 Python 一样,"
           f" {len(got['ul']) + len(got['uc'])} 个认不了的回 NULL")
 
 
@@ -298,8 +317,8 @@ ODD = (
     ("data_quality_flags 是数组", "odd_dqf", "NUC_phase1", '["成功"]', {}, ["x"], [1, 0, 1, 0, 0], "data_quality_flags 不是对象"),
     ("raw_extra 是数组, ? 会认成有旧键", "odd_rx", "NRT_phase2", None, ["_comment_text_persona"], None, [0, 0, 0, 0, 1],
      "raw_extra 不是对象"),
-    ("raw_extra._undeclared 是数组, Python 的 _cm_cell 会在 .get 上崩、SQL 当没有", "odd_und", "NRT_phase2", None,
-     {"_undeclared": ["评论状态"]}, None, [0, 0, 0, 0, 0], "raw_extra._undeclared 不是对象"),
+    ("raw_extra._undeclared 是非空数组: Python 的 _cm_cell 去里面找格子时 .get 会崩 (§1c), SQL 的 -> 会当没有", "odd_und",
+     "NRT_phase2", None, {"_undeclared": ["评论状态"]}, None, [0, 0, 0, 0, 0], "raw_extra._undeclared 不是对象也不是空"),
     ("原有 routes 是字符串", "odd_routes_str", "NUC_phase1", '["成功"]', {}, {"comment_maintained_routes": "铺评工单"}, [1, 0, 1, 0, 0],
      "原有 routes 不是字符串数组"),
     ("原有 routes 里有数字", "odd_routes_num", "NUC_phase1", '["成功"]', {}, {"comment_maintained_routes": ["铺评工单", 3]},
@@ -339,7 +358,7 @@ def check() -> None:
     want(snapshot() == first, "C 第二遍不该改任何东西 (updated_at / audit_log / 备份表都要一样)")
     print("  ✓ C 第二遍: 打「都已经跑过」, 一行没改")
 
-    # D 不给夹具的期望数 → 写死的 109 / 28 / 2,003
+    # D 不给夹具的期望数 → 写死的 109 / 24 / 129 / 25 / 2,003
     expect_abort("D 写死的期望数", run_owner(""), "库变了", first)
     # E 期望数差 1: 四个数各差一次 (带旧键的那一列差了是「改了一半」, 由 H 管)
     for i, col in enumerate(("做过的", "评论状态命中的", "要写的", "只有待办的")):
@@ -360,6 +379,21 @@ def check() -> None:
         expect_abort(f"G 认不了的格子 ({tag})", run_owner(compact(expected_counts({project: extra}))), "格子形状本文件认不了", mid,
                      detail=f"{P}{suffix} ({why})")
         sql(f"DELETE FROM truth_vault.notes WHERE note_id = '{P}{suffix}'")
+    # G 反面: _undeclared 是 Python 当空的值 (不是对象的那几个) 不停 —— 插一篇 (顶层「评论状态」空, 要去 _undeclared 找),
+    # 期望数不变, 5 个项目都已经跑过 → 打「都已经跑过」, 一行不改 (同步对它照常跑, 本文件也不该停)
+    for c in CASES["undeclared"]:
+        if c["python"] != "ok" or isinstance(c["value"], dict):
+            continue
+        sql(f"INSERT INTO truth_vault.notes (note_id, project_id, raw_content, raw_extra) "
+            f"VALUES ('{P}und_ok', 'NRT_phase2', 'c', {J({'评论状态': [], '_undeclared': c['value']})})")
+        mid = snapshot()
+        p = run_owner()
+        want(p.returncode == 0 and "5 个项目都已经跑过" in p.stderr,
+             f"G 反面 (_undeclared = {c['value']!r}): Python 当空、不该停, 实得 rc {p.returncode}: {p.stderr[-300:]}")
+        want(snapshot() == mid, f"G 反面 (_undeclared = {c['value']!r}): 不该改任何东西")
+        sql(f"DELETE FROM truth_vault.notes WHERE note_id = '{P}und_ok'")
+    if not FAILS:
+        print("  ✓ G 反面: _undeclared 是 Python 当空的 null / false / 0 / \"\" / [] 时不停, 一行没改")
 
     # H 回滚段照跑, 再跑一遍
     sql(undo_sql())

@@ -8,6 +8,9 @@ Python 的照抄一遍, 这里拿真的 Python 核同一份夹具:
   §1 labels: _common.posthoc_done_labels(格子) = 期望 (raw_extra 里的 爆帖控评置顶 / 爆帖置顶评论)
   §1b status: 「评论状态」一格交给真的 transform_row (放在 raw_extra 顶层跑一次、按未声明列放进 _undeclared 再跑一次) →
              写没写 起量后干预、reason 里是哪个词 = 期望 (⑤: str() 之后按 _COMMENT_MAINTAINED_STATUS 的顺序第一个含的)
+  §1c undeclared: raw_extra._undeclared 整个是一个不是对象的值 (null / false / 0 / "" / [] / 非空数组 / 非空串 / 非零的数 / true)
+             时真的 transform_row 怎么办 = 夹具写的: ok (同步的 `get("_undeclared") or {}` 当空, 和没有 _undeclared 时写的一样) /
+             crash (_cm_cell 去里面找格子时 .get 崩) —— owner SQL 只在 crash 的上停 (pg 夹具 A 逐个核 i40_und_odd)
   §2 pins:   gate2_run.pinned_done_labels(TEXT) = 期望 (typed 列 pinned_comment 先还原成同步当时的值再判)
   §3 codes:  sync.commenter_codes(格子) = 期望
   §4 notes:  每一篇用这个项目自己的 mapping 跑一遍真的 transform_row (feishu 那一行):
@@ -23,13 +26,16 @@ Python 的照抄一遍, 这里拿真的 Python 核同一份夹具:
              reason 三句 = transform_row ③ ④ 的原文、顺序同 _CM_POSTHOC_COLS; ⑤ 那一句的模板 = 真的 transform_row 对
              每个词写的那一句 (三个词套进去都对上); ⑤ 的词 = _COMMENT_MAINTAINED_STATUS、顺序一样, 而且全是可打印的非 ASCII
              字符 (SQL 按「某个字符串含这个词」找, 只在这个前提下才等于 Python 的 str() 里含; 见 owner SQL 文件头);
-             写死的期望数合计 109 / 24 / 129 / 25 / 2,003、每个项目 max(③④, ⑤) ≤ 写的 ≤ ③④ + ⑤;
+             写死的期望数合计 109 / 24 / 129 / 25 / 2,003、每个项目 max(③④, ⑤) ≤ 写的 ≤ ③④ + ⑤; owner SQL 和
+             pg 夹具里每一处「109 / …」连写都是这一串 (说明、注释、报错不留旧数); 3 节 odd 用 i40_und_odd 判 _undeclared;
              夹具的期望数只在 CI 库名上认; 回滚段整段注释掉
   §6 接线: ci.yml sql job 有 seed → psql -f owner SQL → check 那一步、python job 跑本文件; 备份表登记在
              docs/backup-registry.md 和 verify #92; scripts/README.md Step 0 列了这份文件
   反证 (每次都跑): 置顶 TEXT 不还原直接判 / reason 改一个字 / 空白少一个 \\u3000 / 期望数改一个 / 登记册删掉 /
              项目列表多一个 TXQ_phase1 / 夹具期望数不看库名 / ⑤ 的词序换了 / ⑤ 的 reason 改一个字 / ⑤ 的词里混进 ASCII /
-             ⑤ 的期望数改一个 / 夹具里 ⑤ 那句挪到置顶那句前面 / 夹具里 ⑤ 该命中的词换成位置在前的那个 → 红
+             ⑤ 的期望数改一个 / 夹具里 ⑤ 那句挪到置顶那句前面 / 夹具里 ⑤ 该命中的词换成位置在前的那个 /
+             夹具里 _undeclared 的 Python 结论反过来写 (null 写成崩、非空数组写成当空) / 3 节 odd 不用 i40_und_odd /
+             pg 夹具里一处合计还是旧的 109 / 28 / 2,003 → 红
 
 跑法: python3 scripts/check_on_demand_backfill.py (仓库根目录或 scripts/ 都行)
 """
@@ -139,6 +145,28 @@ def merge_ref(old: dict | None, new: dict) -> dict:
     return out
 
 
+def undeclared_outcome(value) -> tuple[str, list[str]]:
+    """raw_extra._undeclared 整个是 value 时真的 transform_row 怎么办: "ok" (同步的 `get("_undeclared") or {}` 当空, 照常跑) /
+    "crash" (_cm_cell 去里面找格子时 .get 崩)。把「_undeclared」声明成进 raw_extra 的列, 值就原样进 raw_extra._undeclared
+    (同步对没声明的列只会写对象, 这是唯一能让真的 transform_row 看到别的形状的办法)。"""
+    m = copy.deepcopy(load_mapping("NUC_phase1"))
+    m["project_specific_fields_to_raw_extra"] = [*(m.get("project_specific_fields_to_raw_extra") or []), "_undeclared"]
+    row = {STATUS_COL: [], "_undeclared": value}
+    try:
+        note, _, _ = s.transform_row(m, "recCII40", row)
+    except AttributeError as e:
+        return ("crash", []) if "'get'" in str(e) else ("crash", [f"崩在别处: {e}"])
+    rx = note.get("raw_extra") or {}
+    fails = []
+    if "_undeclared" not in rx or rx["_undeclared"] != value or type(rx["_undeclared"]) is not type(value):
+        fails.append(f"值没原样进 raw_extra._undeclared ({rx}), 这一条核不了")
+    if not isinstance(value, dict):
+        base, _, _ = s.transform_row(load_mapping("NUC_phase1"), "recCII40", {STATUS_COL: []})
+        if note.get("data_quality_flags") != base.get("data_quality_flags"):
+            fails.append(f"不是对象却没当没有: {note.get('data_quality_flags')} ≠ 没有 _undeclared 时的 {base.get('data_quality_flags')}")
+    return "ok", fails
+
+
 def check_cases(cases: dict, pin_judge=gate2_run.pinned_done_labels) -> list[str]:
     fails: list[str] = []
     tmpl, tfails = status_template()
@@ -164,6 +192,13 @@ def check_cases(cases: dict, pin_judge=gate2_run.pinned_done_labels) -> list[str
             if hit != c["hit"] or rest or set(flags) - set(CM_KEYS) \
                     or (hit and flags.get("comment_maintained_routes") != [s._CM_ROUTE_POSTHOC]):
                 fails.append(f"§1b status/{c['id']}{' (_undeclared)' if und else ''}: transform_row 写了 {flags}, 夹具写的命中 {c['hit']!r}")
+    for c in cases["undeclared"]:
+        got, why = undeclared_outcome(c["value"])
+        if got != c["python"] or why:
+            fails.append(f"§1c undeclared/{c['id']}: transform_row 对 _undeclared = {c['value']!r} 是 {got} {why}, 夹具写的 {c['python']}")
+    und_kinds = {k: sum(c["python"] == k and not isinstance(c["value"], dict) for c in cases["undeclared"]) for k in ("ok", "crash")}
+    if min(und_kinds.values()) < 3:
+        fails.append(f"§1c 夹具里不是对象的 _undeclared 太少 (Python 当空的 / 会崩的各要 3 个以上) {und_kinds}")
     for c in cases["codes"]:
         got = s.commenter_codes(c["cell"])
         if got != c["codes"]:
@@ -291,6 +326,8 @@ def check_sql(src: str, needles=NEEDLES) -> list[str]:
         fails.append(f"§5 owner SQL ⑤ 的词 {got_needles} ≠ _COMMENT_MAINTAINED_STATUS {list(needles)} (顺序也要一样: 第一个含的才算)")
     if "pg_temp.i40_status_hit(pg_temp.i40_cm_cell(n.raw_extra, '评论状态'))" not in src:
         fails.append("§5 ⑤ 的格子要和同步的 _cm_cell 一样取 (顶层是空就看 _undeclared)")
+    if "CASE WHEN pg_temp.i40_und_odd(s.rx) THEN" not in src:
+        fails.append("§5 3 节 odd 要用 i40_und_odd 判 _undeclared (只在 Python 会崩的形状上停; pg 夹具 A 逐个核它)")
     if src.count(f"'[\"{s._CM_ROUTE_POSTHOC}\"]'") < 3:
         fails.append(f"§5 route 名不是 {s._CM_ROUTE_POSTHOC}")
     m = re.search(r"-- >>> i40 undo\n(.*?)-- <<< i40 undo", src, re.S)
@@ -298,6 +335,23 @@ def check_sql(src: str, needles=NEEDLES) -> list[str]:
         fails.append("§5 回滚段要在 -- >>> i40 undo / -- <<< i40 undo 之间, 整段注释掉")
     if BACKUP not in src or "ON CONFLICT (note_id) DO NOTHING" not in src or "ENABLE ROW LEVEL SECURITY" not in src:
         fails.append("§5 备份表 / 只补一次 / RLS 少了一样")
+    return fails
+
+
+TOTALS = "109 / 24 / 129 / 25 / 2,003"
+
+
+def check_totals_text(texts: dict[str, str]) -> list[str]:
+    """写死的期望数合计在 owner SQL / pg 夹具的说明、注释、报错里抄了好几处: 每一处「109 / …」连写都得是现在这一串
+    (改期望数时漏改一处, 读的人就照着旧数核)。"""
+    fails: list[str] = []
+    for name, text in texts.items():
+        chains = re.findall(r"(?<![\d,])109(?: / [\d,]+)+", text)
+        if not chains:
+            fails.append(f"§5 {name} 里找不到写死的期望数合计 ({TOTALS})")
+        for c in chains:
+            if c != TOTALS:
+                fails.append(f"§5 {name} 里有一处合计是旧的「{c}」, 该是 {TOTALS}")
     return fails
 
 
@@ -342,13 +396,23 @@ def status_by_position(cases: dict) -> dict:
     return out
 
 
+def flip_undeclared(cases: dict, cid: str) -> dict:
+    """反证用: 夹具里一个 _undeclared 形状的 Python 结论反过来写 (ok ↔ crash) —— 真的 transform_row 不是那样, 必须红。"""
+    out = copy.deepcopy(cases)
+    c = next(x for x in out["undeclared"] if x["id"] == cid)
+    c["python"] = "crash" if c["python"] == "ok" else "ok"
+    return out
+
+
 def main() -> int:
     src = OWNER.read_text(encoding="utf-8")
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     registry = (ROOT / "docs" / "backup-registry.md").read_text(encoding="utf-8")
     verify = (ROOT / "scripts" / "verify_supabase_state.sql").read_text(encoding="utf-8")
     readme = (ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
-    fails = check_cases(CASES) + check_sql(src) + check_wiring(ci, registry, verify, readme)
+    pg_src = (HERE / "check_on_demand_backfill_pg.py").read_text(encoding="utf-8")
+    totals_texts = {"owner SQL": src, "pg 夹具 check_on_demand_backfill_pg.py": pg_src}
+    fails = check_cases(CASES) + check_sql(src) + check_totals_text(totals_texts) + check_wiring(ci, registry, verify, readme)
     # 反证: 改坏之后必须红
     ws = py_ws_class()
     mutants = {
@@ -362,6 +426,11 @@ def main() -> int:
         "⑤ 的词里混进 ASCII": lambda: needle_precondition((*NEEDLES, "OK")),
         "夹具里 ⑤ 那句挪到置顶那句前面": lambda: check_cases(swap_status_first(CASES)),
         "夹具里 ⑤ 该命中的词换成位置在前的那个": lambda: check_cases(status_by_position(CASES)),
+        "夹具里 _undeclared = null 写成 Python 会崩": lambda: check_cases(flip_undeclared(CASES, "null")),
+        "夹具里 _undeclared = 非空数组写成 Python 当空": lambda: check_cases(flip_undeclared(CASES, "list")),
+        "3 节 odd 不用 i40_und_odd": lambda: check_sql(src.replace("CASE WHEN pg_temp.i40_und_odd(s.rx) THEN", "CASE WHEN false THEN", 1)),
+        "pg 夹具里一处合计还是旧的 109 / 28 / 2,003": lambda: check_totals_text(
+            {**totals_texts, "pg": pg_src.replace(f"写死的 {TOTALS}", "写死的 109 / 28 / 2,003", 1)}),
         "备份登记册删掉这一条": lambda: check_wiring(ci, registry.replace("backup_notes_i40_20261129", "backup_notes_i4x_20261129"),
                                              verify, readme),
         "项目列表多一个 TXQ_phase1": lambda: check_sql(src.replace("'NUC_phase1')", "'NUC_phase1', 'TXQ_phase1')", 1)),
@@ -377,7 +446,7 @@ def main() -> int:
         print(f"❌ I-40 owner SQL v1_36: {len(fails)} 条不过")
         return 1
     print(f"✅ I-40 owner SQL v1_36: {len(CASES['labels'])} 个格子 / {len(CASES['pins'])} 个置顶 TEXT / {len(CASES['status'])} 个评论状态"
-          f" / {len(CASES['codes'])} 个编号格子"
+          f" / {len(CASES['undeclared'])} 个 _undeclared 形状 / {len(CASES['codes'])} 个编号格子"
           f"和 Python 判据一致, {len(CASES['notes'])} 篇的期望 = transform_row 会写的; SQL 文本 / 接线都对; {len(mutants)} 条反证都红了")
     return 0
 

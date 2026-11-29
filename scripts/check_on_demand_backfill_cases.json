@@ -1,5 +1,5 @@
 {
- "_说明": "I-40 owner SQL schemas/notes_v1_36_on_demand_posthoc_backfill.sql 的共用夹具: scripts/check_on_demand_backfill.py (python job, 拿真的 posthoc_done_labels / gate2_run.pinned_done_labels / commenter_codes / transform_row 核每一条期望) 和 scripts/check_on_demand_backfill_pg.py (sql job, 拿 SQL 判据和 owner SQL 真跑一遍核同一份期望) 读的是这一份。字符串全是合成的, 只模仿生产的形状 (状态标签是 _common 注释里列过的那几种); 不放真实评论 / 昵称 / 正文。labels = raw_extra 里的格子 → 做过的标签; pins = typed 列 pinned_comment 的 TEXT → 做过的标签 (先还原成同步当时的值); codes = 「随贴评论素人」一格 → 编号; status = 「评论状态」一格 → 判据点 ⑤ 命中的词 (str() 之后按 改评发布 / 二次评论 / 改评显示 的顺序第一个含的; null = 不命中; python job 拿真的 transform_row 判, 这一格放在 raw_extra 顶层和 _undeclared 各判一次); unsupported = SQL 认不了、必须让 owner SQL 停下的格子形状 (⑤ 没有: 见 owner SQL 文件头); notes: feishu = 补跑时同步会读到的那一行, db = 旧同步存进库的样子, expect = 跑完 owner SQL 之后 (untouched = 一个字不变); posthoc = ③ ④ 的格子 (done = 有做过的标签, pending = 非空但只有待办), status = ⑤ 命中的词, undeclared = 这几列按未声明列跑 transform_row (库里存在 raw_extra._undeclared 下, 同步 _cm_cell 会去那里找), merge = 库里原来就有 comment_maintained*。",
+ "_说明": "I-40 owner SQL schemas/notes_v1_36_on_demand_posthoc_backfill.sql 的共用夹具: scripts/check_on_demand_backfill.py (python job, 拿真的 posthoc_done_labels / gate2_run.pinned_done_labels / commenter_codes / transform_row 核每一条期望) 和 scripts/check_on_demand_backfill_pg.py (sql job, 拿 SQL 判据和 owner SQL 真跑一遍核同一份期望) 读的是这一份。字符串全是合成的, 只模仿生产的形状 (状态标签是 _common 注释里列过的那几种); 不放真实评论 / 昵称 / 正文。labels = raw_extra 里的格子 → 做过的标签; pins = typed 列 pinned_comment 的 TEXT → 做过的标签 (先还原成同步当时的值); codes = 「随贴评论素人」一格 → 编号; status = 「评论状态」一格 → 判据点 ⑤ 命中的词 (str() 之后按 改评发布 / 二次评论 / 改评显示 的顺序第一个含的; null = 不命中; python job 拿真的 transform_row 判, 这一格放在 raw_extra 顶层和 _undeclared 各判一次); undeclared = raw_extra._undeclared 整个是这个值时同步怎么办 (python job 拿真的 transform_row 核: ok = 同步的 `get(\"_undeclared\") or {}` 当空、照常跑, crash = 去里面找格子时 .get 崩; sql job 核 owner SQL 只在 crash 的上停、ok 的不是对象时当没有); unsupported = SQL 认不了、必须让 owner SQL 停下的格子形状 (⑤ 没有: 见 owner SQL 文件头); notes: feishu = 补跑时同步会读到的那一行, db = 旧同步存进库的样子, expect = 跑完 owner SQL 之后 (untouched = 一个字不变); posthoc = ③ ④ 的格子 (done = 有做过的标签, pending = 非空但只有待办), status = ⑤ 命中的词, undeclared = 这几列按未声明列跑 transform_row (库里存在 raw_extra._undeclared 下, 同步 _cm_cell 会去那里找), merge = 库里原来就有 comment_maintained*。",
  "labels": [
   {"id": "done_and_pending_comma", "cell": "成功, 待做评论", "done": ["成功"]},
   {"id": "list_done_and_pending", "cell": ["成功", "待做评论"], "done": ["成功"]},
@@ -75,6 +75,24 @@
   {"id": "empty_string", "cell": "", "hit": null},
   {"id": "empty_list", "cell": [], "hit": null},
   {"id": "empty_object", "cell": {}, "hit": null}
+ ],
+ "undeclared": [
+  {"id": "null", "value": null, "python": "ok"},
+  {"id": "false", "value": false, "python": "ok"},
+  {"id": "zero", "value": 0, "python": "ok"},
+  {"id": "zero_float", "value": 0.0, "python": "ok"},
+  {"id": "empty_string", "value": "", "python": "ok"},
+  {"id": "empty_list", "value": [], "python": "ok"},
+  {"id": "empty_object", "value": {}, "python": "ok"},
+  {"id": "object_with_status", "value": {"评论状态": "改评发布"}, "python": "ok"},
+  {"id": "list", "value": ["评论状态"], "python": "crash"},
+  {"id": "list_of_empty_string", "value": [""], "python": "crash"},
+  {"id": "list_of_null", "value": [null], "python": "crash"},
+  {"id": "string", "value": "评论状态", "python": "crash"},
+  {"id": "blank_string", "value": " ", "python": "crash"},
+  {"id": "true", "value": true, "python": "crash"},
+  {"id": "one", "value": 1, "python": "crash"},
+  {"id": "small_float", "value": 0.5, "python": "crash"}
  ],
  "unsupported": {
   "labels": [5, ["成功", 2], [{"text": 3}], [["成功"]]],
