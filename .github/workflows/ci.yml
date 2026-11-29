@@ -119,6 +119,8 @@ jobs:
             scripts/check_content_layer.py \
             scripts/discover_feature_candidates.py \
             scripts/check_sync_watchdog.py \
+            scripts/workbench_snapshot.py \
+            scripts/check_workbench_snapshot.py \
             librarian/cli.py \
             librarian/app.py \
             onboarder/__init__.py \
@@ -4171,6 +4173,9 @@ jobs:
       - name: "工作台设密码脚本自检 (W-63, docs/35 第 4 节) · SCRAM-SHA-256 和 RFC 7677 一致 / 密码只许字母数字、≥32 位"
         working-directory: scripts
         run: python workbench_role_password.py --selftest
+      - name: "工作台每天的快照 (W-63, docs/35 第 4 节) · 什么时候拍、兜底认今天拍没拍 / 不会变红 / 只打计数和状态词 / workflow 接线和看门狗"
+        working-directory: scripts
+        run: python check_workbench_snapshot.py   # 合成数据, 不连库、不联网; 把「拍快照」那一步原样丢进 bash 跑一遍
       - name: Autowriter dup-error detection self-check
         working-directory: scripts
         run: |
