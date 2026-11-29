@@ -573,17 +573,17 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 | `SUPABASE_ANON_KEY` | — | — | — | — | — | — | — | — | ✓ 只读 `v_dash_*` | — |
 | `ANTHROPIC_API_KEY` + `ANTHROPIC_BASE_URL` (中转站) | ✓ gateway-probe · **daily-sync / backfill-essence / recurate-lessons (D-100 起 essence / curate 直跑)** · feature-discovery · first-image-sync · first-image-trial | ✓ features (essence / curate 端点 D-100 起没有调用方) | ✓ 冷路径馆员 | ✓ | ✓ deskcore (蒸馏 / 校准) | ✓ `loop.py` 修改单 (另有 `MOONSHOT_API_KEY`) | — | — | — | — |
 | `ANTHROPIC_BASE_URL_BACKUP` + `ANTHROPIC_API_KEY_BACKUP` (备用中转站, **可选**, D-148; 两个都配才启用, 地址也放 secret) | ✓ gateway-probe (`target`) · daily-sync / backfill-essence / recurate-lessons / feature-discovery / first-image-trial | ✓ features (子进程继承) | ✓ | ✓ | — (deskcore 不调中转站; Streamlit / `worker.py` 重新开时加) | ✓ `loop.py` 规则编译 | — | — | — | — |
-| `ANTHROPIC_API_KEY_BACKUP_HAIKU` (备用中转站上 haiku 专用的 key, **可选**; 模型名带 haiku 时用, 地址同 `ANTHROPIC_BASE_URL_BACKUP`; 代码只在 `annotate_essence_pass.py` 读) | ✓ daily-sync · first-image-trial · gateway-probe | 没核 (要看 Variables 页) | — | — | — | — | — | — | — | — |
+| `ANTHROPIC_API_KEY_BACKUP_HAIKU` (备用中转站上 haiku 专用的 key, **可选**; 模型名带 haiku 时用, 地址同 `ANTHROPIC_BASE_URL_BACKUP`; 代码只在 `annotate_essence_pass.py` 读) | ✓ daily-sync · first-image-trial · gateway-probe | 没配 (11-29 S-21 ③: judge、tv-worker、librarian、写作台每日对账这几个服务都没有这个变量名; 只 GitHub 夜跑用) | — | — | — | — | — | — | — | — |
 | `RELAY_FORCE` (repo **variable**, 不是 secret; 可选, D-148: `backup` / `primary` / 空) | ✓ 同上 4 个 workflow | 可选 | 可选 | 可选 | — | 可选 | — | — | — | — |
 | `GOOGLE_API_KEY` (embedding) | — | — | — | — | ✓ `dedup` / 回填 / 补录 | — | — | — | — | — |
-| `FEISHU_APP_ID` / `FEISHU_APP_SECRET` | ✓ daily-sync · preflight · first-image-sync · first-image-trial | — | — | ✓ | — | — | — | ✓ refresh + Railway (`cli.py`; 和 TV 是不是同一个飞书应用没核, 没读值) | — | — |
+| `FEISHU_APP_ID` / `FEISHU_APP_SECRET` | ✓ daily-sync · preflight · first-image-sync · first-image-trial | — | — | ✓ | — | — | — | ✓ refresh + Railway (`cli.py`; 和 TV 是不是同一个飞书应用比不了 (这条连接只给变量名, 不读值), 11-29 起按同一个对待: 换钥匙两边一起换, S-21 ①) | — | — |
 | `FEISHU_APP_TOKEN` / `FEISHU_TABLE_ID` (linkcheck 的表位置, 是配置不是钥匙, 但放在 secret 里) | — | — | — | — | — | — | — | ✓ refresh + Railway | — | — |
 | `WORKER_API_KEY` | ✓ features-sync · backfill-features (调用方) | 🔑 | — | — | — | — | — | — | — | — |
 | `ONBOARDER_API_KEY` | ✓ onboard-table (调用方) | — | — | 🔑 | — | — | — | — | — | — |
 | `LIBRARIAN_API_KEY` | — | — | 🔑 | — | ✓ (调用方 `librarian_client`) | — | — | — | — | — |
 | `DESKCORE_KEYS` / `DESKCORE_API_KEY` | — | — | — | — | 🔑 | — | — | — | — | ✓ 每个写手一把 |
 | `JUDGE_API_KEY` | — | — | — | — | ✓ (调用方 `judge_client`) | 🔑 | — | — | — | — |
-| `JUDGE_WRITER_API_KEYS` (Jev 发给写手机器的 key, 逗号分隔可多把; 只够 `/banks` 和 `/judge_draft`) | — | — | — | — | — | 🔑 | — | — | — | 按 Jev README 发给写手机器; 现在谁手里有没核 |
+| `JUDGE_WRITER_API_KEYS` (Jev 发给写手机器的 key, 逗号分隔可多把; 只够 `/banks` 和 `/judge_draft`) | — | — | — | — | — | 🔑 | — | — | — | 10-09 起写手不拿 (写作台用管理钥匙转发); judge `/health` 3 把, 给跑 `judge.mcp_server` 的内部机器; 有没有人用看不出, 批 4 加按角色的请求计数, 两周后读 (S-21 ②, 11-29) |
 | `TYPESAFE_API_KEY` (Jev) | — | — | — | — | — | ✓ | ✓ external-corpus · backfill-comments · comment-gate-eval | — | — | ⚠️ `judge/mcp_server.py` 带到写手机器 (A-09, owner 决定) |
 | `TIKHUB_API_KEY` | — | — | — | — | — | — | ✓ external-corpus · cover-pilot | ✓ refresh + Railway | — | — |
 | `SOCIALDATAX_API_KEY` (linkcheck 的第二个数据源) | — | — | — | — | — | — | — | ✓ refresh + Railway | — | — |
