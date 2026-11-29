@@ -551,6 +551,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 - CI：
   - sql job：SQL 跑两遍；anon、authenticated 进不了 `workbench`、执行不了快照函数；再跑夹具 `scripts/check_workbench_pg.sql`；最后核看板要读的列都在。
   - 夹具在合成数据上拍三次快照（11-15 一次，11-25 两次），核权限、五块的行和状态词、影子核对、打码。本机改坏 14 处（规则、权限、打码、去重各几处），每处都变红。
+  - **11-29 改**（D-185「11-29 补」）：夹具原来把别的 CI 步骤按「今天往前几天」造的帖也数了进去，北京 11-30 那天红。现在整个夹具在一个事务里跑，先把别的项目的帖的发布时间设空、做完回滚；一次都不读当前时间；多核一道「快照里只有夹具自己的项目」。改坏 `workbench_v1.sql`（快照函数、视图、权限）38 种都红（24 小时那一笔只取当天以内的那一种查不出，生产上加不加一样，夹具开头写明了），换到以后哪一天都绿。
   - python job：`scripts/check_workbench.py`。钉住规则常量和本文的原话、八种写法和三条提示、权限的写法、看板两道闸和取数、页面上不能说的话。不能说的话也查 SQL 里会显示到页面上的中文字串（状态词、W-64 原话、影子核对的「看什么」），连 AUC、OR、value 这种词一起查。
   - python job 还跑 `workbench_role_password.py --selftest`：算法和 RFC 7677 的例子一字不差，密码规则拦得住。
 - `dashboard/scripts/check-public-wording.mjs` 加了「钥匙层」：构建后 `.next/static` 里不许有第 3.4 节那几个字串。只在本机 build 之后手动跑（3.4）。
@@ -559,7 +560,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 
 - `tv_wb` 的 path 是 `/console`，不是 `/console/workbench`。别的路径照样带不上它。
 - 快照函数多一个参数 `p_day`，只给 CI 的合成数据用。它按今天库里的数算那一天，不是回放历史。真跑不传。
-- 每天的快照 workflow（第 4 节）11-28 写好了。合进 main 之前要看页面，就在当天定时的夜跑跑完之后，在 SQL editor 手动跑 `select truth_vault.workbench_take_snapshot();`，一天一次；夜跑之前跑，那一天满 7 / 14 天那一笔按前一天的数记下。合进之后不用手动跑。要补拍就在 Actions 里点 **Workbench snapshot** 的 Run workflow：只在当天定时的夜跑跑完之后、北京零点之前拍得了；夜跑没跑完要勾 `force`（第 4 节）。
+- 每天的快照 workflow（第 4 节）11-28 写好了。合进 main 之前要看页面，就在当天定时的夜跑跑完之后，在 SQL editor 手动跑 `select truth_vault.workbench_take_snapshot();`，一天一次；夜跑之前跑，那一天满 7 / 14 天那一笔按前一天的数记下。合进之后不用手动跑（11-29 合了，当天夜跑跑完就拍了第一张，4,038 毫秒）。要补拍就在 Actions 里点 **Workbench snapshot** 的 Run workflow：只在当天定时的夜跑跑完之后、北京零点之前拍得了；夜跑没跑完要勾 `force`（第 4 节）。
 - 块 2 计数表数的是定级为爆或大爆（≥7 天前发、已定级的帖），页面上叫「爆」。影子核对的「过评论线」按满 7 天那天评论数 ≥45 条。两处分开叫，页面上都写明了。
 - 影子核对按块分组，块 1 多一组「没有账号」。
 - 块 3a 的线用 `mid_rank`，不用 W-64 写的第 90 百分位（2.3 节，第 8 节第 7 条）。
