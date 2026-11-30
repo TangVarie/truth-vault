@@ -439,6 +439,9 @@ def sec2(M, c) -> str:
         ("小图一档同分 0.97: 第 1 个是裁成 1:1 的、第 2 个是原样的形状: 小图一档也取第 1 个 → ambiguous",
          sh(R(0.50, thumb=0.97, aspect=1.0, t_implied=1.0), R(0.50, thumb=0.97, aspect=1.5, t_implied=1.0), aspect=1.5), False,
          ("ambiguous", "thumb")),
+        ("兜底一档同分 0.97: 第 1 个是裁成 1:1 的、第 2 个是原样的形状: 兜底一档也取第 1 个 → ambiguous",
+         sh(R(0.5, orb=(0.97, "big", 1.0), aspect=1.0), R(0.5, orb=(0.97, "big", 1.0), aspect=1.5), aspect=1.5), True,
+         ("ambiguous", "orb")),
         ("缺了一个附件、截图就是第 2 个附件本身、那张是手机屏比例: self_copy_phone (不只认第 1 个)",
          sh(R(0.40), R(0.97, aspect=2.17, implied=1.0), None, aspect=2.17, missing=1), False, ("self_copy_phone", "big")),
     ]
@@ -800,6 +803,10 @@ def build_world(M) -> tuple[World, dict]:
     # 算进去的话 SYNE 就是 35 篇一篇没中, 会被 no_hit_calib 砍掉
     p = w.post("SYNE_phase1", 1, 1)
     w.boom.add((p["shots"][0], p["atts"][0]))
+    # SYNH 再一篇单图帖, 两张截图: 第 1 张对上 0.95, 第 2 张那一对比的时候出错 → 不是「每一对都出错」, 照样算比过、算命中
+    p = w.post("SYNH_phase1", 1, 2)
+    w.set(p["shots"][0], p["atts"][0], big=0.95)
+    w.boom.add((p["shots"][1], p["atts"][0]))
     # TXQ 一篇 8 张内容配图的帖, 笔记截图、相关截图对第 1 张都是 0.95: 第 7、8 张不下载、算缺了 → I-37 记 missing_att
     # (旁证也是), 不进分母; I-36 那边是 ambiguous
     roles["txq_wide"] = p = w.post("TXQ_phase1", 8, 1, col="内容配图", shotcol="笔记截图", rel=1)
@@ -910,8 +917,8 @@ def sec6(M, c) -> str:
     assert r["same_account"] == {"pairs": 2, "over": 2}, f"同账号的对子单独数: {r['same_account']}"
     assert r["negatives"]["big"]["max"] == 0.3, f"同账号的对子不进反例那一组: {r['negatives']['big']}"
     e = rep["projects"]["SYNE_phase1"]["R"]
-    assert (e["compared"], e["hits"], e["status"].get("low_texture"), e["cut"]) == (34, 0, 1, None) and \
-        rep["downloads"].get("pair_error") == 1, \
+    assert (e["posts"], e["compared"], e["hits"], e["status"].get("low_texture"), e["cut"]) == (35, 34, 0, 1, None) and \
+        rep["downloads"].get("pair_error") == 2, \
         f"SYNE 那篇单图帖唯一那一对比的时候出错: 当没比 (low_texture), compared 34、hits 0 不变, 不因为它凑满 35 篇被 " \
         f"no_hit_calib 砍掉: {e} {rep['downloads']}"
     line = rep["calib_line"]
@@ -919,7 +926,7 @@ def sec6(M, c) -> str:
     assert why is None, f"校准出的那一行自己读不回: {why}"
     assert got["cut"] == {("SYNB_phase1", "R"): "no_hit_calib"}, f"36 篇没中的砍、34 篇的不砍: {got['cut']}"
     assert got["hits"] == {("R", "SYNA_phase1"): (10, 10), ("R", "SYNB_phase1"): (0, 36), ("R", "SYNE_phase1"): (0, 34),
-                           ("R", "SYNH_phase1"): (30, 30), ("R", "SYNS_phase1"): (3, 3), ("D", "SYND_phase1"): (6, 6),
+                           ("R", "SYNH_phase1"): (31, 31), ("R", "SYNS_phase1"): (3, 3), ("D", "SYND_phase1"): (6, 6),
                            ("R", "SYNK_phase1"): (0, 1), ("R", "SYNM_phase1"): (60, 60)}, \
         f"单图帖命中数 (RIO / TXQ 不进; 同链接的两篇只比一篇; 每类每项目最多 60 篇): {got['hits']}"
     assert got["cap"] == 60 and set(got["projects"]) == {n["project_id"] for n in w.notes} - {"LNKT_phase1"}, \
@@ -2213,8 +2220,15 @@ MUTATIONS = [
      'side[aggregate_i37([classify_shot(s, thr_r, calib["orb"]["R"])[0] for s in p["D"] + p["R"]])] += 1', 1, 60),
     ("缺了附件时同分取次序靠后的附件", "src", "        top = max(passing, key=lambda c: (c[0], -c[1]))",
      "        top = max(passing, key=lambda c: (c[0], c[1] if missing else -c[1]))", 1, 2),
-    ("小图一档、兜底那一档同分取次序靠后的附件", "src", "        top = max(passing, key=lambda c: (c[0], -c[1]))",
-     '        top = max(passing, key=lambda c: (c[0], -c[1] if via == "big" else c[1]))', 1, 2),
+    ("小图一档同分取次序靠后的附件", "src", "        top = max(passing, key=lambda c: (c[0], -c[1]))",
+     '        top = max(passing, key=lambda c: (c[0], c[1] if via == "thumb" else -c[1]))', 1, 2),
+    ("兜底那一档同分取次序靠后的附件", "src", "        top = max(passing, key=lambda c: (c[0], -c[1]))",
+     '        top = max(passing, key=lambda c: (c[0], c[1] if via == "orb" else -c[1]))', 1, 2),
+    ("校准时只要有一对比的时候出错就整篇当没比 (SYNH 两张截图那篇)", "src",
+     '                if all(r is None for s in shot_recs for r in s["atts"]):',
+     '                if any(r is None for s in shot_recs for r in s["atts"]):', 1, 6),
+    ("校准的 posts 把 low_texture 又数一遍", "src", 'entry = {"posts": sum(v for k, v in st.items() if k != "low_texture"), "compared": compared,',
+     'entry = {"posts": sum(st.values()), "compared": compared,', 1, 6),
     ("缺了附件时第 2 个以后的手机屏比例原样不算 self_copy", "src", "        if copy:      #",
      "        if copy and not (missing and top[1] > 0 and top[4] >= PHONE_RATIO):      #", 1, 2),
 ]

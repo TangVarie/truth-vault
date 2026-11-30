@@ -1356,7 +1356,7 @@ def finish_calibration(per: dict, sc: dict, cap: int = MAX_SINGLE) -> dict:
                 if agg == "first" and all(v == "orb" for x, v in rs if x == "first"):
                     orb_n += 1
             compared = len(mine)
-            entry = {"posts": sum(st.values()), "compared": compared, "hits": res["first"], "self_copy": res["self_copy"],
+            entry = {"posts": sum(v for k, v in st.items() if k != "low_texture"), "compared": compared, "hits": res["first"], "self_copy": res["self_copy"],
                      "no_page": res["no_page"], "orb": orb_n, "status": dict(st),
                      "hit_upper": round(wilson(res["first"], compared)[1], 3) if compared else None,
                      "neg_pairs": len(own), "neg_over": sum(1 for n in own if neg_over(n, thr)), "cut": None}
