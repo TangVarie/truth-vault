@@ -1,3 +1,5 @@
+> **11-30 晚 · 合并收口交接（先读这条）：** 今日 5 个待合 PR 已全部在 15:00 UTC 后以 Squash 合并并验证 Railway / Vercel 部署成功（`Jev#45` `41191e1`、`aw#185` `36880a00d927cf2cd93cc7c27090180424b363c9`、`TV#323` `1243ab2`、`TV#324` `9118082`、`aw#186` `b3c09ad`，其中 `aw#186` 合前补修了 Codex P2 提出的 DSH 8192 字符裁剪分页问题）。完整处理方式、冲突解法、`ci.yml` 余量告急（504,478/505,000 字节）、`linkcheck` 13:52 UTC 闪崩自动恢复记录及待跟进事项见 [docs/handoff-2026-11-30-merge-closeout.md](docs/handoff-2026-11-30-merge-closeout.md)。
+
 > **11-22 · 四库交接（先读这条）：** 接手入口改成 [docs/handoff-2026-11-22-four-repos.md](docs/handoff-2026-11-22-four-repos.md)。这个项目是**四个库**：truth-vault、autowriter（默认分支 `claude/xhs-content-workstation-BSEuH`）、JevforCoentent、linkcheck，新会话四个都要接上。本文件下面各节都是 10 月的历史快照；「owner 定的规矩，接手照办」那一小节的规矩以新交接文档第 3 节为准。
 
 > **10-23 更新（先读这条）：** Railway 已恢复，钥匙已换完；交接执行书 A、B、C 已完成（#121、模板 + 迁移 015、#117 `e3bc3fb`）。下面 10-22 这一节里「暂停期间不改 Railway」「等恢复」都已过时，现状看 [OPEN-ITEMS](OPEN-ITEMS.md) 顶部。
