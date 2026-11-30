@@ -143,6 +143,29 @@ def categories_for(brief: dict, cfg: dict) -> list[str]:
             if any(b and b.lower() in text for b in brands)]
 
 
+# 这次请求的品牌在不在书架上 (D-188, 2026-11-30)。写作台那边借卡回包里只有卡, 没有外部卡时模型分不出「这个项目没登记品类,
+# 永远借不到」和「这次没挑到」—— 11-30 路觅那场 (DSH, 品牌没登记) 模型就跟写手说成了「库里没有外采卡」。现在 /librarian
+# 回包多一个 external_shelf, 写作台照它补一句话 (aw deskcore core.EXTERNAL_SHELF_NOTES)。只说这三种, 不带品类名、不带品牌。
+SHELF_REGISTERED = "registered"       # 品牌 / 项目名对得上某个品类 (这次有没有外部卡另说: 品类里还没帖、模型没挑都可能没有)
+SHELF_UNREGISTERED = "unregistered"   # 一个品类都对不上: 这个项目借卡永远没有外部卡, 要负责人登记品类
+SHELF_OFF = "off"                     # 书架配置读不了: 这次谁都没有外部卡
+
+
+def shelf_state(brief: dict, path: Path = CONFIG_PATH) -> Optional[str]:
+    """``brief`` 的品牌在书架上是哪种 (见上面三个常量)。只对显式带 explore 的消费方有意义 —— 只有它们拿外部卡 ——
+    不带的 (通道 1 / 旧版写作台) 回 None, 回包里就没有这个键。和 shelf_for 认的是同一张表 (categories_for)。绝不抛。"""
+    try:
+        if not isinstance(brief, dict) or not isinstance(brief.get("explore"), bool):
+            return None
+        cfg = load_config(path)
+        if not cfg:
+            return SHELF_OFF
+        return SHELF_REGISTERED if categories_for(brief, cfg) else SHELF_UNREGISTERED
+    except Exception:  # noqa: BLE001 — 只是给写作台的一句提示, 算不出来就不给
+        logger.warning("外部参考书架: 算不出这次品牌在不在书架上, 回包里不带 external_shelf", exc_info=True)
+        return None
+
+
 MASK = "某品牌"
 MASK_BY_KIND = {"品牌": "某品牌", "产品": "某产品"}
 _ASCII_ALNUM = re.compile(r"[A-Za-z0-9]")

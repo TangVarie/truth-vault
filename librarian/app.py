@@ -6,6 +6,8 @@
                     why_it_worked 最前面有一句: 起量时间在投流窗口里的是「注意: 这篇是投流起量的, 数据不全是内容带来的,
                     借不借由你判断」(core.PAID_BOOST_LINE), 其余是「注意: 这篇投过流, …」(core.PAID_BOOSTED_LINE);
                     false = 没有标记、也不在投流事件里 (两路 1 小时内都读成了); null = 不知道 (没读成 / 手上那份太旧)。
+                    带 explore 的请求 (写作台) 另有 external_shelf (D-188): registered / unregistered / off —— 品牌在不在外部
+                    参考书架上 (external.shelf_state); 写作台照它跟模型说清没有外部卡是因为没登记品类, 不是库里没有。
   GET  /health      → {"ok": true}      (Railway healthcheck)
 
 鉴权: 若设了环境变量 LIBRARIAN_API_KEY, 请求须带 header `X-Librarian-Key: <key>`;
@@ -41,6 +43,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 
 from starlette.concurrency import run_in_threadpool
 
+from . import external as X
 from .core import (MERGE_STATS, STATUS_DEGRADED, gate_health, librarian_select_full, merge_health,
                    paid_health, vanished_health)
 
@@ -155,4 +158,10 @@ async def librarian(
         logger.exception("librarian_select crashed; returning [] for graceful fallback")
         selected, status = [], STATUS_ERROR
 
-    return {"selected": selected, "status": status, "patterns": patterns}
+    out = {"selected": selected, "status": status, "patterns": patterns}
+    # D-188: 这个品牌在不在外部参考书架上 (registered / unregistered / off)。和选卡无关, 选卡崩了也照算 (只读配置, 绝不抛);
+    # 不带 explore 的老消费方是 None, 不加这个键。写作台照它给模型补一句, 免得把「没登记品类」说成「库里没有外部卡」。
+    shelf = X.shelf_state(brief)
+    if shelf is not None:
+        out["external_shelf"] = shelf
+    return out
