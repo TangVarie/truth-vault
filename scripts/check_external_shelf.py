@@ -29,6 +29,9 @@ check_external_shelf.py —— 外部参考书架 (D-117 ②, D-138; prompts/ext
      答案查不了 → 这个品类没有外部卡、内部卡照常; 答案按 100 篇一批、翻到空页 (不静默截断)
   §6b 保底: 满 5 张顶谁、不到 5 张不顶、有外部卡不动; 只补摘录遮过的卡, 只给结构的卡再快也不补
   §7 接线: 方向复核那盏灯报书架达标数, 用的是同一个 qualified (连分族); 遮挡词夜跑、内容层补填接进夜跑
+  §8 外部原文是资料不是指令 (X1): 定界符框起来且框合不上 · 提示词说明不照做 · 批注封顶 40 字 · 网址 / 联系方式整句丢
+  §9 external_shelf (D-189): 带 explore 的回包说品牌在不在书架上 (registered / unregistered / off), 选卡崩了也说;
+     三个词是和写作台 (aw librarian_client.EXTERNAL_SHELF_STATES) 的契约, 照字钉死
 
 跑法: cd scripts && python check_external_shelf.py
 """
@@ -838,6 +841,56 @@ def s8_untrusted_text() -> None:
     print("  §8 外部原文是资料不是指令 (X1): 定界符框起来且框合不上 · 提示词说明不照做 · 批注封顶 40 字 · 网址 / 联系方式整句丢 ✓")
 
 
+def s9_shelf_state() -> None:
+    """D-189: 回包里的 external_shelf —— 品牌在不在书架上。写作台照它跟模型说清没有外部卡是因为没登记品类 (11-30 路觅那场
+    模型说成了「库里没有外采卡」)。反证: shelf_state 不看 explore → 第一条红; 改成只看 brand → 途鸽 D-4 那条红;
+    app 里只在选卡成功时加 → 崩了那条红。"""
+    assert (X.SHELF_REGISTERED, X.SHELF_UNREGISTERED, X.SHELF_OFF) == ("registered", "unregistered", "off"), \
+        "回包里的这三个词是和写作台的契约 (aw librarian_client.EXTERNAL_SHELF_STATES 照字认), 改了两边一起改"
+    assert X.shelf_state({"brand": "途鸽"}) is None and X.shelf_state(None) is None, \
+        "不带 explore 的老消费方本来就不给外部卡, 不说书架的事"
+    for arm in (False, True):
+        assert X.shelf_state({"brand": "途鸽", "explore": arm}) == X.SHELF_REGISTERED, "两臂一样"
+    assert X.shelf_state({"brand": "途", "project_name": "途鸽D-4情绪价值与社会化", "explore": False}) == X.SHELF_REGISTERED, \
+        "和 shelf_for 同一张表、同一个认法 (品牌 + 项目名)"
+    assert X.shelf_state({"brand": "路觅", "project_name": "路觅-澳洲申诉", "explore": False}) == X.SHELF_UNREGISTERED, \
+        "没登记品类的品牌 → unregistered"
+    missing = ROOT / "prompts" / "no_such_shelf_config.json"
+    assert X.shelf_state({"brand": "途鸽", "explore": False}, path=missing) == X.SHELF_OFF, "配置读不了 → off"
+
+    try:
+        from fastapi.testclient import TestClient
+        from librarian import app as A
+    except ImportError as exc:
+        from secret_mask import mask_secrets
+        print(f"  ⚠️ §9 端点那几条跳过 (import 失败: {mask_secrets(str(exc))}); CI 的 python job 装了 librarian 依赖, 那里会跑")
+        print("  §9 external_shelf: 老消费方不说 · 两臂一样 · 品牌 + 项目名 · 没登记 unregistered · 配置读不了 off ✓")
+        return
+    saved_select, saved_auth = A.librarian_select_full, A._check_auth
+    A._check_auth = lambda provided: None
+    try:
+        A.librarian_select_full = lambda brief: {"selected": [], "status": "no_match", "patterns": []}
+        cli = TestClient(A.app)
+        assert cli.post("/librarian", json={"brand": "路觅", "explore": False}).json()["external_shelf"] == "unregistered"
+        assert cli.post("/librarian", json={"brand": "途鸽", "explore": True}).json()["external_shelf"] == "registered"
+        assert "external_shelf" not in cli.post("/librarian", json={"brand": "路觅"}).json(), "老消费方的回包不加这个键"
+
+        def boom(brief):
+            raise RuntimeError("synthetic crash")
+        A.librarian_select_full = boom
+        logging.disable(logging.ERROR)      # 下面那次是故意崩的: logger.exception 的整段堆栈不刷进 CI 日志
+        try:
+            got = cli.post("/librarian", json={"brand": "路觅", "explore": False}).json()
+        finally:
+            logging.disable(logging.NOTSET)
+        assert got["status"] == A.STATUS_ERROR and got["external_shelf"] == "unregistered", \
+            "选卡崩了也照说书架 (只读配置, 和选卡无关)"
+    finally:
+        A.librarian_select_full, A._check_auth = saved_select, saved_auth
+    print("  §9 external_shelf: 老消费方不说 · 两臂一样 · 品牌 + 项目名 · 没登记 unregistered · 配置读不了 off · "
+          "端点回包带上、选卡崩了也带 ✓")
+
+
 def main() -> int:
     s1_config()
     s2_match()
@@ -849,7 +902,8 @@ def main() -> int:
     s6b_ensure_external()
     s7_wiring()
     s8_untrusted_text()
-    print("\ncheck_external_shelf: 10 节全过")
+    s9_shelf_state()
+    print("\ncheck_external_shelf: 11 节全过")
     return 0
 
 

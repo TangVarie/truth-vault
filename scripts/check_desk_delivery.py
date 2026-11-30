@@ -323,7 +323,8 @@ class _Not:
 
 def s7_http() -> None:
     src = (ROOT / "librarian" / "app.py").read_text(encoding="utf-8")
-    assert 'return {"selected": selected, "status": status, "patterns": patterns}' in src
+    # D-189 起回包先拼成 out 再按需加 external_shelf: 认的是「selected / status / patterns 三样都在回包里」
+    assert 'out = {"selected": selected, "status": status, "patterns": patterns}' in src and "return out" in src
     assert "librarian_select_full" in src
 
     import prune_librarian_cache as prune
