@@ -79,4 +79,5 @@
 - **书架按品类在进程里留 10 分钟**：外部表一周才进一次货，不必每个请求（包括命中缓存的）都去拉正文。查库失败不留，下个请求重查。
 - **缓存版本**：有外部卡时 `library_version` 末尾加 `:ext<外部卡摘要>m<这摞至少挑几张>`（id、卡面摘录、结构，D-138 起加了结构；D-140 起加了摘录遮没遮过和遮挡规则版本，夜跑新列了遮挡词卡面就变；D-141 起加了 `product_in_body`；现在发出几天每天在变，不进；品类挪进 / 挪出 `min_external_categories` 时 m 跟着变）；Jev 周更换了一批，旧缓存就失效。没有外部卡时不变。
 - fail-open：配置读不了或不合理、外部表查不了、这个品类外部表里还没有帖，这次就没有外部卡，内部卡照常选，也不补。fail-closed（D-140）：Jev 的答案（功效题 + 结构题，按 100 篇一批翻页取）读不了 → 这个品类这次没有外部卡；遮挡表读不了或还没建 → 外部卡全部只给结构、不补。fail-soft（D-141）：`product_role` 读不了 → 不分族，照 D-140 排。
-- 守卫：`scripts/check_external_shelf.py`，9 节（D-141 加 §4b 分族）。每周方向复核 `scripts/check_external_direction.py`（daily-sync，每周一）顺带报每个品类达标几张，D-141 起括号里报产品贴 / 其他各几篇。
+- **回包说品牌在不在书架上（D-189，2026-11-30）**：带 `explore` 的请求，`/librarian` 回包多一个 `external_shelf`：`registered`（品牌 / 项目名对得上某个品类，和选卡同一张表 `categories_for`）/ `unregistered`（一个都对不上）/ `off`（书架配置读不了）；选卡崩了也照说；不带 `explore` 的老消费方不加这个键。写作台照它跟模型说清没有外部卡是因为没登记品类，不是库里没有（11-30 路觅那场模型说成了「库里没有外采卡」）。不进这份 prompt、不进缓存版本。
+- 守卫：`scripts/check_external_shelf.py`，11 节（D-141 加 §4b 分族；X1 加 §8；D-189 加 §9 external_shelf）。每周方向复核 `scripts/check_external_direction.py`（daily-sync，每周一）顺带报每个品类达标几张，D-141 起括号里报产品贴 / 其他各几篇。

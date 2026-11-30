@@ -29,7 +29,9 @@ check_external_shelf.py —— 外部参考书架 (D-117 ②, D-138; prompts/ext
      答案查不了 → 这个品类没有外部卡、内部卡照常; 答案按 100 篇一批、翻到空页 (不静默截断)
   §6b 保底: 满 5 张顶谁、不到 5 张不顶、有外部卡不动; 只补摘录遮过的卡, 只给结构的卡再快也不补
   §7 接线: 方向复核那盏灯报书架达标数, 用的是同一个 qualified (连分族); 遮挡词夜跑、内容层补填接进夜跑
-  §9 external_shelf (D-188): 带 explore 的回包说品牌在不在书架上 (registered / unregistered / off), 选卡崩了也说
+  §8 外部原文是资料不是指令 (X1): 定界符框起来且框合不上 · 提示词说明不照做 · 批注封顶 40 字 · 网址 / 联系方式整句丢
+  §9 external_shelf (D-189): 带 explore 的回包说品牌在不在书架上 (registered / unregistered / off), 选卡崩了也说;
+     三个词是和写作台 (aw librarian_client.EXTERNAL_SHELF_STATES) 的契约, 照字钉死
 
 跑法: cd scripts && python check_external_shelf.py
 """
@@ -840,9 +842,11 @@ def s8_untrusted_text() -> None:
 
 
 def s9_shelf_state() -> None:
-    """D-188: 回包里的 external_shelf —— 品牌在不在书架上。写作台照它跟模型说清没有外部卡是因为没登记品类 (11-30 路觅那场
+    """D-189: 回包里的 external_shelf —— 品牌在不在书架上。写作台照它跟模型说清没有外部卡是因为没登记品类 (11-30 路觅那场
     模型说成了「库里没有外采卡」)。反证: shelf_state 不看 explore → 第一条红; 改成只看 brand → 途鸽 D-4 那条红;
     app 里只在选卡成功时加 → 崩了那条红。"""
+    assert (X.SHELF_REGISTERED, X.SHELF_UNREGISTERED, X.SHELF_OFF) == ("registered", "unregistered", "off"), \
+        "回包里的这三个词是和写作台的契约 (aw librarian_client.EXTERNAL_SHELF_STATES 照字认), 改了两边一起改"
     assert X.shelf_state({"brand": "途鸽"}) is None and X.shelf_state(None) is None, \
         "不带 explore 的老消费方本来就不给外部卡, 不说书架的事"
     for arm in (False, True):
@@ -873,7 +877,11 @@ def s9_shelf_state() -> None:
         def boom(brief):
             raise RuntimeError("synthetic crash")
         A.librarian_select_full = boom
-        got = cli.post("/librarian", json={"brand": "路觅", "explore": False}).json()
+        logging.disable(logging.ERROR)      # 下面那次是故意崩的: logger.exception 的整段堆栈不刷进 CI 日志
+        try:
+            got = cli.post("/librarian", json={"brand": "路觅", "explore": False}).json()
+        finally:
+            logging.disable(logging.NOTSET)
         assert got["status"] == A.STATUS_ERROR and got["external_shelf"] == "unregistered", \
             "选卡崩了也照说书架 (只读配置, 和选卡无关)"
     finally:
