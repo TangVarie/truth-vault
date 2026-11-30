@@ -113,8 +113,9 @@ jobs:
             3) HINT="读库失败或缺 secret (退出码 3): 报告里只有写死的词和异常的类名";;
             4) HINT="飞书开头就拒了下载 (退出码 4): 查凭证和应用的下载权限, 不是哪一篇的问题";;
             5) HINT="自检没过 (退出码 5): 解图、方向、HEIC 这类代码的错, 这一趟什么都没判";;
-            # 只取最后一段 Traceback 里、缩进的那几行之后的第一行 (「类型: 说明」), 而且名字要像个异常; 说明可能有好几行、是数据里的字
-            *) EXC=$(awk '/^Traceback \(most recent call last\):$/ {h = ""; t = 1; next} t && h == "" && /^[^ ]/ {h = $0} END {print h}' "$CM/stderr.txt" | grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)(:|$)' | tr -d ':' || true)
+            # 只取最后一段 Traceback 里、缩进的那几行之后的第一行 (「类型: 说明」), 而且名字要像个异常 (OpenCV 的 cv2.error 也认);
+            # 说明可能有好几行、是数据里的字
+            *) EXC=$(awk '/^Traceback \(most recent call last\):$/ {h = ""; t = 1; next} t && h == "" && /^[^ ]/ {h = $0} END {print h}' "$CM/stderr.txt" | grep -oE '^([A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)|cv2\.error)(:|$)' | tr -d ':' || true)
                HINT="脚本没有正常结束 (退出码 $rc, 异常 ${EXC:-不明}); stderr 不打出来: 公开仓的日志谁都看得到";;
           esac
           if [ "$rc" = 0 ] && [ "$ok" != true ]; then

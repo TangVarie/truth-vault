@@ -6,17 +6,20 @@
 
 两趟 (--step):
   calibrate  只比单图帖 (那张图按定义就是封面, 量命中率) 和「不该对上」的对子 (同一个项目里 A 帖的截图配 B 帖的附件);
-             定每类 (专门截图列 D / 相关截图 R) 每档 (大图 big / 小缩略图 thumb) 的门槛; 末尾出「校准结果」一行 (带校验码)。
+             定每类 (专门截图列 D / 相关截图 R) 每档 (大图 big / 小缩略图 thumb) 的门槛; 末尾出「校准结果」一行 (带校验码,
+             也记着这一趟校准了哪些项目、每类每项目最多比了几篇)。
   verdict    只认 --calib 传进来的那一行 (工程从校准那一趟的 Summary 原样抄): 没有、格式不对、校验码对不上、门槛不在
-             0.80–0.95 之间, 就什么都不下载、什么都不判, 报 calib_missing / calib_bad, 退出码 0。
+             0.80–0.95 之间, 就什么都不下载、什么都不判, 报 calib_missing / calib_bad, 退出码 0。只判那一行里校准过的项目,
+             别的判 not_calibrated、不下载。
              I-36: 每个项目的多图帖比到判出来 60 篇 / 抽满 150 篇 / 头 30 篇一篇没对上就停, 再按项目下结论。
              I-37: RIO / TXQ / WTG 两列都有的帖 (每个项目最多 100 篇), 笔记截图比内容配图。
   LNKT_phase1 (抖音) 两趟都跳过 (skipped_douyin)。每一趟开头先自检 (真附件贴进合成的手机页面), 过不了什么都不判。
 
 比法 (docs/36 第 3 节第 2 条): 灰度减去高斯模糊 (sigma = 截图工作宽度 / 64; 附件按显示尺度缩好后用同一个 sigma, 两边在截图的
 像素里是同一个滤波), 附件取 3:4–4:3 显示框中间 70%, 多尺度归一化互相关 (numpy FFT)。大图一档: 显示宽度占截图宽度 22%–115%,
-128 宽上粗搜 (每级 ×1.03), 前 3 个尺度到 256 宽上细搜 (再在 ±2% 里每 0.5% 试一次); 小缩略图一档: 10%–26%, 256 宽粗搜
-(每级 ×1.04)、512 宽细搜。粗搜每级 ×1.06 在合成图上不够: 尺度差 1%, 带通相关系数就从 0.97 掉到 0.6 上下 (docs/36 第 10 节)。
+128 宽上粗搜 (每级 ×1.03, 前 3 个尺度再在 ±2% 里每 0.5% 试一次), 最好的 2 个到 256 宽上细搜 (±1% 里每个整数像素宽都试);
+小缩略图一档: 10%–26%, 256 宽粗搜 (每级 ×1.04)、512 宽细搜。粗搜每级 ×1.06 在合成图上不够: 尺度差 1%, 带通相关系数就从 0.97
+掉到 0.6 上下; 细搜只试 ±0.5% 三档会跨过真宽度, 一张图原样缩放对它自己只有 0.76 (docs/36 第 10 节)。
 兜底 ORB + RANSAC (种子写死, 转角 > 5° 不要), 求出的位置上再算同一个带通相关系数, 门槛共用。
 
 读库: 只发 GET (PostgREST select), 只读 truth_vault.v_note_first_image_source 和 truth_vault.notes 的几列 (note_id、project_id、
@@ -26,7 +29,8 @@ account_id、platform、publish_url、content_sha 和 raw_extra 里的 7 个附�
 输出: 标准输出只有一份 JSON (全 ASCII): 计数、分数的分位数、门槛、项目代号、写死的状态词; 没有 note_id、文件名、file_token、
 链接、account_id、正文。标准错误不进日志 (workflow 不打它)。
 退出码: 0 跑完 (含 calib_missing / calib_bad 和「判不了」); 2 参数不对; 3 读库失败或缺 secret; 4 飞书开头就拒 (凭证 / 权限);
-5 自检没过。
+5 自检没过。一个文件解图或比的时候出了异常 (形状怪、OpenCV 报错、内存不够) 只记写死的词 (att_error / shot_error / pair_error),
+那一个不算, 不让整趟崩掉; 截图太细、太扁、太小记 shot_bad_shape; 只认 JPEG / PNG / WEBP / GIF (heic 那条路加 HEIF)。
 
 用法 (workflow 是 .github/workflows/cover-match.yml, 守卫 scripts/check_cover_match.py):
     cd scripts && python cover_match.py --step calibrate [--projects A,B] [--max-posts N]
@@ -113,10 +117,13 @@ TIERS = {"big": {"work": 256, "coarse": 128, "lo": 0.22, "hi": 1.15, "step": 1.0
          "thumb": {"work": 512, "coarse": 256, "lo": 0.10, "hi": 0.26, "step": 1.04}}
 TOP_SCALES = 3
 REFINE = tuple(1 + 0.005 * k for k in range(-4, 5))
-FINE = (0.995, 1.0, 1.005)
+FINE_SPAN = 0.01             # 细搜: 粗的那一层最好的 2 个尺度 ±1% 里, 工作宽度上每个整数像素宽都试 (只试 ±0.5% 的三档会跨过真宽度)
 SHOT_LONG, ATT_LONG = 2048, 1024
+SHOT_MIN_SIDE, SHOT_MIN_ASPECT, SHOT_MAX_ASPECT = 32, 0.25, 4.0   # 截图的形状 (decode_gray 的 shot)
+FORMATS = ("JPEG", "PNG", "WEBP", "GIF")             # 只认这几种 (JPEG 含 MPO); heic 那条路再加 HEIF
 ORB_FEATURES, ORB_RATIO, ORB_MIN, ORB_MAX_ANGLE, ORB_SEED = 1500, 0.75, 8, 5.0, 187
 SELFCHECK_PAGES, SELFCHECK_COPIES, SELFCHECK_CANDIDATES = 20, 5, 40
+SELFCHECK_PAGE_MISSES = 1      # 满 20 页时容 1 页认不出
 
 RATE_PER_S = 3.0
 DEFAULT_WORKERS = 4
@@ -127,7 +134,7 @@ HEAD_REFUSALS = 6            # 开头连着这么多次下载都被拒 (凭证 /
 CALIB_MISSING, CALIB_BAD = "calib_missing", "calib_bad"
 REASONS = ("threshold_too_high", "no_negatives", "pos_near_threshold", "no_hit_calib", "project_neg_over", "no_hit_30",
            "cover_not_in_attachments", "sibling_too_close", "neg_drift", "too_few_decided", "in_between", "incomplete",
-           "no_posts", "too_few", "self_copy_mostly")
+           "no_posts", "too_few", "self_copy_mostly", "not_calibrated")
 
 
 class CoverError(Exception):
@@ -142,26 +149,38 @@ class CoverError(Exception):
 _DECODE_LOCK = threading.Lock()      # 一次只解一张: 几个线程同时解 1 亿像素的图会把 runner 的内存吃光
 
 
-def decode_gray(data: bytes, long_side: int, decode: str = "auto") -> np.ndarray:
-    """解开、按 EXIF 摆正、透明的垫白、转灰度、长边缩到 ≤ long_side。和首图步骤 (first_image.shrink) 同一套; 出错只抛状态词。"""
+def decode_gray(data: bytes, long_side: int, decode: str = "auto", *, shot: bool = False) -> np.ndarray:
+    """解开、按 EXIF 摆正、透明的垫白、转灰度、长边缩到 ≤ long_side。和首图步骤 (first_image.shrink) 同一套; 出错只抛状态词。
+    只认 JPEG / PNG / WEBP / GIF (heic 那条路再加 HEIF): 声明的类型不算数, Pillow 别的解码器 (BMP、TIFF、MSP、XBM……) 一概不碰。
+    shot (截图): 短边不到 32 像素、比 4:1 还扁的条 → bad_shape; 比 1:4 还长的长截图只留最上面 4 倍宽那一段 (封面在最上面;
+    不截的话后面三层金字塔和 ORB 跟着高度涨, 一张 2×2048 的条就要好几 GB)。"""
     import warnings
 
     from PIL import Image, ImageOps
 
+    formats = FORMATS
     if decode == "heic":
         import pillow_heif
         pillow_heif.register_heif_opener()
+        formats = FORMATS + ("HEIF",)
     with _DECODE_LOCK:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 Image.MAX_IMAGE_PIXELS = None
-                im = Image.open(io.BytesIO(data))
+                Image.init()          # formats= 只在已经登记的解码器里挑; WEBP 不在 Pillow 默认先载的那几个里
+                im = Image.open(io.BytesIO(data), formats=formats)
                 w, h = im.size
                 if w * h > FI.PIXEL_CAP:
                     raise CoverError("too_many_pixels")
                 im.draft("RGB", (long_side * 2, long_side * 2))
                 im = ImageOps.exif_transpose(im)
+                if shot:
+                    w, h = im.size
+                    if min(w, h) < SHOT_MIN_SIDE or h < w * SHOT_MIN_ASPECT:
+                        raise CoverError("bad_shape")
+                    if h > w * SHOT_MAX_ASPECT:
+                        im = im.crop((0, 0, w, int(w * SHOT_MAX_ASPECT)))
                 if im.mode in ("RGBA", "LA", "P", "PA"):
                     im = im.convert("RGBA")
                     bg = Image.new("RGB", im.size, (255, 255, 255))
@@ -328,8 +347,9 @@ def ncc_best(lv: Level, t: Optional[np.ndarray], tn: float) -> tuple[float, tupl
 
 
 def tier_score(shot: Shot, att: Att, tier: str) -> tuple[float, float]:
-    """一档: 粗搜所有尺度; 前 3 个尺度在粗的那一层上 ±2% 每 0.5% 再试, 留最好的 2 个, 到工作宽度上 (±0.5%) 细搜。
-    回 (最高相关系数, 那个尺度)。尺度差 1% 带通相关系数就掉一截, 所以要在尺度上也细搜。"""
+    """一档: 粗搜所有尺度; 前 3 个尺度在粗的那一层上 ±2% 每 0.5% 再试, 留最好的 2 个, 到工作宽度上细搜: ±1% 里每个整数像素宽
+    (模板宽) 都试一次。回 (最高相关系数, 那个尺度)。尺度差 1% 带通相关系数就掉一截; 模板宽差 1 个像素 (256 宽上约 0.4%) 也能从
+    0.99 掉到 0.8 以下, 所以工作宽度上不按比例跳, 按像素一个个试。"""
     p = TIERS[tier]
     lvc = shot.levels[p["coarse"]]
     coarse = [(ncc_best(lvc, *att.template(p["coarse"], s))[0], s) for s in scale_grid(p["lo"], p["hi"], p["step"])]
@@ -337,13 +357,20 @@ def tier_score(shot: Shot, att: Att, tier: str) -> tuple[float, float]:
     clamp = lambda s: min(p["hi"], max(p["lo"], s))   # noqa: E731 — 细搜不出这一档的尺度范围
     refined = sorted(((ncc_best(lvc, *att.template(p["coarse"], clamp(s0 * f)))[0], clamp(s0 * f))
                       for _c, s0 in coarse[:TOP_SCALES] for f in REFINE), key=lambda x: (-x[0], x[1]))
-    lvw = shot.levels[p["work"]]
-    best = (-1.0, 0.0)
+    work = p["work"]
+    lvw = shot.levels[work]
+    widths: set = set()
     for _c, s0 in refined[:2]:
-        for f in FINE:
-            v = ncc_best(lvw, *att.template(p["work"], clamp(s0 * f)))[0]
-            if v > best[0]:
-                best = (v, clamp(s0 * f))
+        widths |= set(range(max(1, math.floor(clamp(s0 * (1 - FINE_SPAN)) * work)),
+                            math.ceil(clamp(s0 * (1 + FINE_SPAN)) * work) + 1))
+    best = (-1.0, 0.0)
+    for k in sorted(widths):
+        s = k / work
+        if not (p["lo"] <= s <= p["hi"]):
+            continue
+        v = ncc_best(lvw, *att.template(work, s))[0]
+        if v > best[0]:
+            best = (v, s)
     return round(best[0], 4), best[1]
 
 
@@ -472,7 +499,7 @@ def classify_shot(shot: dict, thr: dict, orb_ok: bool) -> tuple[str, Optional[st
             continue
         top = max(passing, key=lambda c: (c[0], -c[1]))
         second = max((c[0] for c in cand if c[1] != top[1]), default=-1.0)
-        if top[0] - second < SEP:
+        if round(top[0] - second, 4) < SEP:      # 分数是 4 位小数: 先取整再比, 0.90 / 0.80 差的是 0.10, 不是 0.0999…
             return "ambiguous", via
         if is_self_copy(shot["aspect"], top[4], top[3]):
             return ("self_copy_phone" if top[4] >= PHONE_RATIO else "self_copy"), via
@@ -521,7 +548,7 @@ def shot_margin(shot: dict, thr: dict) -> Optional[float]:
             score, implied = rec[tier]
             if tier == "big" and is_self_copy(shot["aspect"], rec["aspect"], implied):
                 return None
-            m = score - t
+            m = round(score - t, 4)
             best = m if best is None else max(best, m)
     return best
 
@@ -641,12 +668,14 @@ def should_stop(attempted: int, compared: int, decided: int, matched: int, cap: 
 # ════════════════════════════════════════════════════════════════════
 # 「校准结果」一行 (calibrate 出、verdict 收; 带 sha256 前 8 位)
 # ════════════════════════════════════════════════════════════════════
-LINE_RE = re.compile(r"cm1;thr=([^;]*);orb=([^;]*);cut=([^;]*);hit=([^;]*);all=([^;]*);sha=([0-9a-f]{8})")
+LINE_RE = re.compile(r"cm1;thr=([^;]*);orb=([^;]*);cut=([^;]*);hit=([^;]*);all=([^;]*);prj=([^;]*);cap=([0-9]{1,3});"
+                     r"sha=([0-9a-f]{8})")
 THR_ITEM = re.compile(r"(D|R)\.(big|thumb):(0\.\d{3}|threshold_too_high|no_negatives|pos_near_threshold)")
 ORB_ITEM = re.compile(r"(D|R):(0|1)")
 CUT_ITEM = re.compile(r"([A-Za-z0-9_]{1,40})\.(D|R):(no_hit_calib|project_neg_over)")
 HIT_ITEM = re.compile(r"(D|R)\.([A-Za-z0-9_]{1,40}):(\d{1,5})/(\d{1,5})")
 ALL_ITEM = re.compile(r"(D|R):(\d{1,6})/(\d{1,6})")
+PRJ_ITEM = re.compile(r"([A-Za-z0-9_]{1,40})")
 LINE_MAX = 4000
 
 
@@ -654,8 +683,9 @@ def _digest(body: str) -> str:
     return hashlib.sha256(body.encode("ascii")).hexdigest()[:8]
 
 
-def build_calib_line(thr: dict, orb: dict, cut: dict, hits: dict) -> str:
-    """thr = {(cls, tier): 门槛或原因词}; orb = {cls: bool}; cut = {(project, cls): 原因词}; hits = {(cls, project): (中, 比)}。"""
+def build_calib_line(thr: dict, orb: dict, cut: dict, hits: dict, projects: list, cap: int) -> str:
+    """thr = {(cls, tier): 门槛或原因词}; orb = {cls: bool}; cut = {(project, cls): 原因词}; hits = {(cls, project): (中, 比)};
+    projects = 这一趟校准了哪些项目 (判定那一趟只判这些); cap = 每类每项目最多比了几篇单图帖 (max_posts 调低过就小于 60)。"""
     t = ",".join(f"{c}.{tier}:{thr[(c, tier)] if isinstance(thr[(c, tier)], str) else format(thr[(c, tier)], '.3f')}"
                  for c in CLASSES for tier in TIER_NAMES)
     o = ",".join(f"{c}:{1 if orb[c] else 0}" for c in CLASSES)
@@ -666,7 +696,7 @@ def build_calib_line(thr: dict, orb: dict, cut: dict, hits: dict) -> str:
         tot[c][0] += a
         tot[c][1] += b
     al = ",".join(f"{c}:{tot[c][0]}/{tot[c][1]}" for c in CLASSES)
-    body = f"cm1;thr={t};orb={o};cut={k};hit={h};all={al}"
+    body = f"cm1;thr={t};orb={o};cut={k};hit={h};all={al};prj={','.join(sorted(projects))};cap={int(cap)}"
     return f"{body};sha={_digest(body)}"
 
 
@@ -693,11 +723,16 @@ def parse_calib_line(raw: Optional[str]) -> tuple[Optional[dict], Optional[str],
     if not m:
         return None, CALIB_BAD, "format"
     body = line[:line.rindex(";sha=")]
-    if _digest(body) != m.group(6):
+    if _digest(body) != m.group(8):
         return None, CALIB_BAD, "checksum"
-    thr_i, orb_i, cut_i, hit_i, all_i = (_items(m.group(i), p) for i, p in
-                                        ((1, THR_ITEM), (2, ORB_ITEM), (3, CUT_ITEM), (4, HIT_ITEM), (5, ALL_ITEM)))
-    if None in (thr_i, orb_i, cut_i, hit_i, all_i):
+    thr_i, orb_i, cut_i, hit_i, all_i, prj_i = (_items(m.group(i), p) for i, p in
+                                               ((1, THR_ITEM), (2, ORB_ITEM), (3, CUT_ITEM), (4, HIT_ITEM), (5, ALL_ITEM),
+                                                (6, PRJ_ITEM)))
+    if None in (thr_i, orb_i, cut_i, hit_i, all_i, prj_i):
+        return None, CALIB_BAD, "format"
+    projects = [p for (p,) in prj_i]
+    cap = int(m.group(7))
+    if len(set(projects)) != len(projects) or not (1 <= cap <= MAX_SINGLE):
         return None, CALIB_BAD, "format"
     thr: dict = {}
     for c, tier, v in thr_i:
@@ -735,8 +770,10 @@ def parse_calib_line(raw: Optional[str]) -> tuple[Optional[dict], Optional[str],
         s = (sum(a for (cc, _p), (a, _b) in hits.items() if cc == c), sum(b for (cc, _p), (_a, b) in hits.items() if cc == c))
         if s != tot[c]:
             return None, CALIB_BAD, "inconsistent"
+    if not ({p for p, _c in cut} | {p for _c, p in hits}) <= set(projects):
+        return None, CALIB_BAD, "inconsistent"
     return {"line": line, "thr": thr, "orb": {c: orb[c] == "1" for c in CLASSES}, "cut": cut, "hits": hits,
-            "all": tot}, None, None
+            "all": tot, "projects": projects, "cap": cap}, None, None
 
 
 def class_thresholds(calib: dict, cls: str) -> dict:
@@ -938,7 +975,7 @@ class Run:
         self.download = download
         self.workers = workers
         self.deadline = deadline
-        self.prepare_shot = prepare_shot or (lambda b, f: Shot(decode_gray(b, SHOT_LONG, FI.decode_as(f))))
+        self.prepare_shot = prepare_shot or (lambda b, f: Shot(decode_gray(b, SHOT_LONG, FI.decode_as(f), shot=True)))
         self.prepare_att = prepare_att or (lambda b, f: Att(decode_gray(b, ATT_LONG, FI.decode_as(f))))
         self.pair = pair or pair_record
         self.check = check or selfcheck        # 守卫换成假的 (只测流程时); 生产里永远是真的自检
@@ -988,6 +1025,9 @@ class Run:
                     except CoverError as e:
                         with self.lock:
                             self.dl[f"att_{e.status}"] += 1
+                    except Exception:  # noqa: BLE001 — 一个怪文件不能让一整趟崩掉 (报错里可能有数据, 只记写死的词)
+                        with self.lock:
+                            self.dl["att_error"] += 1
                 if a is None and i == 0:
                     out["status"] = "first_unavailable"
                     return out
@@ -1001,12 +1041,24 @@ class Run:
             except CoverError as e:
                 with self.lock:
                     self.dl[f"shot_{e.status}"] += 1
+            except Exception:  # noqa: BLE001 — 同上
+                with self.lock:
+                    self.dl["shot_error"] += 1
         if not out["shots"]:
             out["status"] = "no_screenshot"
         return out
 
+    def safe_pair(self, shot, att) -> Optional[dict]:
+        """比一对; 出了异常 (怪形状的图、OpenCV 报错、内存不够) 这一对当没比, 记 pair_error, 不让一整趟崩掉。"""
+        try:
+            return self.pair(shot, att)
+        except Exception:  # noqa: BLE001
+            with self.lock:
+                self.dl["pair_error"] += 1
+            return None
+
     def shot_records(self, shot: Shot, atts: list) -> dict:
-        return {"aspect": shot.aspect, "atts": [self.pair(shot, a) for a in atts]}
+        return {"aspect": shot.aspect, "atts": [self.safe_pair(shot, a) for a in atts]}
 
     def time_up(self) -> bool:
         if time.monotonic() > self.deadline:
@@ -1042,7 +1094,7 @@ class Run:
                 continue
             same_acc = bool(a_post.account) and a_post.account == b_post.account
             for sh in shots:
-                rs = [self.pair(sh, b) for b in b_atts]
+                rs = [self.safe_pair(sh, b) for b in b_atts]
                 rs = [r for r in rs if r is not None]
                 if not rs:
                     continue
@@ -1108,9 +1160,12 @@ def _big_only(shot: Shot, att: Optional[Att]) -> Optional[dict]:
 
 
 def selfcheck(run: Run, candidates: list[dict]) -> dict:
-    """真附件 → 合成页面 → 走和截图同一条解图路: 必须认成对的那个、分过 0.80; 左右翻转之后不过 0.80; 原样缩放重压的要认成 self_copy。"""
+    """真附件 → 合成页面 → 走和截图同一条解图路: 必须认成对的那个、分过 0.80; 左右翻转之后不过 0.80; 原样缩放重压的要认成 self_copy。
+    满 20 页时容 1 页认不出 (真图里偶尔有纹理怪的, 不是代码的错); 翻转、self_copy 一张都不容。"""
     thr = {"big": FLOOR, "thumb": FLOOR}
+    shot_of = lambda b: Shot(decode_gray(b, SHOT_LONG, shot=True))   # noqa: E731 — 和生产的截图同一条解图路
     grays = []
+    skipped = 0
     for f in candidates[:SELFCHECK_CANDIDATES]:
         try:
             b = run._get(f)
@@ -1120,19 +1175,20 @@ def selfcheck(run: Run, candidates: list[dict]) -> dict:
             continue
         try:
             g = decode_gray(b, ATT_LONG, FI.decode_as(f))
-        except CoverError:
-            continue
-        a = Att(g)
-        if a.low:
-            continue
-        mirror = Shot(decode_gray(synth_copy(g[:, ::-1].copy()), SHOT_LONG))
-        if tier_score(mirror, a, "big")[0] >= 0.6:      # 本来就左右对称的图翻转了也对得上, 测不出方向的错
+            a = Att(g)
+            if a.low or not (SHOT_MIN_ASPECT <= a.aspect <= SHOT_MAX_ASPECT):   # 原样缩放之后当不了截图的形状, 测不了 self_copy
+                continue
+            mirror = shot_of(synth_copy(g[:, ::-1].copy()))
+            if tier_score(mirror, a, "big")[0] >= 0.6:      # 本来就左右对称的图翻转了也对得上, 测不出方向的错
+                continue
+        except Exception:  # noqa: BLE001 — 解不开、形状怪的附件换下一个 (只数个数)
+            skipped += 1
             continue
         grays.append((g, a))
         if len(grays) >= SELFCHECK_PAGES + 1:
             break
-    info = {"candidates": min(len(candidates), SELFCHECK_CANDIDATES), "usable": len(grays), "pages": 0, "pages_ok": 0,
-            "flips_ok": 0, "copies": 0, "copies_ok": 0}
+    info = {"candidates": min(len(candidates), SELFCHECK_CANDIDATES), "usable": len(grays), "skipped": skipped, "pages": 0,
+            "pages_ok": 0, "flips_ok": 0, "copies": 0, "copies_ok": 0}
     if not candidates:
         info["status"] = "nothing_to_check"
         return info
@@ -1141,18 +1197,20 @@ def selfcheck(run: Run, candidates: list[dict]) -> dict:
         return info
     for i, (g, a) in enumerate(grays[:SELFCHECK_PAGES]):
         other = grays[(i + 1) % len(grays)][1] if len(grays) > 1 else None
-        page = Shot(decode_gray(synth_page(g, rotate=(i % 2 == 1)), SHOT_LONG))
+        page = shot_of(synth_page(g, rotate=(i % 2 == 1)))
         res, _via = classify_shot({"aspect": page.aspect, "atts": [_big_only(page, a), _big_only(page, other)]}, thr, False)
         info["pages"] += 1
         info["pages_ok"] += res == "first"
-        flip = Shot(decode_gray(synth_page(g, flip=True), SHOT_LONG))
+        flip = shot_of(synth_page(g, flip=True))
         info["flips_ok"] += tier_score(flip, a, "big")[0] < FLOOR
     for g, a in grays[:SELFCHECK_COPIES]:
-        cp = Shot(decode_gray(synth_copy(g), SHOT_LONG))
+        cp = shot_of(synth_copy(g))
         res, _via = classify_shot({"aspect": cp.aspect, "atts": [_big_only(cp, a)]}, thr, False)
         info["copies"] += 1
         info["copies_ok"] += res.startswith("self_copy")
-    ok = info["pages_ok"] == info["pages"] and info["flips_ok"] == info["pages"] and info["copies_ok"] == info["copies"]
+    misses = SELFCHECK_PAGE_MISSES if info["pages"] >= SELFCHECK_PAGES else 0
+    info["page_misses_allowed"] = misses
+    ok = info["pages_ok"] >= info["pages"] - misses and info["flips_ok"] == info["pages"] and info["copies_ok"] == info["copies"]
     info["status"] = "ok" if ok else "failed"
     return info
 
@@ -1214,11 +1272,12 @@ def calibrate(run: Run, cap: int) -> dict:
         return res
 
     per = run.run_projects(work, projects)
-    return finish_calibration(per, sc)
+    return finish_calibration(per, sc, cap)
 
 
-def finish_calibration(per: dict, sc: dict) -> dict:
-    """把每个项目的分数合起来定门槛、过各道关、出「校准结果」一行。只用数, 守卫可以直接喂假分数。"""
+def finish_calibration(per: dict, sc: dict, cap: int = MAX_SINGLE) -> dict:
+    """把每个项目的分数合起来定门槛、过各道关、出「校准结果」一行。只用数, 守卫可以直接喂假分数。
+    per 的键就是这一趟校准了的项目 (一篇单图帖都没有的也算), 写进那一行的 prj=; 判定那一趟只判这些项目。"""
     out: dict = {"selfcheck": sc, "classes": {}, "projects": {}}
     thr_line, orb_line, cut, hits = {}, {}, {}, {}
     for cls in CLASSES:
@@ -1280,19 +1339,21 @@ def finish_calibration(per: dict, sc: dict) -> dict:
                 entry["cut"] = cut[(pid, cls)] = "project_neg_over"
             out["projects"].setdefault(pid, {})[cls] = entry
             out["projects"][pid]["ended"] = r["ended"]
+            out["projects"][pid]["excluded_neg"] = dict(r["excluded"])
     d_tot = [h for (c, _p), h in hits.items() if c == "D"]
     out["warnings"] = []
     if d_tot and sum(a for a, _b in d_tot) < 0.60 * sum(b for _a, b in d_tot):
         out["warnings"].append("dedicated_hit_rate_below_0_60")
     complete = all(r["ended"] == "done" for r in per.values())
     out["complete"] = complete
-    out["calib_line"] = build_calib_line(thr_line, orb_line, cut, hits) if complete else None
+    out["calib_line"] = build_calib_line(thr_line, orb_line, cut, hits, sorted(per), cap) if complete else None
     return out
 
 
 # ── 判定 ──────────────────────────────────────────────────────────────
 def verdict(run: Run, calib: dict, cap_multi: int, cap_i37: int) -> dict:
     projects = sorted({p.project for p in run.posts})
+    calibrated = set(calib["projects"])
     copied = {c: class_thresholds(calib, c) for c in CLASSES}
     plan, pre = {}, {}
     for pid in projects:
@@ -1300,15 +1361,24 @@ def verdict(run: Run, calib: dict, cap_multi: int, cap_i37: int) -> dict:
         keep = []
         skipped = Counter()
         for p in posts:
-            why = calib["cut"].get((pid, p.cls)) or class_reason(calib, p.cls)
+            # 校准那一趟没跑这个项目 (只跑了几个项目)、校准砍掉的、两档都判不了的类: 不下载
+            why = ("not_calibrated" if pid not in calibrated else None) or calib["cut"].get((pid, p.cls)) or \
+                class_reason(calib, p.cls)
             if why:
                 skipped[why] += 1
             else:
                 keep.append(p)
         plan[pid] = keep
         pre[pid] = skipped
-    i37_plan = {pid: dedup([p for p in run.posts if p.project == pid and p.source == I37_IMAGE and p.i37_shots])[:cap_i37]
-                for pid in projects if pid in I37_PROJECTS}
+    # I-37 比的是笔记截图 (D 类): 同样, 没校准的项目、D 类两档都判不了、这个项目的 D 类校准砍了, 一篇都不下载
+    i37_plan, i37_pre = {}, {}
+    for pid in projects:
+        if pid not in I37_PROJECTS:
+            continue
+        posts = dedup([p for p in run.posts if p.project == pid and p.source == I37_IMAGE and p.i37_shots])[:cap_i37]
+        why = ("not_calibrated" if pid not in calibrated else None) or class_reason(calib, "D") or calib["cut"].get((pid, "D"))
+        i37_plan[pid] = [] if why else posts
+        i37_pre[pid] = {why: len(posts)} if why and posts else {}
     sc = run.check(run, firsts_round_robin([plan[p] for p in projects] + [i37_plan[p] for p in sorted(i37_plan)]))
     if sc["status"] == "failed" or run.abort:
         return {"selfcheck": sc}
@@ -1376,10 +1446,11 @@ def verdict(run: Run, calib: dict, cap_multi: int, cap_i37: int) -> dict:
 
     per36 = run.run_projects(work36, [p for p in projects if plan[p]])
     per37 = run.run_projects(work37, [p for p in i37_plan if i37_plan[p]])
-    return finish_verdict(calib, plan, pre, per36, i37_plan, per37, sc)
+    return finish_verdict(calib, plan, pre, per36, i37_plan, per37, sc, i37_pre)
 
 
-def finish_verdict(calib: dict, plan: dict, pre: dict, per36: dict, i37_plan: dict, per37: dict, sc: dict) -> dict:
+def finish_verdict(calib: dict, plan: dict, pre: dict, per36: dict, i37_plan: dict, per37: dict, sc: dict,
+                   i37_pre: Optional[dict] = None) -> dict:
     out: dict = {"selfcheck": sc, "thresholds": {}, "neg_drift": {}, "i36": {}, "i37": {}}
     final = {c: dict(class_thresholds(calib, c)) for c in CLASSES}
     class_bad: dict = {c: class_reason(calib, c) for c in CLASSES}
@@ -1401,7 +1472,7 @@ def finish_verdict(calib: dict, plan: dict, pre: dict, per36: dict, i37_plan: di
                         if len(sc_) < 2:
                             continue
                         top = max(sc_)
-                        if top[0] >= t + SIBLING_ABOVE:
+                        if round(top[0] - t, 4) >= SIBLING_ABOVE:
                             sibs.append(max(v for v, j in sc_ if j != top[1]))
             new, sinfo = sibling_gate(sibs, t)
             final[c][tier] = new
@@ -1476,9 +1547,11 @@ def finish_verdict(calib: dict, plan: dict, pre: dict, per36: dict, i37_plan: di
     thr_d, thr_r = class_thresholds(calib, "D"), class_thresholds(calib, "R")
     bad37 = {c: class_reason(calib, c) or ("neg_drift" if out["neg_drift"][c]["bad"] else None) for c in CLASSES}
     for pid in sorted(i37_plan):
+        skipped = dict((i37_pre or {}).get(pid, {}))
         r = per37.get(pid)
         if r is None:
-            out["i37"][pid] = {"verdict": "cannot_judge", "reason": "no_posts"}
+            out["i37"][pid] = {"verdict": "cannot_judge", "reason": next(iter(skipped), None) or "no_posts",
+                               "skipped_before_download": skipped}
             continue
         k, side = Counter(), Counter()
         for p in r["posts"]:
@@ -1550,7 +1623,7 @@ def main(argv: Optional[list[str]] = None, *, store: Any = None, download: Optio
                         "note": "nothing downloaded, nothing judged: copy the calib line from the calibrate Summary"})
             _emit(rep)
             return 0
-        rep["calib"] = {"line": calib["line"],
+        rep["calib"] = {"line": calib["line"], "projects": calib["projects"], "cap": calib["cap"],
                         "thresholds": {f"{c}.{t}": calib["thr"][(c, t)] for c in CLASSES for t in TIER_NAMES},
                         "orb": calib["orb"], "cut": {f"{p}.{c}": r for (p, c), r in sorted(calib["cut"].items())},
                         "single_hits": {f"{c}.{p}": f"{a}/{b}" for (c, p), (a, b) in sorted(calib["hits"].items())},

@@ -3,8 +3,9 @@
 不连库、不联网: 图全是 Pillow 现画的合成图, 库和飞书换成假的; workflow 的 bash 原样抠出来跑, 钥匙和地址都是合成的金丝雀。
 
   §1 比法 (真算法, 合成图): 认对 (first)、划到第 2 张 (other)、认错 (no_page)、拉不开 (ambiguous)、左右翻转不过门槛、低纹理不比、
-     截图就是图本身 (self_copy; 手机屏比例的另记)、数据页角上的小图 (thumb 一档)、EXIF 方向、HEIC、只露一半的靠 ORB 兜底
-     (兜底关了就不认)、没有封面的数据页不认
+     截图就是图本身 (self_copy; 手机屏比例的另记; 四边各裁 6% 的也认)、数据页角上的小图 (thumb 一档, 小到屏宽 11%)、宫格里屏宽
+     24% 的封面 (还在大图一档)、1:3 的长图附件、EXIF 方向、HEIC、只露一半的靠 ORB 兜底 (兜底关了就不认)、转了 10° 的不认、
+     没有封面的数据页不认
   §2 判一张截图、一篇帖 (纯函数): 大图一档先判, 判不出才小图、再 ORB; 过了门槛还要拉开 0.10; self_copy 只在过了门槛、拉开了的
      时候算; 一篇帖几张截图怎么合; I-37 的两种数; 离门槛多远 (self_copy 那样的截图不算)
   §3 门槛和校准的关: 第二高分 + 0.05 (满 300 对) / 最高分 + 0.05 (不满) / 下限 0.80 / 高过 0.95 判不了 / 一对没有判不了; 每个项目
@@ -15,20 +16,29 @@
      I-37 的边界; 三种停法 (判出来 60 / 抽满 150 / 头 30 篇一篇没对上)
   §5 「校准结果」一行: 出了能原样读回; 改一个数、校验码不对、门槛在 0.80–0.95 之外、合计对不上、格式不对、塞了命令和换行 → calib_bad;
      空的 → calib_missing
-  §6 整趟 (假库、假飞书、假分数, 走 main()): 校准: 同账号的对子单独数、不定门槛; 单图帖少的不砍、35 篇没中的砍; LNKT 一个文件都
-     不下载; 判定: verdict 没有这一行 / 抄错了 → 什么都不读、不下载、退出码 0; 砍掉的项目不下载; 三种停法、四种结论、两道关、
-     同篇第二名把门槛提上去; I-37; 自检没过 → 退出码 5、什么都不判; 飞书开头就拒 → 4; 读库出错 → 3 (不带报错正文); 参数不对 → 2;
-     输出是全 ASCII 的 JSON, 里面没有 note_id、file_token、文件名、链接、account_id、正文指纹
+  §6 整趟 (假库、假飞书、假分数, 走 main()): 校准: 同账号的对子单独数、不定门槛; 单图帖少的不砍、35 篇没中的砍; LNKT 和别的抖音帖
+     一个文件都不下载; 同发布链接只取一篇; 专门截图列优先; 附件、截图只取前 6 个; 每类每项目 60 篇、I-37 100 篇、max_posts 只能调低;
+     判定: verdict 没有这一行 / 抄错了 → 什么都不读、不下载、退出码 0; 砍掉的项目、没校准的项目、I-37 里笔记截图那一类判不了的
+     都不下载; 三种停法、四种结论、两道关、同篇第二名把门槛提上去; I-37; 撞了时限 → incomplete; 自检没过 → 退出码 5、什么都不判;
+     飞书开头就拒 → 4; 读库出错 → 3 (不带报错正文); 参数不对 → 2; 输出是全 ASCII 的 JSON, 里面没有 note_id、file_token、文件名、
+     链接、account_id、正文指纹
+     (同一节第二部分, 直接喂数): 「不该对上」不配的几种对子 (同链接、同指纹、同一张图; 账号空的不算同账号); 校准、判定里各道关
+     接没接上 (分类定门槛、挨着门槛、兜底能不能用、self_copy 不算命中、no_hit_calib 只砍相关截图、判定用提过的门槛、同篇第二名
+     两档分开、sibling_too_close、neg_drift 挡 I-36 和 I-37、同账号不算 neg_drift、相关截图只当旁证); 一个文件出错不让整趟崩;
+     截图的形状 (太细、太扁、太小 → bad_shape; 长截图只留最上面); 只认 JPEG / PNG / WEBP / GIF
   §7 真图走一遍 (真解图、真比、真自检, 假库和假飞书): 校准 → 抄「校准结果」→ 判定; 输出里没有客户材料
+     (同一节第二部分): 真的自检真的会红: 解图不按 EXIF 摆正、翻转了也对得上 → 自检没过、退出码 5、什么都不判
   §8 只读、不调模型: 脚本里没有写库的动词、只 select 两个名字、没有调模型的代码和钥匙、不往盘上写
   §9 workflow: 只有手动触发 (没有定时); 输入、权限、并发、时限; secret 正好是夜跑的四把、只给跑脚本那一步 (没有模型的钥匙);
      输入只经 env, 第一步 (在任何 checkout 之前) 原样跑一遍各种输入; 跑脚本那一步垫假脚本原样跑 (校准结果那一行、calib 原样交给脚本
      不展开、各退出码、崩了只打异常类型、输出不对一个字不打、钥匙和 stderr 不出); 六步钉死、always() 删输出、不传 artifact、不用 cache
-  §10 依赖: requirements-cover-match.txt = 首图那份 + 钉死的 opencv-python-headless 和 numpy; 夜跑的 lock 不动
+  §10 依赖: requirements-cover-match.txt 四行全钉死 (Pillow 13 起、pillow-heif、opencv-python-headless、numpy), 不 -r 首图那份;
+     夜跑的 lock、首图那份都不动
   §11 登记: RISKS.md R-032 (service_role 和飞书两行写了 cover-match、轮换写 12 个 workflow)、ci.yml 跑这个守卫、py_compile 带上
      两个文件、docs/36 有「怎么跑」那一节、workflow 文件头写了要紧的几句
 
-反证 (每次都跑; --selftest 只跑反证): 把脚本、workflow、依赖文件改坏几十处, 每一处都要在它那一节变红 (§1 / §7 慢, 反证不重跑它们)。
+反证 (每次都跑; --selftest 只跑反证): 把脚本、workflow、依赖文件改坏一百多处, 每一处都要在它那一节变红 (§1 和 §7 第一部分慢、用的是
+没改过的脚本, 反证不重跑它们; 比法的尺度范围那几条反证在 docs/36 第 10.3 节记着手动跑过)。
 跑法: cd scripts && python check_cover_match.py
 """
 from __future__ import annotations
@@ -83,7 +93,7 @@ CM_LINES = (
     'chmod 700 "$CM"',
     RUN_LINE,
     r"""if CAL=$(python -c 'import json, re, sys; t = open(sys.argv[1], "rb").read(); r = json.loads(t) if t.isascii() and t.strip() else None; ok = isinstance(r, dict) and r.get("tool") == "cover-match" and r.get("step") == sys.argv[2]; c = r.get("calib_line") if ok else None; ok = ok and (c is None or (sys.argv[2] == "calibrate" and isinstance(c, str) and re.fullmatch(r"cm1;[A-Za-z0-9_.,:;/=]{1,4000}", c) is not None)); sys.exit(0 if ok and print(c or "") is None else 1)' "$CM/report.json" "$IN_STEP" 2> /dev/null); then""",
-    r"""*) EXC=$(awk '/^Traceback \(most recent call last\):$/ {h = ""; t = 1; next} t && h == "" && /^[^ ]/ {h = $0} END {print h}' "$CM/stderr.txt" | grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)(:|$)' | tr -d ':' || true)""",
+    r"""*) EXC=$(awk '/^Traceback \(most recent call last\):$/ {h = ""; t = 1; next} t && h == "" && /^[^ ]/ {h = $0} END {print h}' "$CM/stderr.txt" | grep -oE '^([A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)|cv2\.error)(:|$)' | tr -d ':' || true)""",
     'if [ "$ok" = true ]; then cat "$CM/report.json"; fi',
     """if [ "$ok" = true ]; then echo '```json'; cat "$CM/report.json"; echo '```'; fi""",
 )
@@ -202,6 +212,32 @@ def datapage(seed: int, thumb=None, frac=0.18, W=720, H=1560):
     return page
 
 
+def grid(target, others, frac, seed, W=720, H=1560):
+    """宫格 / 信息流: 每张封面占屏宽 frac, 目标在第一格, 旁边是别的帖。"""
+    from PIL import Image
+    page, _d = phone(seed, W, H)
+    tw, x, y = int(W * frac), 20, 200
+    for im in [target] + others:
+        fr = _frame(im)
+        page.paste(fr.resize((tw, int(tw * fr.size[1] / fr.size[0])), Image.LANCZOS), (x, y))
+        x += tw + 12
+        if x + tw > W:
+            x, y = 20, y + int(tw * 4 / 3) + 40
+    return page
+
+
+def feed_rotated(att, seed: int, deg: float, W=720, H=1560):
+    """两列信息流, 左边那张封面转了 deg 度 (App 不会这样摆: 认出来就是假对上)。"""
+    from PIL import Image
+    page, _d = phone(seed, W, H)
+    tw = int(W * 0.46)
+    fr = _frame(att)
+    t = fr.resize((tw, int(tw * fr.size[1] / fr.size[0])), Image.LANCZOS).convert("RGBA")
+    page.paste(t.rotate(deg, resample=Image.BICUBIC, expand=True, fillcolor=(250, 250, 250, 255)).convert("RGB"), (20, 200))
+    page.paste(_frame(scene(91, 0)).resize((tw, int(tw * 4 / 3))), (W - tw - 20, 200))
+    return page
+
+
 def half_visible(att, seed: int, W=720, H=1560):
     page, _d = phone(seed, W, H)
     fr = att.resize((W, int(W * att.size[1] / att.size[0])))
@@ -248,6 +284,7 @@ def matcher_cases() -> tuple:
     other = scene(77, 0)
     near = s[0].point(lambda x: min(255, x + 3))
     phone_img = scene(23, 0, size=(500, 1050))      # 高 ÷ 宽 = 2.1, 手机屏比例
+    tall = [scene(31, v, size=(400, 1200)) for v in range(2)]   # 1:3 的长图: 详情页只露出居中的 3:4
     j = lambda im: (enc(im), "auto")                # noqa: E731
     cases = [
         ("详情页显示的是第 1 个附件", enc(detail(s[0], 1)), [j(x) for x in s], False, "first", "big"),
@@ -265,6 +302,13 @@ def matcher_cases() -> tuple:
         ("截图是带透明的 PNG", enc(detail(s[1], 12).convert("RGBA"), "PNG"), [j(x) for x in s], False, "other", "big"),
         ("封面只露出一半 (ORB 兜底)", enc(half_visible(s[0], 13)), [j(x) for x in s[:2]], True, "first", "orb"),
         ("封面只露出一半, 兜底关了", enc(half_visible(s[0], 13)), [j(x) for x in s[:2]], False, "no_page", None),
+        ("长图 (1:3) 的附件, 详情页露出它居中的 3:4", enc(detail(tall[0], 41)), [j(x) for x in tall], False, "first", "big"),
+        ("宫格里的封面只占屏宽 24% (还在大图一档)", enc(grid(s[0], [scene(80 + k, 0) for k in range(5)], 0.24, 42)),
+         [j(x) for x in s], False, "first", "big"),
+        ("数据页角上的封面小图只占屏宽 11%", enc(datapage(43, s[0], 0.11)), [j(x) for x in s], False, "first", "thumb"),
+        ("截图就是那个附件本身, 四边各裁 6% (显示宽约 1.14)", enc(copy_of(s[0], crop=0.06)), [j(x) for x in s], False,
+         "self_copy", "big"),
+        ("信息流里的封面转了 10° (兜底开着也不认)", enc(feed_rotated(s[0], 44, 10)), [j(x) for x in s], True, "no_page", None),
     ]
     flat = enc(scene(5, flat=True))
     return tuple(cases), flat, enc(Image.new("RGB", (8, 8)))[:40]
@@ -277,7 +321,7 @@ def matcher_outcomes() -> tuple:
 
     def one(case):
         what, shot_b, atts_b, orb_ok, _want, _via = case
-        shot = M.Shot(M.decode_gray(shot_b, M.SHOT_LONG))
+        shot = M.Shot(M.decode_gray(shot_b, M.SHOT_LONG, shot=True))
         atts = [M.Att(M.decode_gray(b, M.ATT_LONG, dec)) for b, dec in atts_b]
         rec = {"aspect": shot.aspect, "atts": [M.pair_record(shot, a) for a in atts]}
         res, via = M.classify_shot(rec, {"big": M.FLOOR, "thumb": M.FLOOR}, orb_ok)
@@ -305,7 +349,8 @@ def sec1(M, c) -> str:
             assert best < M.FLOOR, f"翻转之后大图一档还有 {best}, 过了 0.80"
     assert flat_low and flat_tex < M.LOW_TEXTURE_STD, f"平涂渐变的图要记 low_texture: 纹理 {flat_tex:.2f}"
     assert bad == "decode_failed", f"解不开的字节只抛状态词 decode_failed: {bad}"
-    return f"合成图 {len(out)} 种都判对 (认对 / 认错 / 拉不开 / 翻转 / self_copy / 小图 / EXIF / HEIC / ORB); 平涂的图 low_texture"
+    return (f"合成图 {len(out)} 种都判对 (认对 / 认错 / 拉不开 / 翻转 / self_copy / 小图 / 宫格 / 长图 / EXIF / HEIC / ORB / 转了的); "
+            "平涂的图 low_texture")
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -325,6 +370,7 @@ def sec2(M, c) -> str:
         ("差一点没过门槛", sh(R(0.7999), R(0.30)), False, ("no_page", None)),
         ("前两名差 0.09 (拉不开)", sh(R(0.93), R(0.84)), False, ("ambiguous", "big")),
         ("前两名差 0.10 (刚好拉开)", sh(R(0.93), R(0.83)), False, ("first", "big")),
+        ("前两名差 0.10 (0.90 / 0.80: 浮点数减出来是 0.0999…, 也算拉开)", sh(R(0.90), R(0.80)), False, ("first", "big")),
         ("第二名没过门槛也算拉不开", sh(R(0.86), R(0.79)), False, ("ambiguous", "big")),
         ("大图没过、小图过了", sh(R(0.50, thumb=0.90), R(0.40, thumb=0.30)), False, ("first", "thumb")),
         ("大图拉不开, 小图清楚: 大图先判", sh(R(0.90, thumb=0.95), R(0.85, thumb=0.30)), False, ("ambiguous", "big")),
@@ -345,7 +391,8 @@ def sec2(M, c) -> str:
         assert got == want, f"{what}: 要 {want}, 实际 {got}"
     agg = [(["first", "no_page"], "first"), (["other"], "other"), (["first", "other"], "ambiguous"),
            (["ambiguous", "no_page"], "ambiguous"), (["first", "ambiguous"], "first"), (["self_copy", "no_page"], "self_copy"),
-           (["self_copy", "first"], "first"), (["self_copy_phone"], "self_copy"), (["no_page", "no_page"], "no_page"), ([], "no_page")]
+           (["self_copy", "first"], "first"), (["self_copy_phone"], "self_copy"), (["no_page", "no_page"], "no_page"), ([], "no_page"),
+           (["ambiguous", "self_copy"], "ambiguous"), (["self_copy", "ambiguous"], "ambiguous")]
     for rs, want in agg:
         assert M.aggregate_post(rs) == want, f"一篇帖 {rs}: 要 {want}, 实际 {M.aggregate_post(rs)}"
     i37 = [(["no_page", "other"], "exposed"), (["ambiguous"], "exposed"), (["self_copy", "self_copy_phone"], "self_copy"),
@@ -354,6 +401,8 @@ def sec2(M, c) -> str:
         assert M.aggregate_i37(rs) == want, f"I-37 {rs}: 要 {want}, 实际 {M.aggregate_i37(rs)}"
     m = M.shot_margin(sh(R(0.70, thumb=0.95)), thr)
     assert m is not None and abs(m - 0.10) < 1e-9, f"离门槛多远取两档里最好的那一档: {m}"
+    m = M.shot_margin(sh(R(0.85)), {"big": 0.80, "thumb": None})
+    assert m == 0.05, f"0.85 离门槛 0.80 正好 0.05 (取到 4 位小数, 不是 0.0499…, 不落进「挨着门槛」): {m!r}"
     assert M.shot_margin(sh(R(0.97, aspect=1.5, implied=1.0), aspect=1.5), thr) is None, "self_copy 那样的截图不进「拉开」那条"
     return f"{len(cases)} 张截图、{len(agg)} 种合法、{len(i37)} 种 I-37 都对; 先大图、再小图、再 ORB; self_copy 要过门槛、拉开、宽高比对上"
 
@@ -403,16 +452,20 @@ def sec4(M, c) -> str:
     V = M.i36_verdict
     for first, decided, want in ((20, 20, "confirmed"), (24, 25, "confirmed"), (29, 30, "confirmed"), (55, 60, "confirmed"),
                                  (19, 20, "cannot_judge"), (27, 30, "cannot_judge"), (45, 50, "cannot_judge"),
-                                 (19, 19, "cannot_judge"), (0, 25, "not_cover"), (5, 25, "not_cover"), (8, 25, "cannot_judge")):
+                                 (19, 19, "cannot_judge"), (0, 25, "not_cover"), (5, 25, "not_cover"), (8, 25, "cannot_judge"),
+                                 (7, 25, "not_cover")):       # 7/25 的上界 0.476: 在 0.45 和 0.50 之间
         got = V(first, decided - first, None)
         assert got[0] == want, f"I-36 {first}/{decided}: 要 {want}, 实际 {got}"
     assert V(19, 0, None)[1] == "too_few_decided" and V(27, 3, None)[1] == "in_between"
+    assert V(0, 10, None)[:2] == ("cannot_judge", "too_few_decided"), "判出来不到 20 篇: 上界再低也不说「不是封面」"
     assert V(30, 0, "cover_not_in_attachments")[:2] == ("cannot_judge", "cover_not_in_attachments"), "两道关没过就判不了"
     # a: 多图帖对上比例
     ok, up, lo = M.gate_a(10, 40, 50, 60)
     assert not ok and up < 0.7 * lo, f"多图帖 10/40 对上、单图帖 50/60: 判不了 ({up:.3f} < 0.7 × {lo:.3f})"
     assert M.gate_a(20, 40, 50, 60)[0], "多图帖 20/40、单图帖 50/60: 过"
     assert M.gate_a(5, 30, 0, 12)[0], "单图帖一篇没中: 0.7 × 0 拦不住任何项目"
+    ok, up, lo = M.gate_a(12, 25, 20, 20)
+    assert ok and abs(lo - 0.839) < 0.001, f"单图帖 20/20 用 Wilson 下界 0.839 (不是 1.0): 多图帖上界 {up:.3f} ≥ 0.7 × {lo:.3f}, 过"
     # b: 同篇第二名
     t, info = M.sibling_gate([0.5] * 98 + [0.81, 0.82], 0.80)
     assert t == 0.80 and not info["raised"], f"100 个里 2 个过门槛 (2%) 不提: {t} {info}"
@@ -432,7 +485,8 @@ def sec4(M, c) -> str:
     for exposed, self_copy, n, want in ((22, 0, 30, ("own_image", None)), (20, 0, 30, ("cannot_judge", "in_between")),
                                         (1, 3, 30, ("not_own", None)), (2, 6, 30, ("cannot_judge", "self_copy_mostly")),
                                         (0, 5, 30, ("not_own", None)), (29, 0, 29, ("cannot_judge", "too_few")),
-                                        (3, 0, 40, ("not_own", None)), (60, 30, 100, ("own_image", None))):
+                                        (3, 0, 40, ("not_own", None)), (60, 30, 100, ("own_image", None)),
+                                        (3, 0, 30, ("cannot_judge", "in_between"))):   # 3/30 的上界 0.256: 在 0.20 和 0.30 之间
         got = M.i37_verdict(exposed, self_copy, n)[:2]
         assert got == want, f"I-37 露出来 {exposed}、self_copy {self_copy}、比过 {n}: 要 {want}, 实际 {got}"
     # 三种停法
@@ -449,7 +503,8 @@ def sec4(M, c) -> str:
 def _good_line(M) -> str:
     thr = {("D", "big"): 0.84, ("D", "thumb"): "threshold_too_high", ("R", "big"): 0.872, ("R", "thumb"): 0.9}
     return M.build_calib_line(thr, {"D": True, "R": False}, {("TUGE_phase1", "R"): "no_hit_calib"},
-                              {("D", "XIWU_phase2"): (30, 42), ("R", "TUGE_phase1"): (0, 12), ("R", "SPX_phase1"): (40, 60)})
+                              {("D", "XIWU_phase2"): (30, 42), ("R", "TUGE_phase1"): (0, 12), ("R", "SPX_phase1"): (40, 60)},
+                              ["XIWU_phase2", "TUGE_phase1", "SPX_phase1", "OKMAN_phase1"], 60)
 
 
 def _resign(M, body: str) -> str:
@@ -465,6 +520,13 @@ def sec5(M, c) -> str:
     assert why is None and got["thr"][("D", "big")] == 0.84 and got["thr"][("D", "thumb")] == "threshold_too_high"
     assert got["orb"] == {"D": True, "R": False} and got["cut"] == {("TUGE_phase1", "R"): "no_hit_calib"}
     assert got["hits"][("R", "SPX_phase1")] == (40, 60) and got["all"] == {"D": (30, 42), "R": (40, 72)}
+    assert got["projects"] == ["OKMAN_phase1", "SPX_phase1", "TUGE_phase1", "XIWU_phase2"] and got["cap"] == 60, \
+        f"校准了哪些项目、每类每项目最多几篇也在这一行里: {got['projects']} {got['cap']}"
+    t95 = M.parse_calib_line(_resign(M, body.replace("D.big:0.840", "D.big:0.950")))
+    assert t95[1] is None and t95[0]["thr"][("D", "big")] == 0.95, "门槛正好 0.950 (校准出得来) 要读得回"
+    t80 = M.parse_calib_line(_resign(M, body.replace("D.big:0.840", "D.big:0.800")))
+    assert t80[1] is None and t80[0]["thr"][("D", "big")] == 0.8, "门槛正好 0.800 要读得回"
+    assert M.parse_calib_line(_resign(M, body.replace("cap=60", "cap=20")))[0]["cap"] == 20, "max_posts 调低过的校准也认"
     assert M.parse_calib_line("  " + line + "\n")[1] is None, "前后的空白不算抄错"
     assert M.class_thresholds(got, "D") == {"big": 0.84, "thumb": None} and M.class_reason(got, "D") is None
     bad_cases = [
@@ -481,6 +543,14 @@ def sec5(M, c) -> str:
         ("中文抄进来了", "校准结果 " + line, "format"),
         ("版本不对", "cm2" + line[3:], "format"),
         ("太长", line + "," * 5000, "format"),
+        ("砍掉的项目不在校准过的名单里 (校验码重算过)", _resign(M, body.replace("prj=OKMAN_phase1,SPX_phase1,TUGE_phase1,",
+                                                                      "prj=OKMAN_phase1,SPX_phase1,")), "inconsistent"),
+        ("有命中数的项目不在名单里 (校验码重算过)", _resign(M, body.replace(",XIWU_phase2;cap", ";cap")), "inconsistent"),
+        ("名单里一个项目写了两遍 (校验码重算过)", _resign(M, body.replace("prj=OKMAN_phase1,", "prj=OKMAN_phase1,OKMAN_phase1,")),
+         "format"),
+        ("每类最多 0 篇 (校验码重算过)", _resign(M, body.replace("cap=60", "cap=0")), "format"),
+        ("每类最多 61 篇, 比写死的上限还多 (校验码重算过)", _resign(M, body.replace("cap=60", "cap=61")), "format"),
+        ("没有校准名单那一截 (旧格式, 校验码重算过)", _resign(M, body[:body.index(";prj=")]), "format"),
     ]
     for what, raw, detail in bad_cases:
         got, why, d = M.parse_calib_line(raw)
@@ -507,20 +577,22 @@ class World:
         return f"{CANARY}{kind}{self.n:05d}tok"
 
     def post(self, pid: str, n_atts: int, shots: int = 1, *, col="笔记配图", shotcol="相关截图", platform="xiaohongshu",
-             account=None, extra_shots: dict | None = None) -> dict:
+             account=None, link=None, rel: int = 0) -> dict:
+        """account=None 给一个独有的账号, "" 是空的; link 给了就是这个发布链接 (同一篇记了几行); rel: 再加几个「相关截图」。"""
         nid = f"{CANARY}-note-{self.n:05d}-{pid}"
         atts = [self.tok("A") for _ in range(n_atts)]
         sh = [self.tok("S") for _ in range(shots)]
+        rs = [self.tok("R") for _ in range(rel)]
         f = lambda t, nm: {"file_token": t, "name": f"{CANARY}_{nm}_{t}.jpg", "type": "image/jpeg", "size": 1234,   # noqa: E731
                            "url": f"https://open.feishu.cn/open-apis/drive/v1/medias/{t}/download?extra={CANARY}EXTRA"}
         cols = {col: [f(t, "img") for t in atts], shotcol: [f(t, "shot") for t in sh]}
-        for k, v in (extra_shots or {}).items():
-            cols[k] = [f(t, "rel") for t in v]
-        self.notes.append({"note_id": nid, "project_id": pid, "account_id": account or f"{CANARY}acct{self.n}",
-                           "platform": platform, "publish_url": f"https://www.xiaohongshu.com/explore/{CANARY}{self.n}",
+        if rs:
+            cols["相关截图"] = [f(t, "rel") for t in rs]
+        self.notes.append({"note_id": nid, "project_id": pid, "account_id": f"{CANARY}acct{self.n}" if account is None else account,
+                           "platform": platform, "publish_url": link or f"https://www.xiaohongshu.com/explore/{CANARY}{self.n}",
                            "content_sha": f"{CANARY}sha{self.n}", "cols": cols})
         self.sources.append({"note_id": nid, "project_id": pid, "source_column": col, "n_files": n_atts})
-        return {"nid": nid, "atts": atts, "shots": sh, "rank": self.M._rank(nid)}
+        return {"nid": nid, "atts": atts, "shots": sh, "rel": rs, "rank": self.M._rank(nid)}
 
     def set(self, shot: str, att: str, big=None, thumb=None, orb=None, implied=None):
         cur = self.scores.get((shot, att), {})
@@ -558,12 +630,23 @@ def build_world(M) -> tuple[World, dict]:
         for b in syns:
             if b is not a:
                 w.set(a["shots"][0], b["atts"][0], big=0.97)
+    for i in range(65):                                      # 单图帖 65 篇: 校准每类每项目只比 60 篇
+        p = w.post("SYNM_phase1", 1, 1)
+        w.set(p["shots"][0], p["atts"][0], big=0.95)
     rio = []
     for i in range(35):                                      # RIO: 只给反例 (单图帖不进「应该对上」), 判定那一趟做 I-37
         p = w.post("RIO_phase1", 1, 1, col="内容配图", shotcol="笔记截图")
         rio.append(p)
+    for i in range(70):                                      # 再 70 篇 + 同一篇记了两行: 106 篇, I-37 只比 100 篇
+        p = w.post("RIO_phase1", 1, 1, col="内容配图", shotcol="笔记截图")
+        w.set(p["shots"][0], p["atts"][0], big=0.93)
+    for i in range(2):
+        p = w.post("RIO_phase1", 1, 1, col="内容配图", shotcol="笔记截图", link=f"https://www.xiaohongshu.com/explore/{CANARY}riodup")
+        w.set(p["shots"][0], p["atts"][0], big=0.93)
     for i in range(10):
         w.post("TXQ_phase1", 1, 1, col="内容配图", shotcol="笔记截图")
+    roles["txq_dup"] = [w.post("TXQ_phase1", 1, 1, col="内容配图", shotcol="笔记截图",
+                               link=f"https://www.xiaohongshu.com/explore/{CANARY}txqdup") for _ in range(2)]   # 同一篇: 只比一次
     lnkt = [w.post("LNKT_phase1", n, 1, col="内容配图", shotcol="发布截图（含评论）", platform="douyin") for n in (1, 1, 2, 3)]
     # 多图帖 (判定), 按抽的次序 (md5 排) 定每篇是什么
     def multi(pid, k, shotcol="相关截图"):
@@ -588,6 +671,14 @@ def build_world(M) -> tuple[World, dict]:
     for p in multi("SYNI_phase1", 10, "发布截图"):            # 同篇第二名 0.85 过了门槛 → D 类大图的门槛提到 0.90
         w.set(p["shots"][0], p["atts"][0], big=0.99)
         w.set(p["shots"][0], p["atts"][1], big=0.85)
+    # 平台是抖音、但不是 LNKT 的帖: 一样跳过、不下载
+    roles["douyin_other"] = w.post("SYNA_phase1", 2, 1, platform="douyin")
+    # SYNK: 同一篇记了几行 (同发布链接只取一篇)、附件和截图超过 6 个 (只取前 6 个)、专门截图列和「相关截图」都有 (只取专门的)
+    dup = f"https://www.xiaohongshu.com/explore/{CANARY}dup"
+    roles["synk_dup_multi"] = [w.post("SYNK_phase1", 2, 1, link=dup + "m") for _ in range(3)]
+    roles["synk_dup_single"] = [w.post("SYNK_phase1", 1, 1, link=dup + "s") for _ in range(2)]
+    roles["synk_wide"] = w.post("SYNK_phase1", 8, 8)
+    roles["synk_ded"] = w.post("SYNK_phase1", 2, 8, shotcol="发布截图", rel=2)
     # I-37: 30 篇发布页里露出来, 5 篇笔记截图就是图本身
     for i, p in enumerate(sorted(rio, key=lambda p: p["rank"])):
         if i < 30:
@@ -595,7 +686,8 @@ def build_world(M) -> tuple[World, dict]:
         else:
             w.set(p["shots"][0], p["atts"][0], big=0.97, implied=1.0)
             w.aspect[p["shots"][0]] = 1.333
-    roles.update({"lnkt": lnkt, "synb_multi": syb, "syne_multi": syne})
+            roles.setdefault("rio_self_copy", set()).add(p["shots"][0])
+    roles.update({"lnkt": lnkt, "synb_multi": syb, "syne_multi": syne, "rio": rio})
     return w, roles
 
 
@@ -633,7 +725,7 @@ def fake_run(M, w: World, argv: list, *, store=None, check="ok", refuse=False) -
 
     def prep_att(b, f):
         t = f["file_token"]
-        return SimpleNamespace(token=t, low=False, aspect=1.333, dhash=int(hashlib.sha256(t.encode()).hexdigest(), 16))
+        return SimpleNamespace(token=t, low=False, aspect=1.333, dhash=w.dhash.get(t, int(hashlib.sha256(t.encode()).hexdigest(), 16)))
 
     def prep_shot(b, f):
         t = f["file_token"]
@@ -662,15 +754,22 @@ def _no_leak(what: str, text: str) -> None:
         assert bad not in text, f"{what}: 输出里出现了 {bad!r}"
 
 
+def _tokens(w: World, pid: str) -> set:
+    return {f["file_token"] for n in w.notes if n["project_id"] == pid for col in n["cols"].values() for f in col}
+
+
 def sec6(M, c) -> str:
     w, roles = build_world(M)
     lnkt_tokens = {t for p in roles["lnkt"] for t in p["atts"] + p["shots"]}
+    dy = roles["douyin_other"]
+    lnkt_tokens |= set(dy["atts"] + dy["shots"])
+    rio_tokens = _tokens(w, "RIO_phase1")
     # ── 校准 ──
     rc, text, rep, calls, _ = fake_run(M, w, ["--step", "calibrate"])
     _no_leak("校准", text)
     assert rc == 0 and rep["status"] == "ok" and rep["tool"] == "cover-match" and rep["step"] == "calibrate", f"校准: {rc} {rep.get('status')}"
-    assert not lnkt_tokens & set(calls), "LNKT (抖音) 的文件被下载了"
-    assert rep["skipped_douyin"] == {"LNKT_phase1": 4}, f"LNKT 跳过 4 篇: {rep['skipped_douyin']}"
+    assert not lnkt_tokens & set(calls), "LNKT / 别的抖音帖的文件被下载了"
+    assert rep["skipped_douyin"] == {"LNKT_phase1": 4, "SYNA_phase1": 1}, f"LNKT 跳过 4 篇、SYNA 里那篇抖音的也跳过: {rep['skipped_douyin']}"
     r = rep["classes"]["R"]
     assert r["thresholds"] == {"big": 0.8, "thumb": 0.8}, f"R 类的门槛: {r['thresholds']} (同账号的 0.97 不能顶门槛)"
     assert r["same_account"] == {"pairs": 2, "over": 2}, f"同账号的对子单独数: {r['same_account']}"
@@ -680,9 +779,14 @@ def sec6(M, c) -> str:
     assert why is None, f"校准出的那一行自己读不回: {why}"
     assert got["cut"] == {("SYNB_phase1", "R"): "no_hit_calib"}, f"36 篇没中的砍、34 篇的不砍: {got['cut']}"
     assert got["hits"] == {("R", "SYNA_phase1"): (10, 10), ("R", "SYNB_phase1"): (0, 36), ("R", "SYNE_phase1"): (0, 34),
-                           ("R", "SYNH_phase1"): (30, 30), ("R", "SYNS_phase1"): (3, 3), ("D", "SYND_phase1"): (6, 6)}, \
-        f"单图帖命中数 (RIO / TXQ 不进): {got['hits']}"
+                           ("R", "SYNH_phase1"): (30, 30), ("R", "SYNS_phase1"): (3, 3), ("D", "SYND_phase1"): (6, 6),
+                           ("R", "SYNK_phase1"): (0, 1), ("R", "SYNM_phase1"): (60, 60)}, \
+        f"单图帖命中数 (RIO / TXQ 不进; 同链接的两篇只比一篇; 每类每项目最多 60 篇): {got['hits']}"
+    assert got["cap"] == 60 and set(got["projects"]) == {n["project_id"] for n in w.notes} - {"LNKT_phase1"}, \
+        f"那一行记着校准了哪些项目 (LNKT 不算)、每类最多 60 篇: {got['projects']} {got['cap']}"
+    assert sum(t in calls for p in roles["synk_dup_single"] for t in p["atts"]) == 1, "同一个发布链接的两篇单图帖只下载一篇"
     assert rep["projects"]["RIO_phase1"]["D"]["neg_pairs"] > 0 and rep["projects"]["RIO_phase1"]["D"]["compared"] == 0
+    assert rep["projects"]["RIO_phase1"]["D"]["posts"] == 60, "RIO 的单图帖 (只给反例) 也是每类最多 60 篇"
     # ── 判定: 没有这一行 / 抄错了 → 什么都不读、不下载、退出码 0 ──
     for what, extra, word in (("没给 calib", [], "calib_missing"), ("calib 是空的", ["--calib="], "calib_missing"),
                               ("改了一个数", ["--calib=" + line.replace("R.big:0.800", "R.big:0.810")], "calib_bad"),
@@ -697,15 +801,16 @@ def sec6(M, c) -> str:
     _no_leak("判定", text)
     assert rc == 0 and rep["status"] == "ok", f"判定: {rc} {rep.get('status')}"
     assert text.index('"calib"') < text.index('"i36"'), "Summary 先回显抄进来的门槛, 再出结论"
-    assert rep["calib"]["line"] == line and rep["calib"]["cut"] == {"SYNB_phase1.R": "no_hit_calib"}
-    assert not lnkt_tokens & set(calls), "判定那一趟下载了 LNKT 的文件"
+    assert rep["calib"]["line"] == line and rep["calib"]["cut"] == {"SYNB_phase1.R": "no_hit_calib"} and rep["calib"]["cap"] == 60
+    assert not lnkt_tokens & set(calls), "判定那一趟下载了 LNKT / 别的抖音帖的文件"
     assert not {t for p in roles["synb_multi"] for t in p["atts"] + p["shots"]} & set(calls), "校准砍掉的项目第二天不该下载"
     i36 = rep["i36"]
     want = {"SYNA_phase1": ("confirmed", None, "decided_60"), "SYNB_phase1": ("cannot_judge", "no_hit_calib", None),
             "SYNC_phase1": ("cannot_judge", "too_few_decided", "cap"), "SYND_phase1": ("confirmed", None, "exhausted"),
             "SYNE_phase1": ("cannot_judge", "no_hit_30", "no_hit_30"), "SYNF_phase1": ("cannot_judge", "in_between", "exhausted"),
             "SYNG_phase1": ("not_cover", None, "exhausted"), "SYNH_phase1": ("cannot_judge", "cover_not_in_attachments", "exhausted"),
-            "SYNI_phase1": ("cannot_judge", "too_few_decided", "exhausted")}
+            "SYNI_phase1": ("cannot_judge", "too_few_decided", "exhausted"),
+            "SYNK_phase1": ("cannot_judge", "too_few_decided", "exhausted")}
     assert set(i36) == set(want), f"判了哪些项目: {sorted(i36)}"
     for pid, (v, why, stopped) in want.items():
         e = i36[pid]
@@ -720,16 +825,74 @@ def sec6(M, c) -> str:
     assert th["copied"] == 0.8 and th["final"] == 0.9 and th["sibling"]["raised"], f"同篇第二名过门槛的超过 2%, 门槛提到 0.90: {th}"
     assert rep["thresholds"]["R"]["big"]["final"] == 0.8
     assert rep["neg_drift"]["R"]["bad"] is False and rep["neg_drift"]["R"]["pairs"] > 0
+    # 同一篇记了几行只比一篇; 附件、截图只取前 6 个; 专门截图列和相关截图都有的只比专门的
+    assert sum(p["atts"][0] in calls for p in roles["synk_dup_multi"]) == 1, "同一个发布链接的三篇多图帖只下载一篇"
+    k = i36["SYNK_phase1"]["classes"]
+    assert (k["R"]["compared"], k["D"]["compared"]) == (2, 1), f"SYNK: 相关截图 2 篇、专门截图列 1 篇: {k}"
+    wide, ded = roles["synk_wide"], roles["synk_ded"]
+    assert set(wide["atts"][:6] + wide["shots"][:6]) <= set(calls) and not set(wide["atts"][6:] + wide["shots"][6:]) & set(calls), \
+        "8 个附件、8 张相关截图: 只下载前 6 个"
+    assert set(ded["shots"][:6]) <= set(calls) and not set(ded["shots"][6:] + ded["rel"]) & set(calls), \
+        "专门截图列 8 张: 只下载前 6 张; 同一篇的相关截图不下载"
     i37 = rep["i37"]
-    assert i37["RIO_phase1"]["verdict"] == "own_image" and i37["RIO_phase1"]["counts"] == {"exposed": 30, "self_copy": 5}, \
-        f"RIO: {i37['RIO_phase1']}"
-    assert (i37["TXQ_phase1"]["verdict"], i37["TXQ_phase1"]["reason"]) == ("cannot_judge", "too_few")
+    k = i37["RIO_phase1"]
+    # 按 note_id 加种子排、同发布链接只留第一篇、取前 100 篇 (守卫自己再排一遍): 其中几篇是 self_copy 那 5 篇
+    seen, plan = set(), []
+    for n in sorted((n for n in w.notes if n["project_id"] == "RIO_phase1"), key=lambda n: M._rank(n["note_id"])):
+        if n["publish_url"] not in seen:
+            seen.add(n["publish_url"])
+            plan.append(n)
+    sc = sum(1 for n in plan[:100] if n["cols"]["笔记截图"][0]["file_token"] in roles["rio_self_copy"])
+    assert len(plan) == 106 and 0 < sc <= 5, f"世界本身: RIO 去重后 106 篇、前 100 篇里有 self_copy: {len(plan)} {sc}"
+    assert k["verdict"] == "own_image" and k["compared"] == 100 and k["counts"] == {"exposed": 100 - sc, "self_copy": sc}, \
+        f"RIO: 106 篇只比 100 篇, 露出来 {100 - sc}、笔记截图就是图本身 {sc}: {k}"
+    assert (i37["TXQ_phase1"]["verdict"], i37["TXQ_phase1"]["reason"], i37["TXQ_phase1"]["compared"]) == ("cannot_judge", "too_few", 11), \
+        f"TXQ: 12 篇里两篇是同一篇, 比 11 篇: {i37['TXQ_phase1']}"
     cut_rio = dict(got, cut={**got["cut"], ("RIO_phase1", "D"): "project_neg_over"})
     ex = {"aspect": 2.17, "atts": [R(0.93)]}
     v37 = M.finish_verdict(cut_rio, {}, {}, {}, {"RIO_phase1": [1]}, {"RIO_phase1": {"posts": [{"D": [ex], "R": []}] * 40,
                                                                                       "status": {}, "ended": "done"}}, {})
     assert (v37["i37"]["RIO_phase1"]["verdict"], v37["i37"]["RIO_phase1"]["reason"]) == ("cannot_judge", "project_neg_over"), \
         f"RIO 的笔记截图那一类校准判了 project_neg_over, I-37 也不判: {v37['i37']}"
+    # ── I-37: 校准判了笔记截图那一类不行的, 一个文件都不下载 ──
+    for what, thr, cut, word in (("RIO 的笔记截图那一类校准砍了", got["thr"], {**got["cut"], ("RIO_phase1", "D"): "project_neg_over"},
+                                  "project_neg_over"),
+                                 ("笔记截图那一类两档都判不了", {**got["thr"], ("D", "big"): "threshold_too_high",
+                                                                ("D", "thumb"): "pos_near_threshold"}, got["cut"], "threshold_too_high")):
+        l2 = M.build_calib_line(thr, got["orb"], cut, got["hits"], got["projects"], got["cap"])
+        rc, text, rep, calls, _ = fake_run(M, w, ["--step", "verdict", "--calib=" + l2, "--projects", "RIO_phase1"])
+        e = rep["i37"]["RIO_phase1"]
+        assert rc == 0 and not rio_tokens & set(calls) and (e["verdict"], e["reason"]) == ("cannot_judge", word) and \
+            e["skipped_before_download"] == {word: 100}, f"{what}: RIO 一个文件都不下载、判不了 ({word}): 下载了 " \
+            f"{len(rio_tokens & set(calls))} 个, {e}"
+    # ── 只校准了几个项目: 判定那一趟只判这几个, 别的一个文件都不下载 (not_calibrated) ──
+    rc, text, rep, calls, _ = fake_run(M, w, ["--step", "calibrate", "--projects", "SYNA_phase1,SYND_phase1"])
+    part = M.parse_calib_line(rep["calib_line"])[0]
+    assert part["projects"] == ["SYNA_phase1", "SYND_phase1"], f"只校准两个项目, 那一行只记这两个: {part['projects']}"
+    rc, text, rep, calls, _ = fake_run(M, w, ["--step", "verdict", "--calib=" + rep["calib_line"]])
+    assert rc == 0 and set(calls) <= _tokens(w, "SYNA_phase1") | _tokens(w, "SYND_phase1"), "没校准的项目也下载了"
+    for pid, e in rep["i36"].items():
+        if pid in ("SYNA_phase1", "SYND_phase1"):
+            continue
+        assert (e["verdict"], e["reason"]) == ("cannot_judge", "not_calibrated") and e["skipped_before_download"].get("not_calibrated"), \
+            f"{pid}: 校准那一趟没跑它, 判定不判: {e}"
+    assert rep["i37"]["RIO_phase1"]["reason"] == "not_calibrated" and rep["i36"]["SYNA_phase1"]["verdict"] == "confirmed"
+    # ── max_posts 只能调低: 写 999 也按写死的上限 ──
+    rc, text, rep, calls, _ = fake_run(M, w, ["--step", "calibrate", "--max-posts", "999"])
+    assert rep["projects"]["SYNM_phase1"]["R"]["compared"] == 60 and M.parse_calib_line(rep["calib_line"])[0]["cap"] == 60, \
+        f"校准写 999 也是每类每项目 60 篇: {rep['projects']['SYNM_phase1']['R']}"
+    rc, text, rep, calls, _ = fake_run(M, w, ["--step", "verdict", "--calib=" + line, "--max-posts", "999", "--projects",
+                                              "SYNC_phase1,RIO_phase1"])
+    assert (rep["i36"]["SYNC_phase1"]["stopped"], rep["i36"]["SYNC_phase1"]["classes"]["R"]["compared"]) == ("cap", 150) and \
+        rep["i37"]["RIO_phase1"]["compared"] == 100, "判定写 999 也是多图帖 150 篇、I-37 100 篇"
+    # ── 撞了时限: 校准不出那一行; 判定没跑完的判 incomplete ──
+    rc, text, rep, calls, _ = fake_run(M, w, ["--step", "calibrate", "--max-minutes", "0.000001"])
+    assert rc == 0 and rep["ended"] == "deadline" and rep["complete"] is False and rep["calib_line"] is None, \
+        f"校准撞了时限: 不出校准结果那一行: {rep.get('ended')} {rep.get('complete')}"
+    rc, text, rep, calls, _ = fake_run(M, w, ["--step", "verdict", "--calib=" + line, "--max-minutes", "0.000001", "--projects",
+                                              "SYNA_phase1,RIO_phase1"])
+    assert rep["ended"] == "deadline" and rep["i36"]["SYNA_phase1"]["reason"] == "incomplete" and \
+        rep["i37"]["RIO_phase1"]["reason"] == "incomplete", f"判定撞了时限: incomplete: {rep.get('i36')} {rep.get('i37')}"
     # ── 只跑几个项目, 写了 LNKT 也跳过; 篇数只能调低 ──
     rc, text, rep, calls, _ = fake_run(M, w, ["--step", "verdict", "--calib=" + line, "--projects", "LNKT_phase1,SYNA_phase1",
                                               "--max-posts", "10"])
@@ -766,8 +929,166 @@ def sec6(M, c) -> str:
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
             rc = M.main(argv, store=FakeStore(w), download=lambda f: b"", env={})
         assert rc == 2 and "PWNED" not in buf.getvalue(), f"参数不对要退出码 2: {argv} → {rc}"
-    return ("校准: 同账号不定门槛、35 篇没中才砍、LNKT 不下载; 判定: 没有 / 抄错那一行什么都不做 (退出码 0); 砍掉的不下载; 三种停法、"
-            "四种结论、a / b 两道关、I-37; 自检没过 5、飞书拒 4、读库错 3、参数错 2; 输出全 ASCII、没有客户材料")
+    return ("校准: 同账号不定门槛、35 篇没中才砍、抖音不下载、同链接一篇、60 篇封顶; 判定: 没有 / 抄错那一行什么都不做 (退出码 0); "
+            "砍掉的、没校准的、I-37 那一类不行的都不下载; 三种停法、四种结论、a / b 两道关、I-37 (100 篇封顶)、前 6 个、专门截图列优先、"
+            "999 也按上限、撞时限 incomplete; 自检没过 5、飞书拒 4、读库错 3、参数错 2; 输出全 ASCII、没有客户材料")
+
+
+# ── §6 第二部分: 直接喂数 (不走 main) ─────────────────────────────────────────────────────────────
+def _calib(M, thr: dict, orb=(False, False), projects=("P_phase1",)) -> dict:
+    """thr = {"D.big": 0.8, ...} → 解好的「校准结果」(走 build_calib_line + parse_calib_line, 和生产一样)。"""
+    full = {(c, t): thr.get(f"{c}.{t}", 0.8) for c in M.CLASSES for t in M.TIER_NAMES}
+    got, why, _d = M.parse_calib_line(M.build_calib_line(full, dict(zip(M.CLASSES, orb)), {}, {}, list(projects), 60))
+    assert why is None, why
+    return got
+
+
+def _neg(cls, big=0.30, thumb=0.30, orb=None, same=False, pid="P_phase1"):
+    return {"project": pid, "cls": cls, "same_account": same, "big": big, "thumb": thumb, "orb": orb}
+
+
+def _proj36(posts, negs=(), stopped="exhausted"):
+    from collections import Counter
+    return {"posts": list(posts), "neg": list(negs), "status": Counter(), "excluded": Counter(), "stopped": stopped}
+
+
+def _shot(*atts, aspect=2.17):
+    return {"aspect": aspect, "atts": list(atts)}
+
+
+def sec6b(M, c) -> str:
+    from collections import Counter
+    # ── 「不该对上」不配的几种对子 (Run.neg_pairs) ──
+    run = M.Run(posts=[], download=lambda f: b"", workers=1, deadline=0,
+                pair=lambda shot, att: {"aspect": 1.333, "big": (0.99, 0.9), "thumb": (0.3, 0.15), "orb": None})
+    P = lambda **kw: M.Post(**{"project": "P_phase1", "cls": "R", "key": "k0", "sha": "", "account": "", **kw})   # noqa: E731
+    A = lambda h: SimpleNamespace(low=False, dhash=h, aspect=1.333)                                                # noqa: E731
+    a_full, a_empty = P(key="L1", sha="S1", account="ACC"), P(key="L9", sha="", account="")
+    pairs = [
+        ("同一个发布链接", a_full, P(key="L1", sha="S2", account="B"), (1 << 30) - 1, "same_link"),
+        ("正文指纹一样", a_full, P(key="L2", sha="S1", account="B"), (1 << 30) - 1, "same_text"),
+        ("同一张图 (哈希差 20 位)", a_full, P(key="L3", sha="S3", account="B"), (1 << 20) - 1, "same_image"),
+        ("哈希差 21 位就不算同一张", a_full, P(key="L4", sha="S4", account="B"), (1 << 21) - 1, False),
+        ("同一个账号: 照样算分, 单独记", a_full, P(key="L5", sha="S5", account="ACC"), (1 << 30) - 1, True),
+        ("两边账号都是空的: 不算同一个账号", a_empty, P(key="L6", sha="", account=""), (1 << 30) - 1, False),
+    ]
+    for what, a, b, h, want in pairs:
+        recs, exc = run.neg_pairs(a, [A(0)], [SimpleNamespace(aspect=2.17)], [(b, [A(h)])])
+        if isinstance(want, str):
+            assert not recs and exc == Counter({want: 1}), f"{what}: 不配 ({want}): {recs} {dict(exc)}"
+        else:
+            assert len(recs) == 1 and not exc and recs[0]["same_account"] is want and recs[0]["big"] == 0.99, \
+                f"{what}: 要配上、同账号 = {want}: {recs} {dict(exc)}"
+    # ── 校准: 各道关接没接上 ──
+    pos = lambda *atts, aspect=2.17: {"cls": "R", "shots": [_shot(*atts, aspect=aspect)]}   # noqa: E731
+    per = {"CP_phase1": {"pos": [pos(R(0.95))] * 5 + [pos(R(0.97, aspect=2.17, implied=1.0))] * 3 +
+                                [pos(R(0.5, orb=(0.95, "big", 0.9)))] * 2,
+                         "neg": [_neg("R")] * 50 + [_neg("R", orb=(0.90, "big", 1.0))] + [_neg("D", big=0.88)] * 10,
+                         "status": Counter(), "excluded": Counter({"same_text": 2}), "ended": "done"},
+           "CR_phase1": {"pos": [pos(R(0.3))] * 36, "neg": [], "status": Counter(), "excluded": Counter(), "ended": "done"},
+           "CD_phase1": {"pos": [{"cls": "D", "shots": [_shot(R(0.3))]}] * 36, "neg": [], "status": Counter(),
+                         "excluded": Counter(), "ended": "done"}}
+    out = M.finish_calibration(per, {"status": "ok"})
+    assert out["classes"]["D"]["thresholds"] == {"big": 0.93, "thumb": 0.8} and out["classes"]["R"]["thresholds"] == {"big": 0.8, "thumb": 0.8}, \
+        f"每类用自己那一组定门槛 (D 的反例 0.88 → 0.93, 不碰 R): {out['classes']['D']['thresholds']} {out['classes']['R']['thresholds']}"
+    got = M.parse_calib_line(out["calib_line"])[0]
+    assert got["orb"] == {"D": True, "R": False}, f"R 的反例里兜底过了门槛: R 不用兜底: {got['orb']}"
+    assert got["hits"] == {("R", "CP_phase1"): (5, 10), ("R", "CR_phase1"): (0, 36), ("D", "CD_phase1"): (0, 36)}, \
+        f"命中: self_copy 不算、兜底不能用时兜底认出来的不算: {got['hits']}"
+    assert got["cut"] == {("CR_phase1", "R"): "no_hit_calib"}, f"no_hit_calib 只砍相关截图那一类 (D 的 0/36 不砍): {got['cut']}"
+    assert out["projects"]["CP_phase1"]["R"]["self_copy"] == 3 and out["projects"]["CP_phase1"]["excluded_neg"] == {"same_text": 2}
+    band = {"CB_phase1": {"pos": [pos(R(0.82))] * 10, "neg": [_neg("R")] * 20, "status": Counter(), "excluded": Counter(),
+                          "ended": "done"}}
+    out = M.finish_calibration(band, {"status": "ok"}, 20)
+    got = M.parse_calib_line(out["calib_line"])[0]
+    assert got["thr"][("R", "big")] == got["thr"][("R", "thumb")] == "pos_near_threshold" and got["cap"] == 20, \
+        f"「应该对上」全挨着门槛: 这一类两档都判不了: {got['thr']}"
+    # ── 判定 A: 用的是这一类、提过之后的门槛; 兜底不能用就不用; 同账号不算 neg_drift; 相关截图只当旁证 ──
+    cal = _calib(M, {"D.big": 0.90, "D.thumb": 0.90}, projects=("VO_phase1", "VD_phase1", "VS_phase1", "RIO_phase1"))
+    r_ = lambda big, cls="R": {"cls": cls, "shots": [_shot(R(big[0]), R(big[1]))]}   # noqa: E731
+    per36 = {"VO_phase1": _proj36([{"cls": "R", "shots": [_shot(R(0.5, orb=(0.95, "big", 0.9)), R(0.3))]}] * 25),
+             "VD_phase1": _proj36([r_((0.85, 0.30), "D")] * 25, [_neg("D")] * 100 + [_neg("D", big=0.97, same=True)] * 20),
+             "VS_phase1": _proj36([r_((0.80, 0.90))] * 10 + [r_((0.83, 0.30))] * 25, [_neg("R")] * 100)}
+    plan = {k: [1] for k in per36}
+    p37 = {"RIO_phase1": {"posts": [{"D": [_shot(R(0.30))], "R": [_shot(R(0.93))]}] * 40, "status": {}, "ended": "done"}}
+    v = M.finish_verdict(cal, plan, {}, per36, {"RIO_phase1": [1]}, p37, {"status": "ok"})
+    k = v["i36"]
+    assert k["VO_phase1"]["classes"]["R"].get("no_page") == 25, f"兜底不能用 (orb R:0): 只有兜底认出来的不算: {k['VO_phase1']}"
+    assert k["VD_phase1"]["classes"]["D"].get("no_page") == 25, f"D 类门槛 0.90: 0.85 不过 (不能拿 R 类的 0.80): {k['VD_phase1']}"
+    th = v["thresholds"]["R"]
+    assert th["big"]["final"] == 0.85 and th["thumb"]["final"] == 0.8, \
+        f"同篇第二名 (最高分正好比门槛高 0.10、在第 2 个附件上) 把大图一档提到 0.85, 小图一档不动: {th}"
+    assert (k["VS_phase1"]["classes"]["R"].get("other"), k["VS_phase1"]["classes"]["R"].get("no_page"), k["VS_phase1"]["reason"]) == \
+        (10, 25, "too_few_decided"), f"判定用提过的门槛 0.85: 0.83 的那 25 篇不算 (按 0.80 就是 35 篇判出来): {k['VS_phase1']}"
+    assert v["neg_drift"]["D"]["bad"] is False and v["neg_drift"]["D"]["same_account_over"] == 20, \
+        f"同账号的 20 对过了门槛也不算 neg_drift: {v['neg_drift']['D']}"
+    e = v["i37"]["RIO_phase1"]
+    assert e["counts"] == {"no_page": 40} and e["related_side_evidence"] == {"exposed": 40} and e["verdict"] == "not_own", \
+        f"I-37 只看笔记截图; 相关截图只当旁证: {e}"
+    # ── 判定 B: neg_drift 挡 I-36 那一类、挡 I-37 ──
+    cal = _calib(M, {}, projects=("VR_phase1", "RIO_phase1"))
+    per36 = {"VR_phase1": _proj36([r_((0.95, 0.30))] * 25, [_neg("R")] * 100 + [_neg("R", big=0.85)] * 3 +
+                                  [_neg("D")] * 100 + [_neg("D", big=0.85)] * 3)}
+    p37 = {"RIO_phase1": {"posts": [{"D": [_shot(R(0.93))], "R": []}] * 40, "status": {}, "ended": "done"}}
+    v = M.finish_verdict(cal, {"VR_phase1": [1]}, {}, per36, {"RIO_phase1": [1]}, p37, {"status": "ok"})
+    assert (v["i36"]["VR_phase1"]["verdict"], v["i36"]["VR_phase1"]["reason"]) == ("cannot_judge", "neg_drift"), \
+        f"判定那一趟自己的反例 3/103 过门槛: 这一类不判: {v['i36']['VR_phase1']}"
+    assert (v["i37"]["RIO_phase1"]["verdict"], v["i37"]["RIO_phase1"]["reason"]) == ("cannot_judge", "neg_drift"), \
+        f"笔记截图那一类 neg_drift: I-37 也不判: {v['i37']['RIO_phase1']}"
+    # ── 判定 C: 两档都提过 0.95 → sibling_too_close; 撞了时限 → incomplete ──
+    cal = _calib(M, {}, projects=("VT_phase1", "VU_phase1"))
+    tt = {"cls": "D", "shots": [_shot(R(0.99, thumb=0.99), R(0.95, thumb=0.95))]}
+    v = M.finish_verdict(cal, {"VT_phase1": [1], "VU_phase1": [1]}, {},
+                         {"VT_phase1": _proj36([tt] * 25), "VU_phase1": _proj36([r_((0.95, 0.30))] * 25, stopped="deadline")},
+                         {}, {}, {"status": "ok"})
+    assert v["i36"]["VT_phase1"]["reason"] == "sibling_too_close", f"两档都提过 0.95: {v['i36']['VT_phase1']}"
+    assert v["i36"]["VU_phase1"]["reason"] == "incomplete", f"撞了时限没跑完: incomplete: {v['i36']['VU_phase1']}"
+    # ── 一个文件出错不让整趟崩 (下载回来了, 解图 / 比的时候炸了) ──
+    def boom(*_a):
+        raise RuntimeError(TEXT_CANARY)
+    run = M.Run(posts=[], download=lambda f: b"x", workers=1, deadline=0,
+                prepare_att=lambda b, f: boom() if f["file_token"] == "a2" else SimpleNamespace(low=False, dhash=0, aspect=1.0),
+                prepare_shot=lambda b, f: boom() if f["file_token"] == "s1" else SimpleNamespace(aspect=2.0), pair=boom)
+    f = lambda t: {"file_token": t, "type": "image/png", "name": "x.png"}   # noqa: E731
+    got = run.fetch(M.Post(atts=[f("a1"), f("a2")]), [f("s1"), f("s2")])
+    assert got["status"] == "ok" and got["atts"][1] is None and len(got["shots"]) == 1, f"第 2 个附件、第 1 张截图炸了: 跳过它们: {got}"
+    rec = run.shot_records(got["shots"][0], got["atts"])
+    assert rec["atts"] == [None, None] and (run.dl["att_error"], run.dl["shot_error"], run.dl["pair_error"]) == (1, 1, 2), \
+        f"只记写死的词: {dict(run.dl)}"
+    assert TEXT_CANARY not in json.dumps(dict(run.dl))
+    # ── 截图的形状、只认几种格式 (真解图) ──
+    import numpy as np
+    from PIL import Image
+
+    def img(w_, h_, fmt="PNG"):
+        buf = io.BytesIO()
+        Image.fromarray((np.random.default_rng(w_ * 7 + h_).random((h_, w_)) * 255).astype(np.uint8)).save(buf, format=fmt)
+        return buf.getvalue()
+    for what, (w_, h_) in (("2×2048 的细条", (2, 2048)), ("2048×3 的扁条", (2048, 3)), ("20×20 的小图", (20, 20)),
+                          ("比 4:1 还扁", (2048, 500))):
+        try:
+            M.decode_gray(img(w_, h_), M.SHOT_LONG, shot=True)
+            raise AssertionError(f"截图是{what}: 要 bad_shape, 实际解开了")
+        except M.CoverError as e:
+            assert e.status == "bad_shape", f"截图是{what}: 要 bad_shape, 实际 {e.status}"
+    try:
+        M.Run(posts=[], download=None, workers=1, deadline=0).prepare_shot(img(20, 20), f("s"))   # 小图: 没查形状也很快
+        raise AssertionError("生产的截图解法没查形状 (shot=True)")
+    except M.CoverError as e:
+        assert e.status == "bad_shape", e.status
+    g = M.decode_gray(img(720, 6000, "JPEG"), M.SHOT_LONG, shot=True)
+    assert g.shape == (2048, 512), f"720×6000 的长截图只留最上面 4 倍宽 (720×2880), 再缩到 512×2048: {g.shape}"
+    assert M.decode_gray(img(2048, 600), M.SHOT_LONG, shot=True).shape == (600, 2048), "横着的数据后台截图 (不到 4:1) 照样比"
+    assert M.decode_gray(img(2, 2048), M.ATT_LONG).shape == (1024, 1), "附件不查形状 (中间那块纹理太少自己会记 low_texture)"
+    for fmt, want in (("BMP", "decode_failed"), ("TIFF", "decode_failed"), ("WEBP", None), ("GIF", None)):
+        try:
+            M.decode_gray(img(64, 48, fmt), M.ATT_LONG)
+            got = None
+        except M.CoverError as e:
+            got = e.status
+        assert got == want, f"{fmt}: 要 {want or '解开'}, 实际 {got or '解开了'} (只认 JPEG / PNG / WEBP / GIF, 不看声明的类型)"
+    return ("不配的对子 6 种 (同链接 / 同指纹 / 同一张图 / 账号空的); 校准、判定的关都接上了 (分类定门槛、兜底、self_copy、no_hit_calib、"
+            "挨着门槛、提过的门槛、两档分开、sibling_too_close、neg_drift、旁证、incomplete); 一个文件炸了不崩; 截图形状、只认四种格式")
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -842,12 +1163,82 @@ def sec7(M, c) -> str:
         assert rc == 0, f"真图 {what}: 退出码 {rc}: {t[:300]}"
     r1, r2 = json.loads(t1), json.loads(t2)
     assert r1["selfcheck"]["status"] == "ok" and r1["selfcheck"]["pages"] >= 5 and r1["selfcheck"]["copies"] >= 3, r1["selfcheck"]
+    for sc in (r1["selfcheck"], r2["selfcheck"]):
+        assert sc["status"] == "ok" and sc["pages_ok"] == sc["flips_ok"] == sc["pages"] and sc["copies_ok"] == sc["copies"] and \
+            sc["page_misses_allowed"] == 0, f"真图的自检每一页都认对、每一张翻转都不过、每一张原样缩放的都是 self_copy: {sc}"
     assert r1["projects"]["REALR_phase1"]["R"]["hits"] == 4 and r1["projects"]["REALD_phase1"]["D"]["hits"] == 3, \
         f"真图的单图帖都认出来 (含 HEIC): {r1['projects']}"
     assert r1["calib_line"] and r2["calib"]["line"] == r1["calib_line"]
     k = r2["i36"]["REALR_phase1"]["classes"]["R"]
     assert (k.get("first"), k.get("other")) == (2, 1), f"真图的多图帖: 两篇第 1 个、一篇第 2 个: {k}"
     return f"真解图、真比、真自检: 校准认出 7/7 篇单图帖 (含 HEIC), 判定认对 3/3 篇多图帖; 下载 {real_run()[1]} 个文件, 输出没有客户材料"
+
+
+# ── §7 第二部分: 真的自检真的会红 ─────────────────────────────────────────────────────────────────
+@functools.lru_cache(maxsize=None)
+def sc_bytes() -> tuple:
+    return tuple(enc(scene(200 + i)) for i in range(3))
+
+
+def _selfcheck(Mx, n: int) -> dict:
+    imgs = sc_bytes()
+    run = Mx.Run(posts=[], download=lambda f: imgs[int(f["file_token"][1:])], workers=1, deadline=0)
+    return Mx.selfcheck(run, [{"file_token": f"t{i}", "type": "image/jpeg", "name": "x.jpg"} for i in range(n)])
+
+
+SC_BREAKS = {"解图不按 EXIF 摆正": ("                im = ImageOps.exif_transpose(im)\n", ""),
+             "合成页面忘了翻转": ("    if flip:\n        img = img.transpose(Image.FLIP_LEFT_RIGHT)\n", "")}
+
+
+def sec7b(M, c) -> str:
+    mods = {}
+    for what, (old, new) in SC_BREAKS.items():
+        assert c.src.count(old) == 1, f"自检那几条的原文 ({what}) 在脚本里出现 {c.src.count(old)} 次, 要 1 次: 脚本改了就把这里一起改"
+        mods[what] = _load(c.src.replace(old, new), "sc" + hashlib.md5(what.encode()).hexdigest()[:6])
+    imgs = sc_bytes()
+    shot = enc(detail(scene(200), 1), "PNG")
+    notes = [{"note_id": f"{CANARY}-sc-{i}", "project_id": "REALS_phase1", "account_id": "", "platform": "xiaohongshu",
+              "publish_url": "", "content_sha": "", "cols": {"笔记配图": [{"file_token": f"t{i}", "type": "image/jpeg"}],
+                                                             "相关截图": [{"file_token": "shot", "type": "image/png"}]}}
+             for i in range(2)]
+    calls: list = []
+
+    class St:
+        def sources(self):
+            return [{"note_id": n["note_id"], "project_id": "REALS_phase1", "source_column": "笔记配图", "n_files": 1} for n in notes]
+
+        def notes(self, projects):
+            return [dict(n) for n in notes]
+
+    def main_rc5():
+        def dl(f):
+            calls.append(f["file_token"])
+            return shot if f["file_token"] == "shot" else imgs[int(f["file_token"][1:])]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mods["解图不按 EXIF 摆正"].main(["--step", "calibrate", "--workers", "1"], store=St(), download=dl, env={})
+        return rc, buf.getvalue()
+    def self_score(seed):
+        g = M.decode_gray(enc(scene(seed)), M.ATT_LONG)
+        return seed, M.tier_score(M.Shot(M.decode_gray(M.synth_copy(g), M.SHOT_LONG, shot=True)), M.Att(g), "big")[0]
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        jobs = [ex.submit(_selfcheck, M, 3), ex.submit(_selfcheck, mods["解图不按 EXIF 摆正"], 2),
+                ex.submit(_selfcheck, mods["合成页面忘了翻转"], 2), ex.submit(main_rc5)]
+        selfs = list(ex.map(self_score, (0, 116, 166)))
+        green, noexif, noflip, (rc, text) = [j.result() for j in jobs]
+    for seed, v in selfs:
+        assert v >= 0.95, f"种子 {seed} 的图原样缩放、重压, 对它自己只有 {v} (细搜跨过了真宽度; 按整数像素宽试是 0.997 上下)"
+    assert green["status"] == "ok" and green["pages"] == green["pages_ok"] == green["flips_ok"] == 3 and \
+        green["copies"] == green["copies_ok"] == 3 and green["page_misses_allowed"] == 0, f"没改坏的自检: 全对: {green}"
+    assert noexif["status"] == "failed" and (noexif["pages"], noexif["pages_ok"], noexif["page_misses_allowed"]) == (2, 1, 0), \
+        f"解图不按 EXIF 摆正: 转了 90° 存的那一页认不出, 不满 20 页一页都不容 → 没过: {noexif}"
+    assert noflip["status"] == "failed" and noflip["flips_ok"] == 0, f"翻转了也对得上: 没过: {noflip}"
+    rep = json.loads(text)
+    assert rc == 5 and rep["status"] == "selfcheck_failed" and "classes" not in rep and "calib_line" not in rep and \
+        "shot" not in calls, f"真自检没过: 退出码 5、什么都不判、不再下载截图: {rc} {rep.get('status')} {calls}"
+    _no_leak("自检没过", text)
+    return ("真的自检: 没改坏的全对; 解图不按 EXIF 摆正、翻转了也对得上 → 没过、退出码 5、什么都不判; 原样缩放的图对它自己都过 0.95 "
+            "(细搜按整数像素宽)")
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -1010,7 +1401,7 @@ sys.stderr.write(os.environ.get("STUB_STDERR", ""))
 sys.exit(int(os.environ.get("STUB_RC", "0")))
 '''
 GOOD_LINE = "cm1;thr=D.big:0.840,D.thumb:0.900,R.big:0.872,R.thumb:threshold_too_high;orb=D:1,R:0;cut=TUGE_phase1.R:no_hit_calib;" \
-            "hit=D.XIWU_phase2:30/42,R.TUGE_phase1:0/12;all=D:30/42,R:0/12;sha=0123abcd"
+            "hit=D.XIWU_phase2:30/42,R.TUGE_phase1:0/12;all=D:30/42,R:0/12;prj=TUGE_phase1,XIWU_phase2;cap=60;sha=0123abcd"
 
 
 def report(step: str, **extra) -> str:
@@ -1019,7 +1410,7 @@ def report(step: str, **extra) -> str:
 
 TB_HEAD = 'Traceback (most recent call last):\n  File "x.py", line 9, in run\n    build(row)\n'
 CRASHES = {"脚本崩了": "KeyError", "脚本崩了 (说明有好几行)": "ValueError", "脚本崩了 (说明里套了一个 Traceback)": "不明",
-           "脚本自己 sys.exit 了一句话": "不明"}
+           "脚本自己 sys.exit 了一句话": "不明", "脚本崩了 (OpenCV 的 cv2.error)": "cv2.error"}
 RUN_CASES = [
     # (说明, 改哪些 env, 假脚本的退出码, stdout, stderr)
     ("校准跑完 (出校准结果那一行)", {}, 0, report("calibrate", calib_line=GOOD_LINE), "progress\n"),
@@ -1037,6 +1428,7 @@ RUN_CASES = [
     ("脚本崩了 (说明有好几行)", {}, 1, "", f"{TB_HEAD}ValueError: bad\n{TEXT_CANARY}Error: 客户原文\n"),
     ("脚本崩了 (说明里套了一个 Traceback)", {}, 1, "", f"{TB_HEAD}ValueError: x\nTraceback (most recent call last):\n{TEXT_CANARY}: y\n"),
     ("脚本自己 sys.exit 了一句话", {}, 1, "", f"{TEXT_CANARY} 客户原文\n"),
+    ("脚本崩了 (OpenCV 的 cv2.error)", {}, 1, "", f"{TB_HEAD}cv2.error: OpenCV(4.14.0) {TEXT_CANARY} (-215:Assertion failed)\n"),
     ("输出里有非 ASCII", {}, 0, report("calibrate", note=f"{TEXT_CANARY} 客户原文"), ""),
     ("step 对不上", {}, 0, report("verdict"), ""),
     ("不是这个脚本的报告", {}, 0, json.dumps({"tool": "other", "step": "calibrate"}), ""),
@@ -1225,19 +1617,21 @@ def sec9b(M, c) -> str:
 # ════════════════════════════════════════════════════════════════════
 def sec10(M, c) -> str:
     lines = [ln.strip() for ln in c.req.splitlines() if ln.strip() and not ln.strip().startswith("#")]
-    assert lines[0] == "-r requirements-first-image.txt", f"第一行是首图那份 (原样拿过来): {lines[:1]}"
     pins = {}
-    for ln in lines[1:]:
+    for ln in lines:
         m = re.fullmatch(r"([A-Za-z0-9_.-]+)==([0-9][0-9A-Za-z.]*)", ln)
-        assert m, f"别的每一行都钉死成 名字==版本: {ln!r}"
+        assert m, f"每一行都钉死成 名字==版本 (不 -r 别的文件、不写范围: 解图的库要自己钉): {ln!r}"
         pins[m.group(1).lower()] = m.group(2)
-    assert set(pins) == {"opencv-python-headless", "numpy"}, f"只多 opencv-python-headless 和 numpy 两行: {sorted(pins)}"
+    assert set(pins) == {"pillow", "pillow-heif", "opencv-python-headless", "numpy"}, \
+        f"正好四个: Pillow、pillow-heif、opencv-python-headless、numpy: {sorted(pins)}"
+    assert int(pins["pillow"].split(".")[0]) >= 13, f"Pillow 要 13 起 (12.x 的 JPEG 缩小解码等有已知的漏洞): {pins['pillow']}"
     lock = LOCK.read_text(encoding="utf-8").lower()
     for name in ("opencv", "numpy", "pillow"):
         assert name not in lock, f"夜跑的 lock 不动 (里面不该有 {name})"
     first = (HERE / "requirements-first-image.txt").read_text(encoding="utf-8")
     assert "opencv" not in first.lower() and "numpy" not in first.lower(), "首图每晚装的那份不动"
-    return f"首图那份 + opencv-python-headless=={pins['opencv-python-headless']} + numpy=={pins['numpy']}; 夜跑的 lock、首图那份都没动"
+    return (f"Pillow=={pins['pillow']}、pillow-heif=={pins['pillow-heif']}、opencv-python-headless=={pins['opencv-python-headless']}、"
+            f"numpy=={pins['numpy']} 全钉死; 夜跑的 lock、首图那份都没动")
 
 
 def sec11(M, c) -> str:
@@ -1267,9 +1661,10 @@ def sec11(M, c) -> str:
     return "R-032 两行写了 cover-match、轮换写 12 个; ci.yml 接了守卫和依赖; docs/36 有「怎么跑」; 文件头写了要紧的几句"
 
 
-SECTIONS = [(1, sec1), (2, sec2), (3, sec3), (4, sec4), (5, sec5), (6, sec6), (7, sec7), (8, sec8), (9, sec9), (90, sec9b),
-            (10, sec10), (11, sec11)]
-SLOW = {1, 7}
+SECTIONS = [(1, sec1), (2, sec2), (3, sec3), (4, sec4), (5, sec5), (6, sec6), (60, sec6b), (7, sec7), (70, sec7b), (8, sec8),
+            (9, sec9), (90, sec9b), (10, sec10), (11, sec11)]
+LABEL = {60: "6", 70: "7", 90: "9"}     # 一节分两部分的, 编号照样写那一节
+SLOW = {1, 7, 70}                      # 反证前那一遍不重跑 (§7 第二部分只在对准它的反证里跑)
 
 
 def check(raw: str, req: str, src: str, M=None, only=None) -> tuple[list[str], list[str]]:
@@ -1283,7 +1678,7 @@ def check(raw: str, req: str, src: str, M=None, only=None) -> tuple[list[str], l
     for n, fn in SECTIONS:
         if only is not None and n not in only:
             continue
-        label = "9" if n == 90 else str(n)
+        label = LABEL.get(n, str(n))
         try:
             oks.append(f"§{label} {fn(M, c)}")
         except AssertionError as e:
@@ -1325,7 +1720,7 @@ MUTATIONS = [
      "I37_MIN, I37_LOWER, I37_UPPER, I37_SELF_SHARE = 30, 0.40, 0.20, 0.20", 1, 4),
     ("判出来 60 → 80 才停", "src", "STOP_DECIDED = 60 ", "STOP_DECIDED = 80 ", 1, 4),
     ("头 30 篇没对上不停", "src", "    if compared >= NO_HIT_FIRST and matched == 0:\n        return \"no_hit_30\"\n", "", 1, 4),
-    ("校验码不核", "src", "    if _digest(body) != m.group(6):\n        return None, CALIB_BAD, \"checksum\"\n", "", 1, 5),
+    ("校验码不核", "src", "    if _digest(body) != m.group(8):\n        return None, CALIB_BAD, \"checksum\"\n", "", 1, 5),
     ("门槛不查范围", "src", "            if not (FLOOR <= f <= CAP):\n", "            if False:\n", 1, 5),
     ("合计不核", "src", "        if s != tot[c]:\n            return None, CALIB_BAD, \"inconsistent\"\n", "", 1, 5),
     ("同账号的对子也定门槛", "src", '        clean = [n for n in negs if not n["same_account"]]\n        same = [n for n in negs if n["same_account"]]',
@@ -1333,8 +1728,7 @@ MUTATIONS = [
     ("LNKT 不跳过", "src", '        if pid == LNKT or platform == "douyin":', '        if False:', 1, 6),
     ("calib 抄错了照样往下跑", "src", "        if calib is None:\n            rep.update(", "        if calib is None and False:\n            rep.update(", 1, 6),
     ("I-37 不看校准砍掉的那一类", "src", "        if bad37[\"D\"] or cut37:", "        if bad37[\"D\"]:", 1, 6),
-    ("砍掉的项目照样下载", "src", '            why = calib["cut"].get((pid, p.cls)) or class_reason(calib, p.cls)',
-     '            why = class_reason(calib, p.cls)', 1, 6),
+    ("砍掉的项目照样下载", "src", 'None) or calib["cut"].get((pid, p.cls)) or \\\n', 'None) or \\\n', 1, 6),
     ("报告里带上 note_id", "src", '    rep["posts_in_scope"] = len(posts)', '    rep["posts_in_scope"] = [p.note_id for p in posts][:3]', 1, 6),
     ("读库出错带上报错正文", "src", '"error": type(exc).__name__[:40],', '"error": str(exc)[:200],', 1, 6),
     ("自检被拒了还接着试", "src", "        except Abort:               # 飞书开头就拒", "        except ZeroDivisionError:  # 飞书开头就拒", 1, 6),
@@ -1367,7 +1761,8 @@ MUTATIONS = [
     ("不查 ASCII", "wf", "if t.isascii() and t.strip() else None", "if t.strip() else None", 1, 9),
     ("校准结果那一行不查字符", "wf", 're.fullmatch(r"cm1;[A-Za-z0-9_.,:;/=]{1,4000}", c) is not None', "True", 1, 9),
     ("非 0 也不红", "wf", 'then echo "::error::$HINT"; exit "$rc"; fi', 'then echo "::error::$HINT"; fi', 1, 9),
-    ("崩了的异常名不看像不像异常", "wf", "(Error|Exception|Exit|Interrupt|Timeout)(:|$)'", "(:|$)'", 1, 9),
+    ("崩了的异常名不看像不像异常", "wf", "*(Error|Exception|Exit|Interrupt|Timeout)|cv2", "*|cv2", 1, 9),
+    ("cv2.error 不认", "wf", "|cv2\\.error)(:|$)'", ")(:|$)'", 1, 9),
     ("退出码 5 的说明写错", "wf", '5) HINT="自检没过', '5) HINT="出错了', 1, 9),
     ("输出目录挪进仓库", "wf", f'CM="{OUT_ROOT}"', 'CM="$GITHUB_WORKSPACE/cover-match"', 1, 9),
     ("删输出不是 always()", "wf", "        if: always()\n", "", 1, 90),
@@ -1381,9 +1776,93 @@ MUTATIONS = [
      "run: pip install -r scripts/requirements-cover-match.txt", 1, 90),
     ("opencv 不钉死", "req", "opencv-python-headless==4.14.0.94\n", "opencv-python-headless>=4.10\n", 1, 10),
     ("numpy 不钉死", "req", "numpy==2.4.6\n", "numpy\n", 1, 10),
-    ("不带首图那份", "req", "-r requirements-first-image.txt\n", "Pillow==12.3.0\n", 1, 10),
+    ("Pillow 又从首图那份拿 (范围 <13)", "req", "Pillow==13.0.0\n", "-r requirements-first-image.txt\n", 1, 10),
+    ("Pillow 不钉死", "req", "Pillow==13.0.0\n", "Pillow>=13.0\n", 1, 10),
+    ("Pillow 钉回 12.3.0", "req", "Pillow==13.0.0\n", "Pillow==12.3.0\n", 1, 10),
+    ("pillow-heif 不钉死", "req", "pillow-heif==1.8.1\n", "pillow-heif>=0.18,<2\n", 1, 10),
     ("文件头不说不传模型的钥匙", "wf", "不传任何模型的钥匙", "不传别的钥匙", 1, 11),
     ("文件头不说什么时候点", "wf", "约 01:00–08:00 UTC", "随时", 1, 11),
+    # ── 评审第二轮补的 (11-30) ──
+    ("拉开 0.10 不先取整 (0.90 / 0.80 成了拉不开)", "src", "        if round(top[0] - second, 4) < SEP:", "        if top[0] - second < SEP:", 1, 2),
+    ("一篇里 self_copy 排在 ambiguous 前面", "src",
+     '    if "ambiguous" in rs:\n        return "ambiguous"\n    if any(r.startswith("self_copy") for r in results):\n        return "self_copy"\n',
+     '    if any(r.startswith("self_copy") for r in results):\n        return "self_copy"\n    if "ambiguous" in rs:\n        return "ambiguous"\n',
+     1, 2),
+    ("离门槛多远不取整", "src", "            m = round(score - t, 4)\n", "            m = score - t\n", 1, 2),
+    ("「不是封面」的上界 0.50 → 0.45", "src", "NOT_COVER_UPPER = 0.50 ", "NOT_COVER_UPPER = 0.45 ", 1, 4),
+    ("「不是封面」先于「不到 20 篇」", "src",
+     '    if decided < DECIDED_MIN:\n        return "cannot_judge", "too_few_decided", info\n    if lo >= FIRST_LOWER:',
+     '    if up < NOT_COVER_UPPER:\n        return "not_cover", None, info\n    if decided < DECIDED_MIN:\n'
+     '        return "cannot_judge", "too_few_decided", info\n    if lo >= FIRST_LOWER:', 1, 4),
+    ("I-37 不是自己的图: 上界 0.20 → 0.30", "src", "    if up < I37_UPPER and share", "    if up < 0.30 and share", 1, 4),
+    ("a 那道关单图帖用点估计", "src", "    lo = wilson(single_hits, single_n)[0]\n",
+     "    lo = single_hits / single_n if single_n else 0.0\n", 1, 4),
+    ("门槛 0.950 读不回", "src", "            if not (FLOOR <= f <= CAP):\n", "            if not (FLOOR <= f < CAP):\n", 1, 5),
+    ("校准名单不核", "src", "    if not ({p for p, _c in cut} | {p for _c, p in hits}) <= set(projects):\n", "    if False:\n", 1, 5),
+    ("没校准的项目照样判", "src", '    calibrated = set(calib["projects"])\n', "    calibrated = set(projects)\n", 1, 6),
+    ("I-37 照样下载笔记截图那一类判不了的", "src", "        i37_plan[pid] = [] if why else posts\n", "        i37_plan[pid] = posts\n", 1, 6),
+    ("相关截图比专门截图列优先", "src", "shots=(ded[:MAX_FILES] if ded else rel)", "shots=(rel if rel else ded[:MAX_FILES])", 1, 6),
+    ("专门截图列不取前 6 个", "src", "shots=(ded[:MAX_FILES] if ded else rel)", "shots=(ded if ded else rel)", 1, 6),
+    ("附件不取前 6 个", "src", "        atts = _files(cols.get(column))[:MAX_FILES]\n", "        atts = _files(cols.get(column))\n", 1, 6),
+    ("相关截图不取前 6 个", "src", "        rel = _files(cols.get(RELATED))[:MAX_FILES]\n", "        rel = _files(cols.get(RELATED))\n", 1, 6),
+    ("校准每类每项目 60 → 100 篇", "src", "MAX_SINGLE = 60 ", "MAX_SINGLE = 100 ", 1, 6),
+    ("I-37 每项目 100 → 150 篇", "src", "MAX_I37 = 100 ", "MAX_I37 = 150 ", 1, 6),
+    ("校准的 max_posts 能调高", "src", "calibrate(run, min(MAX_SINGLE, cap) if cap else MAX_SINGLE)", "calibrate(run, cap if cap else MAX_SINGLE)", 1, 6),
+    ("判定的 max_posts 能调高", "src", "verdict(run, calib, min(MAX_MULTI, cap) if cap else MAX_MULTI, min(MAX_I37, cap) if cap else MAX_I37)",
+     "verdict(run, calib, cap if cap else MAX_MULTI, cap if cap else MAX_I37)", 1, 6),
+    ("只认 LNKT, 别的抖音帖不跳过", "src", '        if pid == LNKT or platform == "douyin":', "        if pid == LNKT:", 1, 6),
+    ("校准不按发布链接去重", "src", "            group = dedup([p for p in run.posts if p.project == pid and p.cls == cls and p.n_files == 1])",
+     "            group = sorted([p for p in run.posts if p.project == pid and p.cls == cls and p.n_files == 1], key=lambda p: p.rank)", 1, 6),
+    ("I-36 不按发布链接去重", "src", "        posts = dedup([p for p in run.posts if p.project == pid and p.n_files >= 2 and p.cls is not None])",
+     "        posts = sorted([p for p in run.posts if p.project == pid and p.n_files >= 2 and p.cls is not None], key=lambda p: p.rank)", 1, 6),
+    ("I-37 不按发布链接去重", "src", "        posts = dedup([p for p in run.posts if p.project == pid and p.source == I37_IMAGE and p.i37_shots])[:cap_i37]",
+     "        posts = sorted([p for p in run.posts if p.project == pid and p.source == I37_IMAGE and p.i37_shots], key=lambda p: p.rank)[:cap_i37]", 1, 6),
+    ("撞了时限不判 incomplete", "src", '        elif r["stopped"] in ("deadline", "aborted"):\n            gate_reason = "incomplete"\n', "", 1, 6),
+    ("账号空的也算同一个账号", "src", "            same_acc = bool(a_post.account) and a_post.account == b_post.account",
+     "            same_acc = a_post.account == b_post.account", 1, 60),
+    ("同正文指纹的照样配", "src", "            if a_post.sha and a_post.sha == b_post.sha:", "            if False:", 1, 60),
+    ("正文指纹都空也算一样", "src", "            if a_post.sha and a_post.sha == b_post.sha:", "            if a_post.sha == b_post.sha:", 1, 60),
+    ("同一张图的照样配", "src", '.count("1") <= DHASH_SAME_BITS', '.count("1") <= -1', 1, 60),
+    ("同发布链接的照样配", "src", "            if a_post.key == b_post.key:", "            if False:", 1, 60),
+    ("neg_drift 把同账号的也算上", "src",
+     '        clean = [n for n in negs if not n["same_account"]]\n        copied = class_thresholds(calib, c)',
+     '        clean = list(negs)\n        copied = class_thresholds(calib, c)', 1, 60),
+    ("挨着门槛的那一类照样判", "src", "        if bad:      # 这一类整体判不了", "        if False:    # 这一类整体判不了", 1, 60),
+    ("校准不看兜底能不能用", "src", "        orb_ok = orb_usable(clean, thr)\n", "        orb_ok = True\n", 1, 60),
+    ("反例不分类", "src", '        negs = [n for r in per.values() for n in r["neg"] if n["cls"] == cls]',
+     '        negs = [n for r in per.values() for n in r["neg"]]', 1, 60),
+    ("self_copy 算命中", "src", '                hits[(cls, pid)] = (res["first"], compared)', '                hits[(cls, pid)] = (res["first"] + res["self_copy"], compared)', 1, 60),
+    ("no_hit_calib 也砍专门截图列", "src", '            if cls == "R" and pid not in I37_PROJECTS and no_hit_calib(',
+     "            if pid not in I37_PROJECTS and no_hit_calib(", 1, 60),
+    ("判定不看兜底能不能用", "src", '            rs = [classify_shot(s, final[c], calib["orb"][c]) for s in p["shots"]]',
+     '            rs = [classify_shot(s, final[c], True) for s in p["shots"]]', 1, 60),
+    ("判定都用相关截图那一类的门槛", "src", '            rs = [classify_shot(s, final[c], calib["orb"][c]) for s in p["shots"]]',
+     '            rs = [classify_shot(s, final["R"], calib["orb"][c]) for s in p["shots"]]', 1, 60),
+    ("判定用抄进来的门槛 (同篇第二名提过的不用)", "src", '            rs = [classify_shot(s, final[c], calib["orb"][c]) for s in p["shots"]]',
+     '            rs = [classify_shot(s, class_thresholds(calib, c), calib["orb"][c]) for s in p["shots"]]', 1, 60),
+    ("同篇第二名两档都拿大图的分", "src", "                        sc_ = [(rec[tier][0], j) for", '                        sc_ = [(rec["big"][0], j) for', 1, 60),
+    ("同篇第二名只看第 1 个附件最高的", "src", "                        if round(top[0] - t, 4) >= SIBLING_ABOVE:\n",
+     "                        if round(top[0] - t, 4) >= SIBLING_ABOVE and top[1] == 0:\n", 1, 60),
+    ("两档都提过 0.95 也照样判", "src", '            class_bad[c] = "sibling_too_close"\n', "            pass\n", 1, 60),
+    ("neg_drift 不挡这一类", "src", '        if drift and class_bad[c] is None:\n            class_bad[c] = "neg_drift"\n', "", 1, 60),
+    ("neg_drift 不挡 I-37", "src", '    bad37 = {c: class_reason(calib, c) or ("neg_drift" if out["neg_drift"][c]["bad"] else None) for c in CLASSES}',
+     "    bad37 = {c: class_reason(calib, c) for c in CLASSES}", 1, 60),
+    ("I-37 把相关截图也算成证据", "src", '                side[aggregate_i37([classify_shot(s, thr_r,', '                k[aggregate_i37([classify_shot(s, thr_r,', 1, 60),
+    ("附件解图时的怪错让整趟崩", "src",
+     '                    except Exception:  # noqa: BLE001 — 一个怪文件不能让一整趟崩掉 (报错里可能有数据, 只记写死的词)\n'
+     '                        with self.lock:\n                            self.dl["att_error"] += 1\n', "", 1, 60),
+    ("比的时候的怪错让整趟崩", "src", '"atts": [self.safe_pair(shot, a) for a in atts]}', '"atts": [self.pair(shot, a) for a in atts]}', 1, 60),
+    ("什么格式都解", "src", "im = Image.open(io.BytesIO(data), formats=formats)", "im = Image.open(io.BytesIO(data))", 1, 60),
+    ("截图不查形状", "src", "                    if min(w, h) < SHOT_MIN_SIDE or h < w * SHOT_MIN_ASPECT:\n", "                    if False:\n", 1, 60),
+    ("长截图不截", "src", "                    if h > w * SHOT_MAX_ASPECT:\n", "                    if False:\n", 1, 60),
+    ("生产的截图解法不查形状", "src", "FI.decode_as(f), shot=True)))", "FI.decode_as(f))))", 1, 60),
+    ("自检没过也说过了", "src", '    info["status"] = "ok" if ok else "failed"\n', '    info["status"] = "ok"\n', 1, 70),
+    ("自检的翻转不看分数", "src", '        info["flips_ok"] += tier_score(flip, a, "big")[0] < FLOOR\n', '        info["flips_ok"] += 1\n', 1, 70),
+    ("自检不满 20 页也容一页", "src", '    misses = SELFCHECK_PAGE_MISSES if info["pages"] >= SELFCHECK_PAGES else 0\n',
+     "    misses = SELFCHECK_PAGE_MISSES\n", 1, 70),
+    ("细搜回到 ±0.5% 三档 (会跨过真宽度)", "src", "    for k in sorted(widths):\n        s = k / work\n",
+     "    for k in sorted({max(1, round(clamp(s0 * f) * work)) for _c, s0 in refined[:2] for f in (0.995, 1.0, 1.005)}):\n"
+     "        s = k / work\n", 1, 70),
 ]
 
 
@@ -1401,7 +1880,7 @@ def selftest(raw: str, req: str, src: str) -> int:
         if got_n != n:
             return f"  ❌ 反证「{what}」的原文在 {target} 里出现 {got_n} 次, 要 {n} 次: 原文改了就把反证一起改"
         mut = text.replace(old, new)
-        label = "9" if want == 90 else str(want)
+        label = LABEL.get(want, str(want))
         try:
             M = _load(mut, f"m{i}") if target == "src" else None
         except Exception as e:  # noqa: BLE001 — 改坏了载不进来也算红 (但要红在该红的那一节: 这里不算)

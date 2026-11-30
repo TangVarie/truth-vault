@@ -1,7 +1,12 @@
 # 只有多图帖封面比对的手动 workflow (.github/workflows/cover-match.yml, I-36 / I-37, D-187; docs/36) 装, 在夜跑的
-# requirements.lock 之后装。首图每晚装的那份 (requirements-first-image.txt) 原样拿过来, 不改它; 这里只多两行:
-#   opencv-python-headless: 兜底的 ORB、缩放、模糊。它自己带 numpy (主做法的 FFT 也用 numpy), 版本一起钉死: 不让 pip 挑最新的。
-#   两个版本都是发布满两周的 (4.14.0.94 是 2026-07-28, numpy 2.4.6 是 2026-05-18)。scripts/check_cover_match.py 钉着这几行。
--r requirements-first-image.txt
+# requirements.lock 之后装。四个库都钉死成一个版本, 不让 pip 挑:
+#   Pillow、pillow-heif: 解图 (含 HEIC)。不再 -r 首图那份: 那份写的是范围 (Pillow>=10.4,<13), 装出来是 12.3.0, 12.x 有一串
+#     已知的漏洞 (JPEG 缩小解码那条是严重级, 这个脚本每张 JPEG 都走它), 13.0.0 都修了。首图每晚装的那份这里不动, 要不要跟着升另说。
+#     pillow-heif 1.8.1 要 pillow>=11.1.0, 和 13.0.0 合得来 (1.9.0 才发 6 天, 不用)。
+#   opencv-python-headless: 兜底的 ORB、缩放、模糊。numpy: 主做法的 FFT (OpenCV 也要它)。
+#   四个都是发布满两周的 (Pillow 13.0.0 是 2026-10-16, pillow-heif 1.8.1 是 2026-10-11, opencv 4.14.0.94 是 2026-07-28,
+#   numpy 2.4.6 是 2026-05-18)。scripts/check_cover_match.py 钉着这几行。
+Pillow==13.0.0
+pillow-heif==1.8.1
 opencv-python-headless==4.14.0.94
 numpy==2.4.6
