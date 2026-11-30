@@ -1,0 +1,7 @@
+# 只有多图帖封面比对的手动 workflow (.github/workflows/cover-match.yml, I-36 / I-37, D-187; docs/36) 装, 在夜跑的
+# requirements.lock 之后装。首图每晚装的那份 (requirements-first-image.txt) 原样拿过来, 不改它; 这里只多两行:
+#   opencv-python-headless: 兜底的 ORB、缩放、模糊。它自己带 numpy (主做法的 FFT 也用 numpy), 版本一起钉死: 不让 pip 挑最新的。
+#   两个版本都是发布满两周的 (4.14.0.94 是 2026-07-28, numpy 2.4.6 是 2026-05-18)。scripts/check_cover_match.py 钉着这几行。
+-r requirements-first-image.txt
+opencv-python-headless==4.14.0.94
+numpy==2.4.6
