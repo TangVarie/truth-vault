@@ -9064,11 +9064,11 @@ owner 11-23 发了一张小红书评论区截图（一条 AI 定时自学的做�
 **11-30 补（第 1 件的跑数脚本写好了，12-07 的切点预先登记）**：
 - 只读的跑数脚本写好了：TangVarie/autowriter#185（`scripts/phrase_dryrun_run.py`），11-30 15:00 UTC 之后合进 aw 默认分支。只给工程跑：不接线，写手看不到，不算进 D-184 的 3 天链。只发 GET、只读白名单里六张表的固定几列，只出计数（整份 ASCII），不写库、不调模型。
 - **12-07 的切点现在定下，看任何读数之前预先登记**：挑词 = 北京 2026-10-01 之前发的；核验 = 北京 10-01 起、12-07 之前（不含）发的。就是 `--select-until 2026-10-01 --verify-from 2026-10-01 --verify-until 2026-12-07`。12-07 当天 15:00 UTC 之后跑（那天 14:00 UTC 的 tv-sync 写完 `tv_edit_diffs`）。
-- **在哪跑**：TV 一个只能手动点的 workflow `phrase-dryrun.yml`（「W-62 phrase dry-run」，守卫 `scripts/check_phrase_dryrun_workflow.py`），只许从 main 点，TV 加它的 PR 合进 main 才点得了。用 TV 已有的 Supabase secrets，只检出 aw 默认分支上已有的提交；只出计数，不留任何文件；品类代号每趟用一把新钥匙算（带钥匙的 HMAC），推不回品类名。两种跑法由输入 `mode` 选：`smoke` 是冒烟（`--sample 40`，不看日子），`run` 是 12-07 那一读；`mode` 缺省是 `smoke`，三个日子的缺省就是上面预先登记的那一组，12-07 15:00 UTC 之前 workflow 只许 `smoke`。
+- **在哪跑**：TV 一个只能手动点的 workflow `phrase-dryrun.yml`（「W-62 phrase dry-run」，守卫 `scripts/check_phrase_dryrun_workflow.py`），只许从 main 点，TangVarie/truth-vault#322 加它，合进 main 才点得了。用 TV 已有的 Supabase secrets，只检出 aw 默认分支本身那条线（first-parent）上的提交（aw#185 squash 合并出来的那个；PR 里的中间提交不认）；只出计数，不留任何文件；品类代号每趟用一把新钥匙算（带钥匙的 HMAC），推不回品类名。两种跑法由输入 `mode` 选：`smoke` 是冒烟（`--sample 40`，不看日子），`run` 是 12-07 那一读；`mode` 缺省是 `smoke`，三个日子的缺省就是上面预先登记的那一组，12-07 15:00 UTC 之前 workflow 只许 `smoke`。
 - **和第 1 条字面的一处差别，照实记**：第 1 条写「按品类数」；模块的接口是挑词全品类一起挑、核验按品类分，品类之间的多重比较（Bonferroni）在一次核验里分 α。按品类分开挑、分开核就没法分 α，所以照模块来，不另起口径。
 - **事先说清楚的预期（不是结果）**：11-30 只读 SELECT 数了行数（不是冒烟、不是读数；当前口径 398 行，同一篇稿和帖在 TV 里记了几条的合并后 391 对）；核验那批里只有一个品类量多。「至少 2 个品类过线」很可能卡在够格的品类不到 2 个，而不是卡在效果上。12-07 记清是哪一种，门槛不改；照 W-62 的规矩记下来、换口径或者关。
 - **12-07 记什么**：只记计数、品类代号、过没过线，记进 W-62 和本条补记；不记品类名、不记挑出来的说法。
-- 两个 PR（TangVarie/autowriter#185，和 TV 加 `phrase-dryrun.yml` 的那个）合了以后、12-07 之前，工程点一次冒烟（`mode` 选 `smoke`：`--sample 40`，按篇数对半切），只为证明 secrets、表结构、依赖都通。冒烟的数不是读数，过没过线没人看。
+- 两个 PR（TangVarie/autowriter#185、TangVarie/truth-vault#322）合了以后、12-07 之前，工程点一次冒烟（`mode` 选 `smoke`：`--sample 40`，按篇数对半切），只为证明 secrets、表结构、依赖都通。冒烟的数不是读数，过没过线没人看。
 
 ## D-167 · 另一个 AI 工具 11-24 又开的四个 follow-up PR（TangVarie/truth-vault#305、TangVarie/autowriter#179、TangVarie/JevforCoentent#41、TangVarie/linkcheck#92）不照原样合：有用的搬进工程自己的分支、按复核改完再合；W-56 那条结尾规则 11-24 已重编（2026-11-24，工程；owner 11-24：「gemini 又推了四个 pr，你看看」）
 
