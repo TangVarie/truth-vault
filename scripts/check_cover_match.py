@@ -7,8 +7,9 @@
      24% 的封面 (还在大图一档)、1:3 的长图附件、EXIF 方向、HEIC、只露一半的靠 ORB 兜底 (兜底关了就不认)、转了 10° 的不认、
      没有封面的数据页不认
   §2 判一张截图、一篇帖 (纯函数): 大图一档先判, 判不出才小图、再 ORB; 过了门槛还要拉开 0.10; self_copy 要过门槛、宽高比对上,
-     看的是最高分那个附件本身 (同分取次序靠前的), 先于拉开、先于缺附件判 (三档都是; 手机屏比例看附件的宽高比; 缺了附件时
-     照样要显示宽 ≥ 0.95); 缺了附件的三档都记 ambiguous_missing, 谁都没过门槛记 no_page_missing; 一篇帖几张截图怎么合
+     看的是最高分那个附件本身 (同分取次序靠前的, 缺了附件时、小图一档也是), 先于拉开、先于缺附件判 (三档都是; 手机屏比例看
+     附件的宽高比, 第 2 个附件是手机屏比例的也是; 缺了附件时照样要显示宽 ≥ 0.95); 缺了附件的三档都记 ambiguous_missing,
+     谁都没过门槛记 no_page_missing; 一篇帖几张截图怎么合
      (ambiguous_missing 当 ambiguous, no_page_missing 当 no_page); I-37 的两种数 (缺了附件说不上的记 missing_att, 排在 self_copy
      前面); 离门槛多远 (self_copy 那样的截图不算)
   §3 门槛和校准的关: 第二高分 + 0.05 (满 300 对) / 最高分 + 0.05 (不满) / 下限 0.80 / 高过 0.95 判不了 / 一对没有判不了; 每个项目
@@ -24,14 +25,17 @@
      判定: verdict 没有这一行 / 抄错了 → 什么都不读、不下载、退出码 0; 砍掉的项目、没校准的项目、I-37 里笔记截图那一类判不了的
      都不下载; 三种停法、四种结论、两道关、同篇第二名把门槛提上去; I-37; 第 2 个附件下载失败、是视频、比的时候出错的多图帖
      记 ambiguous、不算判出来、不让早停, I-37 里记 missing_att、不进分母 (谁都没过门槛的也是; 相关截图的旁证一样); 8 个附件的帖
-     第 7、8 个不下载、算缺了, 第 1 个再高也只算 ambiguous; 撞了时限 → incomplete; 自检没过 → 退出码 5、什么都不判;
+     第 7、8 个不下载、算缺了, 第 1 个再高也只算 ambiguous (I-36 的 SYNK; I-37 的 TXQ 记 missing_att, 旁证也是); 附件全是纹理
+     太少的记 low_texture、不进 compared (I-36、I-37); 校准时唯一那一对比的时候出错的单图帖记 low_texture、不进 compared 和命中数
+     (34 篇没中的项目不因为它凑满 35 篇被砍); 撞了时限 → incomplete; 自检没过 → 退出码 5、什么都不判;
      飞书开头就拒 → 4; 读库出错 → 3 (不带报错正文); 参数不对 → 2; 输出是全 ASCII 的 JSON, 里面没有 note_id、file_token、文件名、
      链接、account_id、正文指纹
      (同一节第二部分, 直接喂数): 「不该对上」不配的几种对子 (同链接、同指纹、同一张图; 账号空的不算同账号); 校准、判定里各道关
      接没接上 (分类定门槛、挨着门槛、兜底能不能用、self_copy 不算命中、no_hit_calib 只砍相关截图、判定用提过的门槛、同篇第二名
      两档分开、sibling_too_close、neg_drift 挡 I-36 和 I-37、同账号不算 neg_drift、相关截图只当旁证; I-37 篇数够的时候 missing_att
-     不进分子、不进 self_copy 的占比、不进分母 (撞了时限也不进), self_copy_phone 进分母); 反例碰上缺的附件 (None) 不崩;
-     一个文件出错不让整趟崩; 纹理太少的附件不算缺了对手;
+     不进分子、不进 self_copy 的占比、不进分母 (撞了时限也不进), self_copy_phone 进分母; 旁证用相关截图那一类的门槛和兜底设置、
+     只看相关截图); 反例碰上缺的附件 (None) 不崩; 一个文件出错不让整趟崩; 纹理太少的附件不算缺了对手; 7 个附件的帖
+     (build_posts → Run.fetch) 只下载前 6 个、第 7 个补 None、算缺了;
      截图的形状 (太细、太扁、太小 → bad_shape; 长截图只留最上面); 只认 JPEG / PNG / WEBP / GIF
   §7 真图走一遍 (真解图、真比、真自检, 假库和假飞书): 校准 → 抄「校准结果」→ 判定; 输出里没有客户材料
      (同一节第二部分): 真的自检真的会红: 解图不按 EXIF 摆正、翻转了也对得上 → 自检没过、退出码 5、什么都不判
@@ -363,8 +367,8 @@ def sec1(M, c) -> str:
 # ════════════════════════════════════════════════════════════════════
 # §2 判一张截图、一篇帖
 # ════════════════════════════════════════════════════════════════════
-def R(big, thumb=0.30, orb=None, aspect=1.333, implied=0.9):
-    return {"aspect": aspect, "big": (big, implied), "thumb": (thumb, 0.15), "orb": orb}
+def R(big, thumb=0.30, orb=None, aspect=1.333, implied=0.9, t_implied=0.15):
+    return {"aspect": aspect, "big": (big, implied), "thumb": (thumb, t_implied), "orb": orb}
 
 
 def sec2(M, c) -> str:
@@ -427,6 +431,16 @@ def sec2(M, c) -> str:
          sh(R(0.5, orb=(0.92, "big", 1.0), aspect=1.5), R(0.5), None, aspect=1.5, missing=1), True, ("self_copy", "orb")),
         ("缺了一个附件、宽高比对上但显示宽只有 0.9: 不是原样, ambiguous_missing (缺了附件不当显示宽是 1.0)",
          sh(R(0.97, aspect=1.5, implied=0.9), None, aspect=1.5, missing=1), False, ("ambiguous_missing", "big")),
+        ("缺了一个附件、同分 0.97: 第 1 个是裁成 1:1 的、第 2 个是原样的形状: 照样取第 1 个, 不是原样 → ambiguous_missing",
+         sh(R(0.97, aspect=1.0, implied=1.0), R(0.97, aspect=1.5, implied=1.0), None, aspect=1.5, missing=1), False,
+         ("ambiguous_missing", "big")),
+        ("缺了一个附件、同分 0.97: 第 1 个是原样的形状、第 2 个是裁成 1:1 的: 照样取第 1 个 → self_copy",
+         sh(R(0.97, aspect=1.5, implied=1.0), R(0.97, aspect=1.0, implied=1.0), None, aspect=1.5, missing=1), False, ("self_copy", "big")),
+        ("小图一档同分 0.97: 第 1 个是裁成 1:1 的、第 2 个是原样的形状: 小图一档也取第 1 个 → ambiguous",
+         sh(R(0.50, thumb=0.97, aspect=1.0, t_implied=1.0), R(0.50, thumb=0.97, aspect=1.5, t_implied=1.0), aspect=1.5), False,
+         ("ambiguous", "thumb")),
+        ("缺了一个附件、截图就是第 2 个附件本身、那张是手机屏比例: self_copy_phone (不只认第 1 个)",
+         sh(R(0.40), R(0.97, aspect=2.17, implied=1.0), None, aspect=2.17, missing=1), False, ("self_copy_phone", "big")),
     ]
     for what, s, orb_ok, want in cases:
         got = M.classify_shot(s, thr, orb_ok)
@@ -636,6 +650,7 @@ class World:
         self.n = 0
         self.dhash = {}
         self.fail, self.boom = set(), set()      # 下载失败的附件; 比的时候出错的 (截图, 附件)
+        self.low = set()                         # 纹理太少的附件 (比的时候回 None、不算出错)
 
     def tok(self, kind: str) -> str:
         self.n += 1
@@ -781,6 +796,21 @@ def build_world(M) -> tuple[World, dict]:
     # 不当「没露出来」进分母 (拿不到的那张可能正是露出来的那张); I-36 那边照旧 no_page
     p = w.post("TXQ_phase1", 2, 1, col="内容配图", shotcol="笔记截图")
     w.fail.add(p["atts"][1])
+    # SYNE 再一篇单图帖, 唯一那一对比的时候出错: 校准那一趟当没比 (和纹理太少一样记 low_texture), 不进 compared、不进命中数;
+    # 算进去的话 SYNE 就是 35 篇一篇没中, 会被 no_hit_calib 砍掉
+    p = w.post("SYNE_phase1", 1, 1)
+    w.boom.add((p["shots"][0], p["atts"][0]))
+    # TXQ 一篇 8 张内容配图的帖, 笔记截图、相关截图对第 1 张都是 0.95: 第 7、8 张不下载、算缺了 → I-37 记 missing_att
+    # (旁证也是), 不进分母; I-36 那边是 ambiguous
+    roles["txq_wide"] = p = w.post("TXQ_phase1", 8, 1, col="内容配图", shotcol="笔记截图", rel=1)
+    w.set(p["shots"][0], p["atts"][0], big=0.95)
+    w.set(p["rel"][0], p["atts"][0], big=0.95)
+    # 附件全是纹理太少的 (比的时候都回 None、没出错): SYNG 一篇两张图的 (I-36)、TXQ 一篇两张内容配图的 (I-37, I-36 那边也是)
+    # → 记 low_texture, 不进 compared
+    p = w.post("SYNG_phase1", 2, 1)
+    w.low.update(p["atts"])
+    p = w.post("TXQ_phase1", 2, 1, col="内容配图", shotcol="笔记截图")
+    w.low.update(p["atts"])
     roles.update({"lnkt": lnkt, "synb_multi": syb, "syne_multi": syne, "rio": rio})
     return w, roles
 
@@ -827,7 +857,8 @@ def fake_run(M, w: World, argv: list, *, store=None, check="ok", refuse=False) -
 
     def prep_att(b, f):
         t = f["file_token"]
-        return SimpleNamespace(token=t, low=False, aspect=1.333, dhash=w.dhash.get(t, int(hashlib.sha256(t.encode()).hexdigest(), 16)))
+        return SimpleNamespace(token=t, low=t in w.low, aspect=1.333,
+                               dhash=w.dhash.get(t, int(hashlib.sha256(t.encode()).hexdigest(), 16)))
 
     def prep_shot(b, f):
         t = f["file_token"]
@@ -878,6 +909,11 @@ def sec6(M, c) -> str:
     assert r["thresholds"] == {"big": 0.8, "thumb": 0.8}, f"R 类的门槛: {r['thresholds']} (同账号的 0.97 不能顶门槛)"
     assert r["same_account"] == {"pairs": 2, "over": 2}, f"同账号的对子单独数: {r['same_account']}"
     assert r["negatives"]["big"]["max"] == 0.3, f"同账号的对子不进反例那一组: {r['negatives']['big']}"
+    e = rep["projects"]["SYNE_phase1"]["R"]
+    assert (e["compared"], e["hits"], e["status"].get("low_texture"), e["cut"]) == (34, 0, 1, None) and \
+        rep["downloads"].get("pair_error") == 1, \
+        f"SYNE 那篇单图帖唯一那一对比的时候出错: 当没比 (low_texture), compared 34、hits 0 不变, 不因为它凑满 35 篇被 " \
+        f"no_hit_calib 砍掉: {e} {rep['downloads']}"
     line = rep["calib_line"]
     got, why, _d = M.parse_calib_line(line)
     assert why is None, f"校准出的那一行自己读不回: {why}"
@@ -922,6 +958,14 @@ def sec6(M, c) -> str:
         e = i36[pid]
         assert (e["verdict"], e["reason"], e.get("stopped")) == (v, why, stopped), \
             f"{pid}: 要 {(v, why, stopped)}, 实际 {(e['verdict'], e['reason'], e.get('stopped'))}"
+    # 附件全是纹理太少的 (比的时候都回 None、没出错): 记 low_texture, 不进 compared
+    e = i36["SYNG_phase1"]
+    assert e["status"] == {"ok": 26, "low_texture": 1} and e["classes"] == {"R": {"other": 25, "compared": 25}} and \
+        i36["TXQ_phase1"]["status"] == {"ok": 4, "low_texture": 1}, \
+        f"I-36: SYNG、TXQ 各一篇两张图都纹理太少: low_texture, 不进 compared (SYNG 照旧 25 篇): {e['status']} {e['classes']} " \
+        f"{i36['TXQ_phase1']['status']}"
+    e = rep["i37"]["TXQ_phase1"]
+    assert e["status"] == {"ok": 15, "low_texture": 1}, f"I-37: TXQ 那篇两张内容配图都纹理太少: low_texture, 不进 counts: {e}"
     assert i36["SYNA_phase1"]["decided"] == 60 and i36["SYNC_phase1"]["classes"]["R"]["compared"] == 150
     e = i36["SYNJ_phase1"]
     assert e["classes"] == {"R": {"ambiguous": 65, "compared": 65}} and e["decided"] == 0 and e["stopped"] == "exhausted", \
@@ -929,9 +973,6 @@ def sec6(M, c) -> str:
     assert e["status"].get("ok") == 65 and (rep["downloads"].get("not_found"), rep["downloads"].get("video"),
                                             rep["downloads"].get("pair_error")) == (39 + 4, 13, 13), \
         f"SYNJ 三种缺法都走到了 (下载失败另有 TXQ 那两张, I-36、I-37 各下一次): {e['status']} {rep['downloads']}"
-    assert i36["TXQ_phase1"]["classes"] == {"D": {"ambiguous": 1, "no_page": 1, "compared": 2}} and \
-        i36["TXQ_phase1"]["only_if_i37_own_image"], \
-        f"TXQ 那两篇两张图的帖缺了第 2 张: 第 1 张过了门槛的 ambiguous, 谁都没过的照旧 no_page: {i36['TXQ_phase1']}"
     assert i36["SYNE_phase1"]["classes"]["R"]["compared"] == 30
     assert sum(1 for p in roles["syne_multi"] if p["atts"][0] in set(calls)) == 30, "SYNE 只下载了头 30 篇多图帖"
     assert i36["SYND_phase1"]["first_lower"] == 0.805 and i36["SYNH_phase1"]["gate_a"]["R"]["single_from"] == "project"
@@ -963,12 +1004,20 @@ def sec6(M, c) -> str:
     assert len(plan) == 106 and 0 < sc <= 5, f"世界本身: RIO 去重后 106 篇、前 100 篇里有 self_copy: {len(plan)} {sc}"
     assert k["verdict"] == "own_image" and k["compared"] == 100 and k["counts"] == {"exposed": 100 - sc, "self_copy": sc}, \
         f"RIO: 106 篇只比 100 篇, 露出来 {100 - sc}、笔记截图就是图本身 {sc}: {k}"
+    wide37 = roles["txq_wide"]
+    assert set(wide37["atts"][:6] + wide37["shots"] + wide37["rel"]) <= set(calls) and not set(wide37["atts"][6:]) & set(calls), \
+        "TXQ 8 张内容配图那篇: 只下载前 6 张, 第 7、8 张不下载"
     assert (i37["TXQ_phase1"]["verdict"], i37["TXQ_phase1"]["reason"], i37["TXQ_phase1"]["compared"]) == ("cannot_judge", "too_few", 11) \
-        and i37["TXQ_phase1"]["counts"] == {"no_page": 11, "missing_att": 2}, \
-        f"TXQ: 单图的 12 篇里两篇是同一篇, 比 11 篇; 两张图那两篇缺了第 2 张 (过了门槛的、谁都没过的), 都记 missing_att、" \
-        f"不进分母: {i37['TXQ_phase1']}"
-    assert i37["TXQ_phase1"]["related_side_evidence"] == {"missing_att": 1}, \
-        f"TXQ 那篇的相关截图对第 1 张 0.95、第 2 张拿不到: 旁证也记 missing_att, 不是 exposed: {i37['TXQ_phase1']}"
+        and i37["TXQ_phase1"]["counts"] == {"no_page": 11, "missing_att": 3}, \
+        f"TXQ: 单图的 12 篇里两篇是同一篇, 比 11 篇; 两张图那两篇缺了第 2 张 (过了门槛的、谁都没过的)、8 张内容配图那篇第 7、8 张" \
+        f"没比 (第 1 张 0.95), 都记 missing_att、不进分母: {i37['TXQ_phase1']}"
+    assert i37["TXQ_phase1"]["related_side_evidence"] == {"missing_att": 2}, \
+        f"TXQ 两张图那篇的相关截图对第 1 张 0.95、第 2 张拿不到, 8 张那篇的相关截图对第 1 张 0.95、第 7、8 张没比: 旁证也记 " \
+        f"missing_att, 不是 exposed: {i37['TXQ_phase1']}"
+    assert i36["TXQ_phase1"]["classes"] == {"D": {"ambiguous": 2, "no_page": 1, "compared": 3}} and \
+        i36["TXQ_phase1"]["only_if_i37_own_image"], \
+        f"TXQ 那两篇两张图的帖缺了第 2 张、8 张那篇第 7、8 张没比: 第 1 张过了门槛的 ambiguous, 谁都没过的照旧 no_page: " \
+        f"{i36['TXQ_phase1']}"
     cut_rio = dict(got, cut={**got["cut"], ("RIO_phase1", "D"): "project_neg_over"})
     ex = {"aspect": 2.17, "atts": [R(0.93)]}
     v37 = M.finish_verdict(cut_rio, {}, {}, {}, {"RIO_phase1": [1]}, {"RIO_phase1": {"posts": [{"D": [ex], "R": []}] * 40,
@@ -1052,7 +1101,8 @@ def sec6(M, c) -> str:
         assert rc == 2 and "PWNED" not in buf.getvalue(), f"参数不对要退出码 2: {argv} → {rc}"
     return ("校准: 同账号不定门槛、35 篇没中才砍、抖音不下载、同链接一篇、60 篇封顶; 判定: 没有 / 抄错那一行什么都不做 (退出码 0); "
             "砍掉的、没校准的、I-37 那一类不行的都不下载; 三种停法、四种结论、a / b 两道关、I-37 (100 篇封顶)、前 6 个、专门截图列优先、"
-            "缺了附件的算 ambiguous (I-37 记 missing_att、不进分母, 谁都没过的也是, 旁证一样)、8 个附件的第 7、8 个算缺、"
+            "缺了附件的算 ambiguous (I-37 记 missing_att、不进分母, 谁都没过的也是, 旁证一样)、8 个附件的第 7、8 个算缺 (I-36、I-37)、"
+            "附件全是纹理太少的不进 compared、校准时唯一那一对出错的单图帖不算比过、"
             "999 也按上限、撞时限 incomplete; 自检没过 5、飞书拒 4、读库错 3、参数错 2; 输出全 ASCII、没有客户材料")
 
 
@@ -1199,6 +1249,15 @@ def sec6b(M, c) -> str:
     e = i37([phone] * 30 + [nop] * 10)
     assert e["counts"] == {"self_copy_phone": 30, "no_page": 10} and (e["compared"], e["self_copy_share"], e["verdict"]) == (40, 0.0, "not_own"), \
         f"self_copy_phone 两种都不算, 但进分母 (30 + 10 = 40): {e}"
+    # ── 判定 E: 相关截图的旁证用相关截图那一类的门槛和兜底设置 (D 0.80 / R 0.90; 兜底 D 能用、R 不能用), 只看相关截图 ──
+    cal = _calib(M, {"D.big": 0.80, "D.thumb": 0.80, "R.big": 0.90, "R.thumb": 0.90}, orb=(True, False), projects=("RIO_phase1",))
+    p37 = {"RIO_phase1": {"posts": [{"D": [nop], "R": [_shot(R(0.85))]},                         # 0.85: 过 D 的 0.80、不过 R 的 0.90
+                                    {"D": [nm], "R": [nop]},                                     # 笔记截图缺了附件, 相关截图谁都没过
+                                    {"D": [nop], "R": [_shot(R(0.5, orb=(0.95, "big", 0.9)), R(0.3))]}],   # 只有兜底认出来
+                          "status": {}, "ended": "done"}}
+    e = M.finish_verdict(cal, {}, {}, {}, {"RIO_phase1": [1]}, p37, {"status": "ok"})["i37"]["RIO_phase1"]
+    assert e["related_side_evidence"] == {"no_page": 3} and e["counts"] == {"no_page": 2, "missing_att": 1}, \
+        f"旁证用 R 类的门槛 (0.85 不过 0.90)、R 类的兜底设置 (不能用), 只看相关截图 (笔记截图缺了附件不算进旁证): {e}"
     # ── 一个文件出错不让整趟崩 (下载回来了, 解图 / 比的时候炸了) ──
     def boom(*_a):
         raise RuntimeError(TEXT_CANARY)
@@ -1227,6 +1286,23 @@ def sec6b(M, c) -> str:
     assert got["status"] == "ok" and rec["missing"] == 1 and run.dl["video"] == 1 and \
         M.classify_shot(rec, {"big": 0.80, "thumb": 0.85}, False) == ("ambiguous_missing", "big"), \
         f"第 2 个附件是视频: 算缺了对手: {rec} {dict(run.dl)}"
+    # ── 7 个附件的帖 (build_posts → Run.fetch): 只下载前 6 个, 第 7 个补 None、算缺了; 第 1 个 0.95 也只是 ambiguous_missing ──
+    w7 = World(M)
+    p7 = w7.post("P_phase1", 7, 1)
+    posts7, _ = M.build_posts(w7.sources, w7.notes, None)
+    got7: list = []
+    run = M.Run(posts=posts7, download=lambda f: got7.append(f["file_token"]) or b"x", workers=1, deadline=0,
+                prepare_att=lambda b, f: SimpleNamespace(token=f["file_token"], low=False, dhash=0, aspect=1.333),
+                prepare_shot=lambda b, f: SimpleNamespace(aspect=2.17),
+                pair=lambda shot, att: hi if att.token == p7["atts"][0] else {**hi, "big": (0.30, 0.9)})
+    post7 = posts7[0]
+    got = run.fetch(post7, post7.shots)
+    rec = run.shot_records(got["shots"][0], got["atts"])
+    assert (len(posts7), len(post7.atts), post7.n_files, got7) == (1, 6, 7, p7["atts"][:6] + p7["shots"]) and \
+        len(got["atts"]) == 7 and got["atts"][6] is None and rec["missing"] == 1 and \
+        M.classify_shot(rec, {"big": 0.80, "thumb": 0.85}, False) == ("ambiguous_missing", "big"), \
+        f"7 个附件: 只下载前 6 个、第 7 个补 None (算缺了一个), 第 1 个 0.95 也只是 ambiguous_missing: 帖 {len(posts7)} 篇、" \
+        f"atts {len(post7.atts)}、n_files {post7.n_files}、比的 {len(got['atts'])} 个、缺 {rec['missing']}"
     # ── 截图的形状、只认几种格式 (真解图) ──
     import numpy as np
     from PIL import Image
@@ -1260,7 +1336,8 @@ def sec6b(M, c) -> str:
         assert got == want, f"{fmt}: 要 {want or '解开'}, 实际 {got or '解开了'} (只认 JPEG / PNG / WEBP / GIF, 不看声明的类型)"
     return ("不配的对子 6 种 (同链接 / 同指纹 / 同一张图 / 账号空的), 两边有 None 不崩; 校准、判定的关都接上了 (分类定门槛、兜底、"
             "self_copy、no_hit_calib、挨着门槛、提过的门槛、两档分开、sibling_too_close、neg_drift、旁证、incomplete; I-37 的 "
-            "missing_att 不进分子 / 占比 / 分母, self_copy_phone 进分母); 一个文件炸了不崩; 纹理太少的附件不算缺、是视频的算缺; "
+            "missing_att 不进分子 / 占比 / 分母, self_copy_phone 进分母; 旁证用相关截图那一类的门槛、兜底设置、只看相关截图); "
+            "一个文件炸了不崩; 纹理太少的附件不算缺、是视频的算缺、7 个附件的第 7 个算缺; "
             "截图形状、只认四种格式")
 
 
@@ -2112,6 +2189,34 @@ MUTATIONS = [
     ("缺了附件时手机屏比例原样的不算 self_copy", "src", "        if copy:      #", "        if copy and (not missing or top[4] < PHONE_RATIO):      #", 1, 2),
     ("缺了附件时兜底认出来的原样不算 self_copy", "src", "        if copy:      #", '        if copy and (not missing or via != "orb"):      #', 1, 2),
     ("只有大图一档认 self_copy", "src", "        if copy:      #", '        if copy and via == "big":      #', 1, 2),
+    # ── 第四次 (11-30, TV#323 第四次复审): 校准里唯一那一对比的时候出错的单图帖、7 个 / 8 个附件、附件全是纹理太少的、旁证、同分 ──
+    ("校准时唯一那一对比的时候出错的单图帖也算比过 (SYNE 凑满 35 篇被砍)", "src",
+     'if all(r is None for s in shot_recs for r in s["atts"]):      # 每一对都比的时候出错', "if False:      # 每一对都比的时候出错", 1, 6),
+    ("第 7 个以后才补 None (少补一个)", "src", "max(0, (post.n_files or 0) - len(post.atts))", "max(0, (post.n_files or 0) - len(post.atts) - 1)", 1, 60),
+    ("附件超过 7 个才补 None", "src", '            out["atts"] += [None] * max(0, (post.n_files or 0) - len(post.atts))',
+     '            if (post.n_files or 0) > MAX_FILES + 1:\n                out["atts"] += [None] * max(0, (post.n_files or 0) - len(post.atts))', 1, 60),
+    ("I-37 的笔记截图只比前 6 个附件 (补的 None 不算缺)", "src", '            d = [run.shot_records(s, got["atts"]) for s in got["shots"]]',
+     '            d = [run.shot_records(s, got["atts"][:len(post.atts)]) for s in got["shots"]]', 1, 6),
+    ("I-37 的相关截图只比前 6 个附件 (补的 None 不算缺)", "src", '"R": [run.shot_records(s, got["atts"]) for s in rel]',
+     '"R": [run.shot_records(s, got["atts"][:len(post.atts)]) for s in rel]', 1, 6),
+    ("内容配图的帖第 6 个以后不补 None", "src", '            out["atts"] += [None] * max(0, (post.n_files or 0) - len(post.atts))',
+     '            out["atts"] += [None] * (0 if post.source == I37_IMAGE else max(0, (post.n_files or 0) - len(post.atts)))', 1, 6),
+    ("I-36 附件全是纹理太少的也算比过", "src",
+     '            if all(r is None for s in shots for r in s["atts"]):\n                res["status"]["low_texture"] += 1\n',
+     '            if False:\n                res["status"]["low_texture"] += 1\n', 1, 6),
+    ("I-37 附件全是纹理太少的也算比过", "src", '            if all(r is None for s in d for r in s["atts"]):\n', "            if False:\n", 1, 6),
+    ("旁证用笔记截图那一类的门槛", "src", 'side[aggregate_i37([classify_shot(s, thr_r, calib["orb"]["R"])[0] for s in p["R"]])] += 1',
+     'side[aggregate_i37([classify_shot(s, thr_d, calib["orb"]["R"])[0] for s in p["R"]])] += 1', 1, 60),
+    ("旁证用笔记截图那一类的兜底设置", "src", 'side[aggregate_i37([classify_shot(s, thr_r, calib["orb"]["R"])[0] for s in p["R"]])] += 1',
+     'side[aggregate_i37([classify_shot(s, thr_r, calib["orb"]["D"])[0] for s in p["R"]])] += 1', 1, 60),
+    ("旁证把笔记截图也算进去", "src", 'side[aggregate_i37([classify_shot(s, thr_r, calib["orb"]["R"])[0] for s in p["R"]])] += 1',
+     'side[aggregate_i37([classify_shot(s, thr_r, calib["orb"]["R"])[0] for s in p["D"] + p["R"]])] += 1', 1, 60),
+    ("缺了附件时同分取次序靠后的附件", "src", "        top = max(passing, key=lambda c: (c[0], -c[1]))",
+     "        top = max(passing, key=lambda c: (c[0], c[1] if missing else -c[1]))", 1, 2),
+    ("小图一档、兜底那一档同分取次序靠后的附件", "src", "        top = max(passing, key=lambda c: (c[0], -c[1]))",
+     '        top = max(passing, key=lambda c: (c[0], -c[1] if via == "big" else c[1]))', 1, 2),
+    ("缺了附件时第 2 个以后的手机屏比例原样不算 self_copy", "src", "        if copy:      #",
+     "        if copy and not (missing and top[1] > 0 and top[4] >= PHONE_RATIO):      #", 1, 2),
 ]
 
 

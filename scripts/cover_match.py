@@ -1289,7 +1289,11 @@ def calibrate(run: Run, cap: int) -> dict:
             if att.low:
                 res["status"][(post.cls, "low_texture")] += 1
             elif pid not in I37_PROJECTS:
-                res["pos"].append({"cls": post.cls, "shots": [run.shot_records(s, got["atts"]) for s in got["shots"]]})
+                shot_recs = [run.shot_records(s, got["atts"]) for s in got["shots"]]
+                if all(r is None for s in shot_recs for r in s["atts"]):      # 每一对都比的时候出错: 和判定那一趟一样当没比 (不进 compared / 命中数)
+                    res["status"][(post.cls, "low_texture")] += 1
+                else:
+                    res["pos"].append({"cls": post.cls, "shots": shot_recs})
             recs, exc = run.neg_pairs(post, got["atts"], got["shots"], run.neg_partners(post, prev, NEG_PARTNERS[post.cls]))
             res["neg"] += recs
             res["excluded"] += exc
