@@ -362,7 +362,7 @@ def R(big, thumb=0.30, orb=None, aspect=1.333, implied=0.9):
 
 def sec2(M, c) -> str:
     thr = {"big": 0.80, "thumb": 0.85}
-    sh = lambda *atts, aspect=2.17: {"aspect": aspect, "atts": list(atts)}   # noqa: E731
+    sh = lambda *atts, aspect=2.17, missing=0: {"aspect": aspect, "atts": list(atts), "missing": missing}   # noqa: E731
     cases = [
         ("第 1 个过门槛、拉开了", sh(R(0.93), R(0.40)), False, ("first", "big")),
         ("第 2 个过门槛、拉开了", sh(R(0.40), R(0.93)), False, ("other", "big")),
@@ -383,8 +383,14 @@ def sec2(M, c) -> str:
         ("显示宽 ≥ 0.95, 但截图是手机屏 (宽高比差得远)", sh(R(0.97, aspect=1.333, implied=1.0)), False, ("first", "big")),
         ("宽高比对上了, 显示宽只有 0.94", sh(R(0.97, aspect=1.5, implied=0.94), aspect=1.5), False, ("first", "big")),
         ("宽高比差 5% 以内", sh(R(0.97, aspect=2.0, implied=1.0), aspect=2.099), False, ("self_copy_phone", "big")),
-        ("self_copy 也要先拉开", sh(R(0.97, aspect=1.5, implied=1.0), R(0.90), aspect=1.5), False, ("ambiguous", "big")),
+        ("拉不开, 但截图就是最高分那个附件本身: 还是 self_copy", sh(R(0.97, aspect=1.5, implied=1.0), R(0.90), aspect=1.5), False, ("self_copy", "big")),
+        ("两张差不多的附件 0.99 / 0.98, 截图是第 1 张原样: self_copy, 不是 ambiguous",
+         sh(R(0.99, aspect=1.5, implied=1.0), R(0.98, aspect=1.5, implied=1.0), aspect=1.5), False, ("self_copy", "big")),
         ("附件纹理太少 (None) 不比", sh(None, R(0.93)), False, ("other", "big")),
+        ("第 2 个附件拿不到: 第 1 个再高也说不上拉开", sh(R(0.93), None, missing=1), False, ("ambiguous", "big")),
+        ("第 3 个附件比的时候出错: 一样拉不开", sh(R(0.30), R(0.93), None, missing=1), False, ("ambiguous", "big")),
+        ("缺了一个附件、谁都没过门槛: 还是 no_page", sh(R(0.50), None, missing=1), False, ("no_page", None)),
+        ("缺了一个附件、截图就是最高分那张本身: self_copy", sh(R(0.97, aspect=1.5, implied=1.0), None, aspect=1.5, missing=1), False, ("self_copy", "big")),
     ]
     for what, s, orb_ok, want in cases:
         got = M.classify_shot(s, thr, orb_ok)
@@ -399,6 +405,9 @@ def sec2(M, c) -> str:
            (["self_copy_phone"], "self_copy_phone"), (["no_page"], "no_page")]
     for rs, want in i37:
         assert M.aggregate_i37(rs) == want, f"I-37 {rs}: 要 {want}, 实际 {M.aggregate_i37(rs)}"
+    dup = sh(R(0.99, aspect=1.5, implied=1.0), R(0.98, aspect=1.5, implied=1.0), aspect=1.5)
+    got37 = M.aggregate_i37([M.classify_shot(dup, thr, False)[0]] * 30)
+    assert got37 == "self_copy", f"30 篇笔记截图都是两张差不多的附件之一的原样: 不能算「露出来」, 实际 {got37}"
     m = M.shot_margin(sh(R(0.70, thumb=0.95)), thr)
     assert m is not None and abs(m - 0.10) < 1e-9, f"离门槛多远取两档里最好的那一档: {m}"
     m = M.shot_margin(sh(R(0.85)), {"big": 0.80, "thumb": None})
@@ -1053,7 +1062,7 @@ def sec6b(M, c) -> str:
     got = run.fetch(M.Post(atts=[f("a1"), f("a2")]), [f("s1"), f("s2")])
     assert got["status"] == "ok" and got["atts"][1] is None and len(got["shots"]) == 1, f"第 2 个附件、第 1 张截图炸了: 跳过它们: {got}"
     rec = run.shot_records(got["shots"][0], got["atts"])
-    assert rec["atts"] == [None, None] and (run.dl["att_error"], run.dl["shot_error"], run.dl["pair_error"]) == (1, 1, 2), \
+    assert rec["atts"] == [None, None] and rec["missing"] == 2 and (run.dl["att_error"], run.dl["shot_error"], run.dl["pair_error"]) == (1, 1, 1), \
         f"只记写死的词: {dict(run.dl)}"
     assert TEXT_CANARY not in json.dumps(dict(run.dl))
     # ── 截图的形状、只认几种格式 (真解图) ──
@@ -1783,7 +1792,7 @@ MUTATIONS = [
     ("文件头不说不传模型的钥匙", "wf", "不传任何模型的钥匙", "不传别的钥匙", 1, 11),
     ("文件头不说什么时候点", "wf", "约 01:00–08:00 UTC", "随时", 1, 11),
     # ── 评审第二轮补的 (11-30) ──
-    ("拉开 0.10 不先取整 (0.90 / 0.80 成了拉不开)", "src", "        if round(top[0] - second, 4) < SEP:", "        if top[0] - second < SEP:", 1, 2),
+    ("拉开 0.10 不先取整 (0.90 / 0.80 成了拉不开)", "src", "        if missing or round(top[0] - second, 4) < SEP:", "        if missing or top[0] - second < SEP:", 1, 2),
     ("一篇里 self_copy 排在 ambiguous 前面", "src",
      '    if "ambiguous" in rs:\n        return "ambiguous"\n    if any(r.startswith("self_copy") for r in results):\n        return "self_copy"\n',
      '    if any(r.startswith("self_copy") for r in results):\n        return "self_copy"\n    if "ambiguous" in rs:\n        return "ambiguous"\n',
@@ -1851,7 +1860,13 @@ MUTATIONS = [
     ("附件解图时的怪错让整趟崩", "src",
      '                    except Exception:  # noqa: BLE001 — 一个怪文件不能让一整趟崩掉 (报错里可能有数据, 只记写死的词)\n'
      '                        with self.lock:\n                            self.dl["att_error"] += 1\n', "", 1, 60),
-    ("比的时候的怪错让整趟崩", "src", '"atts": [self.safe_pair(shot, a) for a in atts]}', '"atts": [self.pair(shot, a) for a in atts]}', 1, 60),
+    ("比的时候的怪错让整趟崩", "src", "rec, failed = (None, True) if a is None else self.pair_checked(shot, a)",
+     "rec, failed = (None, True) if a is None else (self.pair(shot, a), False)", 1, 60),
+    ("拿不到的附件不算缺了对手", "src", "rec, failed = (None, True) if a is None else self.pair_checked(shot, a)",
+     "rec, failed = (None, False) if a is None else self.pair_checked(shot, a)", 1, 60),
+    ("比的时候出错不算缺了对手", "src", "            return None, True\n", "            return None, False\n", 1, 60),
+    ("缺了对手也算拉开", "src", "        if missing or round(top[0] - second, 4) < SEP:", "        if round(top[0] - second, 4) < SEP:", 1, 2),
+    ("self_copy 要先拉开 (I-37 里两张差不多的附件算成露出来)", "src", "        if copy:      #", "        if copy and round(top[0] - second, 4) >= SEP:      #", 1, 2),
     ("什么格式都解", "src", "im = Image.open(io.BytesIO(data), formats=formats)", "im = Image.open(io.BytesIO(data))", 1, 60),
     ("截图不查形状", "src", "                    if min(w, h) < SHOT_MIN_SIDE or h < w * SHOT_MIN_ASPECT:\n", "                    if False:\n", 1, 60),
     ("长截图不截", "src", "                    if h > w * SHOT_MAX_ASPECT:\n", "                    if False:\n", 1, 60),

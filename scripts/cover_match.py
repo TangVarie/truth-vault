@@ -480,10 +480,13 @@ def is_self_copy(shot_aspect: float, att_aspect: float, implied: float) -> bool:
 
 
 def classify_shot(shot: dict, thr: dict, orb_ok: bool) -> tuple[str, Optional[str]]:
-    """shot = {"aspect": 截图高/宽, "atts": [pair_record 或 None, ...]} (按附件的次序)。
+    """shot = {"aspect": 截图高/宽, "atts": [pair_record 或 None, ...] (按附件的次序), "missing": 几个附件拿不到或比的时候出错}。
     thr = {"big": 门槛或 None, "thumb": 门槛或 None}。大图一档先判, 判不出再小图一档, 再判不出用 ORB (orb_ok 时)。
-    回 (first / other / ambiguous / self_copy / self_copy_phone / no_page, 哪一档判出来的)。"""
+    回 (first / other / ambiguous / self_copy / self_copy_phone / no_page, 哪一档判出来的)。
+    截图就是最高分那个附件本身的, 拉没拉开都回 self_copy (不当证据, I-37 里也不能算「露出来」);
+    少了对手 (missing > 0) 的, 说不上拉开了, 回 ambiguous。纹理太少的附件 (None 且不算 missing) 照旧不当对手。"""
     atts = shot["atts"]
+    missing = shot.get("missing", 0) > 0
     for via in ("big", "thumb", "orb"):
         if via == "orb" and not orb_ok:
             break
@@ -499,10 +502,11 @@ def classify_shot(shot: dict, thr: dict, orb_ok: bool) -> tuple[str, Optional[st
             continue
         top = max(passing, key=lambda c: (c[0], -c[1]))
         second = max((c[0] for c in cand if c[1] != top[1]), default=-1.0)
-        if round(top[0] - second, 4) < SEP:      # 分数是 4 位小数: 先取整再比, 0.90 / 0.80 差的是 0.10, 不是 0.0999…
-            return "ambiguous", via
-        if is_self_copy(shot["aspect"], top[4], top[3]):
+        copy = is_self_copy(shot["aspect"], top[4], top[3])
+        if copy:      # 截图就是最高分那个附件本身: 拉没拉开都不当证据 (两张差不多的附件拉不开, 也不能在 I-37 里算「露出来」)
             return ("self_copy_phone" if top[4] >= PHONE_RATIO else "self_copy"), via
+        if missing or round(top[0] - second, 4) < SEP:      # 分数是 4 位小数: 先取整再比, 0.90 / 0.80 差的是 0.10, 不是 0.0999…
+            return "ambiguous", via
         return ("first" if top[1] == 0 else "other"), via
     return "no_page", None
 
@@ -1048,17 +1052,26 @@ class Run:
             out["status"] = "no_screenshot"
         return out
 
-    def safe_pair(self, shot, att) -> Optional[dict]:
-        """比一对; 出了异常 (怪形状的图、OpenCV 报错、内存不够) 这一对当没比, 记 pair_error, 不让一整趟崩掉。"""
+    def pair_checked(self, shot, att) -> tuple[Optional[dict], bool]:
+        """比一对; 出了异常 (怪形状的图、OpenCV 报错、内存不够) 这一对当没比, 记 pair_error, 不让一整趟崩掉。回 (记录或 None, 出没出错)。"""
         try:
-            return self.pair(shot, att)
+            return self.pair(shot, att), False
         except Exception:  # noqa: BLE001
             with self.lock:
                 self.dl["pair_error"] += 1
-            return None
+            return None, True
+
+    def safe_pair(self, shot, att) -> Optional[dict]:
+        return self.pair_checked(shot, att)[0]
 
     def shot_records(self, shot: Shot, atts: list) -> dict:
-        return {"aspect": shot.aspect, "atts": [self.safe_pair(shot, a) for a in atts]}
+        """一张截图对这一篇的每个附件。拿不到的附件 (None) 和比的时候出错的数进 missing: 少一个对手就说不上「拉开了」。"""
+        recs, missing = [], 0
+        for a in atts:
+            rec, failed = (None, True) if a is None else self.pair_checked(shot, a)
+            missing += failed
+            recs.append(rec)
+        return {"aspect": shot.aspect, "atts": recs, "missing": missing}
 
     def time_up(self) -> bool:
         if time.monotonic() > self.deadline:
