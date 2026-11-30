@@ -1,0 +1,148 @@
+# 多图帖的封面、RIO / TXQ / WTG 哪一列: 拿截图和帖子图片那一列的每个附件比像素 (I-36、I-37, D-187; 做法和读法:
+# docs/36-cover-match.md, 第 10 节「怎么跑」)。只能手动点, 没有定时。跑 scripts/cover_match.py, 守卫 scripts/check_cover_match.py
+# (CI 的 python job 跑)。
+# 不调模型、不花钱: 不传任何模型的钥匙, 脚本里也没有调模型的代码。只用夜跑已有的四个 secret (SUPABASE_URL、SUPABASE_SERVICE_ROLE_KEY、
+#   FEISHU_APP_ID、FEISHU_APP_SECRET), 不加新 secret; 四把只给跑脚本那一步, 别的步骤 (checkout、装依赖) 拿不到。
+# 库只读: 脚本只发 GET (PostgREST select), 只读 truth_vault 里认首图是哪一列的那个视图和 notes 的几列; 没有迁移, 哪里都不写。
+#   图片只在 runner 的内存里: 不写盘、不进 artifact (这里没有上传步骤)、不进日志。
+# 只出计数: 脚本的标准输出是一份全 ASCII 的 JSON (计数、分位数、门槛、项目代号、写死的状态词; 没有 note_id、文件名、file_token、
+#   链接、account_id), 查过结构才原样进日志和这次运行的 Summary; 标准错误不打出来 (公开仓的日志谁都看得到)。输出写在
+#   $RUNNER_TEMP 下, 最后一步不管成没成都删掉。不用 cache。
+# 输入只经 env 进 shell, 第一步 (任何 checkout 之前) 按正则查过 step / projects / max_posts 才往下走; 表达式不拼进 run。也只从 TV 的
+#   main 点。calib 只交给脚本 (--calib=, 加引号, shell 不展开它), 脚本自己按格式和校验码查: 没有、格式不对、校验码对不上、门槛不在
+#   0.80–0.95 之间, 就什么都不下载、什么都不判, Summary 写 calib_missing / calib_bad, 退出码 0 (绿)。
+# 两趟 (step):
+#   calibrate: 单图帖和「不该对上」的对子, 定每类每档的门槛; Summary 末尾出「校准结果」一行 (cm1; 开头, 行尾 sha256 前 8 位)。
+#   verdict:   calib 填校准那一趟的「校准结果」那一行, 原样抄; 判 12 个项目的多图帖 (I-36) 和 RIO / TXQ / WTG 的列 (I-37)。
+#   LNKT_phase1 (抖音) 两趟都跳过 (skipped_douyin)。每一趟开头先自检, 过不了这一趟什么都不判。
+# 什么时候点: 12-09 calibrate、12-10 verdict, 约 01:00–08:00 UTC (先看 Actions 里没有在跑的 daily-sync / first-image-sync):
+#   不和夜跑共用锁, 只是免得抢飞书的额度。撞了时限就分项目 (projects) 再点一趟。
+# 退出码: 0 跑完 (绿; 含 calib_missing / calib_bad 和「判不了」); 2 参数不对; 3 读库失败或缺 secret; 4 飞书开头就拒 (凭证 / 下载权限);
+#   5 自检没过。非 0 时 job 红, 带一行说明; 别的退出码 (脚本崩了) 只打异常的类型 (最后一段 Traceback 的那一行, 名字要像个异常,
+#   不像就写「不明」), stderr 不打出来。
+name: Cover match (manual · counts only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "calibrate = 校准 (单图帖和反例, 末尾出「校准结果」一行) · verdict = 判定 (多图帖和 RIO / TXQ / WTG 的列, 要填 calib)"
+        required: true
+        type: choice
+        options: [calibrate, verdict]
+        default: calibrate
+      projects:
+        description: "项目代号, 逗号隔开、不带空格 (留空 = 全部)。写了 LNKT_phase1 也跳过: 抖音这次不判"
+        required: false
+        type: string
+        default: ""
+      max_posts:
+        description: "每个项目最多几篇; 0 = 写死的上限 (校准每类 60、判定 150、RIO / TXQ / WTG 的列 100), 只能调低"
+        required: false
+        type: string
+        default: "0"
+      calib:
+        description: "只有 verdict 用: 校准那一趟 Summary 里「校准结果」下面那一行 (cm1; 开头), 原样抄。没有或抄错了, 什么都不做"
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: cover-match
+  cancel-in-progress: false
+
+jobs:
+  cover-match:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      # 输入只经 env 进 shell (不把表达式拼进 run, 防注入); 第一步按正则查过, 后面的步骤才跑
+      IN_STEP: ${{ inputs.step }}
+      IN_PROJECTS: ${{ inputs.projects }}
+      IN_MAX_POSTS: ${{ inputs.max_posts }}
+      IN_CALIB: ${{ inputs.calib }}
+    steps:
+      - name: "检查输入 (在任何 checkout 之前; 不对就停)"
+        timeout-minutes: 1
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::只从 main 点 (合进 main 的这份 workflow 才算审过), 这次是 $GITHUB_REF"; exit 1; }
+          case "$IN_STEP" in calibrate|verdict) ;; *) echo "::error::step 只能是 calibrate / verdict"; exit 1;; esac
+          PROJ_RE='^([A-Za-z0-9_]{1,40}(,[A-Za-z0-9_]{1,40}){0,29})?$'
+          N_RE='^[0-9]{1,3}$'
+          [[ "$IN_PROJECTS" =~ $PROJ_RE ]] || { echo "::error::projects 是逗号隔开的项目代号 (字母、数字、下划线), 不带空格; 留空 = 全部"; exit 1; }
+          [[ "$IN_MAX_POSTS" =~ $N_RE ]] || { echo "::error::max_posts 是 0–999 的整数 (0 = 写死的上限)"; exit 1; }
+          echo "输入查过了: step=$IN_STEP"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: "装依赖 (夜跑的 lock + 首图的两个图片库 + OpenCV / numpy, 版本都钉死)"
+        timeout-minutes: 8
+        run: pip install -r scripts/requirements.lock -r scripts/requirements-cover-match.txt
+      - name: "跑 cover_match.py (只读; 只出计数)"
+        timeout-minutes: 110
+        working-directory: scripts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+        run: |
+          CM="$RUNNER_TEMP/cover-match"
+          mkdir -p "$CM"
+          chmod 700 "$CM"
+          ARGS=(--step "$IN_STEP" --max-posts "$IN_MAX_POSTS")
+          if [ -n "$IN_PROJECTS" ]; then ARGS+=(--projects "$IN_PROJECTS"); fi
+          if [ "$IN_STEP" = "verdict" ]; then ARGS+=("--calib=$IN_CALIB"); fi
+          HEAD="cover-match · $IN_STEP · ${IN_PROJECTS:-全部项目}"
+          rc=0
+          python cover_match.py "${ARGS[@]}" > "$CM/report.json" 2> "$CM/stderr.txt" || rc=$?
+          # 打出来之前再看一眼: 整份 ASCII、是这个脚本的 JSON 报告、step 对得上; 「校准结果」那一行只认 calibrate 出的、只有那几种字符
+          ok=false
+          CAL=""
+          if CAL=$(python -c 'import json, re, sys; t = open(sys.argv[1], "rb").read(); r = json.loads(t) if t.isascii() and t.strip() else None; ok = isinstance(r, dict) and r.get("tool") == "cover-match" and r.get("step") == sys.argv[2]; c = r.get("calib_line") if ok else None; ok = ok and (c is None or (sys.argv[2] == "calibrate" and isinstance(c, str) and re.fullmatch(r"cm1;[A-Za-z0-9_.,:;/=]{1,4000}", c) is not None)); sys.exit(0 if ok and print(c or "") is None else 1)' "$CM/report.json" "$IN_STEP" 2> /dev/null); then
+            ok=true
+          fi
+          case "$rc" in
+            0) HINT="";;
+            2) HINT="参数不对 (退出码 2)";;
+            3) HINT="读库失败或缺 secret (退出码 3): 报告里只有写死的词和异常的类名";;
+            4) HINT="飞书开头就拒了下载 (退出码 4): 查凭证和应用的下载权限, 不是哪一篇的问题";;
+            5) HINT="自检没过 (退出码 5): 解图、方向、HEIC 这类代码的错, 这一趟什么都没判";;
+            # 只取最后一段 Traceback 里、缩进的那几行之后的第一行 (「类型: 说明」), 而且名字要像个异常 (OpenCV 的 cv2.error 也认);
+            # 说明可能有好几行、是数据里的字
+            *) EXC=$(awk '/^Traceback \(most recent call last\):$/ {h = ""; t = 1; next} t && h == "" && /^[^ ]/ {h = $0} END {print h}' "$CM/stderr.txt" | grep -oE '^([A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)|cv2\.error)(:|$)' | tr -d ':' || true)
+               HINT="脚本没有正常结束 (退出码 $rc, 异常 ${EXC:-不明}); stderr 不打出来: 公开仓的日志谁都看得到";;
+          esac
+          if [ "$rc" = 0 ] && [ "$ok" != true ]; then
+            rc=1
+            HINT="输出不是全 ASCII 的 JSON 报告, 或者 step 对不上: 一个字都不打出来"
+          fi
+          echo "$HEAD"
+          if [ "$ok" = true ]; then cat "$CM/report.json"; fi
+          {
+            echo "### $HEAD"
+            echo
+            if [ -n "$HINT" ]; then echo "**$HINT**"; echo; fi
+            if [ "$ok" = true ] && [ -n "$CAL" ]; then
+              echo "**校准结果** (判定那一趟的 calib 原样抄下面这一行):"
+              echo
+              echo '```'
+              echo "$CAL"
+              echo '```'
+              echo
+            fi
+            if [ "$ok" = true ]; then echo '```json'; cat "$CM/report.json"; echo '```'; fi
+            echo
+            echo "读法: docs/36-cover-match.md 第 10 节「怎么跑」"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" != 0 ]; then echo "::error::$HINT"; exit "$rc"; fi
+      # 报告和 stderr (崩了的时候里面可能有数据里的字) 只在这次运行里用: 成没成、被没被取消都删
+      - name: "删掉 RUNNER_TEMP 里的输出"
+        if: always()
+        timeout-minutes: 1
+        run: rm -rf "$RUNNER_TEMP/cover-match"

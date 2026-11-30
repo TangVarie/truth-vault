@@ -124,6 +124,8 @@ jobs:
             scripts/workbench_snapshot.py \
             scripts/check_workbench_snapshot.py \
             scripts/check_phrase_dryrun_workflow.py \
+            scripts/cover_match.py \
+            scripts/check_cover_match.py \
             librarian/cli.py \
             librarian/app.py \
             onboarder/__init__.py \
@@ -4184,6 +4186,11 @@ jobs:
       - name: "W-62 干跑的手动 workflow (phrase-dryrun.yml) · 输入先查 / 只跑合进 aw 默认分支的 / secret 只给一步 / 只出计数"
         working-directory: scripts
         run: python check_phrase_dryrun_workflow.py
+      - name: "多图帖封面比对 (cover-match.yml, D-187) · 合成图认对认错 / 门槛 / 校准结果一行 / 只手动、只读、不传模型钥匙"
+        working-directory: scripts
+        run: |
+          python -m venv "$RUNNER_TEMP/cm" && "$RUNNER_TEMP/cm/bin/pip" install -q pyyaml==6.0.3 -r requirements-cover-match.txt
+          "$RUNNER_TEMP/cm/bin/python" check_cover_match.py   # 图片库只装进这个 venv, 别的步骤看不到
       - name: Autowriter dup-error detection self-check
         working-directory: scripts
         run: |
