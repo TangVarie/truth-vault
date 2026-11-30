@@ -149,11 +149,13 @@ class CoverError(Exception):
 _DECODE_LOCK = threading.Lock()      # 一次只解一张: 几个线程同时解 1 亿像素的图会把 runner 的内存吃光
 
 
-def decode_gray(data: bytes, long_side: int, decode: str = "auto", *, shot: bool = False) -> np.ndarray:
+def decode_gray(data: bytes, long_side: int, decode: str = "auto", *, shot: bool = False,
+                meta: Optional[dict] = None) -> np.ndarray:
     """解开、按 EXIF 摆正、透明的垫白、转灰度、长边缩到 ≤ long_side。和首图步骤 (first_image.shrink) 同一套; 出错只抛状态词。
     只认 JPEG / PNG / WEBP / GIF (heic 那条路再加 HEIF): 声明的类型不算数, Pillow 别的解码器 (BMP、TIFF、MSP、XBM……) 一概不碰。
     shot (截图): 短边不到 32 像素、比 4:1 还扁的条 → bad_shape; 比 1:4 还长的长截图只留最上面 4 倍宽那一段 (封面在最上面;
-    不截的话后面三层金字塔和 ORB 跟着高度涨, 一张 2×2048 的条就要好几 GB)。"""
+    不截的话后面三层金字塔和 ORB 跟着高度涨, 一张 2×2048 的条就要好几 GB)。
+    meta (给了的话): 填 aspect = 摆正之后、截之前的高 / 宽 (self_copy 比的是整张截图的形状, 不是截下来比的那一段; decode_shot 用)。"""
     import warnings
 
     from PIL import Image, ImageOps
@@ -175,8 +177,10 @@ def decode_gray(data: bytes, long_side: int, decode: str = "auto", *, shot: bool
                     raise CoverError("too_many_pixels")
                 im.draft("RGB", (long_side * 2, long_side * 2))
                 im = ImageOps.exif_transpose(im)
+                w, h = im.size
+                if meta is not None:
+                    meta["aspect"] = h / w      # 截之前: 128×640 的图原样放进截图列, 截完是 4、它自己是 5, 拿截完的比就认不成 self_copy
                 if shot:
-                    w, h = im.size
                     if min(w, h) < SHOT_MIN_SIDE or h < w * SHOT_MIN_ASPECT:
                         raise CoverError("bad_shape")
                     if h > w * SHOT_MAX_ASPECT:
@@ -252,10 +256,13 @@ class Level:
 
 
 class Shot:
-    def __init__(self, gray: np.ndarray):
+    """一张截图 (比的是 gray: 长截图已经截成最上面那一段)。aspect 是 self_copy 比的形状: 给了就用给的 (decode_shot 给截之前
+    整张截图的), 没给就是 gray 的高 / 宽。"""
+
+    def __init__(self, gray: np.ndarray, aspect: Optional[float] = None):
         self.gray = gray
         self.h, self.w = gray.shape
-        self.aspect = self.h / self.w
+        self.aspect = self.h / self.w if aspect is None else aspect
         self.levels = {w: Level(gray, w) for w in (128, 256, 512)}
         self._orb = None
 
@@ -317,6 +324,13 @@ class Att:
         if self._orb is None:
             self._orb = _orb_feats(self.frame, min(512, self.frame.shape[1]))
         return self._orb
+
+
+def decode_shot(data: bytes, decode: str = "auto") -> Shot:
+    """截图的解图路 (生产的 prepare_shot 和自检都走这条): decode_gray(shot=True) 截好的那一段拿来比, 宽高比用截之前整张的。"""
+    meta: dict = {}
+    gray = decode_gray(data, SHOT_LONG, decode, shot=True, meta=meta)
+    return Shot(gray, aspect=meta["aspect"])
 
 
 def dhash(gray: np.ndarray) -> int:
@@ -580,8 +594,13 @@ def threshold_from_negatives(scores: list[float]) -> tuple[Optional[float], Opti
     return t, None
 
 
-def neg_over(neg: dict, thr: dict) -> bool:
-    return any(thr.get(t) is not None and neg.get(t) is not None and neg[t] >= thr[t] for t in TIER_NAMES)
+def neg_over(neg: dict, thr: dict, orb_ok: bool = False) -> bool:
+    """一对「不该对上」过没过门槛: 大图、小图两档任一过了就算; orb_ok (这一类判定用兜底) 时, 兜底的分数过了它那一档的门槛也算
+    (那一档判不了 (None) 的不算): 判定里兜底认出来的照样算对上, 反例要一样数。orb_ok 默认关 (兜底不能用的类, 兜底的分数不看)。"""
+    if any(thr.get(t) is not None and neg.get(t) is not None and neg[t] >= thr[t] for t in TIER_NAMES):
+        return True
+    o = neg.get("orb") if orb_ok else None
+    return o is not None and thr.get(o[1]) is not None and o[0] >= thr[o[1]]
 
 
 def project_neg_bad(n_pairs: int, n_over: int) -> bool:
@@ -988,7 +1007,7 @@ class Run:
         self.download = download
         self.workers = workers
         self.deadline = deadline
-        self.prepare_shot = prepare_shot or (lambda b, f: Shot(decode_gray(b, SHOT_LONG, FI.decode_as(f), shot=True)))
+        self.prepare_shot = prepare_shot or (lambda b, f: decode_shot(b, FI.decode_as(f)))
         self.prepare_att = prepare_att or (lambda b, f: Att(decode_gray(b, ATT_LONG, FI.decode_as(f))))
         self.pair = pair or pair_record
         self.check = check or selfcheck        # 守卫换成假的 (只测流程时); 生产里永远是真的自检
@@ -1188,7 +1207,7 @@ def selfcheck(run: Run, candidates: list[dict]) -> dict:
     """真附件 → 合成页面 → 走和截图同一条解图路: 必须认成对的那个、分过 0.80; 左右翻转之后不过 0.80; 原样缩放重压的要认成 self_copy。
     满 20 页时容 1 页认不出 (真图里偶尔有纹理怪的, 不是代码的错); 翻转、self_copy 一张都不容。"""
     thr = {"big": FLOOR, "thumb": FLOOR}
-    shot_of = lambda b: Shot(decode_gray(b, SHOT_LONG, shot=True))   # noqa: E731 — 和生产的截图同一条解图路
+    shot_of = decode_shot            # 和生产的截图同一条解图路 (宽高比也用截之前整张的)
     grays = []
     skipped = 0
     for f in candidates[:SELFCHECK_CANDIDATES]:
@@ -1320,9 +1339,12 @@ def finish_calibration(per: dict, sc: dict, cap: int = MAX_SINGLE) -> dict:
             thr_line[(cls, tier)] = t if t is not None else why
             info["negatives"][tier] = {**_q([n[tier] for n in clean]), "threshold": t, "reason": why,
                                        "rule": "second" if len(clean) >= MIN_NEG_PAIRS else "max"}
-        info["same_account"]["over"] = sum(1 for n in same if neg_over(n, thr))
         orb_ok = orb_usable(clean, thr)
         orb_line[cls] = orb_ok
+        # 过没过门槛和判定一样按这一类的兜底开关数。每个项目自己那一组 (下面 neg_over) 是 clean 的一部分: 兜底能用 (orb_ok) 就是
+        # clean 里兜底一对都没过门槛 (orb_usable 和 neg_over 兜底那一半是同一个条件), 所以开不开它数出来一样 (守卫 §3 拿随机反例核了)。
+        # 同账号的不在 clean 里, 兜底能用时兜底过门槛的同账号对子也算上 (只给人看, 不定门槛、不砍项目)。
+        info["same_account"]["over"] = sum(1 for n in same if neg_over(n, thr, orb_ok))
         info["orb"] = {"usable": orb_ok, "neg_over": sum(1 for n in clean if n.get("orb") and thr.get(n["orb"][1]) is not None
                                                          and n["orb"][0] >= thr[n["orb"][1]])}
         pos = [p for r in per.values() for p in r["pos"] if p["cls"] == cls]
@@ -1359,7 +1381,7 @@ def finish_calibration(per: dict, sc: dict, cap: int = MAX_SINGLE) -> dict:
             entry = {"posts": sum(v for k, v in st.items() if k != "low_texture"), "compared": compared, "hits": res["first"], "self_copy": res["self_copy"],
                      "no_page": res["no_page"], "orb": orb_n, "status": dict(st),
                      "hit_upper": round(wilson(res["first"], compared)[1], 3) if compared else None,
-                     "neg_pairs": len(own), "neg_over": sum(1 for n in own if neg_over(n, thr)), "cut": None}
+                     "neg_pairs": len(own), "neg_over": sum(1 for n in own if neg_over(n, thr, orb_ok)), "cut": None}
             if pid not in I37_PROJECTS and compared:
                 hits[(cls, pid)] = (res["first"], compared)
             if cls == "R" and pid not in I37_PROJECTS and no_hit_calib(res["first"], compared):
@@ -1513,11 +1535,12 @@ def finish_verdict(calib: dict, plan: dict, pre: dict, per36: dict, i37_plan: di
         negs = [n for r in per36.values() for n in r["neg"] if n["cls"] == c]
         clean = [n for n in negs if not n["same_account"]]
         copied = class_thresholds(calib, c)
-        over = sum(1 for n in clean if neg_over(n, copied))
+        orb_c = calib["orb"][c]       # 这一类判定用兜底的, 兜底认出来的照样算对上: 反例里兜底过了门槛的也算 (Codex 在 TV#323 提的)
+        over = sum(1 for n in clean if neg_over(n, copied, orb_c))
         drift = neg_drift_bad(len(clean), over)
         out["neg_drift"][c] = {"pairs": len(clean), "over": over, "bad": drift,
                                "same_account_pairs": len(negs) - len(clean),
-                               "same_account_over": sum(1 for n in negs if n["same_account"] and neg_over(n, copied))}
+                               "same_account_over": sum(1 for n in negs if n["same_account"] and neg_over(n, copied, orb_c))}
         if drift and class_bad[c] is None:
             class_bad[c] = "neg_drift"
     pooled = {c: calib["all"][c] for c in CLASSES}

@@ -14,7 +14,8 @@
      前面); 离门槛多远 (self_copy 那样的截图不算)
   §3 门槛和校准的关: 第二高分 + 0.05 (满 300 对) / 最高分 + 0.05 (不满) / 下限 0.80 / 高过 0.95 判不了 / 一对没有判不了; 每个项目
      自己那一组 (超过 1 对或超过 2%); 「应该对上」挨着门槛的超过一成; 兜底在反例上过了门槛就不用兜底; 单图帖 35 篇一篇没中才砍、
-     34 篇不砍
+     34 篇不砍; 反例过没过门槛: 兜底开着时兜底的分数过了它那一档的门槛也算 (关着不算、那一档判不了不算), 兜底能用时开不开它
+     数出来一样 (随机反例核)
   §4 判定的关: 第一个附件是封面的边界 (20/20、24/25、29/30、55/60 过, 19/20、27/30、45/50 不过; 上界 < 0.50; 不到 20 篇);
      多图帖对上比例那道关 (a); 同篇第二名那道关 (b: 超过 2% 才提, 提过 0.95 判不了); 判定那一趟自己配的反例 (neg_drift);
      I-37 的边界; 三种停法 (判出来 60 / 抽满 150 / 头 30 篇一篇没对上)
@@ -36,7 +37,9 @@
      不进分子、不进 self_copy 的占比、不进分母 (撞了时限也不进), self_copy_phone 进分母; 旁证用相关截图那一类的门槛和兜底设置、
      只看相关截图); 反例碰上缺的附件 (None) 不崩; 一个文件出错不让整趟崩; 纹理太少的附件不算缺了对手; 7 个附件的帖
      (build_posts → Run.fetch) 只下载前 6 个、第 7 个补 None、算缺了;
-     截图的形状 (太细、太扁、太小 → bad_shape; 长截图只留最上面); 只认 JPEG / PNG / WEBP / GIF
+     截图的形状 (太细、太扁、太小 → bad_shape; 长截图只留最上面); 只认 JPEG / PNG / WEBP / GIF; 兜底开着的类, 校准的同账号那一数、
+     判定那一趟的 neg_drift (Codex 的探针: 30 篇只有兜底认出来的 first + 30 对兜底 0.99 的反例) 都算兜底过门槛的, 关着都不算;
+     128×640 的图原样当截图 (真解图、真比): self_copy 用截之前的宽高比 5.0 (比的还是截下来的那一段), 记 self_copy_phone
   §7 真图走一遍 (真解图、真比、真自检, 假库和假飞书): 校准 → 抄「校准结果」→ 判定; 输出里没有客户材料
      (同一节第二部分): 真的自检真的会红: 解图不按 EXIF 摆正、翻转了也对得上 → 自检没过、退出码 5、什么都不判
   §8 只读、不调模型: 脚本里没有写库的动词、只 select 两个名字、没有调模型的代码和钥匙、不往盘上写
@@ -523,7 +526,35 @@ def sec3(M, c) -> str:
     assert not M.orb_usable([{"orb": (0.95, "thumb", 1)}], thr)
     assert M.orb_usable([{"orb": (0.99, "thumb", 1)}], {"big": 0.85, "thumb": None}), "那一档判不了, 兜底在那一档上不算"
     assert M.neg_over({"big": 0.5, "thumb": 0.90}, thr) and not M.neg_over({"big": 0.849, "thumb": 0.899}, thr)
-    return f"门槛 {len(cases)} 种 (第二高 / 最高 / 下限 / 封顶 / 没有反例); 项目自己那一组; 挨着门槛; 35 篇才砍; 兜底能不能用"
+    # 反例过没过门槛, 兜底那一半 (判定里兜底认出来的算对上, 反例这边要一样数)
+    ob = lambda s, tier: {"big": 0.30, "thumb": 0.30, "orb": (s, tier, 1.0)}     # noqa: E731 — 主做法两档都很低, 只有兜底高
+    assert M.neg_over(ob(0.85, "big"), thr, True), "兜底开着: 反例兜底的分数过了大图一档的门槛 (0.85) 也算过门槛"
+    assert not M.neg_over(ob(0.85, "big"), thr) and not M.neg_over(ob(0.99, "big"), thr, False), "兜底关着 (默认): 兜底的分数不看"
+    assert not M.neg_over(ob(0.849, "big"), thr, True), "兜底开着、兜底差一点没过 (0.849 < 0.85): 不算"
+    assert M.neg_over(ob(0.90, "thumb"), thr, True) and not M.neg_over(ob(0.89, "thumb"), thr, True), \
+        "兜底落在小图一档: 按小图一档的门槛 0.90 (0.89 不过)"
+    assert not M.neg_over(ob(0.99, "thumb"), {"big": 0.85, "thumb": None}, True), "兜底落在判不了的那一档 (门槛 None): 不算"
+    assert not M.neg_over({"big": 0.30, "thumb": 0.30, "orb": None}, thr, True) and not M.neg_over({"big": 0.30, "thumb": 0.30}, thr, True), \
+        "兜底开着、反例没有兜底的分数: 不算"
+    assert M.neg_over({"big": 0.90, "thumb": 0.30, "orb": None}, thr, True), "兜底开着, 主做法过了照样算"
+    # 校准里每个项目自己那一组按这一类的兜底开关数: 那一组是 clean 的一部分, 兜底能用 (orb_usable) 就是 clean 里兜底一对都没过,
+    # 所以开不开兜底数出来一样 (随机反例核; 兜底不能用的那些也数一下, 免得核了个空)
+    rnd = random.Random(187)
+    usable = differ = 0
+    for _ in range(400):
+        tr = {"big": rnd.choice([None, 0.80, 0.85]), "thumb": rnd.choice([None, 0.85, 0.90])}
+        negs = [{"big": rnd.uniform(0.2, 0.9), "thumb": rnd.uniform(0.2, 0.9),
+                 "orb": rnd.choice([None, (round(rnd.uniform(0.5, 1.0), 4), rnd.choice(["big", "thumb"]), 1.0)])}
+                for _ in range(rnd.randint(1, 6))]
+        if M.orb_usable(negs, tr):
+            usable += 1
+            assert all(M.neg_over(n, tr, True) == M.neg_over(n, tr) for n in negs), \
+                f"兜底能用 (反例里兜底一对都没过), 开不开兜底数出来却不一样: {tr} {negs}"
+        else:
+            differ += any(M.neg_over(n, tr, True) != M.neg_over(n, tr) for n in negs)
+    assert usable >= 100 and differ >= 50, f"随机反例要两种都有: 兜底能用 {usable} 组、不能用且开了兜底数得不一样 {differ} 组"
+    return (f"门槛 {len(cases)} 种 (第二高 / 最高 / 下限 / 封顶 / 没有反例); 项目自己那一组; 挨着门槛; 35 篇才砍; 兜底能不能用; "
+            f"反例过门槛按兜底开关数 (兜底能用时开不开一样: 随机 {usable} 组)")
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -1175,7 +1206,9 @@ def sec6b(M, c) -> str:
     pos = lambda *atts, aspect=2.17: {"cls": "R", "shots": [_shot(*atts, aspect=aspect)]}   # noqa: E731
     per = {"CP_phase1": {"pos": [pos(R(0.95))] * 5 + [pos(R(0.97, aspect=2.17, implied=1.0))] * 3 +
                                 [pos(R(0.5, orb=(0.95, "big", 0.9)))] * 2,
-                         "neg": [_neg("R")] * 50 + [_neg("R", orb=(0.90, "big", 1.0))] + [_neg("D", big=0.88)] * 10,
+                         "neg": [_neg("R")] * 50 + [_neg("R", orb=(0.90, "big", 1.0))] + [_neg("D", big=0.88)] * 10 +
+                                [_neg("D", orb=(0.95, "big", 1.0), same=True)] * 2 + [_neg("D", orb=(0.92, "big", 1.0), same=True)] +
+                                [_neg("R", orb=(0.99, "big", 1.0), same=True)],
                          "status": Counter(), "excluded": Counter({"same_text": 2}), "ended": "done"},
            "CR_phase1": {"pos": [pos(R(0.3))] * 36, "neg": [], "status": Counter(), "excluded": Counter(), "ended": "done"},
            "CD_phase1": {"pos": [{"cls": "D", "shots": [_shot(R(0.3))]}] * 36, "neg": [], "status": Counter(),
@@ -1189,6 +1222,9 @@ def sec6b(M, c) -> str:
         f"命中: self_copy 不算、兜底不能用时兜底认出来的不算: {got['hits']}"
     assert got["cut"] == {("CR_phase1", "R"): "no_hit_calib"}, f"no_hit_calib 只砍相关截图那一类 (D 的 0/36 不砍): {got['cut']}"
     assert out["projects"]["CP_phase1"]["R"]["self_copy"] == 3 and out["projects"]["CP_phase1"]["excluded_neg"] == {"same_text": 2}
+    assert out["classes"]["D"]["same_account"] == {"pairs": 3, "over": 2} and out["classes"]["R"]["same_account"] == {"pairs": 1, "over": 0}, \
+        f"同账号那一数按这一类的兜底开关: D 兜底能用, 兜底 0.95 的 2 对过 D 的门槛 0.93 (0.92 那对不过); R 兜底不能用, 兜底 0.99 的不算: " \
+        f"D {out['classes']['D']['same_account']} R {out['classes']['R']['same_account']}"
     band = {"CB_phase1": {"pos": [pos(R(0.82))] * 10, "neg": [_neg("R")] * 20, "status": Counter(), "excluded": Counter(),
                           "ended": "done"}}
     out = M.finish_calibration(band, {"status": "ok"}, 20)
@@ -1227,6 +1263,24 @@ def sec6b(M, c) -> str:
         f"判定那一趟自己的反例 3/103 过门槛: 这一类不判: {v['i36']['VR_phase1']}"
     assert (v["i37"]["RIO_phase1"]["verdict"], v["i37"]["RIO_phase1"]["reason"]) == ("cannot_judge", "neg_drift"), \
         f"笔记截图那一类 neg_drift: I-37 也不判: {v['i37']['RIO_phase1']}"
+    # ── 判定 B2: 兜底开着的类, 判定那一趟的反例里兜底过了门槛的也算 neg_drift (Codex 在 TV#323 的探针: 30 篇只有兜底认出来的
+    #    first + 30 对别的账号的反例, 主做法 0.20、兜底 0.99; 原来 over 0、I-36 confirmed); 兜底关着的类不算 ──
+    orb_first = {"cls": "R", "shots": [_shot(R(0.20, thumb=0.20, orb=(0.95, "big", 0.9)), R(0.20, thumb=0.20))]}
+    negs_q = [_neg("R", big=0.20, thumb=0.20, orb=(0.99, "big", 1.0))] * 30 + \
+        [_neg("R", big=0.20, thumb=0.20, orb=(0.99, "big", 1.0), same=True)] * 5
+
+    def probe(orb_r: bool) -> tuple:
+        cal_q = _calib(M, {}, orb=(False, orb_r), projects=("VQ_phase1",))
+        v_ = M.finish_verdict(cal_q, {"VQ_phase1": [1]}, {}, {"VQ_phase1": _proj36([orb_first] * 30, negs_q)}, {}, {}, {"status": "ok"})
+        return v_["neg_drift"]["R"], v_["i36"]["VQ_phase1"]
+    nd, e = probe(True)
+    assert (nd["pairs"], nd["over"], nd["bad"]) == (30, 30, True) and (e["verdict"], e["reason"]) == ("cannot_judge", "neg_drift"), \
+        f"兜底开着: 30 对反例兜底 0.99 都算过门槛 → neg_drift, I-36 不判 (不能凭 30 篇只有兜底认出来的 first 判 confirmed): {nd} {e}"
+    assert (nd["same_account_pairs"], nd["same_account_over"]) == (5, 5), f"兜底开着: 同账号的 5 对兜底 0.99 也数进同账号那一数: {nd}"
+    nd, e = probe(False)
+    assert (nd["pairs"], nd["over"], nd["bad"], nd["same_account_over"]) == (30, 0, False, 0) and \
+        (e["classes"]["R"].get("no_page"), e["reason"]) == (30, "too_few_decided"), \
+        f"兜底关着: 反例兜底的分数不算 (over 0、同账号 0), 只有兜底认出来的 30 篇是 no_page: {nd} {e}"
     # ── 判定 C: 两档都提过 0.95 → sibling_too_close; 撞了时限 → incomplete ──
     cal = _calib(M, {}, projects=("VT_phase1", "VU_phase1"))
     tt = {"cls": "D", "shots": [_shot(R(0.99, thumb=0.99), R(0.95, thumb=0.95))]}
@@ -1334,6 +1388,17 @@ def sec6b(M, c) -> str:
     assert g.shape == (2048, 512), f"720×6000 的长截图只留最上面 4 倍宽 (720×2880), 再缩到 512×2048: {g.shape}"
     assert M.decode_gray(img(2048, 600), M.SHOT_LONG, shot=True).shape == (600, 2048), "横着的数据后台截图 (不到 4:1) 照样比"
     assert M.decode_gray(img(2, 2048), M.ATT_LONG).shape == (1024, 1), "附件不查形状 (中间那块纹理太少自己会记 low_texture)"
+    # 128×640 的图原样放进截图列 (生产的解图、真比法): 比的是截下来的最上面 128×512, self_copy 看截之前整张的宽高比 5.0
+    # (原来用截下来那一段的 4.0, 和附件的 5.0 差 20%, 认不成 self_copy、记 first, I-37 里算成露出来; Codex 在 TV#323 提的)
+    tall_b = enc(scene(57, 0, size=(128, 640)), "PNG")
+    run = M.Run(posts=[], download=lambda f: b"", workers=1, deadline=0)
+    shot = run.prepare_shot(tall_b, f("s"))
+    rec = run.shot_records(shot, [run.prepare_att(tall_b, f("a1")), run.prepare_att(enc(scene(58, 0, size=(128, 640)), "PNG"), f("a2"))])
+    assert shot.gray.shape == (512, 128) and shot.aspect == 5.0 and rec["aspect"] == 5.0, \
+        f"128×640 的截图: 比的是截下来的 128×512, 宽高比用截之前的 5.0: 比的 {shot.gray.shape}、宽高比 {shot.aspect}"
+    got = M.classify_shot(rec, {"big": M.FLOOR, "thumb": M.FLOOR}, False)
+    assert got == ("self_copy_phone", "big") and M.aggregate_i37([got[0]]) == "self_copy_phone", \
+        f"128×640 的图原样当截图: self_copy_phone (I-37 不算露出来), 实际 {got}, 大图一档 {[r and r['big'] for r in rec['atts']]}"
     for fmt, want in (("BMP", "decode_failed"), ("TIFF", "decode_failed"), ("WEBP", None), ("GIF", None)):
         try:
             M.decode_gray(img(64, 48, fmt), M.ATT_LONG)
@@ -1345,7 +1410,7 @@ def sec6b(M, c) -> str:
             "self_copy、no_hit_calib、挨着门槛、提过的门槛、两档分开、sibling_too_close、neg_drift、旁证、incomplete; I-37 的 "
             "missing_att 不进分子 / 占比 / 分母, self_copy_phone 进分母; 旁证用相关截图那一类的门槛、兜底设置、只看相关截图); "
             "一个文件炸了不崩; 纹理太少的附件不算缺、是视频的算缺、7 个附件的第 7 个算缺; "
-            "截图形状、只认四种格式")
+            "兜底开着的类 neg_drift / 同账号那一数算兜底过门槛的 (Codex 的探针); 截图形状、长截图的 self_copy 用截之前的宽高比、只认四种格式")
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -2141,7 +2206,8 @@ MUTATIONS = [
     ("什么格式都解", "src", "im = Image.open(io.BytesIO(data), formats=formats)", "im = Image.open(io.BytesIO(data))", 1, 60),
     ("截图不查形状", "src", "                    if min(w, h) < SHOT_MIN_SIDE or h < w * SHOT_MIN_ASPECT:\n", "                    if False:\n", 1, 60),
     ("长截图不截", "src", "                    if h > w * SHOT_MAX_ASPECT:\n", "                    if False:\n", 1, 60),
-    ("生产的截图解法不查形状", "src", "FI.decode_as(f), shot=True)))", "FI.decode_as(f))))", 1, 60),
+    ("生产的截图解法不查形状", "src", "    gray = decode_gray(data, SHOT_LONG, decode, shot=True, meta=meta)",
+     "    gray = decode_gray(data, SHOT_LONG, decode, meta=meta)", 1, 60),
     ("自检没过也说过了", "src", '    info["status"] = "ok" if ok else "failed"\n', '    info["status"] = "ok"\n', 1, 70),
     ("自检的翻转不看分数", "src", '        info["flips_ok"] += tier_score(flip, a, "big")[0] < FLOOR\n', '        info["flips_ok"] += 1\n', 1, 70),
     ("自检不满 20 页也容一页", "src", '    misses = SELFCHECK_PAGE_MISSES if info["pages"] >= SELFCHECK_PAGES else 0\n',
@@ -2231,6 +2297,18 @@ MUTATIONS = [
      'entry = {"posts": sum(st.values()), "compared": compared,', 1, 6),
     ("缺了附件时第 2 个以后的手机屏比例原样不算 self_copy", "src", "        if copy:      #",
      "        if copy and not (missing and top[1] > 0 and top[4] >= PHONE_RATIO):      #", 1, 2),
+    # Codex 在 TV#323 (c4fa5b6) 提的两条
+    ("反例过没过门槛不看兜底", "src", '    o = neg.get("orb") if orb_ok else None\n', "    o = None\n", 1, 3),
+    ("判定那一趟的 neg_drift 不传兜底开关 (兜底过门槛的反例不算)", "src", "        over = sum(1 for n in clean if neg_over(n, copied, orb_c))",
+     "        over = sum(1 for n in clean if neg_over(n, copied))", 1, 60),
+    ("判定那一趟的 neg_drift 不管这一类的兜底开关、一律算兜底", "src", '        orb_c = calib["orb"][c]', "        orb_c = True", 1, 60),
+    ("判定那一趟同账号那一数不传兜底开关", "src", 'n["same_account"] and neg_over(n, copied, orb_c))}', 'n["same_account"] and neg_over(n, copied))}', 1, 60),
+    ("校准的同账号那一数不传兜底开关", "src", '        info["same_account"]["over"] = sum(1 for n in same if neg_over(n, thr, orb_ok))',
+     '        info["same_account"]["over"] = sum(1 for n in same if neg_over(n, thr))', 1, 60),
+    ("截图的宽高比用截下来那一段的 (decode_shot 不给)", "src", '    return Shot(gray, aspect=meta["aspect"])', "    return Shot(gray)", 1, 60),
+    ("截之前的宽高比记成截下来那一段的", "src", 'meta["aspect"] = h / w      #', 'meta["aspect"] = min(h, int(w * SHOT_MAX_ASPECT)) / w      #', 1, 60),
+    ("生产的截图解法不走 decode_shot (宽高比用截下来那一段的)", "src", "(lambda b, f: decode_shot(b, FI.decode_as(f)))",
+     "(lambda b, f: Shot(decode_gray(b, SHOT_LONG, FI.decode_as(f), shot=True)))", 1, 60),
 ]
 
 
