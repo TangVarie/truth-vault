@@ -4,22 +4,30 @@
 
   §1 触发和输入: 名字是 W-62 phrase dry-run; 只有 workflow_dispatch; 输入只有 aw_sha (必填)、mode (smoke | run, 缺省 smoke)、
      三个日子 (缺省是预先登记的 2026-10-01 / 2026-10-01 / 2026-12-07); 没有门槛、篇数、--write-phrases 的输入
-  §2 权限、并发、时限、secret: 只有 contents: read; 自己的 concurrency 组; job 时限 20 分钟; 只用两把已有的 secret
+  §2 权限、并发、时限、secret: 只有 contents: read; 自己的 concurrency 组; job 时限 20 分钟; job 只有 runs-on / timeout-minutes /
+     permissions / env / steps 这几个键 (没有 continue-on-error, 没有 defaults 换 shell); 只用两把已有的 secret
      (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY, 夜跑也用), 只在跑脚本那一步的 env 里 (job 的 env、checkout、装依赖都拿不到);
      不用 GITHUB_TOKEN、不读 vars
   §3 输入先查后用: 输入只经 job 的 env (IN_*) 进 shell, run 里、checkout 的 with 里一处表达式都没有; 第一步就是检查输入 (在任何
-     checkout 之前), 除了最后删输出那一步, 哪一步都不带 if; 把检查那一步原样丢进 bash: 好的输入过; 坏的 (39 / 41 位、大写、
-     带换行、带 $(...)、mode 不认识、日子不对) 停, 注入的命令没执行、原样的坏输入不回显; 不是 main 停; 13:50-15:00 UTC 停;
-     run 在 2026-12-07 15:00 UTC 之前停 (改了日子也停); 在 verify_until 当天 15:00 UTC 之前停
+     checkout 之前; 键只有 name / timeout-minutes / run, 不换 shell), 除了最后删输出那一步, 哪一步都不带 if; 把检查那一步原样丢进
+     bash: 好的输入过; 坏的 (39 / 41 位、大写、带换行、带 $(...)、mode 不认识、日子不对) 停, 注入的命令没执行、原样的坏输入
+     不回显; 不是 main 停; 13:50-15:00 UTC 停; run 在 2026-12-07 15:00 UTC 之前停 (改了日子也停); 在 verify_until 当天
+     15:00 UTC 之前停
   §4 aw 只跑合进默认分支的 commit: aw 的 checkout 写死 TangVarie/autowriter + 默认分支 (ref 不用输入)、fetch-depth 0、不留凭证
-     (TV 的 checkout 也不留); 核对那一步紧挨在跑脚本之前、只有它切 commit; 用本地 git 建一个假的 aw 原样跑: 默认分支上的 commit
-     过、真切过去了; 别的分支上的、aw 里没有的、不是 commit 的、还没有那个脚本的, 都停
+     (TV 的 checkout 也不留); 核对那一步紧挨在跑脚本之前、只有它切 commit、键只有 name / timeout-minutes / working-directory / run
+     (不换 shell); 要在默认分支本身那条线上 (first-parent); 用本地 git 建一个假的 aw (有一个 PR 是用合并 commit 合进来的) 原样跑:
+     默认分支那条线上的 commit (合并 commit 也算) 过、真切过去了; PR 里的中间 commit (在历史里, 不在那条线上)、别的分支上的、
+     aw 里没有的、不是 commit 的、还没有那个脚本的, 都停
   §5 跑脚本那一步: 在 aw 里跑 python scripts/phrase_dryrun_run.py; smoke 只加 --sample 40, run 只加三个日子; --out-dir 在
-     $RUNNER_TEMP 下 (不在 git 仓库里); 垫一个假脚本原样跑: 退出码 0 绿, Summary 第一行说 smoke / run 和 aw 的短 SHA, 报告进
-     代码块、也进日志; 改了切点的 run 打一行提醒; 2 / 3 / 4 红、带各自那一行说明 (2 / 3 时脚本的 stderr 进日志); 崩了只打异常
-     类型, stderr 里的东西一个字不出; 输出不是全 ASCII 的 JSON、smoke 标记对不上、空的, 也红、一个字不打; 钥匙和地址不出现
-  §6 不留东西: 最后一步 always() 删 $RUNNER_TEMP 下那个目录 (跑一遍真删掉了); 只用 checkout 和 setup-python 两个 action
-     (不传 artifact、不用 cache); 不写 GITHUB_ENV / GITHUB_OUTPUT / GITHUB_PATH、不 push、不 eval; 哪里都没有 --write-phrases
+     $RUNNER_TEMP 下 (不在 git 仓库里); 垫一个假脚本原样跑 (它也像真脚本一样往 --out-dir 写品类代号的钥匙、代号对照表和报告,
+     里面放金丝雀): 退出码 0 绿, Summary 第一行说 smoke / run 和 aw 的短 SHA, 报告进代码块、也进日志; 改了切点的 run 打一行
+     提醒; 2 / 3 / 4 红、带各自那一行说明 (2 / 3 时脚本的 stderr 进日志); 崩了只打异常类型 (说明有好几行、说明里有一行像异常、
+     前面还连着一个异常、说明里套了个 Traceback、脚本自己 sys.exit 一句话, 都不出说明里的字); 输出不是全 ASCII 的 JSON、smoke
+     标记对不上、空的, 也红、一个字不打; 钥匙、地址、品类代号的钥匙和对照表都不出现在日志和 Summary 里
+  §6 不留东西: 整个 job 钉成八步 (名字或 action、次序都对上, 多一步少一步都红); $RUNNER_TEMP、$W62、w62-phrase-dryrun 只许
+     出现在跑脚本那一步钉死的那几行和删输出那一行; 最后一步 always() 删 $RUNNER_TEMP 下那个目录 (跑一遍真删掉了); 只用
+     checkout 和 setup-python 两个 action (不传 artifact、不用 cache); 不写 GITHUB_ENV / GITHUB_OUTPUT / GITHUB_PATH、不 push、
+     不 eval; 哪里都没有 --write-phrases
   §7 依赖: 装的是 scripts/requirements-phrase-dryrun.txt, 在跑脚本之前; 里面有 requests, 每一个都钉死 (==) 而且和夜跑的
      requirements.lock 同一个版本
   §8 登记和说明: RISKS.md R-032 service_role 那一行写了 phrase-dryrun; ci.yml 跑这个守卫、py_compile 带上它; 文件头写了为什么
@@ -66,6 +74,24 @@ RUN_ENV = {k: "${{ secrets.%s }}" % k for k in sorted(SECRETS)}
 OUT_ROOT = "$RUNNER_TEMP/w62-phrase-dryrun"
 RUN_LINE = 'python scripts/phrase_dryrun_run.py "${ARGS[@]}" > "$W62/stdout.json" 2> "$W62/stderr.txt" || rc=$?'
 CLEANUP = 'rm -rf "$RUNNER_TEMP/w62-phrase-dryrun"'
+# 整个 job 的八步 (有名字的按名字, 没名字的按 action), 次序也钉着: 多一步 (比如把输出目录 cat / ls 出来)、少一步都红
+STEP_SEQ = ["检查输入 (在任何 checkout 之前; 不对就停)", "actions/checkout@v4", "actions/setup-python@v5",
+            "装依赖 (只有 requests, 版本和夜跑的 lock 一样)", "actions/checkout@v4", "核对 aw_sha 已经合进 aw 的默认分支, 再切过去",
+            "跑 phrase_dryrun_run.py (只读; 只出计数)", "删掉 RUNNER_TEMP 里的输出"]
+OUT_WORDS = re.compile(r"W62|w62|RUNNER_TEMP")
+# 跑脚本那一步里碰到输出目录的, 只许是这几行 (原样): 品类代号的钥匙和对照表也在这个目录里, 多一行碰它的都要先过这里
+W62_LINES = (
+    f'W62="{OUT_ROOT}"',
+    'mkdir -p "$W62"',
+    'chmod 700 "$W62"',
+    'ARGS=(--out-dir "$W62/out")',
+    RUN_LINE,
+    r"""if python -c 'import json, sys; t = open(sys.argv[1], "rb").read(); r = json.loads(t) if t.isascii() and t.strip() else None; sys.exit(0 if isinstance(r, dict) and r.get("smoke") is (sys.argv[2] == "smoke") else 1)' "$W62/stdout.json" "$IN_MODE" 2> /dev/null; then""",
+    r"""*) EXC=$(awk '/^Traceback \(most recent call last\):$/ {h = ""; t = 1; next} t && h == "" && /^[^ ]/ {h = $0} END {print h}' "$W62/stderr.txt" | grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)(:|$)' | tr -d ':' || true)""",
+    'case "$rc" in 2|3) cat "$W62/stderr.txt" >&2;; esac',
+    'if [ "$ok" = true ]; then cat "$W62/stdout.json"; fi',
+    """if [ "$ok" = true ]; then echo '```json'; cat "$W62/stdout.json"; echo '```'; fi""",
+)
 SHA = "0123456789abcdef0123456789abcdef01234567"
 REAL_DATE = shutil.which("date") or "/usr/bin/date"
 
@@ -73,7 +99,10 @@ REAL_DATE = shutil.which("date") or "/usr/bin/date"
 URL_CANARY = "https://canary-ref.supabase.example"
 KEY_CANARY = "sb_secret_" + "CANARYKEYVALUE0123456789"   # 拆开写, 源码里没有长得像钥匙的整串
 TEXT_CANARY = "CANARY_POST_TEXT_0123"
-CANARIES = (URL_CANARY, KEY_CANARY, TEXT_CANARY, "客户原文")
+BRAND_CANARY = "CanaryBrandName"              # 异常说明里的英文字 (数据里的品牌名、产品名之类)
+CAT_KEY_CANARY = "CANARYCATEGORYKEY" + "0" * 15   # 假脚本写进 --out-dir 的 category-key (32 字节, 和真的一样长)
+CAT_NAME_CANARY = "CANARY_CATEGORY_NAME"      # 假脚本写进 --out-dir 的 categories-*.json 里的品类名
+CANARIES = (URL_CANARY, KEY_CANARY, TEXT_CANARY, "客户原文", BRAND_CANARY, CAT_KEY_CANARY, CAT_NAME_CANARY)
 
 
 # ── 读 workflow ───────────────────────────────────────────────────────────────────────────────────
@@ -236,7 +265,8 @@ def _git(cwd: Path, env: dict, *args: str) -> str:
 
 @functools.lru_cache(maxsize=None)
 def ancestry_outcomes(script: str) -> tuple:
-    """假 aw: 默认分支 c1 (没有脚本) → c2 (加了脚本) → c3; 旁支 side 从 c2 起一个 c4 (没合)。
+    """假 aw: 默认分支 c1 (没有脚本) → c2 (加了脚本) → c3 → m1; 旁支 side 从 c2 起一个 c4 (没合); 旁支 pr 从 c3 起一个 c5
+    (改了脚本, 像 PR 里审之前的那个 commit), 用合并 commit m1 (--no-ff) 合进默认分支: c5 在历史里, 不在默认分支那条线上。
     照 actions/checkout (ref = 默认分支, fetch-depth 0) 每种 aw_sha 克隆一份、跑一遍, 回 ((说明, aw_sha, 该不该过, 退出码, stdout, 跑完的 HEAD), ...)。"""
     out = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -262,9 +292,17 @@ def ancestry_outcomes(script: str) -> tuple:
         (origin / "README").write_text("4\n", encoding="utf-8")
         _git(origin, env, "commit", "-qam", "c4")
         c4 = _git(origin, env, "rev-parse", "HEAD")
+        _git(origin, env, "checkout", "-qb", "pr", c3)
+        (origin / "scripts" / "phrase_dryrun_run.py").write_text("print(5)\n", encoding="utf-8")
+        _git(origin, env, "commit", "-qam", "c5")
+        c5 = _git(origin, env, "rev-parse", "HEAD")
         _git(origin, env, "checkout", "-q", AW_BRANCH)
+        _git(origin, env, "merge", "-q", "--no-ff", "-m", "m1", "pr")
+        m1 = _git(origin, env, "rev-parse", "HEAD")
         tree = _git(origin, env, "rev-parse", f"{c2}^{{tree}}")
-        cases = [("默认分支上、不是最新的那个 commit", c2, True), ("默认分支最新的 commit", c3, True),
+        cases = [("默认分支那条线上、不是最新的 commit", c2, True), ("默认分支那条线上、合并之前的 commit", c3, True),
+                 ("默认分支最新的 commit (合并 commit)", m1, True),
+                 ("PR 里的中间 commit (用合并 commit 合进来的, 有脚本)", c5, False),
                  ("默认分支上、还没有脚本的 commit", c1, False), ("没合进默认分支的旁支 commit", c4, False),
                  ("aw 里没有的 SHA", "f" * 40, False), ("不是 commit (是 tree)", tree, False)]
         for i, (what, sha, ok) in enumerate(cases):
@@ -277,13 +315,25 @@ def ancestry_outcomes(script: str) -> tuple:
 
 # ── §5 跑脚本那一步原样跑 (垫一个假脚本) ─────────────────────────────────────────────────────────────
 STUB = '''import json, os, sys
-rec = {"argv": sys.argv[1:], "cwd": os.getcwd(),
+argv = sys.argv[1:]
+rec = {"argv": argv, "cwd": os.getcwd(),
        "env": {k: bool(os.environ.get(k)) for k in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")}}
 with open(os.environ["STUB_RECORD"], "w", encoding="utf-8") as fh:
     json.dump(rec, fh)
+stdout = ""
 if os.environ.get("STUB_STDOUT"):
     with open(os.environ["STUB_STDOUT"], encoding="utf-8") as fh:
-        sys.stdout.write(fh.read())
+        stdout = fh.read()
+if "--out-dir" in argv:   # 和真脚本一样往 --out-dir 写钥匙、代号对照表、报告 (都是金丝雀): 谁把它们打出来都算漏
+    out = argv[argv.index("--out-dir") + 1]
+    os.makedirs(out, mode=0o700, exist_ok=True)
+    for name, body in (("category-key", os.environ["STUB_CAT_KEY"]),
+                       ("categories-20261207T150000Z.json", os.environ["STUB_CATEGORIES"]),
+                       ("report-20261207T150000Z.json", stdout)):
+        fd = os.open(os.path.join(out, name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(body)
+sys.stdout.write(stdout)
 sys.stderr.write(os.environ.get("STUB_STDERR", ""))
 sys.exit(int(os.environ.get("STUB_RC", "0")))
 '''
@@ -296,7 +346,16 @@ def report(smoke: bool, **extra) -> str:
     return json.dumps(r, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
-TRACEBACK = f'Traceback (most recent call last):\n  File "x.py", line 9, in run\nKeyError: \'{TEXT_CANARY} 客户原文\'\n'
+TB_HEAD = 'Traceback (most recent call last):\n  File "x.py", line 9, in run\n    build(row)\n'
+TRACEBACK = f"{TB_HEAD}KeyError: '{TEXT_CANARY} 客户原文'\n"
+CRASHES = {   # 说明 → 该打出来的异常类型 (stderr 里别的字一个都不出)
+    "脚本崩了": "KeyError",
+    "脚本崩了 (说明有好几行, 最后一行是英文字)": "ValueError",
+    "脚本崩了 (说明里有一行长得像异常)": "ValueError",
+    "脚本崩了 (前面还连着一个异常)": "RuntimeError",
+    "脚本崩了 (说明里套了一个 Traceback)": "不明",
+    "脚本自己 sys.exit 了一句话 (没有 Traceback)": "不明",
+}
 RUN_CASES = [
     # (说明, mode 和日子, 假脚本的退出码, stdout, stderr)
     ("smoke 跑完", {}, 0, report(True), "报告: /tmp/x/report.json\n"),
@@ -306,6 +365,13 @@ RUN_CASES = [
     ("读库失败", {"IN_MODE": "run"}, 3, "", "读 autowriter.versions 失败: HTTP 503 (PGRST000)\n"),
     ("两批碰上了", {"IN_MODE": "run"}, 4, report(False, error="split_violation"), ""),
     ("脚本崩了", {}, 1, "", TRACEBACK),
+    ("脚本崩了 (说明有好几行, 最后一行是英文字)", {}, 1, "", f"{TB_HEAD}ValueError: bad row\n{BRAND_CANARY} 客户原文\n"),
+    ("脚本崩了 (说明里有一行长得像异常)", {}, 1, "", f"{TB_HEAD}ValueError: bad row\n{BRAND_CANARY}Error: 客户原文\n"),
+    ("脚本崩了 (前面还连着一个异常)", {"IN_MODE": "run"}, 1, "",
+     f"{TRACEBACK}\nDuring handling of the above exception, another exception occurred:\n\n{TB_HEAD}RuntimeError: {TEXT_CANARY}\n"),
+    ("脚本崩了 (说明里套了一个 Traceback)", {}, 1, "",
+     f"{TB_HEAD}ValueError: bad row\nTraceback (most recent call last):\n{BRAND_CANARY}: 客户原文\n"),
+    ("脚本自己 sys.exit 了一句话 (没有 Traceback)", {}, 1, "", f"{BRAND_CANARY} {TEXT_CANARY} 客户原文\n"),
     ("输出里有非 ASCII", {}, 0, report(True, note=f"{TEXT_CANARY} 客户原文"), ""),
     ("smoke 标记对不上", {}, 0, report(False), ""),
     ("输出是空的", {}, 0, "", ""),
@@ -316,7 +382,8 @@ RUN_CASES = [
 @functools.lru_cache(maxsize=None)
 def run_outcomes(script: str, step_env: tuple, workdir: str, cleanup: str) -> tuple:
     """每种情形跑一遍; 回 ((说明, 退出码, stdout, stderr, Summary, 假脚本记下的, 跑完 W62 目录在不在, 删输出之后在不在,
-    RUNNER_TEMP), ...)。step_env 里 secret 的值换成金丝雀。"""
+    RUNNER_TEMP, 假脚本写的钥匙在不在), ...)。step_env 里 secret 的值换成金丝雀。崩了的那几种 (名字带「崩了」) 加 pipefail 跑
+    (GitHub 不写 shell 时不带, 写了 shell: bash 就带; 两种都得对), 别的不加。"""
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
         (t / "aw" / "scripts").mkdir(parents=True)
@@ -334,15 +401,18 @@ def run_outcomes(script: str, step_env: tuple, workdir: str, cleanup: str) -> tu
             summary.write_text("", encoding="utf-8")
             so.write_text(stdout, encoding="utf-8")
             env = dict(base, RUNNER_TEMP=str(rt), GITHUB_WORKSPACE=str(ws), GITHUB_STEP_SUMMARY=str(summary),
-                       STUB_RECORD=str(rec), STUB_STDOUT=str(so), STUB_STDERR=stderr, STUB_RC=str(rc), **extra)
+                       STUB_RECORD=str(rec), STUB_STDOUT=str(so), STUB_STDERR=stderr, STUB_RC=str(rc),
+                       STUB_CAT_KEY=CAT_KEY_CANARY,
+                       STUB_CATEGORIES=json.dumps({"CAT_A1B2C3": f"{CAT_NAME_CANARY}_品类"}, ensure_ascii=False), **extra)
             env.update({k: canary.get(k, f"stub-{k}") for k, _v in step_env})
             cwd = t / workdir if workdir else t
-            p = bash(script, cwd=cwd, env=env, pipefail=(what == "脚本崩了"))
+            p = bash(script, cwd=cwd, env=env, pipefail=("崩了" in what))
             got = json.loads(rec.read_text(encoding="utf-8")) if rec.exists() else None
             left = (rt / "w62-phrase-dryrun").exists()
+            wrote = (rt / "w62-phrase-dryrun" / "out" / "category-key").is_file()
             c = bash(cleanup, cwd=t, env=env)
             gone = c.returncode == 0 and not (rt / "w62-phrase-dryrun").exists()
-            return what, p.returncode, p.stdout, p.stderr, summary.read_text(encoding="utf-8"), got, left, gone, str(rt)
+            return what, p.returncode, p.stdout, p.stderr, summary.read_text(encoding="utf-8"), got, left, gone, str(rt), wrote
         return pmap(one, list(enumerate(RUN_CASES)))
 
 
@@ -378,6 +448,8 @@ def sec2(c: Ctx) -> str:
     job = c.job
     assert job.get("runs-on") == "ubuntu-latest" and "if" not in job and "services" not in job and "container" not in job
     assert job.get("timeout-minutes") == 20, f"job 时限 20 分钟: {job.get('timeout-minutes')}"
+    assert set(job) == {"runs-on", "timeout-minutes", "permissions", "env", "steps"}, \
+        f"job 只有 runs-on / timeout-minutes / permissions / env / steps (没有 continue-on-error、defaults 换 shell): {sorted(job)}"
     assert job.get("permissions") == {"contents": "read"}, f"只要读本仓的权限: {job.get('permissions')}"
     assert job.get("env") == IN_ENV, f"job 的 env 只有五个输入, 没有 secret: {job.get('env')}"
     used = set(re.findall(r"secrets\.([A-Za-z0-9_]+)", c.raw))
@@ -392,7 +464,7 @@ def sec2(c: Ctx) -> str:
     for where, text in walk(c.wf):
         if "secrets." in text:
             assert where.startswith(f".jobs.dryrun.steps[{c.steps.index(c.runstep)}].env."), f"secret 出现在 {where}"
-    return "只读权限、自己的组、20 分钟; 只用两把已有的 secret, 只在跑脚本那一步的 env 里"
+    return "只读权限、自己的组、20 分钟、job 的键钉死; 只用两把已有的 secret, 只在跑脚本那一步的 env 里"
 
 
 # ── §3 ───────────────────────────────────────────────────────────────────────────────────────────
@@ -407,7 +479,7 @@ def sec3(c: Ctx) -> str:
     assert "github.event.inputs" not in c.raw, "输入统一从 inputs 取"
     assert sum(t.count("inputs.") for _w, t in exprs) == len(IN_ENV), "每个输入在表达式里只出现一次 (job 的 env)"
     v = c.validate
-    assert "uses" not in v and "env" not in v and "if" not in v and "working-directory" not in v, f"检查输入那一步: {v}"
+    assert set(v) == {"name", "timeout-minutes", "run"}, f"检查输入那一步的键只有 name / timeout-minutes / run (不换 shell): {sorted(v)}"
     first_co = min(c.steps.index(s) for s in c.checkouts)
     assert c.steps.index(v) == 0 < first_co, "检查输入是第一步, 在任何 checkout 之前"
     for s in c.steps[:-1]:
@@ -436,11 +508,12 @@ def sec4(c: Ctx) -> str:
     assert aw.get("with") == {"repository": AW_REPO, "ref": AW_BRANCH, "path": "aw", "fetch-depth": 0,
                               "persist-credentials": False}, \
         f"aw 的 checkout: 写死 {AW_REPO} 和默认分支 (ref 不用输入)、fetch-depth 0、不留凭证: {aw.get('with')}"
-    assert all(set(s) <= {"uses", "with"} for s in cos), "checkout 不带 if / env / continue-on-error"
+    assert all(set(s) == {"uses", "with"} for s in cos), "checkout 的键只有 uses / with (不带 if / env / continue-on-error)"
     a, r = c.ancestry, c.runstep
     ia, ir = c.steps.index(a), c.steps.index(r)
     assert c.steps.index(aw) < ia == ir - 1, "核对 aw_sha 那一步在 aw 的 checkout 之后、紧挨在跑脚本之前"
-    assert a.get("working-directory") == "aw" and "env" not in a
+    assert a.get("working-directory") == "aw" and set(a) == {"name", "timeout-minutes", "working-directory", "run"}, \
+        f"核对那一步的键只有 name / timeout-minutes / working-directory / run (不带 env、不换 shell): {sorted(a)}"
     assert f'git merge-base --is-ancestor "$IN_AW_SHA" "refs/remotes/origin/{AW_BRANCH}"' in a["run"], \
         "核对的是 aw 默认分支 (checkout 拿下来的 origin 那一份) 的历史"
     for s in c.steps:
@@ -453,7 +526,11 @@ def sec4(c: Ctx) -> str:
             assert rc != 0 and "::error::" in stdout, f"{what}: 该停, 退出码 {rc}: {stdout!r}"
             # 没合进默认分支的、不存在的: 一步都没切过去 (还没有脚本的那个是切过去之后才发现, 照样停)
             assert head != sha or what == "默认分支上、还没有脚本的 commit", f"{what}: 不该切到 {sha[:7]}"
-    return f"aw 写死 {AW_REPO} + 默认分支、fetch-depth 0、不留凭证; 假 aw 上原样跑: 默认分支上的过、旁支 / 没有的 / 不是 commit / 没脚本的停"
+    # 原样跑过了再看字面 (反证先撞上面那几种情形)
+    assert f'git rev-list --first-parent "refs/remotes/origin/{AW_BRANCH}" | grep -xF -- "$IN_AW_SHA" > /dev/null ||' in a["run"], \
+        "还要在默认分支本身那条线上 (first-parent): PR 里的中间 commit 不算"
+    return (f"aw 写死 {AW_REPO} + 默认分支、fetch-depth 0、不留凭证; 假 aw 上原样跑: 默认分支那条线上的 (合并 commit 也算) 过、"
+            "PR 里的中间 commit / 旁支 / 没有的 / 不是 commit / 没脚本的停")
 
 
 # ── §5 ───────────────────────────────────────────────────────────────────────────────────────────
@@ -472,7 +549,7 @@ def sec5(c: Ctx) -> str:
     head_smoke, head_run = "### W-62 phrase dry-run · smoke (", "### W-62 phrase dry-run · run ("
     note = "切点不是预先登记的那一组"
     out_dir = []
-    for what, rc, stdout, stderr, summ, rec, left, gone, rt in run_outcomes(
+    for what, rc, stdout, stderr, summ, rec, left, gone, rt, wrote in run_outcomes(
             r["run"], tuple(sorted(r["env"].items())), r["working-directory"], c.steps[-1].get("run", "")):
         _w, extra, want_rc, so, se = next(x for x in RUN_CASES if x[0] == what)
         mode = extra.get("IN_MODE", "smoke")
@@ -492,6 +569,7 @@ def sec5(c: Ctx) -> str:
         assert Path(rec["cwd"]).name == "aw", f"{what}: 在 aw 里跑: {rec['cwd']}"
         out_dir.append(rec["argv"][1])
         assert left and gone, f"{what}: 跑完 $RUNNER_TEMP 下的目录在 ({left}), 删输出那一步之后没了 ({gone})"
+        assert wrote, f"{what}: 假脚本没把钥匙写进 $RUNNER_TEMP 下的 out (金丝雀没垫上, 「不漏」就没测到)"
         printed = want_rc in (0, 4) and so == report(mode == "smoke", **({"error": "split_violation"} if want_rc == 4 else {}))
         if what in ("smoke 跑完", "run 跑完 (预先登记的切点)", "run 跑完 (改了切点)"):
             assert rc == 0 and "::error::" not in stdout, f"{what}: 该绿, 退出码 {rc}: {stdout!r} {stderr!r}"
@@ -500,9 +578,10 @@ def sec5(c: Ctx) -> str:
                 f"{what}: 退出码 {want_rc} 要红、带那一行说明: 退出码 {rc}, {stdout!r}"
             if want_rc in (2, 3):
                 assert se.strip() in stderr, f"{what}: 脚本 stderr 那一行进日志"
-        elif what == "脚本崩了":
-            assert rc == 1 and "异常 KeyError" in summ and "::error::脚本没有正常结束 (退出码 1, 异常 KeyError)" in stdout, \
-                f"{what}: 只打异常类型: {rc} {stdout!r} {summ!r}"
+        elif what in CRASHES:
+            exc = CRASHES[what]
+            assert rc == 1 and f"(退出码 1, 异常 {exc})" in summ and f"::error::脚本没有正常结束 (退出码 1, 异常 {exc})" in stdout, \
+                f"{what}: 只打异常类型 ({exc}): {rc} {stdout!r} {summ!r}"
         else:
             assert rc == 1 and "一个字都不打出来" in summ and "```" not in summ, f"{what}: 该红、一个字不打: {rc} {summ!r}"
         if printed:
@@ -512,11 +591,25 @@ def sec5(c: Ctx) -> str:
         assert (note in summ) == (what == "run 跑完 (改了切点)"), f"{what}: 改了切点才提醒"
     assert all(p.endswith("/w62-phrase-dryrun/out") for p in out_dir)
     return (f"在 aw 里跑, smoke 只加 --sample 40、run 只加三个日子、--out-dir 在 $RUNNER_TEMP 下; 垫假脚本原样跑 {len(RUN_CASES)} 种"
-            "(0 绿、2 / 3 / 4 带说明红、崩了只打异常类型、不是全 ASCII 的 JSON 一个字不打, 钥匙和原文不出)")
+            "(0 绿、2 / 3 / 4 带说明红、崩了只打异常类型、不是全 ASCII 的 JSON 一个字不打, 钥匙、原文、品类代号的钥匙和对照表都不出)")
 
 
 # ── §6 ───────────────────────────────────────────────────────────────────────────────────────────
 def sec6(c: Ctx) -> str:
+    seq = [s.get("name") or s.get("uses") for s in c.steps]
+    assert seq == STEP_SEQ, f"整个 job 钉成这八步、这个次序 (多一步把输出目录打出来也算): {seq}"
+    ir, last_i = c.steps.index(c.runstep), len(c.steps) - 1
+    for where, text in walk(c.wf):
+        if re.fullmatch(r"\.jobs\.dryrun\.steps\[\d+\]\.name", where):
+            continue   # 删输出那一步的名字里有 RUNNER_TEMP
+        for ln in text.splitlines():
+            if not OUT_WORDS.search(ln):
+                continue
+            if where == f".jobs.dryrun.steps[{ir}].run":
+                assert ln.strip() in W62_LINES, f"跑脚本那一步多了一行碰输出目录 (钥匙和代号对照表在里面): {ln.strip()[:100]!r}"
+            else:
+                assert where == f".jobs.dryrun.steps[{last_i}].run" and text == CLEANUP, \
+                    f"{where} 碰了输出目录 (只许跑脚本那一步钉死的几行和删输出那一行): {ln.strip()[:100]!r}"
     last = c.steps[-1]
     assert re.sub(r"\s+", "", str(last.get("if"))) == "always()" and last.get("run") == CLEANUP, \
         f"最后一步 always() 删 {OUT_ROOT}: {last}"
@@ -525,20 +618,22 @@ def sec6(c: Ctx) -> str:
     uses = [s.get("uses") for s in c.steps if s.get("uses")]
     assert set(uses) == {"actions/checkout@v4", "actions/setup-python@v5"}, f"只用 checkout 和 setup-python (不传 artifact、不用 cache): {uses}"
     sp = c.one("setup-python", lambda s: s.get("uses") == "actions/setup-python@v5")
-    assert sp.get("with") == {"python-version": "3.11"}, f"setup-python 不开 cache: {sp.get('with')}"
+    assert sp.get("with") == {"python-version": "3.11"} and set(sp) == {"uses", "with"}, f"setup-python 不开 cache: {sp}"
     runs = "\n".join(s.get("run") or "" for s in c.steps)
     for bad in ("GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_PATH", "git push", "git commit", "eval ", "curl ", "upload-artifact",
                 "actions/cache", "set -x"):
         assert bad not in runs, f"run 里出现了 {bad}"
     for where, text in walk(c.wf):
         assert "write-phrases" not in text and "write_phrases" not in text, f"{where} 有 --write-phrases (挑出来的说法是客户稿原文)"
-    return "最后一步 always() 删输出目录; 只有 checkout / setup-python, 不传 artifact、不用 cache、不写 GITHUB_ENV、不 push; 没有 --write-phrases"
+    return ("八步钉死; 输出目录只在钉死的几行里碰; 最后一步 always() 删它; 只有 checkout / setup-python, 不传 artifact、不用 cache、"
+            "不写 GITHUB_ENV、不 push; 没有 --write-phrases")
 
 
 # ── §7 ───────────────────────────────────────────────────────────────────────────────────────────
 def sec7(c: Ctx) -> str:
     inst = c.install
     assert inst.get("run") == "pip install -r scripts/requirements-phrase-dryrun.txt", f"装的是那份小清单: {inst.get('run')}"
+    assert set(inst) == {"name", "timeout-minutes", "run"}, f"装依赖那一步的键只有 name / timeout-minutes / run: {sorted(inst)}"
     assert "working-directory" not in inst and c.steps.index(inst) < c.steps.index(c.runstep) and \
         c.steps.index(c.checkouts[0]) < c.steps.index(inst), "装依赖在 TV 的 checkout 之后、跑脚本之前"
     lines = [ln.strip() for ln in c.req.splitlines() if ln.strip() and not ln.strip().startswith("#")]
@@ -567,6 +662,7 @@ def sec8(c: Ctx) -> str:
         "ci.yml 的 python job 要跑这个守卫、py_compile 要带上它"
     head = c.raw.split("\nname:", 1)[0]
     for needle in ("scripts/phrase_dryrun_run.py", "aw#185", "scripts/check_phrase_dryrun_workflow.py", "没有生产库的钥匙",
+                   "first-parent", "PR 里的中间 commit 不算", "squash 合并",
                    "不加新 secret", AW_BRANCH, "只出计数", "不是读数", "--select-until 2026-10-01 --verify-from 2026-10-01 "
                    "--verify-until 2026-12-07", "2026-12-07 15:00 UTC", "14:00 UTC 的 tv-sync", "13:50-15:00 UTC",
                    "--sample 40", "--write-phrases", "退出码: 0", "2 参数不对", "3 读库失败", "4 挑词和核验两批碰上了"):
@@ -598,6 +694,12 @@ def check(raw: str, req: str) -> tuple[list[str], list[str]]:
 STEP_INSTALL = '      - name: "装依赖 (只有 requests, 版本和夜跑的 lock 一样)"\n        timeout-minutes: 5\n'
 ANCESTRY_HEAD = '      - name: "核对 aw_sha 已经合进 aw 的默认分支, 再切过去"\n        timeout-minutes: 2\n'
 RUN_HEAD = '      - name: "跑 phrase_dryrun_run.py (只读; 只出计数)"\n        timeout-minutes: 10\n'
+VALIDATE_HEAD = '      - name: "检查输入 (在任何 checkout 之前; 不对就停)"\n        timeout-minutes: 1\n'
+CLEANUP_NOTE = "      # 品类代号的钥匙和对照表只在这次运行里用"
+PRINTED = '          if [ "$ok" = true ]; then cat "$W62/stdout.json"; fi\n'
+FIRST_PARENT = f'git rev-list --first-parent "refs/remotes/origin/{AW_BRANCH}" | grep -xF -- "$IN_AW_SHA" > /dev/null ||'
+EXC_PICK = ("awk '/^Traceback \\(most recent call last\\):$/ {h = \"\"; t = 1; next} t && h == \"\" && /^[^ ]/ {h = $0} END {print h}' "
+            "\"$W62/stderr.txt\" | grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)(:|$)'")
 MUTATIONS = [
     # (说明, 改哪份, 原文, 改成, 原文出现几次 (写死的数), 该红的那一节)
     ("加一个定时", "wf", "on:\n  workflow_dispatch:\n", "on:\n  schedule:\n    - cron: '17 9 * * *'\n  workflow_dispatch:\n", 1, 1),
@@ -615,6 +717,9 @@ MUTATIONS = [
      "          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}\n          PROBE: ${{ secrets.CI_PROBE_NEW_KEY }}\n", 1, 2),
     ("concurrency 和闸二共用一个组", "wf", "  group: phrase-dryrun\n", "  group: gate2-run\n", 1, 2),
     ("job 时限放到 360", "wf", "    timeout-minutes: 20\n", "    timeout-minutes: 360\n", 1, 2),
+    ("job 出错也算过", "wf", "    timeout-minutes: 20\n", "    timeout-minutes: 20\n    continue-on-error: true\n", 1, 2),
+    ("job 用 defaults 换 shell", "wf", "    timeout-minutes: 20\n",
+     "    timeout-minutes: 20\n    defaults:\n      run:\n        shell: bash -x {0}\n", 1, 2),
     ("装依赖那一步也拿到 secret", "wf", STEP_INSTALL, STEP_INSTALL + "        env:\n          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}\n", 1, 2),
     ("aw 的 checkout 带上 token", "wf", "          path: aw\n", "          path: aw\n          token: ${{ secrets.GITHUB_TOKEN }}\n", 1, 2),
     ("secret 在跑脚本那一步换了名字", "wf", "          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}\n",
@@ -636,6 +741,7 @@ MUTATIONS = [
     ("checkout 挪到检查输入之前", "wf", '    steps:\n      - name: "检查输入',
      '    steps:\n      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n      - name: "检查输入', 1, 3),
     ("核对那一步出错也往下走", "wf", ANCESTRY_HEAD, ANCESTRY_HEAD + "        continue-on-error: true\n", 1, 3),
+    ("检查输入那一步换成 bash +e", "wf", VALIDATE_HEAD, VALIDATE_HEAD + "        shell: bash +e {0}\n", 1, 3),
     ("aw 的 ref 用输入", "wf", f"          ref: {AW_BRANCH}\n", "          ref: ${{ inputs.aw_sha }}\n", 1, 4),
     ("aw 换了仓库", "wf", f"          repository: {AW_REPO}\n", "          repository: someone-else/autowriter\n", 1, 4),
     ("aw 浅克隆", "wf", "          fetch-depth: 0\n", "          fetch-depth: 1\n", 1, 4),
@@ -644,6 +750,9 @@ MUTATIONS = [
     ("TV 的 checkout 留凭证", "wf", "      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n      - uses: actions/setup-python@v5\n",
      "      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n", 1, 4),
     ("不核对祖先", "wf", f'git merge-base --is-ancestor "$IN_AW_SHA" "refs/remotes/origin/{AW_BRANCH}" ||', "true ||", 1, 4),
+    ("不查是不是默认分支那条线上的 (PR 里的中间 commit 也过)", "wf", FIRST_PARENT, "true ||", 1, 4),
+    ("那条线换成整个历史 (去掉 --first-parent)", "wf", "git rev-list --first-parent ", "git rev-list ", 1, 4),
+    ("核对那一步换成 bash +e", "wf", ANCESTRY_HEAD, ANCESTRY_HEAD + "        shell: bash +e {0}\n", 1, 4),
     ("核对的是 origin/HEAD", "wf", f'"refs/remotes/origin/{AW_BRANCH}" ||', '"refs/remotes/origin/HEAD" ||', 1, 4),
     ("不切到 aw_sha", "wf", '          git checkout --quiet --detach "$IN_AW_SHA"\n', "", 1, 4),
     ("不查脚本在不在", "wf", "          [ -f scripts/phrase_dryrun_run.py ] || {", "          true || {", 1, 4),
@@ -660,20 +769,37 @@ MUTATIONS = [
      '          cat "$W62/stdout.json"\n', 1, 5),
     ("退出码 3 的说明写错", "wf", '3) HINT="读库失败', '3) HINT="出错了', 1, 5),
     ("Summary 第一行不带 SHA", "wf", 'echo "### $HEAD"', 'echo "### W-62 phrase dry-run"', 1, 5),
+    ("跑脚本那一步把代号对照表打进日志", "wf", PRINTED, PRINTED + '          cat "$W62"/out/categories-*.json 2> /dev/null || true\n', 1, 5),
+    ("跑脚本那一步把钥匙写进 Summary", "wf", PRINTED,
+     PRINTED + '          cat "$W62"/out/category-key >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true\n', 1, 5),
+    ("跑脚本那一步借 ARGS 打代号对照表 (不提 W62)", "wf", PRINTED,
+     PRINTED + '          cat "${ARGS[1]}"/categories-*.json 2> /dev/null || true\n', 1, 5),
+    ("崩了打 stderr 最后一行的头一个词 (改之前的写法)", "wf", EXC_PICK,
+     "tail -n 1 \"$W62/stderr.txt\" | grep -oE '^[A-Za-z_][A-Za-z0-9_.]*'", 1, 5),
+    ("崩了的异常名不看像不像异常", "wf", "(Error|Exception|Exit|Interrupt|Timeout)(:|$)'", "(:|$)'", 1, 5),
+    ("崩了取最后一段 Traceback 之后的最后一行", "wf", 't && h == "" && /^[^ ]/ {h = $0}', 't && /^[^ ]/ {h = $0}', 1, 5),
     ("不在 aw 里跑", "wf", RUN_HEAD + "        working-directory: aw\n", RUN_HEAD, 1, 5),
     ("删输出不是 always()", "wf", "        if: always()\n", "", 1, 6),
     ("删错了目录", "wf", f"run: {CLEANUP}", 'run: rm -rf "$RUNNER_TEMP/w62"', 1, 6),
+    ("多一步把代号对照表打出来", "wf", CLEANUP_NOTE,
+     '      - name: "看一眼"\n        run: cat "$RUNNER_TEMP"/w62-phrase-dryrun/out/categories-*.json\n' + CLEANUP_NOTE, 1, 6),
+    ("多一步 ls 输出目录", "wf", CLEANUP_NOTE, '      - name: "看一眼"\n        run: ls -la "$RUNNER_TEMP/w62-phrase-dryrun/out"\n' + CLEANUP_NOTE, 1, 6),
+    ("跑脚本那一步多一行 ls 输出目录", "wf", PRINTED, PRINTED + '          ls -la "$W62/out"\n', 1, 6),
+    ("删输出那一步改成先 cat 再删", "wf", f"        run: {CLEANUP}\n",
+     f'        run: |\n          cat "$RUNNER_TEMP"/w62-phrase-dryrun/out/* || true\n          {CLEANUP}\n', 1, 6),
     ("setup-python 开 cache", "wf", '          python-version: "3.11"\n', '          python-version: "3.11"\n          cache: pip\n', 1, 6),
     ("传 artifact", "wf", f"        run: {CLEANUP}\n",
      f"        run: {CLEANUP}\n      - uses: actions/upload-artifact@v4\n        with:\n          name: x\n          path: x\n", 1, 6),
     ("往 GITHUB_ENV 写", "wf", '          echo "输入查过了:', '          echo "MODE=$IN_MODE" >> "$GITHUB_ENV"\n          echo "输入查过了:', 1, 6),
     ("改装夜跑的整份 lock", "wf", "run: pip install -r scripts/requirements-phrase-dryrun.txt",
      "run: pip install -r scripts/requirements.lock", 1, 7),
+    ("装依赖那一步换 shell", "wf", STEP_INSTALL, STEP_INSTALL + "        shell: sh {0}\n", 1, 7),
     ("requests 不钉死", "req", "requests==2.34.2\n", "requests>=2.31\n", 1, 7),
     ("urllib3 和 lock 不一样", "req", "urllib3==2.7.0\n", "urllib3==2.6.0\n", 1, 7),
     ("清单里没有 requests", "req", "requests==2.34.2\n", "", 1, 7),
     ("文件头不说 smoke 不是读数", "wf", "数不是读数, 过没过线没人看", "数仅供参考", 1, 8),
     ("文件头不说什么时候点", "wf", "# 什么时候点: run 在 2026-12-07 15:00 UTC 之后", "# 什么时候点: run 在 12-07 之后", 1, 8),
+    ("文件头不说 PR 里的中间 commit 不算", "wf", "PR 里的中间 commit 不算: ", "", 1, 8),
 ]
 
 

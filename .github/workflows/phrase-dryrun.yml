@@ -2,8 +2,11 @@
 # scripts/phrase_dryrun_run.py (aw#185), 只读、只出计数。守卫: scripts/check_phrase_dryrun_workflow.py (CI 的 python job 跑)。
 # 为什么放在 TV: 开发用的云端会话里没有生产库的钥匙; TV 的 Actions 早就有 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
 #   (和 aw 是同一个 Supabase 项目), 直接用, 不加新 secret。两把只给跑脚本那一步, 别的步骤 (checkout、装依赖) 拿不到。
-# 只跑已经合进 aw 默认分支 (claude/xhs-content-workstation-BSEuH) 的 commit: aw_sha 要是完整的 40 位, 还要在默认分支的
-#   历史里; 不在就停。钥匙只交给审过、合了的代码。checkout 的 ref 是写死的默认分支, 不用输入; 核对过了才切到 aw_sha。
+# 只跑已经合进 aw 默认分支 (claude/xhs-content-workstation-BSEuH) 的 commit: aw_sha 要是完整的 40 位, 还要在默认分支本身
+#   那条线上 (first-parent: squash 合并出来的那个, 或者合并 commit), 不在就停。PR 里的中间 commit 不算: 用合并 commit 合进来的
+#   PR, 它的中间 commit 也在默认分支的历史里, 但那不是审完的样子。钥匙只交给审过、合了的代码。rebase 合并会把 PR 的每个 commit
+#   都摆上那条线, 这里分不出来, 所以 aw#185 用 squash 合并 (aw 一向这么合)。checkout 的 ref 是写死的默认分支, 不用输入;
+#   核对过了才切到 aw_sha。
 # 输入只经 env 进 shell, 第一步 (任何 checkout 之前) 按正则查过才往下走; 表达式不拼进 run。也只从 TV 的 main 点。
 # 只出计数: 脚本只发 GET、只读白名单里的六张表, 标准输出是它自己查过结构的 JSON (只有数、几个固定英文词、时间和品类代号,
 #   全是 ASCII), 原样进日志和这次运行的 Summary。品类代号的钥匙、代号对照表写在 $RUNNER_TEMP 下 (不在任何 git 仓库里,
@@ -17,14 +20,15 @@
 # 什么时候点: run 在 2026-12-07 15:00 UTC 之后 (那天 14:00 UTC 的 tv-sync 把 tv_edit_diffs 写完, 核验那批才齐); 早了检查输入那一步
 #   会拒。改了日子的 run 也要等到那个 verify_until 当天 15:00 UTC 之后。13:50-15:00 UTC tv-sync 正在写, 两种都不跑。
 # 退出码: 0 跑完 (绿; 过没过线看输出里的 gate_passed); 2 参数不对; 3 读库失败; 4 挑词和核验两批碰上了。非 0 时 job 红, 带一行说明;
-#   别的退出码 (脚本崩了) 只打异常的类型, stderr 不打出来 (公开仓的日志谁都看得到)。
+#   别的退出码 (脚本崩了) 只打异常的类型 (最后一段 Traceback 的那一行, 名字要像个异常, 不像就写「不明」), stderr 不打出来
+#   (公开仓的日志谁都看得到)。
 name: W-62 phrase dry-run
 
 on:
   workflow_dispatch:
     inputs:
       aw_sha:
-        description: "aw 默认分支 (claude/xhs-content-workstation-BSEuH) 上已经合进去的 commit, 完整 40 位小写 SHA。不在默认分支的历史里就不跑"
+        description: "aw 默认分支 (claude/xhs-content-workstation-BSEuH) 本身那条线上的 commit (aw#185 squash 合并出来的那个), 完整 40 位小写 SHA。PR 页面 commit 列表里的不算; 不在那条线上就不跑"
         required: true
         type: string
       mode:
@@ -113,10 +117,11 @@ jobs:
         run: |
           git cat-file -e "$IN_AW_SHA^{commit}" 2> /dev/null || { echo "::error::aw 里没有 commit $IN_AW_SHA"; exit 1; }
           git merge-base --is-ancestor "$IN_AW_SHA" "refs/remotes/origin/claude/xhs-content-workstation-BSEuH" || { echo "::error::$IN_AW_SHA 不在 aw 默认分支 (claude/xhs-content-workstation-BSEuH) 的历史里: 只跑审过、合了的代码"; exit 1; }
+          git rev-list --first-parent "refs/remotes/origin/claude/xhs-content-workstation-BSEuH" | grep -xF -- "$IN_AW_SHA" > /dev/null || { echo "::error::$IN_AW_SHA 是 PR 里的中间 commit, 不在默认分支本身那条线上: 只认 squash 合并出来的那个 (或合并 commit), 到默认分支的 commit 列表里找"; exit 1; }
           git checkout --quiet --detach "$IN_AW_SHA"
           [ "$(git rev-parse HEAD)" = "$IN_AW_SHA" ] || { echo "::error::没切到 $IN_AW_SHA"; exit 1; }
           [ -f scripts/phrase_dryrun_run.py ] || { echo "::error::aw ${IN_AW_SHA:0:7} 里没有 scripts/phrase_dryrun_run.py (aw#185 合进去之前的 commit?)"; exit 1; }
-          echo "aw ${IN_AW_SHA:0:7} 在默认分支的历史里, 已切过去"
+          echo "aw ${IN_AW_SHA:0:7} 在默认分支那条线上, 已切过去"
       - name: "跑 phrase_dryrun_run.py (只读; 只出计数)"
         timeout-minutes: 10
         working-directory: aw
@@ -152,7 +157,9 @@ jobs:
             2) HINT="参数不对 (退出码 2): 日子的先后或 --out-dir 不对, 原因在日志里 stderr 那一行";;
             3) HINT="读库失败 (退出码 3): 缺 secret、连不上或 PostgREST 报错; 日志里 stderr 那一行只有表名、HTTP 状态和错误代号";;
             4) HINT="挑词和核验两批碰上了 (退出码 4): 模块拒绝出读数; 查切点, 不改门槛";;
-            *) HINT="脚本没有正常结束 (退出码 $rc, 异常 $(tail -n 1 "$W62/stderr.txt" | grep -oE '^[A-Za-z_][A-Za-z0-9_.]*' || echo 不明)); stderr 不打出来: 公开仓的日志谁都看得到";;
+            # 只取最后一段 Traceback 里、缩进的那几行之后的第一行 (「类型: 说明」), 而且名字要像个异常; 说明可能有好几行、是数据里的字
+            *) EXC=$(awk '/^Traceback \(most recent call last\):$/ {h = ""; t = 1; next} t && h == "" && /^[^ ]/ {h = $0} END {print h}' "$W62/stderr.txt" | grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)(:|$)' | tr -d ':' || true)
+               HINT="脚本没有正常结束 (退出码 $rc, 异常 ${EXC:-不明}); stderr 不打出来: 公开仓的日志谁都看得到";;
           esac
           if [ "$rc" = 0 ] && [ "$ok" != true ]; then
             rc=1
