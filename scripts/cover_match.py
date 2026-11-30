@@ -482,9 +482,10 @@ def is_self_copy(shot_aspect: float, att_aspect: float, implied: float) -> bool:
 def classify_shot(shot: dict, thr: dict, orb_ok: bool) -> tuple[str, Optional[str]]:
     """shot = {"aspect": 截图高/宽, "atts": [pair_record 或 None, ...] (按附件的次序), "missing": 几个附件拿不到或比的时候出错}。
     thr = {"big": 门槛或 None, "thumb": 门槛或 None}。大图一档先判, 判不出再小图一档, 再判不出用 ORB (orb_ok 时)。
-    回 (first / other / ambiguous / self_copy / self_copy_phone / no_page, 哪一档判出来的)。
-    截图就是最高分那个附件本身的, 拉没拉开都回 self_copy (不当证据, I-37 里也不能算「露出来」);
-    少了对手 (missing > 0) 的, 说不上拉开了, 回 ambiguous。纹理太少的附件 (None 且不算 missing) 照旧不当对手。"""
+    回 (first / other / ambiguous / ambiguous_missing / self_copy / self_copy_phone / no_page, 哪一档判出来的)。
+    截图就是最高分那个附件本身的, 拉没拉开、缺没缺附件都回 self_copy (不当证据, I-37 里也不能算「露出来」);
+    少了对手 (missing > 0) 的, 有附件过了门槛就回 ambiguous_missing, 拉没拉开都一样: 拿不到的那个可能正是截图里的那张,
+    排第几、露没露出来都说不上 (I-36 当 ambiguous 数, I-37 记 incomplete)。纹理太少的附件 (None 且不算 missing) 照旧不当对手。"""
     atts = shot["atts"]
     missing = shot.get("missing", 0) > 0
     for via in ("big", "thumb", "orb"):
@@ -503,16 +504,18 @@ def classify_shot(shot: dict, thr: dict, orb_ok: bool) -> tuple[str, Optional[st
         top = max(passing, key=lambda c: (c[0], -c[1]))
         second = max((c[0] for c in cand if c[1] != top[1]), default=-1.0)
         copy = is_self_copy(shot["aspect"], top[4], top[3])
-        if copy:      # 截图就是最高分那个附件本身: 拉没拉开都不当证据 (两张差不多的附件拉不开, 也不能在 I-37 里算「露出来」)
+        if copy:      # 截图就是最高分那个附件本身: 拉没拉开、缺没缺附件都不当证据 (两张差不多的附件拉不开, 也不能在 I-37 里算「露出来」)
             return ("self_copy_phone" if top[4] >= PHONE_RATIO else "self_copy"), via
-        if missing or round(top[0] - second, 4) < SEP:      # 分数是 4 位小数: 先取整再比, 0.90 / 0.80 差的是 0.10, 不是 0.0999…
+        if missing:      # 少了对手: 拿不到的那个附件可能正是截图里的那张, 排第几、露没露出来都说不上
+            return "ambiguous_missing", via
+        if round(top[0] - second, 4) < SEP:      # 分数是 4 位小数: 先取整再比, 0.90 / 0.80 差的是 0.10, 不是 0.0999…
             return "ambiguous", via
         return ("first" if top[1] == 0 else "other"), via
     return "no_page", None
 
 
 def aggregate_post(results: list[str]) -> str:
-    """一篇帖几张截图 → 一个结果 (self_copy 那几张先不看)。"""
+    """一篇帖几张截图 → 一个结果 (self_copy 那几张先不看; ambiguous_missing 当 ambiguous 数)。"""
     rs = [r for r in results if not r.startswith("self_copy")]
     f, o = "first" in rs, "other" in rs
     if f and o:
@@ -521,7 +524,7 @@ def aggregate_post(results: list[str]) -> str:
         return "first"
     if o:
         return "other"
-    if "ambiguous" in rs:
+    if "ambiguous" in rs or "ambiguous_missing" in rs:
         return "ambiguous"
     if any(r.startswith("self_copy") for r in results):
         return "self_copy"
@@ -529,9 +532,12 @@ def aggregate_post(results: list[str]) -> str:
 
 
 def aggregate_i37(results: list[str]) -> str:
-    """I-37: 过门槛的分两种数。发布页里露出来 (first / other / ambiguous) 才是证据; 内容配图本身是手机屏比例的 self_copy 两种都不算。"""
+    """I-37: 过门槛的分两种数。发布页里露出来 (first / other / ambiguous) 才是证据; 内容配图本身是手机屏比例的 self_copy 两种都不算。
+    没露出来、但有截图缺了附件说不上 (ambiguous_missing) 的记 incomplete: 拿不到的那张可能就是笔记截图原样放的那张, 不算露出来, 也不进分母。"""
     if any(r in ("first", "other", "ambiguous") for r in results):
         return "exposed"
+    if "ambiguous_missing" in results:
+        return "incomplete"
     if "self_copy" in results:
         return "self_copy"
     if "self_copy_phone" in results:
@@ -1572,7 +1578,7 @@ def finish_verdict(calib: dict, plan: dict, pre: dict, per36: dict, i37_plan: di
                 k[aggregate_i37([classify_shot(s, thr_d, calib["orb"]["D"])[0] for s in p["D"]])] += 1
             if bad37["R"] is None and p["R"]:
                 side[aggregate_i37([classify_shot(s, thr_r, calib["orb"]["R"])[0] for s in p["R"]])] += 1
-        compared = sum(k.values())
+        compared = sum(v for key, v in k.items() if key != "incomplete")      # 缺了附件说不上的照样报数, 不进分母
         cut37 = calib["cut"].get((pid, "D"))        # 这个项目自己那一组过门槛的太多 (校准判的): 笔记截图这一类判不了
         if bad37["D"] or cut37:
             v, why, info = "cannot_judge", bad37["D"] or cut37, {"compared": 0}
