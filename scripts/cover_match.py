@@ -594,13 +594,37 @@ def threshold_from_negatives(scores: list[float]) -> tuple[Optional[float], Opti
     return t, None
 
 
+def neg_orbs(neg: dict) -> list:
+    """一对「不该对上」的兜底分数, 每一档一条 [(分数, 档, 显示宽), ...] (Run.neg_pairs 出的就是这样: 每一档留最高的那条)。
+    老的写法 (单独一条, 或 None) 也认: 守卫直接喂的假反例还有这么写的。"""
+    o = neg.get("orb")
+    if not o:
+        return []
+    return list(o) if isinstance(o[0], (tuple, list)) else [o]
+
+
+def orb_per_tier(orbs: list) -> list:
+    """一张截图对 B 帖几个附件的兜底分数 → 每一档留最高的那条。两档的门槛各定各的: 只留分数最高的一条会丢掉另一档, 大图一档
+    0.90 没过 0.95、小图一档 0.88 过了 0.85, 判定里兜底照样认得出, 反例却数不到 (TV#323 复审)。"""
+    best: dict = {}
+    for o in orbs:
+        if o[1] not in best or o[0] > best[o[1]][0]:
+            best[o[1]] = o
+    return sorted(best.values(), key=lambda o: o[1])
+
+
+def neg_orb_over(neg: dict, thr: dict) -> bool:
+    """一对「不该对上」的兜底分数有没有哪一档过了那一档的门槛 (那一档判不了 (None) 的不算)。"""
+    return any(thr.get(o[1]) is not None and o[0] >= thr[o[1]] for o in neg_orbs(neg))
+
+
 def neg_over(neg: dict, thr: dict, orb_ok: bool = False) -> bool:
-    """一对「不该对上」过没过门槛: 大图、小图两档任一过了就算; orb_ok (这一类判定用兜底) 时, 兜底的分数过了它那一档的门槛也算
-    (那一档判不了 (None) 的不算): 判定里兜底认出来的照样算对上, 反例要一样数。orb_ok 默认关 (兜底不能用的类, 兜底的分数不看)。"""
+    """一对「不该对上」过没过门槛: 大图、小图两档任一过了就算; orb_ok (这一类判定用兜底) 时, 兜底哪一档的分数过了那一档的门槛
+    也算 (每一档按自己的门槛; 那一档判不了 (None) 的不算): 判定里兜底认出来的照样算对上, 反例要一样数。orb_ok 默认关 (兜底不能用的
+    类, 兜底的分数不看)。"""
     if any(thr.get(t) is not None and neg.get(t) is not None and neg[t] >= thr[t] for t in TIER_NAMES):
         return True
-    o = neg.get("orb") if orb_ok else None
-    return o is not None and thr.get(o[1]) is not None and o[0] >= thr[o[1]]
+    return orb_ok and neg_orb_over(neg, thr)
 
 
 def project_neg_bad(n_pairs: int, n_over: int) -> bool:
@@ -620,10 +644,9 @@ def no_hit_calib(hits: int, compared: int) -> bool:
 
 
 def orb_usable(negs: list[dict], thr: dict) -> bool:
-    """「不该对上」那一组用兜底算一遍, 兜底自己有一对过了门槛, 判定就不用兜底。"""
+    """「不该对上」那一组用兜底算一遍, 兜底自己有一对过了门槛 (哪一档都按那一档的门槛), 判定就不用兜底。"""
     for n in negs:
-        o = n.get("orb")
-        if o is not None and thr.get(o[1]) is not None and o[0] >= thr[o[1]]:
+        if neg_orb_over(n, thr):
             return False
     return True
 
@@ -1145,7 +1168,7 @@ class Run:
                 orbs = [r["orb"] for r in rs if r["orb"] is not None]
                 recs.append({"project": a_post.project, "cls": a_post.cls, "same_account": same_acc,
                              "big": max(r["big"][0] for r in rs), "thumb": max(r["thumb"][0] for r in rs),
-                             "orb": max(orbs, key=lambda o: o[0]) if orbs else None})
+                             "orb": orb_per_tier(orbs)})
         return recs, excluded
 
 
@@ -1345,8 +1368,7 @@ def finish_calibration(per: dict, sc: dict, cap: int = MAX_SINGLE) -> dict:
         # clean 里兜底一对都没过门槛 (orb_usable 和 neg_over 兜底那一半是同一个条件), 所以开不开它数出来一样 (守卫 §3 拿随机反例核了)。
         # 同账号的不在 clean 里, 兜底能用时兜底过门槛的同账号对子也算上 (只给人看, 不定门槛、不砍项目)。
         info["same_account"]["over"] = sum(1 for n in same if neg_over(n, thr, orb_ok))
-        info["orb"] = {"usable": orb_ok, "neg_over": sum(1 for n in clean if n.get("orb") and thr.get(n["orb"][1]) is not None
-                                                         and n["orb"][0] >= thr[n["orb"][1]])}
+        info["orb"] = {"usable": orb_ok, "neg_over": sum(1 for n in clean if neg_orb_over(n, thr))}
         pos = [p for r in per.values() for p in r["pos"] if p["cls"] == cls]
         margins = []
         for p in pos:
