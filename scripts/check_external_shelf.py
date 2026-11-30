@@ -862,7 +862,8 @@ def s9_shelf_state() -> None:
         from fastapi.testclient import TestClient
         from librarian import app as A
     except ImportError as exc:
-        print(f"  ⚠️ §9 端点那几条跳过 (import 失败: {exc}); CI 的 python job 装了 librarian 依赖, 那里会跑")
+        from secret_mask import mask_secrets
+        print(f"  ⚠️ §9 端点那几条跳过 (import 失败: {mask_secrets(str(exc))}); CI 的 python job 装了 librarian 依赖, 那里会跑")
         print("  §9 external_shelf: 老消费方不说 · 两臂一样 · 品牌 + 项目名 · 没登记 unregistered · 配置读不了 off ✓")
         return
     saved_select, saved_auth = A.librarian_select_full, A._check_auth
