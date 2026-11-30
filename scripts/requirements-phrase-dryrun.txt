@@ -1,0 +1,9 @@
+# 只有 W-62 干跑的手动 workflow (.github/workflows/phrase-dryrun.yml) 装: aw 的 scripts/phrase_dryrun_run.py 除了标准库和
+# aw 自己的 deskcore 模块只用 requests (aw#185 在干净的 venv 里核过)。
+# 版本照抄夜跑的 requirements.lock (requests 和它带进来的四个), 一个都不放开; scripts/check_phrase_dryrun_workflow.py 钉着
+# 和 lock 一致: 重出 lock 时这里一起改。
+requests==2.34.2
+certifi==2026.5.20
+charset-normalizer==3.4.7
+idna==3.15
+urllib3==2.7.0

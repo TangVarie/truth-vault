@@ -569,7 +569,7 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 
 | secret | TV Actions | TV Railway worker | TV Railway librarian | TV Railway onboarder | aw Railway deskcore / tv-sync | Jev Railway judge | Jev Actions | linkcheck (Actions refresh + Railway) | Vercel dashboard | 写手机器 (MCP) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `SUPABASE_SERVICE_ROLE_KEY` | ✓ daily-sync · features-sync · backfill-features · backfill-essence · feature-discovery · first-image-sync · first-image-trial · gate2-run · recurate-lessons · workbench-snapshot (10 个 workflow, 仍是 1 个 repo secret) | ✓ | ✓ | ✓ | ✓ (`db.py` / `deskcore/app.py`) | ✓ (write=true 写账本) | ✓ external-corpus · backfill-comments · comment-gate-eval · cover-pilot | — | ⚠️ 历史配置, 应换 anon 后删 | — |
+| `SUPABASE_SERVICE_ROLE_KEY` | ✓ daily-sync · features-sync · backfill-features · backfill-essence · feature-discovery · first-image-sync · first-image-trial · gate2-run · recurate-lessons · workbench-snapshot · phrase-dryrun (11 个 workflow, 仍是 1 个 repo secret; 最后一个是 W-62 干跑, 手动点、只读, 钥匙只给跑 aw 脚本那一步) | ✓ | ✓ | ✓ | ✓ (`db.py` / `deskcore/app.py`) | ✓ (write=true 写账本) | ✓ external-corpus · backfill-comments · comment-gate-eval · cover-pilot | — | ⚠️ 历史配置, 应换 anon 后删 | — |
 | `SUPABASE_ANON_KEY` | — | — | — | — | — | — | — | — | ✓ 只读 `v_dash_*` | — |
 | `ANTHROPIC_API_KEY` + `ANTHROPIC_BASE_URL` (中转站) | ✓ gateway-probe · **daily-sync / backfill-essence / recurate-lessons (D-100 起 essence / curate 直跑)** · feature-discovery · first-image-sync · first-image-trial | ✓ features (essence / curate 端点 D-100 起没有调用方) | ✓ 冷路径馆员 | ✓ | ✓ deskcore (蒸馏 / 校准) | ✓ `loop.py` 修改单 (另有 `MOONSHOT_API_KEY`) | — | — | — | — |
 | `ANTHROPIC_BASE_URL_BACKUP` + `ANTHROPIC_API_KEY_BACKUP` (备用中转站, **可选**, D-148; 两个都配才启用, 地址也放 secret) | ✓ gateway-probe (`target`) · daily-sync / backfill-essence / recurate-lessons / feature-discovery / first-image-trial | ✓ features (子进程继承) | ✓ | ✓ | — (deskcore 不调中转站; Streamlit / `worker.py` 重新开时加) | ✓ `loop.py` 规则编译 | — | — | — | — |
@@ -590,7 +590,7 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 | `RAILWAY_PROJECT_TOKEN` / `RAILWAY_API_TOKEN` (linkcheck 面板管自己的定时服务; 可选) | — | — | — | — | — | — | — | ✓ Railway 面板 | — | — |
 | `GITHUB_TOKEN` (自动) | ✓ sync-watchdog · workbench-snapshot (只读夜跑和本 workflow 的运行记录) | — | — | — | — | — | — | — | — | — |
 
-- **轮换 SOP (照矩阵走, 一行一行勾)**: ① Supabase 控制台生成新 service_role → ② 按列更新 TV Actions 10 个
+- **轮换 SOP (照矩阵走, 一行一行勾)**: ① Supabase 控制台生成新 service_role → ② 按列更新 TV Actions 11 个
   workflow 共用的 repo secret (1 处)、TV Railway 3 服务、aw Railway 2 服务、Jev Railway 1 服务、Jev Actions
   repo secret (1 处, 4 个 workflow 共用)。换飞书或 TikHub 的钥匙时, ② 还要换 **linkcheck 的 Actions secret 和 Railway 服务**
   (飞书: TV Actions + TV Railway onboarder + linkcheck 两处; TikHub: Jev Actions + linkcheck 两处), 漏了 linkcheck
