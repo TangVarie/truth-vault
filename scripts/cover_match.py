@@ -91,7 +91,7 @@ NEG_DRIFT_MAX, NEG_DRIFT_SHARE = 1, 0.01   # 判定那一趟自己配的反例�
 I37_MIN, I37_LOWER, I37_UPPER, I37_SELF_SHARE = 30, 0.50, 0.20, 0.20
 SELF_COPY_SCALE, SELF_COPY_ASPECT, PHONE_RATIO = 0.95, 0.05, 1.9
 DHASH_SAME_BITS = 20         # 16×16 差分哈希相差 ≤ 20 位 = 同一张图被两篇用了
-MAX_FILES = 6                # 附件、相关截图都最多前 6 个
+MAX_FILES = 6                # 附件、相关截图都最多前 6 个 (附件第 6 个以后的不比, 算缺了对手)
 NEG_PARTNERS = {"D": 3, "R": 1}   # 校准: A 帖的截图配前面几篇刚下载的 (专门截图列一篇一张, 多配几篇才凑得够对数)
 Z = 1.96
 SEED = "cover-match-1"
@@ -482,10 +482,11 @@ def is_self_copy(shot_aspect: float, att_aspect: float, implied: float) -> bool:
 def classify_shot(shot: dict, thr: dict, orb_ok: bool) -> tuple[str, Optional[str]]:
     """shot = {"aspect": 截图高/宽, "atts": [pair_record 或 None, ...] (按附件的次序), "missing": 几个附件拿不到或比的时候出错}。
     thr = {"big": 门槛或 None, "thumb": 门槛或 None}。大图一档先判, 判不出再小图一档, 再判不出用 ORB (orb_ok 时)。
-    回 (first / other / ambiguous / ambiguous_missing / self_copy / self_copy_phone / no_page, 哪一档判出来的)。
-    截图就是最高分那个附件本身的, 拉没拉开、缺没缺附件都回 self_copy (不当证据, I-37 里也不能算「露出来」);
-    少了对手 (missing > 0) 的, 有附件过了门槛就回 ambiguous_missing, 拉没拉开都一样: 拿不到的那个可能正是截图里的那张,
-    排第几、露没露出来都说不上 (I-36 当 ambiguous 数, I-37 记 incomplete)。纹理太少的附件 (None 且不算 missing) 照旧不当对手。"""
+    回 (first / other / ambiguous / ambiguous_missing / self_copy / self_copy_phone / no_page / no_page_missing, 哪一档判出来的)。
+    截图就是最高分那个附件本身的, 拉没拉开、缺没缺附件都回 self_copy (不当证据, I-37 里也不能算「露出来」); 最高分同分的取次序
+    靠前的附件, self_copy 只看它。少了对手 (missing > 0) 的, 有附件过了门槛就回 ambiguous_missing, 拉没拉开都一样; 谁都没过门槛
+    就回 no_page_missing: 拿不到的那个可能正是截图里的那张, 排第几、露没露出来都说不上 (I-36 里 ambiguous_missing 当 ambiguous 数、
+    no_page_missing 当 no_page 数; I-37 两种都记 missing_att)。纹理太少的附件 (None 且不算 missing) 照旧不当对手。"""
     atts = shot["atts"]
     missing = shot.get("missing", 0) > 0
     for via in ("big", "thumb", "orb"):
@@ -501,7 +502,7 @@ def classify_shot(shot: dict, thr: dict, orb_ok: bool) -> tuple[str, Optional[st
         passing = [c for c in cand if c[2] is not None and c[0] >= c[2]]
         if not passing:
             continue
-        top = max(passing, key=lambda c: (c[0], -c[1]))
+        top = max(passing, key=lambda c: (c[0], -c[1]))      # 同分的取次序靠前的附件 (self_copy 只看它)
         second = max((c[0] for c in cand if c[1] != top[1]), default=-1.0)
         copy = is_self_copy(shot["aspect"], top[4], top[3])
         if copy:      # 截图就是最高分那个附件本身: 拉没拉开、缺没缺附件都不当证据 (两张差不多的附件拉不开, 也不能在 I-37 里算「露出来」)
@@ -511,11 +512,11 @@ def classify_shot(shot: dict, thr: dict, orb_ok: bool) -> tuple[str, Optional[st
         if round(top[0] - second, 4) < SEP:      # 分数是 4 位小数: 先取整再比, 0.90 / 0.80 差的是 0.10, 不是 0.0999…
             return "ambiguous", via
         return ("first" if top[1] == 0 else "other"), via
-    return "no_page", None
+    return ("no_page_missing" if missing else "no_page"), None      # 谁都没过门槛; 缺了附件的另记 (拿不到的那张可能正是截图里的)
 
 
 def aggregate_post(results: list[str]) -> str:
-    """一篇帖几张截图 → 一个结果 (self_copy 那几张先不看; ambiguous_missing 当 ambiguous 数)。"""
+    """一篇帖几张截图 → 一个结果 (self_copy 那几张先不看; ambiguous_missing 当 ambiguous 数, no_page_missing 当 no_page 数)。"""
     rs = [r for r in results if not r.startswith("self_copy")]
     f, o = "first" in rs, "other" in rs
     if f and o:
@@ -533,11 +534,12 @@ def aggregate_post(results: list[str]) -> str:
 
 def aggregate_i37(results: list[str]) -> str:
     """I-37: 过门槛的分两种数。发布页里露出来 (first / other / ambiguous) 才是证据; 内容配图本身是手机屏比例的 self_copy 两种都不算。
-    没露出来、但有截图缺了附件说不上 (ambiguous_missing) 的记 incomplete: 拿不到的那张可能就是笔记截图原样放的那张, 不算露出来, 也不进分母。"""
+    没露出来、但有截图缺了附件说不上 (ambiguous_missing 过了门槛、no_page_missing 谁都没过) 的记 missing_att: 拿不到的那张可能就是
+    笔记截图里的那张 (露出来的、原样放的都可能是它), 不算露出来, 也不进分母。"""
     if any(r in ("first", "other", "ambiguous") for r in results):
         return "exposed"
-    if "ambiguous_missing" in results:
-        return "incomplete"
+    if any(r in ("ambiguous_missing", "no_page_missing") for r in results):
+        return "missing_att"
     if "self_copy" in results:
         return "self_copy"
     if "self_copy_phone" in results:
@@ -878,7 +880,8 @@ def build_posts(sources: list[dict], notes: list[dict], projects: Optional[set])
             continue
         cols = n.get("cols") or {}
         column = s.get("source_column")
-        atts = _files(cols.get(column))[:MAX_FILES]
+        files = _files(cols.get(column))
+        atts = files[:MAX_FILES]      # 只比前 6 个; 总数记进 n_files: 第 6 个以后的不下载、不比, 比的时候算缺了对手 (Run.fetch 补 None)
         if not atts:
             skipped["no_attachment"] += 1
             continue
@@ -888,7 +891,7 @@ def build_posts(sources: list[dict], notes: list[dict], projects: Optional[set])
         sha = (n.get("content_sha") or "").strip()
         out.append(Post(note_id=n["note_id"], project=pid, rank=_rank(n["note_id"]), key=link or (f"sha:{sha}" if sha else n["note_id"]),
                         sha=sha, account=(n.get("account_id") or "").strip(), cls="D" if ded else ("R" if rel else None),
-                        shots=(ded[:MAX_FILES] if ded else rel), atts=atts, n_files=len(atts), source=column,
+                        shots=(ded[:MAX_FILES] if ded else rel), atts=atts, n_files=len(files), source=column,
                         i37_shots=_files(cols.get(DEDICATED[0]))[:MAX_FILES], rel_shots=rel))
     out.sort(key=lambda p: (p.project, p.rank))
     return out, {"skipped": dict(skipped), "skipped_douyin": dict(douyin)}
@@ -1023,7 +1026,8 @@ class Run:
         return data
 
     def fetch(self, post: Post, shots: list[dict], *, atts: bool = True) -> dict:
-        """回 {"status", "atts": [Att 或 None], "shots": [Shot]}; 第一个附件拿不到 → 这一篇不比。"""
+        """回 {"status", "atts": [Att 或 None], "shots": [Shot]}; 第一个附件拿不到 → 这一篇不比。
+        第 6 个以后的附件 (post.n_files 比 post.atts 多出来的) 不下载, 每个补一个 None: shot_records 把它们算成缺了对手。"""
         out: dict = {"status": "ok", "atts": [], "shots": []}
         if atts:
             for i, f in enumerate(post.atts):
@@ -1042,6 +1046,7 @@ class Run:
                     out["status"] = "first_unavailable"
                     return out
                 out["atts"].append(a)
+            out["atts"] += [None] * max(0, (post.n_files or 0) - len(post.atts))      # 没比的那几个: 不下载, 算拿不到
         for f in shots:
             b = self._get(f)
             if b is None:
@@ -1071,7 +1076,8 @@ class Run:
         return self.pair_checked(shot, att)[0]
 
     def shot_records(self, shot: Shot, atts: list) -> dict:
-        """一张截图对这一篇的每个附件。拿不到的附件 (None) 和比的时候出错的数进 missing: 少一个对手就说不上「拉开了」。"""
+        """一张截图对这一篇的每个附件。拿不到的附件 (None: 下载失败、解不开、是视频、第 6 个以后没比的) 和比的时候出错的数进 missing:
+        少一个对手就说不上「拉开了」。"""
         recs, missing = [], 0
         for a in atts:
             rec, failed = (None, True) if a is None else self.pair_checked(shot, a)
@@ -1578,7 +1584,7 @@ def finish_verdict(calib: dict, plan: dict, pre: dict, per36: dict, i37_plan: di
                 k[aggregate_i37([classify_shot(s, thr_d, calib["orb"]["D"])[0] for s in p["D"]])] += 1
             if bad37["R"] is None and p["R"]:
                 side[aggregate_i37([classify_shot(s, thr_r, calib["orb"]["R"])[0] for s in p["R"]])] += 1
-        compared = sum(v for key, v in k.items() if key != "incomplete")      # 缺了附件说不上的照样报数, 不进分母
+        compared = sum(v for key, v in k.items() if key != "missing_att")      # 缺了附件说不上的照样报数, 不进分母
         cut37 = calib["cut"].get((pid, "D"))        # 这个项目自己那一组过门槛的太多 (校准判的): 笔记截图这一类判不了
         if bad37["D"] or cut37:
             v, why, info = "cannot_judge", bad37["D"] or cut37, {"compared": 0}
