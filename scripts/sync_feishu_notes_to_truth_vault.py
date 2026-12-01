@@ -667,6 +667,34 @@ _CM_POSTHOC_COLS = ("爆帖控评置顶", "爆帖置顶评论")
 # 判据本体 (posthoc_done_labels 和它的两个正则 _CM_POSTHOC_PENDING_RE / _CM_POSTHOC_SPLIT_RE) 11-25 原样挪进 _common:
 # 闸二副题库的敏感性重跑判「置顶」也用同一个函数 (G-25, D-128 11-25 补), 两边口径不会漂开。
 
+# ⑧ linkcheck 的「置顶状态」单选列 (批 4 ⑤, D-170 工程第 7 条): 我们自己的置顶评论还在不在, 机器写的。
+#   置顶成功 = 这一轮评论第一页有我们的置顶; 置顶掉了 = 成功过、现在没了 (掉了之后一直是「置顶掉了」, 不退回「无置顶」);
+#   无置顶 = 从来没成功过。抖音行和没看到评论页的空壳轮 linkcheck 不写这一列。
+#   置顶成功 / 置顶掉了 = 做过置顶 → 起量后干预, 同「爆帖置顶评论」(D-062)。这两个值就是 linkcheck 的
+#   PinStatus.ever_pinned (linkcheck xhsearch/config.py 的 PinStatus)。
+#   ⚠️ 按值精确认, 不用 posthoc_done_labels: 那个函数只去掉「待…」「等…」「…无法…」, 「无置顶」会被它当成做过。
+#   ⚠️ reason 是固定的一句, 不带取值 (两个取值的原字也都不出现): 同一篇会在 成功 ↔ 掉了 之间来回 (audit_log 里两个方向
+#   都有几十次), 带取值的话每翻一次库里的 JSON 就变一次。这一句里也不能出现别的风控来源列的「列名」(来源列消失那道闸
+#   按「列名」子串认 reason)。
+#   这一列不进 risk_source_columns: 它只影响闸二敏感性那一栏 (只报告), 列没了就是这一路不判了, 不值得整轮红。
+#   认不出的取值 (linkcheck 加了新值) 每晚打一行 ::warning, 只报篇数, 不挡 (见 plan_pin_status_unrecognized)。
+_CM_PIN_STATUS_COL = "置顶状态"
+_CM_PIN_STATUS_DONE = ("置顶成功", "置顶掉了")
+_CM_PIN_STATUS_NONE = ("无置顶",)
+_CM_PIN_STATUS_REASON = "linkcheck「置顶状态」记过置顶 (这一轮还在或已经掉了) = 起量后做的置顶"
+
+
+def pin_status_value(cell: Any) -> Optional[str]:
+    """「置顶状态」一格 → 取值 (去掉首尾空白)。单选回字符串; 也认只有一个元素的 list (元素是字符串或 {text})。
+    别的形状 (多个元素、数字、字典…) → None。"""
+    if isinstance(cell, list):
+        if len(cell) != 1:
+            return None
+        cell = cell[0]
+        if isinstance(cell, dict):
+            cell = cell.get("text")
+    return cell.strip() if isinstance(cell, str) else None
+
 # ── 投流标记(2026-09-22 运营回填件确认「关注后续流量」是投流标记)─────────────
 # 运营 2026-09-22: 🍟 = 做了小红书的薯条投流, 前面的日期是投流日期;
 #                  「维护情况」留空 = 没有做维护 → 有这一列的表, 无值可判 false。
@@ -1504,6 +1532,32 @@ def plan_threshold_mismatch(pending_notes: list[dict], current: dict[str, Option
     return out
 
 
+# ── 「置顶状态」取值认不出 (批 4 ⑤): 只告警, 不挡、不计 errors ─────────────────────────────────────
+# transform_row 的判据点 ⑧ 只认 置顶成功 / 置顶掉了。linkcheck 哪天加了新值或改了写法, 这一路会静默不判 (只影响闸二
+# 敏感性那一栏)。所以这一晚格子有值、又不是 置顶成功 / 置顶掉了 / 无置顶 的篇, 数出来打一行 ::warning。
+# 日志是公开的 (TV 仓库公开): 只报项目和篇数, 不报 note_id、不报格子里的字; 要看是哪几篇用 MCP 只读查库。
+def plan_pin_status_unrecognized(pending_notes: list[dict]) -> list[str]:
+    """「置顶状态」有值、但认不出的篇的 note_id (纯函数)。格子和判据点 ⑧ 一样读: 先 raw_extra 顶层, 再 _undeclared。
+    只有空白的不算有值。"""
+    known = (*_CM_PIN_STATUS_DONE, *_CM_PIN_STATUS_NONE)
+    out: list[str] = []
+    for n in pending_notes:
+        rx = n.get("raw_extra") or {}
+        if not isinstance(rx, dict):
+            continue
+        cell = rx.get(_CM_PIN_STATUS_COL)
+        if cell in (None, "", []):
+            und = rx.get("_undeclared")
+            cell = und.get(_CM_PIN_STATUS_COL) if isinstance(und, dict) else None
+        if cell in (None, "", []):
+            continue
+        v = pin_status_value(cell)
+        if v == "" or v in known:
+            continue
+        out.append(n.get("note_id"))
+    return out
+
+
 def apply_tier_flip_block(pending_notes: list[dict], plan: dict) -> int:
     """被挡的篇: 从 payload 里拿掉 tier / tier_source(upsert 保留库值), 打旗子记下本想写成什么。回改了几篇。"""
     blocked = set(plan["flips"])
@@ -2099,7 +2153,7 @@ def transform_row(
         note["data_quality_flags"] = flags
 
     # ── 评论区人工干预标记(见文件头 _COMMENT_MAINTAINED_* 三个常量的判据)──────────
-    # 【六处判据点 / 两条 route】任一成立即为 true(2026-09-22 更正: 此前写"三路信号",
+    # 【七处判据点 / 两条 route】任一成立即为 true(2026-09-22 更正: 此前写"三路信号",
     # 与代码对不上, 照它数来路会漏掉 pinned_comment 和 _CM_POSTHOC_COLS)。判据点是:
     #   ① tier 源含「控评」          → route ②
     #   ② _CM_TICKET_COLS 列非空      → route ①
@@ -2107,6 +2161,7 @@ def transform_row(
     #   ④ typed 列 pinned_comment 非空 → route ②
     #   ⑤ 「评论状态」含后验干预取值   → route ②
     #   ⑥ 「维护情况」按取值分路       → route ① 或 ②(2026-09-22 新增)
+    #   ⑧ linkcheck「置顶状态」= 置顶成功 / 置顶掉了 → route ②(批 4 ⑤ 新增; ⑦ 是下面的减法, 不是判据点)
     # ⚠️ 挡不住什么(D-051): 挡不住只在别的列里记铺评的表。判据点 ⑥ 上线前,
     # BJS/ANSHEN 有 14 行 爆/大爆 运营自己标了「关注」(=已铺20条)而 TV 一行都没标,
     # 14 行已推 ssll、14 行在书架、11 行在 L2 正例。
@@ -2177,6 +2232,10 @@ def transform_row(
             if _hit in _cstat_s:
                 _cm_hit(_CM_ROUTE_POSTHOC, f"评论状态「{_hit}」= 起量后的二次干预")
                 break
+    # ⑧ linkcheck「置顶状态」(批 4 ⑤): 只认 置顶成功 / 置顶掉了 这两个值, 「无置顶」、空、认不出的都不算 (常量旁边有说明)。
+    #    格子经 _cm_cell 读, 先顶层、再 _undeclared。放在 ③④⑤ 之后: 这一句接在 reason 最后, 已经标过的篇前面几句不动。
+    if pin_status_value(_cm_cell(_CM_PIN_STATUS_COL)) in _CM_PIN_STATUS_DONE:
+        _cm_hit(_CM_ROUTE_POSTHOC, _CM_PIN_STATUS_REASON)
     # ⑦ 减法重判 (owner 2026-09-23, D-084 B1): 运营确认铺进去的评论【计入】评论数, 那就直接减 ——
     #    评论数 − 已铺条数 仍 ≥ 爆线(_COMMENT_TIER_BAO) 的, 是扣掉铺评也过线的真赢家, 不按铺评工单剔,
     #    改记 route「铺评未跨线」(信息性: 书架 / L2 / 通道 1 只认「铺评工单」, 所以一律放行; seeded
@@ -2962,6 +3021,8 @@ def main() -> int:
              "lineage_id_invalid": 0,
              # I-01 第 1 部分: 这一晚新升 爆 / 大爆 但评论数不到 50 / 100 的篇 (只告警)
              "tier_threshold_mismatch": 0,
+             # 批 4 ⑤: 「置顶状态」有值、但不是 置顶成功 / 置顶掉了 / 无置顶 的篇 (只告警)
+             "pin_status_unrecognized": 0,
              # I-17: 方向格清空送 None 的篇 / content_format 换回 essence 的 / 推不出 essence 的 /
              # 读库或 audit_log 失败、这一轮不写 raw_extra 留到下一轮再判的 (红)
              "profile_cleared_direction_cell": 0, "content_format_restored": 0, "content_format_not_restored": 0,
@@ -3401,6 +3462,17 @@ def main() -> int:
             logger.warning("【爆贴门槛对不上】%s", msg)
             if os.environ.get("GITHUB_ACTIONS") == "true":
                 print(f"::warning title=爆贴门槛对不上 ({mapping['project_id']})::{msg}", flush=True)
+
+    # ── 「置顶状态」取值认不出 (批 4 ⑤): 只告警, 不挡、不计 errors; 不读库, dry-run 也查。只报项目和篇数 ──────────
+    pin_odd = plan_pin_status_unrecognized(pending_notes)
+    stats["pin_status_unrecognized"] = len(pin_odd)
+    if pin_odd:
+        msg = (f"{mapping['project_id']}: 这一轮有 {len(pin_odd)} 篇的「{_CM_PIN_STATUS_COL}」不是 "
+               f"{' / '.join((*_CM_PIN_STATUS_DONE, *_CM_PIN_STATUS_NONE))}, 起量后干预那一路 (判据点 ⑧) 不认它们。"
+               f"多半是 linkcheck 加了新取值或改了写法: 用 MCP 只读查是哪几个值, 再决定认不认。只告警, 别的照写。")
+        logger.warning("【置顶状态取值认不出】%s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=置顶状态取值认不出 ({mapping['project_id']})::{msg}", flush=True)
 
     # ── 风控旗子的来源列整轮不见了 (外部评审 11-04 F01) ─────────────────────────────
     # 放在所有写旗子的步骤(清空 / 翻转挡)之后、upsert 之前: 只换这一族的键, 别的键照这一轮。
