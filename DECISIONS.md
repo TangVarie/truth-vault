@@ -9986,3 +9986,30 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 **怎么撤**：两边各把「路觅」从表里删掉、钉表的用例改回去。0 元，不改库。
 
 **12-01 补（合并和部署）**：TangVarie/truth-vault#328 03:02 UTC 合了（`bff8dad`），librarian 03:02 部署好；TangVarie/autowriter#189 03:07 UTC 合了（`ee0e840`，owner 12-01 让当时就合，没等 15:00 UTC 的窗口），写作台 03:08 部署好，`/health` 是 `ee0e840`、协议还是 `00ff79b30fcc`，重启后没有写手被拒。上面「两边谁先部署都行」那一段说的空档只有 03:02～03:08 这几分钟。部署之后路觅还没人借过卡，W-69 ④ 照旧等写手用到再核。
+
+## D-190 · DeepSeek Harness 的插件索引从写作台的地址上给（`GET /dsh/index.json`）（2026-12-01，工程；owner 12-01 发截图「无法读取此索引」，「现在就合吧」）
+
+**What**：TangVarie/autowriter#190 12-01 04:35 UTC 合了（`a3203c0`，owner 让当时就合，没等 15:00 UTC），写作台 04:36 部署好。写作台多一条不要钥匙的 `GET /dsh/index.json`，回一份合起来的插件索引：写作台插件（aw `clients/dsh-plugin-index/index.json`，随部署走、条目原样）加芭梧主题（服务器去 TangVarie/dsh-bywood 的 `index.json` 取，缓存 10 分钟，取不到用上一份，一次都没取到就只给写作台；只收名字和 GitHub 源都对的条目，去掉条目里引用原索引分类的 `metadata` 和相对路径的图标）。写手在 DSH「插件 → 发现 → 添加索引源」里只填这一个地址：`https://autowriter-production.up.railway.app/dsh/index.json`，写作台和芭梧主题都在里面。部署后核过：不带钥匙回 200，写作台 1.0.1（`d37c103`）、芭梧 1.0.2（`234ded8`）都在；`/health` 正常，协议还是 `00ff79b30fcc`，6 把钥匙，重启后没有人被拒。代码 aw `deskcore/dshindex.py`，见 aw `docs/deskcore.md` §3.43。
+
+**Why**
+
+- 原来的索引只在 `raw.githubusercontent.com` 上，12-01 owner 在国内添加时 DSH 报「无法读取此索引」（Connect Timeout，185.199.x.133:443）。写作台的地址写手天天在连，连得上；aw 的索引 README 早写过这条退路。
+- 合成一份：写手只添加一个地址，少一步出错。每个版本的 `source` 原样照抄，用 Git 地址装过的机器照样认得出「有可用更新」。
+- 合并规则照 DSH 自己的索引解析（`@deepseek-ai/dsh-plugin-market-index` 0.2.2-rc.5）的源码核过：条目的 `metadata` 引用的是原索引顶层声明的分类，搬过来会让整份被拒，所以去掉。
+
+**挡不住什么**
+
+- 只解决「读索引」。点「安装」时 DSH 还是按 `source` 去 GitHub 取那次提交的代码（pnpm `git+https://github.com/…`），芭梧在 Windows 上的托盘补丁压缩包也在 GitHub 上。之前用 `github:…` 那串装插件是成功的，所以 GitHub 本身大概率能连；真碰上「发现里看得到、装不上」，下一步是把两个插件发到 npm（DSH 找 npm 包会退到 `registry.npmmirror.com`），要 owner 的 npm 账号（W-70 ①）。
+- 芭梧那一份靠写作台服务器去 GitHub 取；GitHub 那边挂了就给上一份，进程重启后第一次也取不到时只有写作台。
+- Intel 芯片的 Mac 停在 DSH 0.2.1，没有「实验性插件」和「发现」，用不上这个地址，照旧装兼容版（aw `clients/dsh-plugin-compat-021`）。
+
+**同一天顺手发现的**：owner 原来那份 Intel Mac 安装说明装的是正常版插件（要 DSH 0.2.2 起），Intel 版装不上；12-01 改成兼容版地址（`github:TangVarie/autowriter#ef7d531052c4bb2b045a9a37f9130bf49aa57697&path:/clients/dsh-plugin-compat-021`），并加了「配完 `/desk-setup` 要 ⌘Q 重启」那一步。另给评论写手做了一份三种电脑（Apple 芯片 Mac / Intel Mac / Windows）合在一起的安装说明，用的就是上面这个索引地址；这些说明是 Word 文件，不进仓。兼容版最新那一版在 Intel 真机上还没完整走过一遍（aw compat README 写着），第一位 Intel 写手装的时候要有人在旁边看（W-70 ③）。
+
+**Rejected**
+
+- jsDelivr 之类的 CDN 转一份：国内也时好时坏，而且 aw 默认分支名里有斜杠，jsDelivr 的地址写法认不了。
+- 两份索引分开给两个地址：写手要加两次，第 5 步还要多教一个地址。
+- 现在就发 npm：要 owner 开 npm 账号、每版多一步发布；先看 GitHub 取代码在写手那边通不通。
+
+**怎么撤**：aw 回滚 TangVarie/autowriter#190（写手那边索引会重新读不到，要改回原来的地址或用「安装第三方插件」）。0 元，不改库，不改协议。
+
