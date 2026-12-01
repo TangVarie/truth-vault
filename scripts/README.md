@@ -172,6 +172,12 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #         (2,003 篇)。synthetic / paid_promoted 要的格子不在库里, 写不了 (文件头写了)。先整份备份 data_quality_flags / raw_extra
 #         (2,005 篇); 期望数写死, 库里对不上就停、什么都不改。
 #         不是同步的前置。可重跑 (第二遍 0 行变化; 夹具 check_on_demand_backfill_pg.py / check_on_demand_backfill.py)。
+#   - schemas/notes_v1_37_blue_word_hits.sql → 新视图 v_blue_word_hits / v_blue_word_hits_weekly (D-169 ⑤): 从「蓝词来源」拆出每个蓝词
+#         第一次被巡查找到的时刻 (北京时间)、那时发了几天、那时的档, 和每个项目每周新找到的篇数。只加视图, 不动表, 不是同步的前置,
+#         只给 service_role (蓝词里可能有竞品名)。只依赖 notes; 可重跑 (夹具 check_blue_word_hits.sql); 跑完对照 verify #114 / #115。
+#   - schemas/notes_v1_38_commenter_network.sql → 新视图 v_commenter_network (I-41): 素人编号 → 本项目发帖号, 只在同一项目里对;
+#         只加视图, 不动表, 不是同步的前置, 只给 service_role (带账号编号)。要在 v1_36 之后; 可重跑 (夹具 check_commenter_network.sql);
+#         跑完对照 verify #116。
 #   - schemas/notes_v1_39_quarantine_close_i42.sql → 数据清理 (owner 跑一次, I-42 ②): 隔离表里 D-055 (09-11) 之前因为没声明的列
 #         「下次巡查时间」整行隔离、一直 pending 的 139 行 (ANSHEN_phase1 69、TUGE_phase1 70), 先备份 4 个审阅列再标 resolved +
 #         'owner (via I-42)' (同 I-03)。同一记录的 missing_required 行不碰。期望数写死, 库里对不上就停、什么都不改。

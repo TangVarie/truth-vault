@@ -856,6 +856,56 @@ SELECT '113', 'J · 看板与权限',
     '0 = schemas/dashboard_views_v7_pulse_desk.sql 还没跑, /console 照旧灯 (6 个端口、x/7), 不碍事; 12-01 生产是 0。'
     '跑了是 6, /console 显示 x/3 (只数三个夜跑心跳)。不是 0 也不是 6 = 视图被人改过: 重跑那份文件 (能重跑)。'
 
+-- ── 批 4 ⑨ (D-169 ⑤, notes_v1_37) / ⑪ (I-41, notes_v1_38) 追加的行 ─────────────────
+UNION ALL
+SELECT '114', 'J · 看板与权限',
+    'anon / authenticated 能读 v_blue_word_hits / v_blue_word_hits_weekly 的 (角色, 视图) 个数 (D-169 ⑤; 蓝词里可能有竞品名, 不给前端角色)',
+    COALESCE(pg_temp.safe_count(
+        $q$SELECT COUNT(*) FROM (VALUES ('anon'), ('authenticated')) r(role)
+        CROSS JOIN (VALUES ('truth_vault.v_blue_word_hits'), ('truth_vault.v_blue_word_hits_weekly')) v(rel)
+        WHERE has_table_privilege(r.role, v.rel, 'SELECT')$q$
+    )::TEXT, 'N/A'),
+    '0',
+    'N/A = notes_v1_37 还没跑. > 0 = 有人给前端角色开了读权限: REVOKE ALL ON truth_vault.v_blue_word_hits, '
+    'truth_vault.v_blue_word_hits_weekly FROM anon, authenticated; (文件本身已经收了, 重跑 notes_v1_37 也行).'
+
+UNION ALL
+SELECT '115', 'I · 数据一致性',
+    '「蓝词来源」里 v_blue_word_hits 认不出的行数 (不是空行、不是复扫行、也没算进任何一个词; D-169 ⑤, notes_v1_37)',
+    COALESCE(pg_temp.safe_count(
+        $q$WITH cells AS (
+            SELECT coalesce(nullif(nullif(nullif(n.raw_extra -> '蓝词来源', 'null'::jsonb), '""'::jsonb), '[]'::jsonb),
+                            n.raw_extra -> '_undeclared' -> '蓝词来源') AS cell
+            FROM truth_vault.notes n
+            WHERE (n.raw_extra ? '蓝词来源' OR n.raw_extra -> '_undeclared' ? '蓝词来源')
+              AND COALESCE(n.data_quality_flags ->> 'synthetic', 'false') <> 'true'
+        ), lines AS (
+            SELECT btrim(l.line, E' \t\r') AS line
+            FROM cells c
+            CROSS JOIN LATERAL regexp_split_to_table(
+                CASE jsonb_typeof(c.cell) WHEN 'string' THEN c.cell #>> '{}' ELSE c.cell::text END, E'\n') AS l(line)
+            WHERE c.cell IS NOT NULL
+        )
+        SELECT (SELECT COUNT(*) FROM lines WHERE line <> '')
+             - (SELECT COALESCE(SUM(times_found), 0) FROM truth_vault.v_blue_word_hits)
+             - (SELECT COUNT(*) FROM lines WHERE line ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} 【[^】]+】复扫：')$q$
+    )::TEXT, 'N/A'),
+    '0',
+    'N/A = notes_v1_37 还没跑. 12-01 生产 850 行 = 839 行发现 + 11 行复扫, 认不出 0. > 0 = linkcheck 改了「蓝词来源」一行的写法 '
+    '(或者有人手改了格子): 视图会悄悄少出行, 去对一下 linkcheck 最近的改动, 改视图的拆法 (schemas/notes_v1_37_blue_word_hits.sql 文件头) '
+    '再重跑那份文件. 复扫行按结构认 (行首 时间 【档】复扫：), 摘录里出现 复扫： 不算.'
+
+UNION ALL
+SELECT '116', 'J · 看板与权限',
+    'anon / authenticated 能读 v_commenter_network 的个数 (I-41; 视图带发帖号和评论人编号, 不给前端角色)',
+    COALESCE(pg_temp.safe_count(
+        $q$SELECT COUNT(*) FROM (VALUES ('anon'), ('authenticated')) r(role)
+        WHERE has_table_privilege(r.role, 'truth_vault.v_commenter_network', 'SELECT')$q$
+    )::TEXT, 'N/A'),
+    '0',
+    'N/A = notes_v1_38 还没跑. > 0 = 有人给前端角色开了读权限: REVOKE ALL ON truth_vault.v_commenter_network FROM anon, authenticated; '
+    '(文件本身已经收了, 重跑 notes_v1_38 也行).'
+
 )
 SELECT
     ord, section, check_name,

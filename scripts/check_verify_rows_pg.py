@@ -21,6 +21,11 @@ v1_29 和 Step 0b 的看板 / 安全文件都跑过之后)。
      没有 account_prior 列 → N/A; #112 给 anon → 1、anon + authenticated → 2 (都在事务里, 回滚)
   §8 批 4 ⑥ 的 #113 (看板脉搏 v7 的 6 列; v7 在这一步之前跑过): 底数 6 (§0); 在事务里 DROP VIEW、重跑 v5 → 0 (退回 v5 /
      还没跑 v7 的样子), 回滚之后又是 6
+  §9 批 4 ⑨ ⑪ 的 #114 / #115 / #116 (v1_37、v1_38 在这一步之前跑过): 底数都是 0 (§0); 都在事务里, 回滚:
+     #114 给 anon 一个视图 → 1、两个视图都给 anon + authenticated → 4; #116 给 anon → 1、anon + authenticated → 2;
+     #115 合成三篇: 一篇的格子里有发现行、复扫行、摘录里带「复扫：」的发现行、空行、一行乱码、一行 02-30, 一篇只在 _undeclared
+     里放一行乱码, 一篇 synthetic 也放一行乱码 → 3 (乱码、02-30、_undeclared 的乱码; synthetic 不算, 摘录里的「复扫：」不算复扫);
+     删掉视图 → #114 / #115 / #116 都是 N/A (= 还没跑); 复扫的认法、格子取法、取哪些篇、拆行在视图、回读和 #115 里一字不差
 反证 (改坏之后必须红):
   · #92 的 VALUES 删掉 D-129 那一条 → §1「登记过的名字不算」红
   · #92b 只留 anon → §2 authenticated 那一步红
@@ -32,6 +37,9 @@ v1_29 和 Step 0b 的看板 / 安全文件都跑过之后)。
   · withdraw 去掉 post_body IS DISTINCT FROM → (本夹具里正文一样的样本) 被撤, §5 红
   · 两份 owner SQL 去掉 REVOKE → 默认授权让 anon / authenticated 拿到备份表, §5 红
   · #113 的列名清单少写一列或写错一个名字 → §0 底数不是 6, 红; 改成数整个视图的列数 → §0 读 24 / §8 读 18, 红
+  · #115 数复扫行改成只找子串「复扫：」→ 摘录里带「复扫：」的发现行被减两次, §9 读 2 不是 3, 红; 不排 synthetic → 4;
+    不看 _undeclared → 2; 视图和 #115 里复扫的认法 / 格子取法 / 取哪些篇 / 拆行有一处不一样 → §9 逐字比红
+  · #114 只数一个视图或只数 anon → §9 的 4 红; #116 只数 anon → §9 的 2 红
 """
 from __future__ import annotations
 
@@ -111,7 +119,8 @@ def main() -> int:
     # §0 + 底数
     base = verify()
     for o, v in (("92", "0"), ("92b", "0"), ("105", "18"), ("106", "0"), ("107", "0"), ("108", "0"),
-                 ("109", "0"), ("110", "0"), ("111", "0"), ("112", "0"), ("113", "6")):
+                 ("109", "0"), ("110", "0"), ("111", "0"), ("112", "0"), ("113", "6"),
+                 ("114", "0"), ("115", "0"), ("116", "0")):
         want(base, o, v, "CI 库上跑完所有迁移之后的底数 (批 2 的三张备份表这时还在, 名字要登记、anon / authenticated 碰不到)")
     print("  §0 整份 verify 跑得通; 本批新行底数都对 ✓")
 
@@ -173,7 +182,9 @@ def main() -> int:
     s7_batch3_rows()
     # §8 批 4 ⑥ 的 #113
     s8_pulse_v7_row()
-    print("✅ check_verify_rows_pg: §0–§8 全过")
+    # §9 批 4 ⑨ ⑪ 的 #114 / #115 / #116
+    s9_batch4_view_rows()
+    print("✅ check_verify_rows_pg: §0–§9 全过")
     return 0
 
 
@@ -340,6 +351,65 @@ def s8_pulse_v7_row() -> None:
          "退回 v5 (= 生产上还没跑 dashboard_views_v7_pulse_desk.sql) 应读 0")
     want(verify(), "113", "6", "事务回滚之后")
     print("  §8 #113 看板脉搏 v7 的 6 列: 跑过 v7 读 6, 退回 v5 读 0 ✓")
+
+
+# 批 4 ⑨ (notes_v1_37) 的拆法: 视图、文件末尾的回读、verify #115 三处必须一字不差 (§9 逐字比)
+BW_CELL = ("coalesce(nullif(nullif(nullif(n.raw_extra -> '蓝词来源', 'null'::jsonb), '\"\"'::jsonb), '[]'::jsonb), "
+           "n.raw_extra -> '_undeclared' -> '蓝词来源')")
+BW_SPLIT = "regexp_split_to_table( CASE jsonb_typeof(%s.cell) WHEN 'string' THEN %s.cell #>> '{}' ELSE %s.cell::text END, E'\\n')"
+BW_RESCAN = "~ '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} 【[^】]+】复扫：'"
+BW_TRIM = "btrim(l.line, E' \\t\\r')"
+BW_WHERE = ("WHERE (n.raw_extra ? '蓝词来源' OR n.raw_extra -> '_undeclared' ? '蓝词来源') "
+            "AND COALESCE(n.data_quality_flags ->> 'synthetic', 'false') <> 'true'")
+
+
+def s9_batch4_view_rows() -> None:
+    """#114 / #116 权限、#115 认不出的行。底数 0 在 §0 已核; 这里在事务里改出读数, 回滚。"""
+    want(verify("BEGIN;\nGRANT SELECT ON truth_vault.v_blue_word_hits TO anon;\n", "\nROLLBACK;\n"), "114", "1", "anon 能读明细视图")
+    want(verify("BEGIN;\nGRANT SELECT ON truth_vault.v_blue_word_hits, truth_vault.v_blue_word_hits_weekly TO anon, authenticated;\n",
+                "\nROLLBACK;\n"), "114", "4", "两个视图 × anon、authenticated")
+    want(verify("BEGIN;\nGRANT SELECT ON truth_vault.v_commenter_network TO anon;\n", "\nROLLBACK;\n"), "116", "1", "anon 能读")
+    want(verify("BEGIN;\nGRANT SELECT ON truth_vault.v_commenter_network TO anon, authenticated;\n", "\nROLLBACK;\n"),
+         "116", "2", "anon、authenticated 都能读")
+
+    # #115: 只有 乱码、02-30、_undeclared 里的乱码 这 3 行认不出。摘录里带「复扫：」的发现行算发现、不算复扫 (按子串找会减两次 → 2)。
+    cell = ("2026-11-03 09:00 【观察中】ciw1 ← cinick: ciexcerpt\n"
+            "2026-11-04 09:00 【观察中】ciw2 ← cinick: 摘录里也写了复扫：没关系\n"
+            "\n"
+            "2026-11-05 09:00 【爆贴】复扫：ciexcerpt\r\n"
+            "乱码 ciexcerpt\n"
+            "2026-02-30 09:00 【观察中】ciw3 ← cinick: ciexcerpt\n")
+    fx = f"""BEGIN;
+    INSERT INTO truth_vault.projects (project_id, brand, product, category) VALUES ('CI_B4BW', 'b', 'p', '其他') ON CONFLICT DO NOTHING;
+    INSERT INTO truth_vault.notes (note_id, project_id, raw_content, tier, publish_time, raw_extra, data_quality_flags) VALUES
+      ('CI_B4BW_1', 'CI_B4BW', 'c', '趴', '2026-11-01 16:00', jsonb_build_object('蓝词来源', $c${cell}$c$), NULL),
+      ('CI_B4BW_2', 'CI_B4BW', 'c', '趴', '2026-11-01 16:00',
+       jsonb_build_object('蓝词来源', '', '_undeclared', jsonb_build_object('蓝词来源', '乱码 ciexcerpt')), NULL),
+      ('CI_B4BW_3', 'CI_B4BW', 'c', '趴', '2026-11-01 16:00', jsonb_build_object('蓝词来源', '乱码 ciexcerpt'), '{{"synthetic": true}}');
+    """
+    got = verify(fx, "\nROLLBACK;\n")
+    want(got, "115", "3", "乱码、02-30、_undeclared 里的乱码; 复扫行、摘录里带「复扫：」的发现行、空行、synthetic 都不算")
+    na = verify("BEGIN;\nDROP VIEW truth_vault.v_blue_word_hits_weekly; DROP VIEW truth_vault.v_blue_word_hits;\n"
+                "DROP VIEW truth_vault.v_commenter_network;\n", "\nROLLBACK;\n")
+    for o in ("114", "115", "116"):
+        want(na, o, "N/A", "视图不在 (= notes_v1_37 / v1_38 还没跑)")
+    got = verify()
+    for o in ("114", "115", "116"):
+        want(got, o, "0", "事务回滚之后")
+
+    flat = {name: " ".join(text.split()) for name, text in (
+        ("notes_v1_37", (ROOT / "schemas" / "notes_v1_37_blue_word_hits.sql").read_text(encoding="utf-8")),
+        ("verify", (HERE / "verify_supabase_state.sql").read_text(encoding="utf-8")))}
+    # (片段, 在 notes_v1_37 里几次 = 视图 + 回读, 在 verify 里几次 = #115)。视图拆行用别名 s, 回读和 #115 用 c
+    need = [(BW_CELL, 2, 1), (BW_WHERE, 2, 1), (BW_TRIM, 2, 1), (BW_RESCAN, 2, 1),
+            (BW_SPLIT % ("s", "s", "s"), 1, 0), (BW_SPLIT % ("c", "c", "c"), 1, 1)]
+    for frag, n37, nver in need:
+        frag = " ".join(frag.split())
+        for name, n in (("notes_v1_37", n37), ("verify", nver)):
+            if flat[name].count(frag) != n:
+                raise SystemExit(f"❌ §9 {name} 里这段应出现 {n} 次, 实际 {flat[name].count(frag)}: {frag}")
+    print("  §9 #114 两个蓝词视图 × 两个前端角色 · #115 认不出的行 (复扫按结构认、摘录里的不算; _undeclared 兜底; 不算 synthetic) · "
+          "#116 铺评网络视图 · 视图不在 → N/A · 拆法三处一字不差 ✓")
 
 
 RP_BLOCK = re.compile(r"WITH rp AS \((.*?)GROUP BY a\.row_id", re.S)

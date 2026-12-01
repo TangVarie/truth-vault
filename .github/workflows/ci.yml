@@ -6735,6 +6735,8 @@ jobs:
           python3 scripts/check_on_demand_backfill_pg.py seed
           psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_36_on_demand_posthoc_backfill.sql
           python3 scripts/check_on_demand_backfill_pg.py check
+      - name: v1.37 蓝词命中变化 / v1.38 铺评网络 两个视图 (D-169 ⑤, I-41)
+        run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_37_blue_word_hits.sql -f schemas/notes_v1_37_blue_word_hits.sql -f scripts/check_blue_word_hits.sql -f schemas/notes_v1_38_commenter_network.sql -f schemas/notes_v1_38_commenter_network.sql -f scripts/check_commenter_network.sql
       - name: owner SQL v1_39 I-42 关陈年隔离行 (跑两遍 / 数不对就停 / 照表注释回滚; 夹具 check_quarantine_close_i42.sql)
         run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_quarantine_close_i42_setup.sql -f schemas/notes_v1_39_quarantine_close_i42.sql -f scripts/check_quarantine_close_i42.sql
       - name: Verify rows + AU-F02b owner SQL on PG (batch 1)
