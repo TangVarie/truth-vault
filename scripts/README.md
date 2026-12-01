@@ -172,6 +172,11 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #         (2,003 篇)。synthetic / paid_promoted 要的格子不在库里, 写不了 (文件头写了)。先整份备份 data_quality_flags / raw_extra
 #         (2,005 篇); 期望数写死, 库里对不上就停、什么都不改。
 #         不是同步的前置。可重跑 (第二遍 0 行变化; 夹具 check_on_demand_backfill_pg.py / check_on_demand_backfill.py)。
+#   - schemas/notes_v1_39_quarantine_close_i42.sql → 数据清理 (owner 跑一次, I-42 ②): 隔离表里 D-055 (09-11) 之前因为没声明的列
+#         「下次巡查时间」整行隔离、一直 pending 的 139 行 (ANSHEN_phase1 69、TUGE_phase1 70), 先备份 4 个审阅列再标 resolved +
+#         'owner (via I-42)' (同 I-03)。同一记录的 missing_required 行不碰。期望数写死, 库里对不上就停、什么都不改。
+#         不是同步的前置 (没有代码读 pending 的隔离行)。备份表 backup_quarantine_i42_20261208 先登记 (docs/backup-registry.md、
+#         verify #92), 登记的 PR 合了再跑。可重跑 (第二遍 0 行变化; 回滚在备份表注释里; 夹具 check_quarantine_close_i42.sql)。
 #   - autowriter-migrations/001_create_autowriter_schema.sql → 把 autowriter 表从 public 迁到 autowriter schema
 #   - autowriter-migrations/002_add_external_source.sql     → items 加 (external_source, external_source_id) 列
 #         + per-user partial UNIQUE (user_id, external_source, external_source_id) WHERE external_source IS NOT NULL.
