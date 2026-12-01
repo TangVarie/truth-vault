@@ -97,7 +97,8 @@ assert json.loads(outs.pop()) == sorted([TICKET, POSTHOC]), "routes 必须排序
 n6, _, _ = s.transform_row(BASE, "r6", {"文案": "c", "状态": "爆贴", "评论状态": ["二次评论"]})
 assert rt(n6) == [POSTHOC], f"list 形态漏判(库里就是这个形态): {rt(n6)}"
 
-# ⑦ 未声明列路径(D-055 _undeclared) —— BJS/SPX 的「评论状态」就是未声明的
+# ⑦ 未声明列路径(D-055 _undeclared) —— 以前 BJS/SPX 的「评论状态」就走这条路 (现在两张表都声明了:
+#    SPX 早先, BJS 批 4 ⑦①); 新接的表、运营新加的同类列照样会先落 _undeclared
 M7 = dict(BASE); M7["project_specific_fields_to_raw_extra"] = []
 n7, _, und7 = s.transform_row(M7, "r7", {"文案": "c", "状态": "爆贴", "爆帖置顶评论": "x"})
 assert "爆帖置顶评论" in und7, f"前提不成立(该列应落入 undeclared): {und7}"

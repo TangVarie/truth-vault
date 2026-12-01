@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """批 4 ⑩ (D-169 ⑦): 「观众分析」解析不出留原文、ANSHEN / BJS1 走同一个解析、B 族空跑只读、audience_inferred_at 的守卫。
 
-断行为不断源码 (D-051): §1–§5a/b 真的调解析函数、transform_row、空跑脚本、write_essence_back; 只有 §4e (workflow 形状)、
-§5c/§5d (清单和 owner SQL 的文字) 读原文。所有格子都是合成的, 不碰库、不联网。
+断行为不断源码 (D-051): §1–§5a/b 真的调解析函数、transform_row、空跑脚本、write_essence_back; §4e 跑脚本那一步的 run 也真交给
+bash 跑 (脚本换成桩); 只有 §4e 的 workflow 形状、§5c/§5d (清单和 owner SQL 的文字) 读原文。所有格子都是合成的, 不碰库、不联网。
 
   §1 解析函数本身 (_common.parse_audience_analysis, 以前一条测试都没有): WTG 那种文本出确切的分数 (96% → 0.96, 性别键
      female / male)、阅读时长、data_source、_raw; 富文本 list 和拼起来的字符串结果一样; 只剩模板 / 「无」/ 空串 / None → None。
@@ -17,16 +17,20 @@
      包了只读的一层, 写库的方法一调就抛; 源码里没有 .insert / .update / .upsert / .delete / .rpc 调用。d 合成格子上逐项计数对得上;
      缺省项目 = B 族 5 个。e workflow (.github/workflows/audience-dryrun.yml): on 只有 workflow_dispatch、没有输入; 只从 main 跑;
      service_role 只在跑脚本那一步的 env 出现一次; 那一步 shell: bash; stderr 进临时文件不打出来; 先查是这个脚本的 ASCII 报告才打;
-     run 里没有 ${{ inputs. / github.event; 收尾删临时文件 (if: always()); 只读仓库权限。
+     run 里没有 ${{ inputs. / github.event; 收尾删临时文件 (if: always()); 只读仓库权限。行为: 那一步的 run 原样交给
+     bash --noprofile --norc -eo pipefail (和 Actions 一样) 跑, 脚本换成桩, 喂 §4a 里脚本真打出来的几种输出 (退出码 0 / 3 / 2)
+     和几种坏的 (崩了带半截哨兵、报告前多一行 ASCII 或非 ASCII、tool 不对、什么都没打): 退出码照传、退出 0 但输出不对 → 非 0、
+     非 0 带 ::error::; 只有查过的报告进日志和 Summary; 桩的 stderr 和哨兵字一个都不出来。
   §5 audience_inferred_at (批 4 ⑩c): a 人群非空 → audience_inferred_at 和 essence_annotated_at 同一个值 (_iso_now 换成每次不同的计数器
      也一样); b 人群是 {} / 没给 → 键在、是 None; dry_run 不写; c 它在 _REQUIRED_COLUMNS['notes'] 里; d owner SQL v1_40 的文字:
      先拿 SHARE ROW EXCLUSIVE 锁、有 lock_timeout、触发器在同一个 DO 里关了又开、文件末尾那句回滚和备份表注释里那句一字不差、
      备份表名在登记册里、头里写了三段要避开的时间和锁的正确说法; ci.yml sql job 那一步把 v1_40 跑两遍、夹在两份夹具中间;
      verify #117 和回填用同一个「人群非空」。
 
-反证 (改坏之后必须红; 本文件实跑前两条, 其余在 PR 说明里逐条记了实改实跑的结果):
+反证 (改坏之后必须红; 本文件实跑前三条, 其余在 PR 说明里逐条记了实改实跑的结果):
   · _audience_text 用逗号连富文本段               → §1 富文本那条红 (本文件 §1 末尾实跑)
   · 空跑脚本另抄一份解析函数                      → §4b 红 (本文件 §4b 实跑)
+  · workflow 那一步去掉最后那句 exit、退出 0 但输出不对时不改成 1、日志或 Summary 不查就打 → §4e 行为红 (本文件 §4e 末尾实跑)
   · parse_audience_analysis 的 /100.0 改掉        → §1 分数红;    去掉 _GENDER_KEY 映射 → §1 性别键红
   · sync 回到「解析不出什么都不存」               → §2 / §3 红;  解析成功也存 _audience_raw → §2 红
   · 不消费 _audience_raw (让 leftover 塞进去)     → §2 富文本那条红 (存成了 list);  去掉 if aud_text → §2 空白那条红
@@ -46,7 +50,11 @@ import io
 import json
 import os
 import re
+import shlex
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -277,6 +285,7 @@ def check_dryrun() -> None:
     sb = _FakeSB(DRY_ROWS)
     rc, out = _run_dryrun(sb, ["--projects", "HXZ_FB,NUC_phase1"])
     assert rc == 0, f"§4a 退出码 {rc}"
+    real = [(rc, out)]                  # 脚本真打出来的几种 (退出码, stdout), §4e 拿去喂 workflow 那一步
     assert out.isascii() and out.count("\n") == 1, f"§4a 输出应是一行全 ASCII: {out[:200]!r}"
     assert SENTINEL not in out and "n-sentinel" not in out and "性别" not in out
     rep = json.loads(out)
@@ -292,12 +301,14 @@ def check_dryrun() -> None:
     assert rc == 0 and sorted(json.loads(out)["projects"]) == sorted(B5), f"§4d 不给 --projects 就跑 B 族 5 个: {out[:200]}"
     # 读库失败: 只出类名; 参数不对: 2
     rc, out = _run_dryrun(_FakeSB(DRY_ROWS, boom=True))
+    real.append((rc, out))
     assert rc == 3 and json.loads(out) == {"tool": dryrun.TOOL, "status": "read_failed", "exc_type": "ConnectionError"}, out
     assert SENTINEL not in out and "sentinel" not in out
     for argv in (["--projects", "HXZ_FB;drop"], ["--projects", ""], ["--nope"]):
         with contextlib.redirect_stderr(io.StringIO()):
             rc, out = _run_dryrun(_FakeSB({}), argv)
         assert rc == 2, f"§4a 参数 {argv} 应退出 2, 实际 {rc}"
+        real.append((rc, out))
     # b 同一个解析函数 (反证: 换成一份本地拷贝 → 红)
     assert dryrun.parse_audience_analysis is c.parse_audience_analysis, "§4b 空跑脚本另有一份解析函数"
     assert dryrun._audience_text is c._audience_text
@@ -319,12 +330,12 @@ def check_dryrun() -> None:
     calls = [n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
              and n.func.attr in ("insert", "update", "upsert", "delete", "rpc")]
     assert not calls, f"§4c 空跑脚本里不许有写库调用: {calls}"
-    check_workflow()
+    check_workflow(real)
     print("  §4 B 族空跑: 输出一行全 ASCII、只有整数 (哨兵字和 note_id 一个不出来), 读库失败只出类名 (3)、参数不对 (2); "
-          "同一个解析函数; 只读那一层挡住 5 种写; 合成格子逐项计数对; workflow 形状对 ✓")
+          "同一个解析函数; 只读那一层挡住 5 种写; 合成格子逐项计数对; workflow 形状对、那一步真跑: 退出码照传、没查过的一个字不打 (4 条反证都红) ✓")
 
 
-def check_workflow() -> None:
+def check_workflow(real: list[tuple[int, str]]) -> None:
     path = ROOT / ".github" / "workflows" / "audience-dryrun.yml"
     text = path.read_text(encoding="utf-8")
     wf = yaml.safe_load(text)
@@ -344,7 +355,8 @@ def check_workflow() -> None:
     st = runner[0]
     assert set((st.get("env") or {})) == {"SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"}, f"§4e 两把钥匙只给这一步: {st.get('env')}"
     assert all(not s.get("env") for s in steps if s is not st), "§4e 别的步骤不许有 env"
-    assert st.get("shell") == "bash", "§4e 跑脚本那一步要 shell: bash (-eo pipefail)"
+    assert st.get("shell") == "bash", "§4e 跑脚本那一步要 shell: bash (Actions 用 bash -eo pipefail 跑它; 下面的行为测试也这么跑)"
+    assert st.get("working-directory") == "scripts"
     run = st["run"]
     assert '> "$AD/report.json" 2> "$AD/stderr.txt"' in run and "stderr.txt" not in run.replace('2> "$AD/stderr.txt"', ""), \
         "§4e stdout / stderr 先进临时文件, stderr 不打出来"
@@ -358,6 +370,87 @@ def check_workflow() -> None:
     assert cleanup.get("if") == "always()" and 'rm -rf "$RUNNER_TEMP/audience-dryrun"' in cleanup.get("run", ""), "§4e 收尾删临时文件"
     co = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
     assert (co.get("with") or {}).get("persist-credentials") is False, "§4e checkout 不留凭证"
+    # 行为: 那一步的 run 原样交给 bash 跑, 脚本换成桩 (脚本真打出来的几种 + 几种坏的输出)
+    probs = _step_problems(run, real)
+    assert not probs, "§4e 跑脚本那一步的行为不对:\n  " + "\n  ".join(probs)
+    # 反证 (本文件实跑): 改坏那一步的四处, 行为测试必须红
+    for name, old, new in (
+        ("去掉最后那句 exit (脚本失败照样绿)", 'if [ "$rc" != 0 ]; then echo "::error::$HINT"; exit "$rc"; fi', ""),
+        ("退出 0 但输出不对时不改成 1", '\n  rc=1\n', "\n"),
+        ("日志里不查就打", 'if [ "$ok" = true ]; then cat "$AD/report.json"; fi', 'cat "$AD/report.json"'),
+        ("Summary 里不查就打", """if [ "$ok" = true ]; then echo '```json'; cat "$AD/report.json"; echo '```'; fi""",
+         """echo '```json'; cat "$AD/report.json"; echo '```'"""),
+    ):
+        assert run.count(old) == 1, f"§4e 反证「{name}」的锚点没找到: workflow 改了这几行, 就把这里的反证一起改"
+        assert _step_problems(run.replace(old, new), real, first_only=True), f"§4e 反证没变红: {name}"
+
+
+_STUB = "import sys\nsys.stdout.buffer.write({out!r})\nsys.stderr.buffer.write({err!r})\nsys.exit({rc})\n"
+_STUB_ERR = f"Traceback (most recent call last): {SENTINEL} n-sentinel-0003\n".encode()
+
+
+def _run_step(run: str, out: bytes, rc: int) -> tuple[int, str, str]:
+    """把跑脚本那一步的 run 原样交给 bash (和 Actions 的 shell: bash 一样: --noprofile --norc -eo pipefail {0}),
+    工作目录里的 audience_parse_dryrun.py 换成桩: 打给定的 stdout、一句带哨兵的 stderr、按给定的退出码退。
+    python 用跑这个守卫的那个解释器 (那一步里查报告的 python -c 是真跑的)。返回 (那一步的退出码, 日志, Summary)。"""
+    bash = shutil.which("bash")
+    assert bash, "§4e 要有 bash 才能跑那一步"
+    with tempfile.TemporaryDirectory() as td:
+        t = Path(td)
+        wd, bindir, rt = t / "scripts", t / "bin", t / "runner_temp"
+        for d in (wd, bindir, rt):
+            d.mkdir()
+        (wd / "audience_parse_dryrun.py").write_text(_STUB.format(out=out, err=_STUB_ERR, rc=rc), encoding="utf-8")
+        py = bindir / "python"
+        py.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} \"$@\"\n", encoding="utf-8")
+        py.chmod(0o755)
+        summary = t / "summary.md"
+        summary.write_text("", encoding="utf-8")
+        body = t / "step.sh"
+        body.write_text(run, encoding="utf-8")
+        env = {"PATH": f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}", "RUNNER_TEMP": str(rt),
+               "GITHUB_STEP_SUMMARY": str(summary), "SUPABASE_URL": "x", "SUPABASE_SERVICE_ROLE_KEY": "x",
+               "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
+        p = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", str(body)], cwd=wd, env=env,
+                           capture_output=True, timeout=60)
+        return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace"), summary.read_text(encoding="utf-8")
+
+
+def _step_problems(run: str, real: list[tuple[int, str]], first_only: bool = False) -> list[str]:
+    """各种退出码 × 各种 stdout 下那一步该怎样: 退出码照传 (退出 0 但输出不对 → 非 0), 非 0 带 ::error::;
+    只有查过是这个脚本的全 ASCII 报告才进日志和 Summary; 桩的 stderr 和哨兵字一个都不出来。返回不对的地方。"""
+    leak = f"{SENTINEL} n-sentinel-0001".encode()
+    rep = next(o for r, o in real if r == 0).encode()
+    cases: list[tuple[str, bytes, int, int | None, bool]] = [
+        # (说明, 桩的 stdout, 桩的退出码, 那一步应有的退出码 (None = 非 0 就行), 报告该不该打出来)
+        *((f"脚本真打的 (退出码 {r})", o.encode(), r, r, bool(o.strip())) for r, o in real),
+        ("崩了, stdout 里半截带哨兵", leak + b"\n", 1, 1, False),
+        ("退出码 3、stdout 不是报告", b"n-sentinel-0002\n", 3, 3, False),
+        ("退出 0、报告前多一行非 ASCII", leak + b"\n" + rep, 0, None, False),
+        ("退出 0、报告前多一行 ASCII (库打的)", b"n-sentinel-0002 debug\n" + rep, 0, None, False),
+        ("退出 0、ASCII JSON 但 tool 不对", json.dumps({"tool": "x", "k": "n-sentinel-0002"}).encode() + b"\n", 0, None, False),
+        ("退出 0、什么都没打", b"", 0, None, False),
+    ]
+    probs: list[str] = []
+    for what, out, rc, want, shown in cases:
+        got, log, summ = _run_step(run, out, rc)
+        bad = []
+        if (got != want) if want is not None else got == 0:
+            bad.append(f"退出码 {got} (应为 {want if want is not None else '非 0'})")
+        if (got != 0) != ("::error::" in log):
+            bad.append("退出码和 ::error:: 对不上")
+        if "sentinel" in log + summ or SENTINEL in log + summ:
+            bad.append("哨兵字 / stderr 进了日志或 Summary")
+        line = out.decode("ascii", "replace").strip()
+        if shown and not (line in log and f"```json\n{line}\n```" in summ):
+            bad.append("查过的报告没进日志和 Summary")
+        if not shown and ('"tool"' in log or "```json" in summ):
+            bad.append("没查过的输出进了日志或 Summary")
+        if bad:
+            probs.append(f"{what}: {'; '.join(bad)}")
+            if first_only:
+                return probs
+    return probs
 
 
 # ── §5 audience_inferred_at ───────────────────────────────────────────────────

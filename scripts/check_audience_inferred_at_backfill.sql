@@ -1,8 +1,17 @@
 -- check_audience_inferred_at_backfill.sql —— schemas/notes_v1_40_audience_inferred_at_backfill.sql 的 CI 夹具, 后半 (批 4 ⑩c)。
--- 在同一个 psql 会话里跑两次: 第一遍 v1_40 之后 (中间那一读, 记下快照), 第二遍 v1_40 之后 (第二遍什么都没改、补漏、回滚、清场)。
--- 哪一次靠会话里有没有 _v140_mid 这张临时表分。篇和反证见 check_audience_inferred_at_backfill_setup.sql 文件头。
+-- 在同一个 psql 会话里跑两次: 第一遍 v1_40 之后 (中间那一读, 记下快照), 第二遍 v1_40 之后 (第二遍什么都没改、补漏、回滚、
+-- 回滚之后重填、再回滚、清场)。哪一次靠会话里有没有 _v140_mid 这张临时表分。篇和反证见 check_audience_inferred_at_backfill_setup.sql 文件头。
+-- ⚠️ 和前半一样只在一次性的 CI 库上跑: 后半会真回滚、DROP 备份表, 开头那几句也会改默认授权。所以这里也先查库名, 不对就停、什么都不改
+--    (单独跑这个文件也一样)。
 
 \set ON_ERROR_STOP on
+DO $$
+BEGIN
+    IF NOT (current_database() LIKE 'tv\_ci%' OR current_database() IN ('tv_repair', 'tv_full_ci')) THEN
+        RAISE EXCEPTION 'v1_40 夹具只在一次性的 CI 库上跑, 现在连的是 %: 停, 什么都没改', current_database();
+    END IF;
+END $$;
+
 SELECT to_regclass('pg_temp._v140_mid') IS NULL AS v140_first \gset
 
 \if :v140_first
@@ -106,38 +115,66 @@ BEGIN
     END IF;
 END $$;
 
--- 回滚: 照备份表注释里那一句跑 (check_audience_actual.py §5d 核它和文件末尾那一句一字不差)
-DO $$
+-- 回滚: 照备份表注释里那一句跑 (check_audience_actual.py §5d 核它和文件末尾那一句一字不差), 然后核结果。下面要回滚两次, 写成会话临时函数
+CREATE FUNCTION pg_temp.v140_rollback_and_check(round text) RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE
     stmt text := substring(obj_description('truth_vault.backup_notes_audience_inferred_at_20261208'::regclass, 'pg_class')
                            FROM '(UPDATE truth_vault\.notes .*?;)');
+    got  jsonb;
 BEGIN
     IF stmt IS NULL THEN
         RAISE EXCEPTION 'v1_40: 备份表注释里找不到回滚语句';
     END IF;
     EXECUTE stmt;
-END $$;
-DO $$
-DECLARE
-    got jsonb;
-BEGIN
     SELECT jsonb_object_agg(note_id, audience_inferred_at) INTO got FROM truth_vault.notes WHERE note_id LIKE 'CIV140%';
     IF got->>'CIV140_A' IS NOT NULL OR got->>'CIV140_G' IS NOT NULL THEN
-        RAISE EXCEPTION 'v1_40: 照注释回滚之后, 这份文件填的 A、G 应回到 NULL: %', got;
+        RAISE EXCEPTION 'v1_40 (%回滚): 照注释回滚之后, 这份文件填的 A、G 应回到 NULL: %', round, got;
     END IF;
     IF got->>'CIV140_H' IS DISTINCT FROM to_jsonb('2026-12-09 08:00:00'::timestamp)#>>'{}' THEN
-        RAISE EXCEPTION 'v1_40: 回滚不许撤 essence 之后重标的 H (只撤这份文件填的、之后没改过的), 实际 %', got->>'CIV140_H';
+        RAISE EXCEPTION 'v1_40 (%回滚): 回滚不许撤 essence 之后重标的 H (只撤这份文件填的、之后没改过的), 实际 %', round, got->>'CIV140_H';
     END IF;
     IF got->>'CIV140_D' IS DISTINCT FROM to_jsonb('2026-11-01 00:00:00'::timestamp)#>>'{}'
        OR got->>'CIV140_F' IS DISTINCT FROM to_jsonb('2026-11-20 08:00:06'::timestamp)#>>'{}' THEN
-        RAISE EXCEPTION 'v1_40: 回滚不许动原来就有值的 D、F: %', got;
+        RAISE EXCEPTION 'v1_40 (%回滚): 回滚不许动原来就有值的 D、F: %', round, got;
+    END IF;
+END
+$f$;
+DO $$ BEGIN PERFORM pg_temp.v140_rollback_and_check('第一次'); END $$;
+
+-- 回滚之后又重填 (v1_40 里 ON CONFLICT … DO UPDATE 那条路): 比如回滚之后、代码修好之前, 旧代码又标了一次 A (essence 时间换了、
+-- 没盖戳)。第四遍把 A 填成新的时间, 备份里 A 的「填进去的值」跟着换、原值留 NULL; G 填回同一个值, 备份那一行不动 (DO UPDATE 的
+-- WHERE 挡着); 第二次照注释回滚照样撤得掉 A、G。
+UPDATE truth_vault.notes SET essence_annotated_at = '2026-12-10 08:00:00' WHERE note_id = 'CIV140_A';
+CREATE TEMP TABLE _v140_bk_g AS
+SELECT xmin::text AS x FROM truth_vault.backup_notes_audience_inferred_at_20261208 WHERE note_id = 'CIV140_G';
+\ir ../schemas/notes_v1_40_audience_inferred_at_backfill.sql
+DO $$
+DECLARE
+    bk jsonb;
+BEGIN
+    IF (SELECT audience_inferred_at FROM truth_vault.notes WHERE note_id = 'CIV140_A') IS DISTINCT FROM '2026-12-10 08:00:00'::timestamp
+       OR (SELECT audience_inferred_at FROM truth_vault.notes WHERE note_id = 'CIV140_G') IS DISTINCT FROM '2026-12-07 08:00:07'::timestamp THEN
+        RAISE EXCEPTION 'v1_40: 回滚之后重跑, A 应填成新的 essence 时间、G 填回原来的';
+    END IF;
+    SELECT jsonb_object_agg(note_id, jsonb_build_array(audience_inferred_at, filled_with)) INTO bk
+      FROM truth_vault.backup_notes_audience_inferred_at_20261208 WHERE note_id IN ('CIV140_A', 'CIV140_G');
+    IF bk IS DISTINCT FROM jsonb_build_object(
+           'CIV140_A', jsonb_build_array(NULL, '2026-12-10 08:00:00'::timestamp),
+           'CIV140_G', jsonb_build_array(NULL, '2026-12-07 08:00:07'::timestamp)) THEN
+        RAISE EXCEPTION 'v1_40: 重填之后备份里 A 的「填进去的值」应换成新的、原值留 NULL, G 不变; 实际 %', bk;
+    END IF;
+    IF (SELECT xmin::text FROM truth_vault.backup_notes_audience_inferred_at_20261208 WHERE note_id = 'CIV140_G')
+       IS DISTINCT FROM (SELECT x FROM _v140_bk_g) THEN
+        RAISE EXCEPTION 'v1_40: 填回同一个值的 G, 备份那一行不该被改 (DO UPDATE 的 WHERE)';
     END IF;
 END $$;
+DO $$ BEGIN PERFORM pg_temp.v140_rollback_and_check('第二次'); END $$;
 
 DELETE FROM truth_vault.notes WHERE note_id LIKE 'CIV140%';
 DELETE FROM truth_vault.audit_log WHERE row_id LIKE 'CIV140%';
 DELETE FROM truth_vault.projects WHERE project_id = 'CIV140';
 DROP TABLE truth_vault.backup_notes_audience_inferred_at_20261208;
-DROP TABLE _v140_before, _v140_mid, _v140_mid_bk;
-\echo '  ✓ v1_40 第二遍: 一行不改、备份不多行; 漏网的第三遍补上; 照注释回滚只撤这份文件填的 (重标过的不撤); 清场'
+DROP TABLE _v140_before, _v140_mid, _v140_mid_bk, _v140_bk_g;
+DROP FUNCTION pg_temp.v140_rollback_and_check(text);
+\echo '  ✓ v1_40 第二遍: 一行不改、备份不多行; 漏网的第三遍补上; 照注释回滚只撤这份文件填的 (重标过的不撤); 回滚后重填, 备份的填进去的值跟着换, 再回滚照样撤得掉; 清场'
 \endif

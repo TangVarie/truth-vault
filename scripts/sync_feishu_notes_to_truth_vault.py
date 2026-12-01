@@ -2190,9 +2190,9 @@ def transform_row(
     if tier_src_seen and _COMMENT_MAINTAINED_TIER_RE.search(tier_src_str):
         _cm_hit(_CM_ROUTE_POSTHOC, "tier 源标注「控评」")
     _re_all = note.get("raw_extra") or {}
-    # 未声明列被 D-055 收在 raw_extra._undeclared 下 —— 同一个信号在 BJS/SPX 走这条路
-    # (「评论状态」在这两张表未声明), 在另外 11 张表走 raw_extra 顶层。两处都要看,
-    # 否则同一个运营动作会因为"这张表声明没声明"而时有时无。
+    # 未声明列被 D-055 收在 raw_extra._undeclared 下, 声明了的在 raw_extra 顶层。「评论状态」以前在
+    # BJS/SPX 没声明、走 _undeclared; 现在两张表都声明了 (SPX 早先, BJS 批 4 ⑦①), 但新接的表、运营新加的
+    # 同类列照样会先落 _undeclared。两处都要看, 否则同一个运营动作会因为"这张表声明没声明"而时有时无。
     _re_und = _re_all.get("_undeclared") or {}
 
     def _cm_cell(col: str):

@@ -13,9 +13,12 @@
 --   F  已经盖了戳、和 essence 时间一样 (代码写的样子) → 不动、不进备份
 --   H  同 A; 两遍之后模拟 essence 重标 (两个时间都换成新的), 回滚时不许被撤
 --   G  两遍之后才进来的「漏网」篇 (合并前那几晚标的): 第三遍补上、进备份; 回滚时撤掉
+--   回滚之后: A 被旧代码重标 (essence 时间换新的、没盖戳) → 第四遍填成新时间, 备份里 A 的 filled_with 跟着换 (原值留 NULL);
+--      G 填回同一个值, 备份那一行不动; 第二次照注释回滚照样撤掉 A、G
 -- 反证 (改坏 v1_40 之后必须红): SET 成 now() → A 红; 去掉 <> '{}' → B 红; 去掉 audience_inferred_at IS NULL → D 红 (进备份 / 被改);
 --   去掉 essence_annotated_at IS NOT NULL → E 进备份, 红; 不关触发器 → A 的 updated_at / audit_log 红; 不开回来 → tgenabled 红;
---   去掉 REVOKE → 默认授权下客户端角色拿到备份表, 红; 第二遍还在改行 → xmin 红; 回滚语句去掉 IS NOT DISTINCT FROM filled_with → H 红。
+--   去掉 REVOKE → 默认授权下客户端角色拿到备份表, 红; 第二遍还在改行 → xmin 红; 回滚语句去掉 IS NOT DISTINCT FROM filled_with → H 红;
+--   备份 ON CONFLICT 改成 DO NOTHING → 重填后 A 的 filled_with 停在旧值 (第二次回滚撤不掉 A), 红; 去掉 DO UPDATE 的 WHERE → G 的备份行被改, 红。
 
 \set ON_ERROR_STOP on
 DO $$
