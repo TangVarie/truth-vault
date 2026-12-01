@@ -7,7 +7,7 @@ Bitable REST + tenant_access_token 缓存; 出错怎么报、重不重试是从 
 page_token / view_id / 知识库节点 token。scripts/check_sync_runs.py 的 check_onboarder_feishu_client 把这份的
 码表、报错格式和重试行为钉在 sync 那份上 —— 改 sync 的重试规矩要在这里照抄一遍, 不然那一步红。
 比 sync 多掩两样(sync 那份没有, 见 _feishu_scrub): 读知识库节点时请求里的节点 token、飞书 msg 里夹带的网址;
-换 token 失败也报 FeishuAPIError(auth), 不再带 AUTH_URL。
+换 token 失败也报 FeishuAPIError(auth), 不再带 AUTH_URL, msg 里的 app_secret 和 app_id 掩掉。
 
 刻意不 import 同步脚本 —— 与 librarian/ 同样的 deploy 独立性取舍(便于在 CI / Railway 单独跑);
 只按文件路径载入 scripts/secret_mask.py(只用标准库, 同 batch.py)。只读。
@@ -63,9 +63,9 @@ _FEISHU_MSG_MAX = 200
 _FEISHU_LOGID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _FEISHU_APP_SEG_RE = re.compile(r"/apps/([^/?#]+)")
 # onboarder 多掩的: 飞书 msg 里夹带的网址(权限类报错会附一条带 app_id 的申请权限链接), 有没有 scheme 都算, 只剩
-# /open-apis/… 路径的也算。
+# /open-apis/… 路径的也算; 不分大小写。没写 scheme 的只认飞书 / Lark 的域名(同 links.py 的 _FEISHU_HOSTS / _LARK_HOSTS)。
 _FEISHU_URL_RE = re.compile(
-    r"(?i)(?:https?://|(?:[a-z0-9-]+\.)*(?:feishu\.cn|feishu\.net|larksuite\.com)\b|/open-apis/)\S*")
+    r"(?i)(?:https?://|(?:[a-z0-9-]+\.)*(?:feishu\.cn|feishu\.net|larksuite\.com|larkoffice\.com)\b|/open-apis/)\S*")
 
 
 class FeishuAPIError(RuntimeError):
@@ -110,11 +110,13 @@ def _feishu_scrub(text: str, url: str, params: dict) -> str:
     """飞书回的 msg 里可能带着请求里的标识: 先 mask_secrets, 再把 URL 里 /apps/<app_token> 那一段、page_token、
     view_id 换成 <redacted>。截断要在这之后(先截再掩, 截了一半的密钥就认不出来了)。(同 sync)
 
-    比 sync 多两样: params 里的 token(读知识库节点 get_node 时它就是节点 token, sync 不读知识库), 和 msg 里
+    比 sync 多两样: params 里的 token / app_id(读知识库节点 get_node 时 token 就是节点 token, sync 不读知识库;
+    换 token 时 _ensure_token 拿 token 传 app_secret、app_id 传应用 id, 这两个只在那一次的 params 里), 和 msg 里
     夹带的网址(换成 <url>)。"""
     text = mask_secrets(text)
     m = _FEISHU_APP_SEG_RE.search(url or "")
-    for tok in ((m.group(1) if m else None), params.get("page_token"), params.get("view_id"), params.get("token")):
+    for tok in ((m.group(1) if m else None), params.get("page_token"), params.get("view_id"), params.get("token"),
+                params.get("app_id")):
         if isinstance(tok, str) and tok:
             text = text.replace(tok, "<redacted>")
     return _FEISHU_URL_RE.sub("<url>", text)
@@ -175,7 +177,7 @@ class FeishuClient:
         """拿 tenant_access_token(缓存到过期前 60 秒)。只试一次, 同 sync。
 
         和 sync 不同的只有报错: sync 那份还是 raise_for_status(报错里是 AUTH_URL)/ 整个回包; 这里报
-        FeishuAPIError("auth", HTTP · code · msg), 不带网址, msg 里的 app_secret 也掩掉。"""
+        FeishuAPIError("auth", HTTP · code · msg), 不带网址, msg 里的 app_secret 和 app_id 也掩掉。"""
         import requests  # lazy
 
         if self._token and time.time() < self._expires_at - 60:
@@ -188,7 +190,7 @@ class FeishuClient:
             )
         except (requests.Timeout, requests.ConnectionError) as exc:
             raise FeishuAPIError("auth", attempts=None, net=type(exc).__name__) from None
-        code, msg, data, log_id = _feishu_reply(r, self.AUTH_URL, {"token": self.app_secret})
+        code, msg, data, log_id = _feishu_reply(r, self.AUTH_URL, {"token": self.app_secret, "app_id": self.app_id})
         token = (data or {}).get("tenant_access_token")
         if not (200 <= r.status_code < 300 and code == 0 and isinstance(token, str) and token):
             raise FeishuAPIError("auth", status=r.status_code, code=code, msg=msg, attempts=None,

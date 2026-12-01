@@ -23,9 +23,10 @@ F14 (复审补): 读超时、刷 token 不占次数、view_id 掩掉、log_id �
 (它在 Railway 上跑、刻意不 import 同步脚本, 所以是抄、不是共用)。O0 把它钉在 sync 上: 码表 / 等待上限 / 报错格式逐个相等,
 上面 F 的剧本两边各跑一遍、读到的行 / 报错 / page_token / 等的秒数逐项相等 —— 改了 sync 的重试规矩没抄过去就红。
 O1-O8 / O10 是 onboarder 自己那几个方法 (list_records / list_fields / list_tables / resolve_wiki_node) 上的断言, O11 换 token,
-O12 拿一眼假的 app_token / 节点 token / view_id / app_secret / 网址把每条报错路径扫一遍。它比 sync 多掩两样: 知识库节点
-token、飞书 msg 里夹带的网址; 换 token 失败也不带 AUTH_URL。走 /onboard 那条公开路的端到端 (O9) 要 fastapi,
-在 check_onboarder_jobs.py。
+O12 拿一眼假的 app_token / 节点 token / view_id / app_secret / app_id / 网址把每条报错路径扫一遍。它比 sync 多掩两样:
+知识库节点 token、飞书 msg 里夹带的网址; 换 token 失败也不带 AUTH_URL、掩掉 app_id。O13 (复审补): 镜像里没有
+scripts/secret_mask.py 时 onboarder/clients.py import 就失败, 不悄悄退回不打码。走 /onboard 那条公开路的端到端 (O9)
+要 fastapi, 在 check_onboarder_jobs.py。
 """
 from __future__ import annotations
 
@@ -36,7 +37,10 @@ import json
 import logging
 import os
 import pathlib
+import shutil
+import subprocess
 import sys
+import tempfile
 import traceback
 from unittest.mock import patch
 
@@ -414,9 +418,10 @@ def check_feishu_client():
 # 网址把每条报错路径扫一遍, 证明报错文本 (进 Railway 日志、进 /onboard 的 500 detail、进公开的 Actions 汇总) 里一个都没有。
 # 走 /onboard 那条公开路的端到端 (O9) 要 fastapi, 在 check_onboarder_jobs.py 里 (这一步跑在装 fastapi 之前)。
 NODE, VIEW, SECRET = 'wikcnSYNTHNODETOKEN0000001', 'vewSYNTH0001', 'synthAPPSECRET00000000000001'
+APPID = 'cli_synthAPPID00000001'
 HELP_URL = 'https://open.feishu.cn/app/cli_synthetic/auth?q=bitable:app&op_from=openapi'
 FeishuAuthURL = 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal'
-LEAK = (NODE, VIEW, SECRET, JWT, 'feishu.cn', 'open-apis', 'cli_synthetic')
+LEAK = (NODE, VIEW, SECRET, APPID, JWT, 'feishu.cn', 'open-apis', 'cli_synthetic')
 
 
 _ROOT = str(pathlib.Path(__file__).resolve().parents[1])
@@ -430,7 +435,7 @@ def _oc():
 
 
 def _oclient(cached=True):
-    c = _oc().FeishuClient('synthetic', SECRET)
+    c = _oc().FeishuClient(APPID, SECRET)
     if cached:
         c._token, c._expires_at = 't-old', 10 ** 12      # onboarder 用的是 _expires_at (sync 是 _token_expires_at)
     return c
@@ -456,6 +461,8 @@ def _parity_scripts():
         lambda: [_err(400, 1254607)] * 3,
         lambda: [_err(429, 99991400, headers={'x-ogw-ratelimit-reset': '2'}), _ok(1, False)],
         lambda: [_err(429, 99991400, headers={'x-ogw-ratelimit-reset': '999'}), _ok(1, False)],
+        lambda: [_err(429, 99991400, headers={'x-ogw-ratelimit-reset': '0'}), _ok(1, False)],
+        lambda: [_err(429, 99991400, headers={'x-ogw-ratelimit-reset': '-3'}), _ok(1, False)],
         lambda: [_err(429, 99991400)] * 3,
         lambda: [_err(400, 99991400), _ok(1, False)],
         lambda: [_err(200, 1254290), _ok(1, False)],
@@ -572,6 +579,10 @@ def check_onboarder_feishu_client():
     with FakeFeishu([_err(429, 99991400, headers={'x-ogw-ratelimit-reset': '999'}), _ok(1, False)]) as h:
         _orecords()
     assert h.big_sleeps() == [10], f'O4 429 封顶 10 秒: {h.sleeps}'
+    for reset in ('0', '-3'):        # 回包头说不用等 / 是负数 → 也至少等 1 秒, 不连着打 (复审补; O0 剧本里两边也比了)
+        with FakeFeishu([_err(429, 99991400, headers={'x-ogw-ratelimit-reset': reset}), _ok(1, False)]) as h:
+            _orecords()
+        assert h.sleeps == [1], f'O4 x-ogw-ratelimit-reset={reset} 也要至少等 1 秒: {h.sleeps}'
     with FakeFeishu([FakeResp(503), FakeResp(503), _ok(1, False)]) as h:
         assert len(_orecords()) == 2 and h.big_sleeps() == [1, 2], f'O4 5xx: {h.sleeps}'
     with FakeFeishu([FakeResp(401, dict(code=99991663, msg='synthetic')), _ok(1, True, 'PT1'), _ok(2, False)]) as h:
@@ -594,6 +605,10 @@ def check_onboarder_feishu_client():
     assert 'eyJ' not in s, f'O5 先截再掩: {s}'
     exc, s, h = _ofails([_err(400, 1254003, 'z' * 170 + HELP_URL)])
     assert '<url>' in s and 'http' not in s, f'O5 网址也要先掩再截: {s}'
+    # 网址不分大小写; 没写 scheme 的 Lark 域名 (larksuite.com / larkoffice.com) 也算 (复审补)
+    exc, s, h = _ofails([_err(400, 1254003, 'see HTTPS://OPEN.FEISHU.CN/app/CLI_SYNTH/auth, OPEN.FEISHU.CN/app/x, '
+                                             'open.larkoffice.com/app/cli_synth/auth and www.LarkSuite.com/x')])
+    assert s.count('<url>') == 4 and not any(w in s.lower() for w in ('feishu', 'lark', 'cli_synth')), f'O5 大小写 / Lark 域名: {s}'
     # O6 (同 F13): code=0 可回包形状不对 → 报 (HTTP 200 · code=0), 不抛 KeyError、不当空页; 空表的最后一页照旧是空页
     for body in (dict(code=0, msg='success'), dict(code=0, msg='success', data=None),
                  dict(code=0, msg='success', data=dict(items=[], has_more=True)),
@@ -648,6 +663,7 @@ def check_onboarder_feishu_client():
     #     FeishuAPIError(auth), 没有网址, 也没有 app_secret; 列表中途 401 再去换 token 失败也一样
     fresh = lambda: _oclient(cached=False).list_fields(APP, TBL)
     for post in (FakeResp(500), FakeResp(200, dict(code=10014, msg=f'app secret {SECRET} invalid, see {HELP_URL}')),
+                 FakeResp(200, dict(code=10003, msg=f'app_id {APPID} not found')),       # 不在网址里的 app_id 也掩 (复审补)
                  FakeResp(200, dict(code=0, msg='ok')), FakeResp(400, dict(code=99991663, msg='x', tenant_access_token='t')),
                  requests.ConnectionError(f"HTTPSConnectionPool(host='open.feishu.cn'): Max retries exceeded with url: "
                                           f"/open-apis/auth/v3/tenant_access_token/internal")):
@@ -663,7 +679,7 @@ def check_onboarder_feishu_client():
     #     requests 的异常文本里也塞着 → 整段 traceback 里一个都没有 (_fails 里查 APP / NODE / VIEW / SECRET / JWT / 网址)。
     #     飞书只能回显请求里有的东西, 所以每个方法回显的是它自己那次请求的标识。
     echo = {'list_records': f'{APP} {TBL} {VIEW} PT1', 'list_fields': f'{APP} {TBL} PT1', 'list_tables': f'{APP} PT1',
-            'wiki get_node': NODE, 'auth': SECRET}
+            'wiki get_node': NODE, 'auth': f'{SECRET} {APPID}'}
     def hostile(op):
         m = f'{echo[op]} {JWT} {HELP_URL} {url} open.feishu.cn/document/x /open-apis/wiki/v2/spaces/get_node?token=x'
         return [
@@ -690,9 +706,31 @@ def check_onboarder_feishu_client():
                  requests.ConnectionError(m)):
         _ofails([], fresh, posts=[post])
         n += 1
+
+    # O13 (复审补) 模块头那条规矩: 镜像里没有 scripts/secret_mask.py 时 onboarder/clients.py 在 import 时就失败 —— Railway 上
+    #     起不来、healthcheck 不过、留着上一版, 不会带着不打码的报错上线。拷一份 onboarder/ + relay_failover.py 到临时目录,
+    #     在另一个进程里 import (从那个目录起, 不带 PYTHONPATH, 碰不到这里的 scripts/): 不带 secret_mask.py → import 抛、原因点名
+    #     secret_mask; 带上 → import 成功、mask_secrets 真在打码 (对照组: 证明临时目录本身是能 import 的)。
+    #     防的是有人把载入器包进 try/except、载不到就退回原样返回的函数 —— 那样上面 O1-O12 照样全绿。
+    probe = 'import sys, onboarder.clients as c; print(c.mask_secrets(sys.argv[1]))'
+    env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'PYTHONSTARTUP', 'PYTHONHOME')}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        shutil.copytree(pathlib.Path(_ROOT) / 'onboarder', root / 'onboarder', ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copy2(pathlib.Path(_ROOT) / 'relay_failover.py', root)
+        run = lambda: subprocess.run([sys.executable, '-B', '-c', probe, f'x {JWT} y'], cwd=root, env=env,
+                                     capture_output=True, text=True, timeout=60)
+        r = run()
+        assert r.returncode != 0 and 'secret_mask' in r.stderr, \
+            f'O13 没有 scripts/secret_mask.py, onboarder.clients 却 import 成功了 (会带着不打码的报错上线): rc={r.returncode} {r.stdout[-200:]}'
+        (root / 'scripts').mkdir()
+        shutil.copy2(pathlib.Path(__file__).resolve().parent / 'secret_mask.py', root / 'scripts')
+        r = run()
+        assert r.returncode == 0 and r.stdout.startswith('x ') and JWT not in r.stdout, \
+            f'O13 对照组: 带上 secret_mask.py 应能 import、mask_secrets 应在打码: rc={r.returncode} {r.stderr[-300:]}'
     print(f'  onboarder Feishu client: 码表 / 报错格式 / {len(scripts)} 份剧本和 sync 逐项相同 (O0) · 400 同一页再试 · 429 / 5xx / '
-          f'401 · 报错不带 URL / app_token / 节点 token / view_id / app_secret (O1-O8, O10-O11) · '
-          f'{n} 条报错路径假标识全扫过 (O12) ✓')
+          f'401 · 报错不带 URL / app_token / 节点 token / view_id / app_secret / app_id (O1-O8, O10-O11) · '
+          f'{n} 条报错路径假标识全扫过 (O12) · 没有 secret_mask.py 就 import 失败 (O13) ✓')
 
 
 def check_source_guards():
