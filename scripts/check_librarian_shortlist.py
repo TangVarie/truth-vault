@@ -354,7 +354,8 @@ assert core.degraded_health() == d0
 #     (宽路上的空列表要是算 no_match, [] 会进缓存, 同一个 brief 之后再也不调模型)。整段就是 {"selected": []} 照旧 no_match、进缓存
 DRAFT = '{"selected": [{"source_note_id": "B_00", "why_relevant": "草稿", "borrow_what": "草稿"}]}'
 for prose in ('如果都不合适我会返回 {"selected": []}。实际 (' + CANARY + '):\n' + CLEAN,
-              "草稿 " + DRAFT + "\n最终 " + CLEAN, '没有合适的: {"selected": []}', '没有合适的: ```json\n{"selected": []}\n```\n抱歉'):
+              "草稿 " + DRAFT + "\n最终 " + CLEAN, '没有合适的: {"selected": []}', '没有合适的: ```json\n{"selected": []}\n```\n抱歉',
+              "草稿 " + DRAFT + "\n最终 " + CLEAN[:CLEAN.index('"A_00"') + 10]):   # 完整的草稿 + 截断的最终 (Codex 12-01): 不拿草稿顶
     assert core.parse_json(prose) is None and core.extract_selection(prose) is None, prose
     sel7, st7, sent, lines, nw = borrow7b(reply(blk("text", prose), out=300))
     line = degraded_line(lines)
@@ -461,7 +462,7 @@ assert core.degraded_health()["thinking_dropped"] == dr0 + 1 and sum(core.THINKI
 d1 = core.degraded_health()
 
 # ⑧ /health 的 select.degraded: 按分类计数 (只有整数), 和上面打出来的分类一致; 哨兵不进日志、计数、状态
-want = {"parse_prose": 6, "max_tokens": 1, "parse_empty": 2, "refusal": 1, "other": 7}
+want = {"parse_prose": 7, "max_tokens": 1, "parse_empty": 2, "refusal": 1, "other": 7}
 assert {k: d1[k] - d0[k] for k in want} == want and d1["total"] - d0["total"] == sum(want.values()), (d0, d1)
 assert d1["thinking_dropped"] - d0["thinking_dropped"] == 3, "闩: ⑦ 一次、⑦b 一次、⑦c 一次"
 assert all(isinstance(v, int) and not isinstance(v, bool) for v in d1.values()) and set(d1) == set(d0)

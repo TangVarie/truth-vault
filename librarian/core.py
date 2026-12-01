@@ -1140,13 +1140,15 @@ def _drop_thinking() -> None:
 def extract_selection(raw) -> Optional[dict]:
     """回包 → 带 'selected' 列表的 dict; 取不出 → None。整段是 JSON 走 parse_json (和以前一样, 空列表照旧是 no_match);
     不是的话从左往右找括号配得上、带 'selected' 列表的 JSON 对象, 恰好一个 (同样的内容重复算一个) 且列表不空才认;
-    两个不一样的 (草稿 + 最终、先引了个空的) / 只有空列表 / 一个没有 → None。截断的半截不算 (raw_decode 配不上括号)。"""
+    两个不一样的 (草稿 + 最终、先引了个空的) / 只有空列表 / 一个没有 → None。截断的半截不算 (raw_decode 配不上括号);
+    认出的那个之外还出现 "selected" (比如完整的草稿 + 截断的最终) 也 → None, 不拿草稿顶。"""
     parsed = parse_json(raw)
     if isinstance(parsed, dict) and isinstance(parsed.get("selected"), list):
         return parsed
     text = raw if isinstance(raw, str) else ""
     dec = json.JSONDecoder()
     found: dict = {}
+    spans: list = []
     i = text.find("{")
     while i != -1:
         try:
@@ -1155,11 +1157,17 @@ def extract_selection(raw) -> Optional[dict]:
             obj = None
         if isinstance(obj, dict) and isinstance(obj.get("selected"), list):
             found.setdefault(json.dumps(obj, ensure_ascii=False, sort_keys=True), obj)
+            spans.append((i, end))
             i = text.find("{", end)   # 这一个里面的 {} 不再单算
         else:
             i = text.find("{", i + 1)
     if len(found) != 1:
         return None
+    rest = text
+    for a, b in reversed(spans):
+        rest = rest[:a] + rest[b:]
+    if '"selected"' in rest:
+        return None   # 认出的那个之外还有一个没写完 / 配不上的 "selected" (草稿 + 截断的最终): 说不清是哪个, 降级、不进缓存 (Codex 12-01)
     obj = next(iter(found.values()))
     return obj if obj["selected"] else None
 
