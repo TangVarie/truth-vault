@@ -59,7 +59,7 @@ BRAND_TABLE = {
     "鼻炎": ["雷诺考特"],
     "运动补给": ["sportsix"],
     "术后营养": ["大象集团", "nucare"],
-    "求职留学": ["途鸽"],
+    "求职留学": ["途鸽", "路觅"],          # 路觅 12-01 owner 定挂这里 (D-189 补, W-69 ①)
     "家居家电": ["西屋"],
     "个护": ["hatherine"],
     "藻油": ["百健士"],
@@ -130,7 +130,9 @@ def s2_match() -> None:
     assert f(brand="Hatherine", project_name="Hatherine痘痘贴") == f(brand="hatherine", project_name="hatherine-D3") == ["个护"]
     assert f(brand="百健士", project_name="百健士成人藻油") == f(brand="百健士", project_name="百健士-藻油") == ["藻油"]
     assert f(brand="岸深", project_name="岸深-冲牙器") == [], "TV 里同是个护的别的品牌没登记, 不给 (Jev 个护抓的是另一类帖)"
-    print("  §2 同品类: 只看品牌 / 项目名、大小写不敏感、西屋 / Hatherine / 百健士 ✓")
+    # 12-01 owner「挂求职留学」(D-189 补, W-69 ①): 路觅借到的是求职留学那一类帖 (Jev 抓的关键词没改, 不是申诉帖)
+    assert f(brand="路觅", project_name="路觅-澳洲申诉") == ["求职留学"]
+    print("  §2 同品类: 只看品牌 / 项目名、大小写不敏感、西屋 / Hatherine / 百健士 / 路觅 ✓")
 
 
 def s3_qualifies() -> None:
@@ -853,8 +855,10 @@ def s9_shelf_state() -> None:
         assert X.shelf_state({"brand": "途鸽", "explore": arm}) == X.SHELF_REGISTERED, "两臂一样"
     assert X.shelf_state({"brand": "途", "project_name": "途鸽D-4情绪价值与社会化", "explore": False}) == X.SHELF_REGISTERED, \
         "和 shelf_for 同一张表、同一个认法 (品牌 + 项目名)"
-    assert X.shelf_state({"brand": "路觅", "project_name": "路觅-澳洲申诉", "explore": False}) == X.SHELF_UNREGISTERED, \
-        "没登记品类的品牌 → unregistered"
+    assert X.shelf_state({"brand": "某没登记的品牌", "project_name": "某没登记的品牌-新方向", "explore": False}) \
+        == X.SHELF_UNREGISTERED, "没登记品类的品牌 → unregistered"
+    assert X.shelf_state({"brand": "路觅", "project_name": "路觅-澳洲申诉", "explore": False}) == X.SHELF_REGISTERED, \
+        "路觅 12-01 挂进了求职留学 (D-189 补): 11-30 那场就是因为它没登记"
     missing = ROOT / "prompts" / "no_such_shelf_config.json"
     assert X.shelf_state({"brand": "途鸽", "explore": False}, path=missing) == X.SHELF_OFF, "配置读不了 → off"
 
@@ -871,16 +875,16 @@ def s9_shelf_state() -> None:
     try:
         A.librarian_select_full = lambda brief: {"selected": [], "status": "no_match", "patterns": []}
         cli = TestClient(A.app)
-        assert cli.post("/librarian", json={"brand": "路觅", "explore": False}).json()["external_shelf"] == "unregistered"
+        assert cli.post("/librarian", json={"brand": "某没登记的品牌", "explore": False}).json()["external_shelf"] == "unregistered"
         assert cli.post("/librarian", json={"brand": "途鸽", "explore": True}).json()["external_shelf"] == "registered"
-        assert "external_shelf" not in cli.post("/librarian", json={"brand": "路觅"}).json(), "老消费方的回包不加这个键"
+        assert "external_shelf" not in cli.post("/librarian", json={"brand": "某没登记的品牌"}).json(), "老消费方的回包不加这个键"
 
         def boom(brief):
             raise RuntimeError("synthetic crash")
         A.librarian_select_full = boom
         logging.disable(logging.ERROR)      # 下面那次是故意崩的: logger.exception 的整段堆栈不刷进 CI 日志
         try:
-            got = cli.post("/librarian", json={"brand": "路觅", "explore": False}).json()
+            got = cli.post("/librarian", json={"brand": "某没登记的品牌", "explore": False}).json()
         finally:
             logging.disable(logging.NOTSET)
         assert got["status"] == A.STATUS_ERROR and got["external_shelf"] == "unregistered", \
