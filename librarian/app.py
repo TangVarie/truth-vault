@@ -30,7 +30,7 @@
           RELAY_FORCE(可选, backup / primary / 空=自动) /
           RELAY_PRIMARY_TIMEOUT_S(可选, 配了备用站时主站等几秒就切; 不设 = 22, 见 clients.py 的 AU-F09 时限) /
           LIBRARIAN_THINKING(可选, 不设 = 请求里没有 thinking 字段; adaptive / between_tools / disabled 之一才发, 被 400 一次就本进程不再发,
-          见 core 的「降级分类」) /
+          见 core 的「降级分类」。默认模型不收 disabled (回 400、那一次降级), 关思考用 between_tools) /
           LIBRARIAN_RETURN_GATE(可选, 不需要设: 回流闸筛书架的开关在代码里 core.RETURN_GATE_DEFAULT, 2026-11-16 起默认开, D-151 / D-156; 应急关设 0;
           设了非空值才盖过代码默认)
   见 repo 根 railway.json。

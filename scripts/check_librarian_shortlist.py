@@ -60,8 +60,10 @@ get_supabase / call_anthropic / 缓存读写), 核对 LLM 真正看到的候选�
   (75) _card_digest 不看摘录 / (76) 不看档位 / (77) 不看伪爆标记 / (78) 不看 curated_at / (79) 不排序    → 红
 
 §7b 降级分类 (12-01 馆员降级排查): 走真的 clients.call_anthropic (假的 anthropic 模块)。不设 LIBRARIAN_THINKING 时请求体的键
-和以前一样、选出来的卡和打桩那条路一字不差; 回包前面多一段话也取得出; 截断的半截仍降级; 分类 parse_empty / parse_prose /
-max_tokens / refusal / other; meta 和日志不带回包文字; 400 一次就闩住、不在请求里重试; /health 的 select.degraded 只有整数。
+和以前一样、选出来的卡和打桩那条路一字不差; 回包前面多一段话也取得出; 宽路只认恰好一个、列表不空的 (先引个空的再给答案 /
+草稿 + 最终 / 只有空列表 → 降级、不进缓存); 截断的半截仍降级; 分类 parse_empty / parse_prose / max_tokens / refusal / other;
+meta 和日志不带回包文字 (日志整节累计着查, 哨兵在正文、思考、停止原因里都放); 400 一次就闩住、不在请求里重试 (开了
+prompt cache 也不走 cache_control 那一发), 没带 thinking 的 400 不闩, 两个 400 同时到只记一次; /health 的 select.degraded 只有整数。
 反证 (12-01 实跑, 都红):
   (80) extract_selection 只认整段 JSON (不往后找)              (81) 往后找时不看 selected (第一个完整的 {} 就算)
   (82) reply_shape 把回包开头放进 meta                         (83) call_anthropic 开头不清空 meta
@@ -70,6 +72,11 @@ max_tokens / refusal / other; meta 和日志不带回包文字; 400 一次就闩
   (88) 400 不闩                                                 (89) 什么错都闩 (401 也闩)
   (90) 400 之后在这次请求里去掉 thinking 再试一次               (91) 降级计数不加
   (92) 取不出 selected 的那几类也带 traceback                   (93) /health 不回显 select.degraded (check_relay_failover §9 红)
+  12-01 复核后补的 (同样都红):
+  (94) 宽路取第一个就收 (不看有几个、不看空不空)                 (95) 宽路上的空列表也认 (no_match 进缓存)
+  (96) reply_shape 把正文 / 思考打进日志                         (97) 降级 / 成功那行带上回包开头几个字
+  (98) 带 thinking 的 400 照走 cache_control 降级重发            (99) 没带 thinking 的 400 也闩
+  (100) _drop_thinking 查和置不在一把锁里 (两个 400 同时到记两次)
 
 跑法: cd scripts && python check_librarian_shortlist.py
 """
@@ -261,10 +268,13 @@ class _FakeClient:
 class _Grab(logging.Handler):
     def __init__(self):
         super().__init__(logging.DEBUG)
-        self.lines: list = []
+        self.lines: list = []   # 这一次借阅的 (borrow7b 每次清)
+        self.every: list = []   # 整节累计, 从不清: 最后查哨兵用这个
 
     def emit(self, record):
-        self.lines.append(logging.Formatter("%(levelname)s %(message)s").format(record))
+        line = logging.Formatter("%(levelname)s %(message)s").format(record)
+        self.lines.append(line)
+        self.every.append(line)
 
 
 fake_mod = types.ModuleType("anthropic")
@@ -278,7 +288,7 @@ lib_log = logging.getLogger("flywheel_librarian")
 grab = _Grab()
 lib_log.addHandler(grab)
 saved_level = lib_log.level
-lib_log.setLevel(logging.INFO)
+lib_log.setLevel(logging.DEBUG)   # DEBUG 也收: 哪一级把回包文字打出去都查得到
 core.call_anthropic = REAL_CALL
 CLEAN = ('{"selected": [{"source_note_id": "B_00", "why_relevant": "同品牌微醺场景", "borrow_what": "借开场钩子"},'
          ' {"source_note_id": "A_00", "why_relevant": "跨主题借结构", "borrow_what": "借三段式骨架"}]}')
@@ -331,13 +341,27 @@ assert len(ok_lines) == 1 and ok_lines[0].startswith(
 assert core.degraded_health() == d0, "成功不记降级"
 
 # ② 前面多一段话 / 包了 ``` / 前面有个配不上的花括号: 取第一个带 selected 列表的完整对象, 照常选出卡
-for prose in ("好的, 我按要求挑了两张:\n```json\n" + CLEAN + "\n```\n以上。", "说明 {见下} 和 {\"x\": 1}:\n" + CLEAN + "\n完"):
+for prose in ("好的, 我按要求挑了两张 (" + CANARY + "):\n```json\n" + CLEAN + "\n```\n以上。",
+              "说明 {见下} 和 {\"x\": 1}:\n" + CLEAN + "\n完", "先给答案:\n" + CLEAN + "\n再贴一遍:\n" + CLEAN):
     assert core.parse_json(prose) is None, "夹具要让老的整段解析失败, 不然测不到"
     sel7, st7, sent, lines, nw = borrow7b(reply(blk("thinking", CANARY), blk("text", prose), out=900))
     assert st7 == "ok" and [s["source_note_id"] for s in sel7] == ["B_00", "A_00"] and nw == 1, \
         f"前面多一段话也该取得出 selected: {st7} {sel7}"
     assert json.dumps(sel7, ensure_ascii=False, sort_keys=True) == json.dumps(base_sel, ensure_ascii=False, sort_keys=True)
 assert core.degraded_health() == d0
+
+# ②b 宽路只认恰好一个、列表不空的 (12-01 复核): 先引了个空的再给答案 / 草稿 + 最终 / 只有空列表 → 降级 (parse_prose), 不进缓存
+#     (宽路上的空列表要是算 no_match, [] 会进缓存, 同一个 brief 之后再也不调模型)。整段就是 {"selected": []} 照旧 no_match、进缓存
+DRAFT = '{"selected": [{"source_note_id": "B_00", "why_relevant": "草稿", "borrow_what": "草稿"}]}'
+for prose in ('如果都不合适我会返回 {"selected": []}。实际 (' + CANARY + '):\n' + CLEAN,
+              "草稿 " + DRAFT + "\n最终 " + CLEAN, '没有合适的: {"selected": []}', '没有合适的: ```json\n{"selected": []}\n```\n抱歉'):
+    assert core.parse_json(prose) is None and core.extract_selection(prose) is None, prose
+    sel7, st7, sent, lines, nw = borrow7b(reply(blk("text", prose), out=300))
+    line = degraded_line(lines)
+    assert (sel7, st7, nw) == ([], "degraded", 0) and f"class=parse_prose stop=end_turn out_tok=300 blocks=t1/k0/o0 text_len={len(prose)} lead=text" in line, \
+        f"宽路取到两个不一样的 / 只有空列表要降级、不进缓存: {st7} {nw} {line}"
+sel7, st7, sent, lines, nw = borrow7b(reply(blk("text", '{"selected": []}')))
+assert (sel7, st7, nw) == ([], "no_match", 1), f"整段就是空列表: 和以前一样 no_match、进缓存 ({st7} {nw})"
 
 # ③ 截断的半截 JSON 仍然降级 (不拼残片): 停在 max_tokens → max_tokens; 停在 end_turn → parse_prose。不进缓存, 不带 traceback
 cut = CLEAN[:CLEAN.index('"A_00"') + 10]
@@ -352,7 +376,9 @@ for stop, want in (("max_tokens", "max_tokens"), ("end_turn", "parse_prose")):
 # ④ 只有思考、没有文字 → parse_empty; 拒答 → refusal; 中转站回了不认识的停止原因 → other (不原样进日志)
 for rep, want, frag in ((reply(blk("thinking", CANARY), out=1000), "parse_empty", "stop=end_turn out_tok=1000 blocks=t0/k1/o0 text_len=0 lead=none"),
                         (reply(stop="refusal", out=5), "refusal", "stop=refusal out_tok=5 blocks=t0/k0/o0 text_len=0 lead=none"),
-                        (reply(blk("text", ""), stop=CANARY, out=7), "parse_empty", "stop=other out_tok=7 blocks=t1/k0/o0 text_len=0")):
+                        (reply(blk("text", ""), stop=CANARY, out=7), "parse_empty", "stop=other out_tok=7 blocks=t1/k0/o0 text_len=0"),
+                        (reply(blk("text", CANARY + " 没有合适的卡"), out=9), "parse_prose",
+                         f"stop=end_turn out_tok=9 blocks=t1/k0/o0 text_len={len(CANARY) + 7} lead=text")):
     sel7, st7, sent, lines, nw = borrow7b(rep)
     line = degraded_line(lines)
     assert (sel7, st7, nw) == ([], "degraded", 0) and f"class={want} {frag}" in line, line
@@ -388,6 +414,9 @@ assert st7 == "ok" and set(sent[0]) == REQ_KEYS
 sel7, st7, sent, lines, nw = borrow7b(FakeStatusError(401), env="between_tools")
 assert st7 == "degraded" and sent[0]["extra_body"] == {"thinking": {"type": "between_tools"}} \
     and set(sent[0]) == REQ_KEYS | {"extra_body"} and not core._THINKING_DROPPED.is_set(), "401 不闩"
+sel7, st7, sent, lines, nw = borrow7b(FakeStatusError(400))
+assert st7 == "degraded" and len(sent) == 1 and set(sent[0]) == REQ_KEYS and not core._THINKING_DROPPED.is_set() \
+    and core.degraded_health()["thinking_dropped"] == d0["thinking_dropped"], "没带 thinking 的 400 不闩、不记"
 sel7, st7, sent, lines, nw = borrow7b(FakeStatusError(400), env="between_tools")
 line = degraded_line(lines)
 assert (sel7, st7, len(sent)) == ([], "degraded", 1) and sent[0]["extra_body"] == {"thinking": {"type": "between_tools"}}, \
@@ -397,14 +426,48 @@ assert core._THINKING_DROPPED.is_set() and core.thinking_param() is None and "cl
 sel7, st7, sent, lines, nw = borrow7b(reply(blk("text", CLEAN)), env="between_tools")
 assert st7 == "ok" and set(sent[0]) == REQ_KEYS, f"闩住之后环境变量还在也不发: {sorted(sent[0])}"
 sel7, st7, sent, lines, nw = borrow7b(FakeStatusError(400), env="between_tools")
+assert core.degraded_health()["thinking_dropped"] == d0["thinking_dropped"] + 1, "闩只记一次"
+
+# ⑦b 开了 PROMPT_CACHE_ENABLED (system 是带 cache_control 的块): 带 thinking 的 400 不走 cache_control 降级重发 (那一发还带着
+#     thinking, 等于在请求里重试), 不记 prompt_cache_fallbacks, 照样闩; 没带 thinking 的 400 照旧走那一发 (去掉缓存块)、不闩
+os.environ["PROMPT_CACHE_ENABLED"] = "1"
+core._THINKING_DROPPED.clear()
+fb0 = LCL.prompt_cache_fallbacks_snapshot()["count"]
+sel7, st7, sent, lines, nw = borrow7b(FakeStatusError(400), env="between_tools")
+assert (st7, len(sent)) == ("degraded", 1) and isinstance(sent[0]["system"], list) and "extra_body" in sent[0] \
+    and LCL.prompt_cache_fallbacks_snapshot()["count"] == fb0 and core._THINKING_DROPPED.is_set(), \
+    f"带 thinking 的 400: 只发一次、不算 cache_control 降级、闩住 ({st7} 发了 {len(sent)} 次)"
+core._THINKING_DROPPED.clear()
+sel7, st7, sent, lines, nw = borrow7b(FakeStatusError(400), FakeStatusError(400))
+assert (st7, len(sent)) == ("degraded", 2) and isinstance(sent[0]["system"], list) and isinstance(sent[1]["system"], str) \
+    and LCL.prompt_cache_fallbacks_snapshot()["count"] == fb0 + 1 and not core._THINKING_DROPPED.is_set(), \
+    "没带 thinking 的 400: cache_control 降级照旧 (去掉缓存块重发一次), 不闩"
+os.environ.pop("PROMPT_CACHE_ENABLED", None)
+
+# ⑦c 两个请求同时被 400: 查和置在一把锁里, 只记一次、只打一行 (查的时候故意慢一点, 让两个线程都挤进来)
+core._THINKING_DROPPED.clear()
+dr0 = core.degraded_health()["thinking_dropped"]
+real_is_set = core._THINKING_DROPPED.is_set
+core._THINKING_DROPPED.is_set = lambda: (real_is_set(), time.sleep(0.05))[0]   # 先读、再慢: 读到的是旧值
+grab.lines.clear()
+racers = [threading.Thread(target=core._drop_thinking) for _ in range(2)]
+for t in racers:
+    t.start()
+for t in racers:
+    t.join()
+del core._THINKING_DROPPED.is_set
+assert core.degraded_health()["thinking_dropped"] == dr0 + 1 and sum(core.THINKING_ENV in ln for ln in grab.lines) == 1, \
+    f"两个 400 同时到只记一次: {core.degraded_health()['thinking_dropped'] - dr0}"
 d1 = core.degraded_health()
-assert d1["thinking_dropped"] == d0["thinking_dropped"] + 1, "闩只记一次"
 
 # ⑧ /health 的 select.degraded: 按分类计数 (只有整数), 和上面打出来的分类一致; 哨兵不进日志、计数、状态
-want = {"parse_prose": 1, "max_tokens": 1, "parse_empty": 2, "refusal": 1, "other": 4}
+want = {"parse_prose": 6, "max_tokens": 1, "parse_empty": 2, "refusal": 1, "other": 7}
 assert {k: d1[k] - d0[k] for k in want} == want and d1["total"] - d0["total"] == sum(want.values()), (d0, d1)
+assert d1["thinking_dropped"] - d0["thinking_dropped"] == 3, "闩: ⑦ 一次、⑦b 一次、⑦c 一次"
 assert all(isinstance(v, int) and not isinstance(v, bool) for v in d1.values()) and set(d1) == set(d0)
-assert not any(CANARY in ln for ln in grab.lines) and CANARY not in json.dumps(d1, ensure_ascii=False)
+assert len(grab.every) >= 25 and any("选取失败" in ln for ln in grab.every), "累计的日志要真收到了 (不然下面查了个寂寞)"
+assert not any(CANARY in ln for ln in grab.every) and CANARY not in json.dumps(d1, ensure_ascii=False), \
+    "哨兵 (回包正文 / 思考 / 停止原因里放的) 不能进这一节的任何一行日志、计数"
 
 core._THINKING_DROPPED.clear()
 lib_log.removeHandler(grab)
@@ -417,8 +480,9 @@ if saved_mod is not None:
     sys.modules["anthropic"] = saved_mod
 else:
     sys.modules.pop("anthropic", None)
-print("✓ 12-01 降级分类: 不设 LIBRARIAN_THINKING 请求体和以前一样、选出的卡一字不差; 前面多一段话也取得出; 截断仍降级; "
-      "分类 parse_empty / parse_prose / max_tokens / refusal / other; meta 和日志不带回包文字; 400 一次就闩住、不在请求里重试")
+print("✓ 12-01 降级分类: 不设 LIBRARIAN_THINKING 请求体和以前一样、选出的卡一字不差; 前面多一段话也取得出, 宽路只认恰好一个、"
+      "列表不空的; 截断仍降级; 分类 parse_empty / parse_prose / max_tokens / refusal / other; meta 和日志不带回包文字; "
+      "400 一次就闩住、不在请求里重试 (prompt cache 开着也是), 没带 thinking 的 400 不闩")
 
 
 def pick(*nids):

@@ -1089,13 +1089,19 @@ def _refresh_external(c: dict, now: float) -> None:
 # 11-24 到 11-30 的降级全是同一种: 中转站回 HTTP 200, 解析不出 'selected' (Railway 日志 11-25 9 次、11-30 2 次, 全是
 # "missing 'selected' list"; 没有超时、没有 5xx)。回包形状以前不记, 分不出是空的、被 max_tokens 截了、前面带了一段话,
 # 还是拒答。现在三件事:
-#   ① 解析宽一点: 整段不是 JSON 时, 取第一个括号配得上、带 'selected' 列表的 JSON 对象 (前面有一段话 / 包了 ``` 都能取);
+#   ① 解析宽一点: 整段不是 JSON 时, 找括号配得上、带 'selected' 列表的 JSON 对象 (前面有一段话 / 包了 ``` 都能取);
 #      截断的半截 JSON 仍然算失败, 不去拼残片。整段就是 JSON 时走原来的 parse_json, 结果和以前一样。
+#      这条宽路只认「恰好一个、列表不空」(同样的内容出现两遍算一个): 一段话里先引了个空的 {"selected": []} 再给答案、
+#      先「草稿 {…}」再「最终 {…}」、只取到空列表 → 照旧降级 (12-01 复核)。宽路上的空列表要是算 no_match, 会把 [] 写进
+#      缓存, 同一个 brief 到 library_version 变之前再也不调模型 (TV-06 那步说的就是这个), 写作台接着的 borrow_lessons 也只命中 []。
 #   ② 降级那行日志带分类 + 回包形状 (只有固定词和整数, 不带回包文字): parse_empty (没有文字) / parse_prose (有文字但取不出)
 #      / max_tokens (被封顶截了) / refusal (拒答) / other (调用本身失败、编了 id 等, 这类照旧带 traceback)。
 #      /health 的 select.degraded 按分类计数 (本进程、重启清零, 只有整数)。成功的冷选卡打一行 INFO (同样只有形状和耗时)。
 #   ③ LIBRARIAN_THINKING (不设 = 请求和今天一个字节不差): 设成 THINKING_TYPES 里的一个才把 {"type": 值} 放进请求;
-#      中转站对它回一次 HTTP 400 → 本进程之后不再发 (闩住, 重启才复位), 这次请求照常降级, 不在请求里重试。
+#      中转站对它回一次 HTTP 400 → 本进程之后不再发 (闩住, 重启才复位), 这次请求照常降级, 不在请求里重试
+#      (开了 PROMPT_CACHE_ENABLED 也一样: 带 thinking 的 400 不走 clients 的 cache_control 降级重发, 不记 prompt_cache_fallbacks)。
+#      值按默认模型选: 它不收 disabled (回 400, 闩接住、那一次降级), 关思考用 between_tools, adaptive 和不发一样;
+#      disabled 留在词表里只给换成收它的模型时用。
 #      动它会改挑出来的卡 (W-62 给卡那一臂): 只在诊断看到思考块、手动探一次成功之后再开, 开的那天记进 D-188 的补记。
 DEGRADED_CLASSES = ("parse_empty", "parse_prose", "max_tokens", "refusal", "other")
 DEGRADED_STATS: dict = {"total": 0, **{k: 0 for k in DEGRADED_CLASSES}, "thinking_dropped": 0}
@@ -1123,32 +1129,39 @@ def thinking_param() -> Optional[dict]:
 
 
 def _drop_thinking() -> None:
-    if _THINKING_DROPPED.is_set():
-        return
-    _THINKING_DROPPED.set()
-    with _DEGRADED_LOCK:
+    with _DEGRADED_LOCK:   # 查和置在同一把锁里: 两个请求同时被 400 也只记一次、只打一行
+        if _THINKING_DROPPED.is_set():
+            return
+        _THINKING_DROPPED.set()
         DEGRADED_STATS["thinking_dropped"] += 1
     logger.warning("librarian: 带 thinking 字段的请求被拒 (HTTP 400), 本进程之后不再发 %s (重启复位)", THINKING_ENV)
 
 
 def extract_selection(raw) -> Optional[dict]:
-    """回包 → 带 'selected' 列表的 dict; 取不出 → None。整段是 JSON 走 parse_json (和以前一样);
-    不是的话从左往右找第一个括号配得上、带 'selected' 列表的 JSON 对象。截断的半截不算 (raw_decode 配不上括号)。"""
+    """回包 → 带 'selected' 列表的 dict; 取不出 → None。整段是 JSON 走 parse_json (和以前一样, 空列表照旧是 no_match);
+    不是的话从左往右找括号配得上、带 'selected' 列表的 JSON 对象, 恰好一个 (同样的内容重复算一个) 且列表不空才认;
+    两个不一样的 (草稿 + 最终、先引了个空的) / 只有空列表 / 一个没有 → None。截断的半截不算 (raw_decode 配不上括号)。"""
     parsed = parse_json(raw)
     if isinstance(parsed, dict) and isinstance(parsed.get("selected"), list):
         return parsed
     text = raw if isinstance(raw, str) else ""
     dec = json.JSONDecoder()
+    found: dict = {}
     i = text.find("{")
     while i != -1:
         try:
-            obj, _ = dec.raw_decode(text, i)
+            obj, end = dec.raw_decode(text, i)
         except json.JSONDecodeError:
             obj = None
         if isinstance(obj, dict) and isinstance(obj.get("selected"), list):
-            return obj
-        i = text.find("{", i + 1)
-    return None
+            found.setdefault(json.dumps(obj, ensure_ascii=False, sort_keys=True), obj)
+            i = text.find("{", end)   # 这一个里面的 {} 不再单算
+        else:
+            i = text.find("{", i + 1)
+    if len(found) != 1:
+        return None
+    obj = next(iter(found.values()))
+    return obj if obj["selected"] else None
 
 
 def _lead(raw) -> str:

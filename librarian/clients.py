@@ -294,7 +294,11 @@ def call_anthropic(prompt: str, model: str, *, system=None, max_tokens: int = 15
         # 会 400/被通道吞)—— 这正是"同一通道 worker(纯 system)能跑、librarian(带缓存块)
         # 失败"的差异点。注:余额不足/鉴权/模型不存在这类错误,纯 system 也会同样失败 → 仍会
         # 抛出,不会被本降级掩盖(只损失缓存省钱,不改变内容/结果)。
-        if isinstance(system, list) and _left() >= attempt_needs:
+        # 12-01: 带了 thinking 又被回 400 → 算 thinking 的账, 不走这里: 去掉缓存块重发那一发还带着 thinking (等于在请求里
+        # 重试一次), 还会把 prompt_cache_fallbacks 记到 prompt caching 头上。原样抛, 馆员那头闩住 thinking; 下一个请求不带它、
+        # 照旧带缓存块, 真是缓存块的问题那一次会照常走这里。
+        thinking_400 = thinking is not None and getattr(exc, "status_code", None) == 400
+        if isinstance(system, list) and _left() >= attempt_needs and not thinking_400:
             _note_cache_fallback(exc)
             logger.warning(
                 "带 cache_control 的馆员调用失败(%s: %s),去掉缓存块用纯 system 重试一次"
