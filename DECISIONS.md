@@ -9973,6 +9973,8 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 
 **怎么撤**：两个 PR 各自回滚。老 TV 没有 `external_shelf`，写作台就不补那句；新 TV 配老写作台，多出来的键没人读。0 元，不改库。
 
+**11-30 补（合并和部署）**：两个 PR 11-30 都合了、部署了：TangVarie/truth-vault#324 15:17 UTC（`9118082`），TangVarie/autowriter#186 15:22 UTC（`b3c09ad`）。aw#186 合之前补了一处（Codex 提的）：学写法的材料放到每篇 1000 字以后，8 对 600 字左右的改稿会把 `record_edit` / `my_style` 的回包撑过 DSH 那道 8192 字的裁剪，中间几对被裁掉、末尾的 `edit_ids` 还在，模型一调 `save_my_style` 就把没看过的改稿销了账。现在按整份回包 7800 字装：只装得下的整对进这一批，`edit_ids` 只列这一批，其余留给下一批；单条太长也至少给一对，不会卡住（aw `docs/deskcore.md` §3.42，守卫 `tests/test_style_distillation_safety.py`）。协议还是 `00ff79b30fcc`，写手不用重导。部署后核三件等写手用到（W-69 ④）。
+
 **12-01 补（owner 定：路觅挂进求职留学）**：owner 12-01 回「挂求职留学」（第 8 节那三个选项里建议的那个）。TV `prompts/external_shelf_v1.json` 和 aw `deskcore/priors.py` 的 `EXT_CATEGORY_BY_PROJECT` 同一天改成 `"求职留学": ["途鸽", "路觅"]`，两边钉表的用例跟着改（TV `scripts/check_external_shelf.py`，aw `tests/test_priors.py`），`prompts/flywheel_librarian.md` 那张品类清单也补上了。没动代码、协议（`00ff79b30fcc`）、库，0 元。
 
 - 改了以后：路觅借卡（带 explore 的 `/librarian`）回 `external_shelf = registered`，能借到求职留学的外部参考卡；写作台回包不再有「还没登记品类」那句；发牌的参考结构从求职留学的外部帖里挑；求职留学的外部帖里点到「路觅」的不当参考（和途鸽一样，多半是我们自己铺的）。缓存不会拿旧的：登记以后外部那摞卡的摘要进了书架版本串，缓存键跟着换。
