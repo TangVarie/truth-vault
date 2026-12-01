@@ -8,6 +8,9 @@ check_system_map.py
   G2  ci.yml 里的内联 heredoc 块数只许降不许升(棘轮)
   G3  每盏打哨兵行的夜跑灯必须在登记册里(docs/29-lights-registry.md)
   G4  features-sync 的每请求篇数与它注释里那句实测记录必须对得上
+  G5  投流三列不得映进指标列
+  G6  ci.yml 的字节数不得超过上限(体积棘轮)
+  G7  每个 scripts/check_*.py 都得有一个 workflow 步骤用 python 跑它(不跑的要登记理由)
 
 ⚠️ **这三条各自挡得住什么、挡不住什么，写在下面每一节里。一个说不清自己边界的
 守卫，用的人会高估它。**
@@ -27,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -42,7 +46,7 @@ FEATURES_WF = ROOT / ".github" / "workflows" / "features-sync.yml"
 # ⚠️ 这个数【只许往下调】。要加新守卫就写成 scripts/ 里的脚本, ci.yml 里只留调用
 #    —— 那样不增加 heredoc 块数, 这条闸不会挡你。
 # 2026-09-24 (D-085): 78 → 76, 评论解析单测与特征层编排自检两块挪进 scripts/check_*.py。
-CI_HEREDOC_CAP = 68   # 2026-11-25 S-09: README Step 0 清单检查挪进 scripts/check_schema_deploy_list.py: 69 → 68; 2026-11-14 audit: SQL text invariants extracted;  2026-10-08 D-090 退饱和灯: 75 → 74; 2026-10-19 看门狗自检挪进 scripts/check_sync_watchdog.py: 74 → 72; 2026-10-29 D-132 发帖对账灯自检全进 --selftest: 72 → 71
+CI_HEREDOC_CAP = 66   # 2026-12-01 给 G6 腾地方 (D-075): TV-01 / D-056 两块逐字挪进 scripts/check_eval_provenance.py、check_core_fields_absent.py: 68 → 66; 2026-11-25 S-09: README Step 0 清单检查挪进 scripts/check_schema_deploy_list.py: 69 → 68; 2026-11-14 audit: SQL text invariants extracted;  2026-10-08 D-090 退饱和灯: 75 → 74; 2026-10-19 看门狗自检挪进 scripts/check_sync_watchdog.py: 74 → 72; 2026-10-29 D-132 发帖对账灯自检全进 --selftest: 72 → 71
 HEREDOC = "<<'PY'"
 
 
@@ -339,12 +343,195 @@ def check_ci_size(verbose: bool = True) -> list[str]:
     return []
 
 
+# ══════════════════════════════════════════════════════════════════════
+# G7 · 每个 scripts/check_*.py 都得真有一步在跑它
+# ══════════════════════════════════════════════════════════════════════
+#
+# G6 逼着守卫从 ci.yml 往 scripts/ 搬(2026-12-01 又整块搬了 TV-01 / D-056 两块)。搬完以后最安静的
+# 坏法是「文件还在、调用那一行没了」: 守卫从 CI 里消失, CI 照样绿, G2 / G6 反而因为块少了、字节少了更好过。
+# 这条钉的是: 每个 scripts/check_*.py 至少被某个 .github/workflows/*.yml 的某一步【用 python 当脚本跑】。
+# 只进 py_compile 清单那种「只编译」不算。不在 CI 跑的写进 NOT_RUN 并写明理由;
+# NOT_RUN 里的文件没了, 或者其实已经有步骤在跑, 也红(登记过期)。
+#
+# 怎么算「跑」(_g7_scripts_run): 把 run: 当 shell 切词(shlex), 去掉注释, 接上续行和跨行引号,
+#   跳过 heredoc 正文(那是喂给解释器的 stdin, 不是 shell 命令), 再按 ; && || | & ( ) 切成一条条命令。
+#   命令词是 python / python3 / 任何 …/python(比如 "$RUNNER_TEMP/cm/bin/python"), 前面可以有
+#   VAR=… / if / ! / time / exec / env; 跳过 -u、-X x、-W x 这类开关后, 第一个参数是 check_x.py、
+#   scripts/check_x.py、./check_x.py 或 ../scripts/check_x.py。
+#   算: python check_x.py / python3 check_x.py --selftest / python scripts/check_x.py /
+#       "$RUNNER_TEMP/…/python" check_x.py / cd scripts && python check_x.py
+#   不算: echo python check_x.py / true  # python check_x.py / python -m py_compile scripts/check_x.py /
+#         python - <<'PY' 正文里出现的 python check_x.py
+# 反证每次都跑(_g7_selftest, CI 只调一行): 上面每种写法按预期算 / 不算; 把真 workflow 里某个只被一行
+#   调用跑的 check_*.py 改成 echo skipped、或者只留在注释里 → 红; 删掉一个 NOT_RUN 里的文件 → 红;
+#   一个已经在跑的写进 NOT_RUN → 红。
+#
+# 挡【不】住:
+#   · 被调用了但那一步 if: false / continue-on-error, 或者整个 workflow 根本不触发 —— 它只看「有没有一步在跑」。
+#   · 脚本本身空跑。那是各自反证的事。
+#   · 跑在错的 working-directory —— 那会 can't open file 红, 不是静默。
+#   · 用变量、python -m、bash -c "…" 之类间接跑的: 认不出来就算没跑 → 误红, 不会误绿。
+#     遇到了就改 _g7_scripts_run 的认法(加一条反证), 或者写进 NOT_RUN 并写明理由。
+NOT_RUN = {
+    "check_flywheel_health.py": "手动跑的只读体检(连生产库, docs/12、scripts/README.md), 不是 CI 守卫",
+    "check_relay_failover.py": "由 check_prompt_cache_fallback.py §8 用子进程跑(ci.yml 只调后者)",
+}
+_G7_PY = re.compile(r"python(?:3(?:\.\d+)?)?")
+_G7_ARG = re.compile(r"(?:\./|\./scripts/|\.\./scripts/|scripts/)?(check_[^/\s]+\.py)")
+_G7_PREFIX = {"if", "then", "elif", "else", "do", "while", "until", "!", "{", "time", "exec", "env"}
+_G7_OPS = set("();<>|&")
+
+
+def _g7_words(text: str) -> list[str]:
+    lex = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    return list(lex)
+
+
+def _g7_scripts_run(run: str) -> set[str]:
+    """一段 run: 里被 python 当脚本跑的 check_*.py。认不出来的一律算没跑(宁可误红, 不许误绿)。"""
+    lines, out, i = run.split("\n"), set(), 0
+    while i < len(lines):
+        chunk = lines[i]
+        i += 1
+        while True:
+            if chunk.rstrip().endswith("\\") and i < len(lines):      # 续行
+                chunk = chunk.rstrip()[:-1] + " " + lines[i]
+                i += 1
+                continue
+            try:
+                words = _g7_words(chunk)
+                break
+            except ValueError:                                         # 引号跨行: 接上下一行再切
+                if i >= len(lines):
+                    words = []
+                    break
+                chunk += "\n" + lines[i]
+                i += 1
+        at_cmd, k, tags = True, 0, []
+        while k < len(words):
+            w = words[k]
+            k += 1
+            if set(w) <= _G7_OPS:
+                if "<" in w or ">" in w:                               # 重定向: 连同后面那个词一起跳过
+                    if w == "<<" and k < len(words):
+                        tags.append(words[k].lstrip("-"))
+                    k += 1
+                else:
+                    at_cmd = True
+                continue
+            if not at_cmd:
+                continue
+            if w in _G7_PREFIX or re.match(r"[A-Za-z_][A-Za-z0-9_]*=", w):
+                continue
+            at_cmd = False
+            if not _G7_PY.fullmatch(w.rsplit("/", 1)[-1]):
+                continue
+            j = k
+            while j < len(words) and words[j].startswith("-") and words[j] not in ("-", "-m", "-c"):
+                j += 2 if words[j] in ("-W", "-X") else 1
+            m = _G7_ARG.fullmatch(words[j]) if j < len(words) else None
+            if m:
+                out.add(m.group(1))
+        for tag in tags:                                               # heredoc 正文不是 shell
+            while i < len(lines) and lines[i].strip() != tag:
+                i += 1
+            i += 1
+    return out
+
+
+def _g7_problems(per_run: list[set[str]], have: set[str], not_run: dict[str, str]) -> list[str]:
+    called = set().union(*per_run)
+    problems = [f"scripts/{n} 没有任何 workflow 步骤用 python 跑它(只进 py_compile 清单不算)。"
+                "要么接进 ci.yml(一行调用), 要么写进 check_system_map.py 的 NOT_RUN 并写明理由。"
+                for n in sorted(have - called - set(not_run))]
+    problems += [f"NOT_RUN 里的 {n} 已经不在 scripts/ 了, 把它从 NOT_RUN 删掉。"
+                 for n in sorted(set(not_run) - have)]
+    problems += [f"NOT_RUN 里的 {n} 其实已经有步骤在跑, 把它从 NOT_RUN 删掉(登记过期)。"
+                 for n in sorted(set(not_run) & have & called)]
+    return problems
+
+
+_G7_COUNTS = [
+    "python check_x.py",
+    "python3 check_x.py --selftest",
+    "python scripts/check_x.py",
+    '"$RUNNER_TEMP/cm/bin/python" check_x.py   # 只装进这个 venv',
+    "cd scripts && python check_x.py",
+    "set -e\npython -u check_x.py | tee out.txt",
+    "python - <<'PY'\nprint(1)\nPY\npython check_x.py",
+    "OUT=$(python -X utf8 check_x.py 2>&1) || exit 1",
+]
+_G7_IGNORES = [
+    "echo skipped",
+    "true  # python check_x.py",
+    "# python check_x.py",
+    "echo python check_x.py",
+    'echo "run: python check_x.py"',
+    "python -m py_compile \\\n  scripts/check_x.py",
+    "python - <<'PY'\npython check_x.py\nPY",
+    'echo "a\npython check_x.py\n"',
+    "python worker/check_x.py",
+]
+
+
+def _g7_selftest(runs: list[str], per_run: list[set[str]], have: set[str]) -> list[str]:
+    bad = [f"G7 反证: 这种写法应该算跑了 check_x.py, 却没认出来: {s!r}"
+           for s in _G7_COUNTS if _g7_scripts_run(s) != {"check_x.py"}]
+    bad += [f"G7 反证: 这种写法不该算跑了 check_x.py, 却算了: {s!r}"
+            for s in _G7_IGNORES if "check_x.py" in _g7_scripts_run(s)]
+    # 在真 workflow 上动手: 挑一个只被一行调用跑、只跑这一处的 check_*.py
+    called_by: dict[str, list[int]] = {}
+    for idx, names in enumerate(per_run):
+        for n in names:
+            called_by.setdefault(n, []).append(idx)
+    victim = next(((idx, n) for idx, (r, names) in enumerate(zip(runs, per_run))
+                   if "\n" not in r.strip() and len(names) == 1
+                   for n in names if called_by[n] == [idx] and n in have and n not in NOT_RUN), None)
+    if victim is None:
+        return bad + ["G7 反证插不进去: 找不到一个只被一行调用跑的 scripts/check_*.py"]
+    idx, n = victim
+    for label, new_run in (("改成 echo skipped", "echo skipped"),
+                           ("只留在注释里", f"true  # python {n}")):
+        mutated = per_run[:idx] + [_g7_scripts_run(new_run)] + per_run[idx + 1:]
+        if not any(f"scripts/{n} " in p for p in _g7_problems(mutated, have, NOT_RUN)):
+            bad.append(f"G7 反证没红: 把跑 {n} 的那一行{label}之后, G7 还是绿的")
+    gone = sorted(NOT_RUN)[0]
+    if not any(f"NOT_RUN 里的 {gone} 已经不在" in p for p in _g7_problems(per_run, have - {gone}, NOT_RUN)):
+        bad.append(f"G7 反证没红: 删掉 NOT_RUN 里的 {gone} 之后, G7 还是绿的")
+    if not any(f"NOT_RUN 里的 {n} 其实已经有步骤在跑" in p
+               for p in _g7_problems(per_run, have, {**NOT_RUN, n: "反证"})):
+        bad.append(f"G7 反证没红: 把正在跑的 {n} 写进 NOT_RUN 之后, G7 还是绿的")
+    return bad
+
+
+def check_guards_invoked(verbose: bool = True) -> list[str]:
+    runs: list[str] = []
+    for f in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
+        wf = yaml.load(f.read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
+        for job in (wf.get("jobs") or {}).values():
+            for st in (job or {}).get("steps") or []:
+                if isinstance(st, dict) and isinstance(st.get("run"), str):
+                    runs.append(st["run"])
+    per_run = [_g7_scripts_run(r) for r in runs]
+    have = {p.name for p in (ROOT / "scripts").glob("check_*.py")}
+    problems = _g7_problems(per_run, have, NOT_RUN)
+    bad = _g7_selftest(runs, per_run, have)
+    if verbose:
+        called = set().union(*per_run)
+        print(f"  G7 {len(have)} 个 check_*.py, {len(have & called)} 个有步骤在跑, "
+              f"{len(NOT_RUN)} 个登记为不在 CI 跑; 反证 {len(_G7_COUNTS) + len(_G7_IGNORES) + 4} 条"
+              + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
+    return problems + bad
+
+
 CHECKS = {"g1": ("数据流向图", check_map),
           "g2": ("ci.yml 内联棘轮", check_ci_ratchet),
           "g3": ("灯登记册", check_lights),
           "g4": ("features 批大小与实测记录", check_features_batch),
           "g5": ("投流三列不得映指标列", check_promo_not_metric),
-          "g6": ("ci.yml 体积棘轮", check_ci_size)}
+          "g6": ("ci.yml 体积棘轮", check_ci_size),
+          "g7": ("每个 check_*.py 都有步骤在跑", check_guards_invoked)}
 
 
 
