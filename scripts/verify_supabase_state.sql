@@ -842,6 +842,19 @@ SELECT '112', 'J · 看板与权限',
     'N/A = notes_v1_35 还没跑. > 0 = 有人给前端角色开了读权限: REVOKE ALL ON truth_vault.v_l2_outcomes FROM anon, authenticated; '
     '(文件本身已经收了, 重跑 notes_v1_35 也行).'
 
+-- ── 批 4 ⑥ (D-170 工程第 8 条 / AU-S7b) 追加的行 ───────────────────────────────
+UNION ALL
+SELECT '113', 'J · 看板与权限',
+    '看板系统脉搏 v_dash_system_pulse 上第 7 版加的 6 列有几列 (写作台那盏灯 + 端口在线按三个夜跑心跳判; dashboard_views_v7_pulse_desk.sql)',
+    COALESCE(pg_temp.safe_count(
+        $q$SELECT COUNT(*) FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'v_dash_system_pulse'
+          AND column_name IN ('desk_lineage_n', 'desk_sync_last', 'sync_run_last', 'desk_state', 'sync_run_state', 'snaps_state')$q$
+    )::TEXT, 'N/A'),
+    '6',
+    '0 = schemas/dashboard_views_v7_pulse_desk.sql 还没跑, /console 照旧灯 (6 个端口、x/7), 不碍事; 12-01 生产是 0。'
+    '跑了是 6, /console 显示 x/3 (只数三个夜跑心跳)。不是 0 也不是 6 = 视图被人改过: 重跑那份文件 (能重跑)。'
+
 )
 SELECT
     ord, section, check_name,

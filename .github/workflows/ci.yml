@@ -128,6 +128,7 @@ jobs:
             scripts/check_nightly_timer.py \
             scripts/workbench_snapshot.py \
             scripts/check_workbench_snapshot.py \
+            scripts/check_console_pulse.py \
             scripts/check_phrase_dryrun_workflow.py \
             scripts/cover_match.py \
             scripts/check_cover_match.py \
@@ -1812,6 +1813,9 @@ jobs:
                   f"引用方 {f} 没有写进模块注释 —— 注释与实际引用方必须一致 (TV-04)"
           print(f"TV-04: 引用方 {importers}; /console 干净; 注释与实际一致")
           PY
+      - name: "看板写作台灯 / 端口在线 (D-170 工程 8, AU-S7b) · 读不到新列照旧灯 / 只数三个心跳 / /board 不动"
+        working-directory: scripts
+        run: python check_console_pulse.py
       - name: on_demand 闸对【每一个】自动处理步骤都生效 (D-047)
         working-directory: scripts
         run: |
@@ -6698,6 +6702,8 @@ jobs:
           [ "$got" = "1" ] || { echo "::error::anon 读也被撤了 —— 看板会瞎 (got=$got)"; exit 1; }
           echo "  ✓ REVOKE 后: 写被拒 · 读仍正常"
           psql -v ON_ERROR_STOP=1 -c "DROP VIEW public.v_dash_probe; DROP TABLE public._revoke_probe;"
+      - name: 看板脉搏 v7 (写作台灯 + 端口在线, D-170 工程 8 / AU-S7b; 两遍 + 夹具 36/72 小时边界)
+        run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_dash_pulse_v7_setup.sql -f schemas/dashboard_views_v7_pulse_desk.sql -f schemas/dashboard_views_v7_pulse_desk.sql -f scripts/check_dash_pulse_v7.sql
       - name: Apply workbench v1 工作台 (+ idempotency; 权限 / 五块 / 影子核对 / 打码, 夹具与反证 scripts/check_workbench_pg.sql, W-63)
         # 放在造出 anon / authenticated 之后, v1.22 / v1.25 / v1.27 之后。末行 LIMIT 0 核看板要读的列都在。
         run: |

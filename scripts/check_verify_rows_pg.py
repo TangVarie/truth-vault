@@ -19,6 +19,8 @@ v1_29 和 Step 0b 的看板 / 安全文件都跑过之后)。
   §7 批 3 的 #111 / #112 (v1_34、v1_35 在这一步之前跑过): 底数都是 0 (不是 N/A —— 查询写坏了 safe_count 回 NULL 显示 N/A,
      和「迁移还没跑」长得一样, 所以底数必须是 0); #111 把书架视图换成一张有空 rank_score、先验越界的假视图 → 2,
      没有 account_prior 列 → N/A; #112 给 anon → 1、anon + authenticated → 2 (都在事务里, 回滚)
+  §8 批 4 ⑥ 的 #113 (看板脉搏 v7 的 6 列; v7 在这一步之前跑过): 底数 6 (§0); 在事务里 DROP VIEW、重跑 v5 → 0 (退回 v5 /
+     还没跑 v7 的样子), 回滚之后又是 6
 反证 (改坏之后必须红):
   · #92 的 VALUES 删掉 D-129 那一条 → §1「登记过的名字不算」红
   · #92b 只留 anon → §2 authenticated 那一步红
@@ -29,6 +31,7 @@ v1_29 和 Step 0b 的看板 / 安全文件都跑过之后)。
   · 去掉第 ③ 条 (原文键 / 发布时间) → 没原文键、没换发布时间的篇的评论被删, §5 红
   · withdraw 去掉 post_body IS DISTINCT FROM → (本夹具里正文一样的样本) 被撤, §5 红
   · 两份 owner SQL 去掉 REVOKE → 默认授权让 anon / authenticated 拿到备份表, §5 红
+  · #113 的列名清单少写一列或写错一个名字 → §0 底数不是 6, 红; 改成数整个视图的列数 → §0 读 24 / §8 读 18, 红
 """
 from __future__ import annotations
 
@@ -108,7 +111,7 @@ def main() -> int:
     # §0 + 底数
     base = verify()
     for o, v in (("92", "0"), ("92b", "0"), ("105", "18"), ("106", "0"), ("107", "0"), ("108", "0"),
-                 ("109", "0"), ("110", "0"), ("111", "0"), ("112", "0")):
+                 ("109", "0"), ("110", "0"), ("111", "0"), ("112", "0"), ("113", "6")):
         want(base, o, v, "CI 库上跑完所有迁移之后的底数 (批 2 的三张备份表这时还在, 名字要登记、anon / authenticated 碰不到)")
     print("  §0 整份 verify 跑得通; 本批新行底数都对 ✓")
 
@@ -168,7 +171,9 @@ def main() -> int:
     s6_rule_text()
     # §7 批 3 的 #111 / #112
     s7_batch3_rows()
-    print("✅ check_verify_rows_pg: §0–§7 全过")
+    # §8 批 4 ⑥ 的 #113
+    s8_pulse_v7_row()
+    print("✅ check_verify_rows_pg: §0–§8 全过")
     return 0
 
 
@@ -326,6 +331,15 @@ def s7_batch3_rows() -> None:
     want(got, "111", "0", "事务回滚之后")
     want(got, "112", "0", "事务回滚之后")
     print("  §7 #111 书架空分 / 先验越界数得对 (边界 0、1 不算), 没列 → N/A · #112 anon / authenticated 能读 v_l2_outcomes 数得对 ✓")
+
+
+def s8_pulse_v7_row() -> None:
+    """#113 = v_dash_system_pulse 上 v7 那 6 列有几列。底数 6 在 §0 已核; 这里在事务里退回 v5 (DROP VIEW + 重跑 v5), 应读 0, 回滚。"""
+    v5 = (ROOT / "schemas" / "dashboard_views_v5_pulse.sql").read_text(encoding="utf-8")
+    want(verify("BEGIN;\nDROP VIEW public.v_dash_system_pulse;\n" + v5 + "\n", "\nROLLBACK;\n"), "113", "0",
+         "退回 v5 (= 生产上还没跑 dashboard_views_v7_pulse_desk.sql) 应读 0")
+    want(verify(), "113", "6", "事务回滚之后")
+    print("  §8 #113 看板脉搏 v7 的 6 列: 跑过 v7 读 6, 退回 v5 读 0 ✓")
 
 
 RP_BLOCK = re.compile(r"WITH rp AS \((.*?)GROUP BY a\.row_id", re.S)
