@@ -167,6 +167,7 @@ _REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "essence_annotation_mode", "essence_vocab_version",
         "emotional_valence", "emotional_lever", "emotional_intensity",
         "human_truth_archetype", "inferred_audience_profile", "trend_dependencies",
+        "audience_inferred_at",   # 批 4 ⑩c: write_essence_back 和人群画像一起写 (notes_v1_2 就有这一列, 一直没人写)
         "source_autowriter_item_id", "source_autowriter_version_id",
         "synced_autowriter_item_id", "synced_to_aw_at",
         # ssll 那对孪生列 —— sync_truth_vault_baokuan_to_sanshengliubu.mark_synced()

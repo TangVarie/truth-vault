@@ -31,6 +31,9 @@ field_mapping:
   笔记状态: _note_status_raw
   随贴评论: _comment_text
   蓝词字段: hit_blue_keywords
+  # 批 4 ⑩a (D-169 ⑦): 以前按原列名留在 raw_extra、不解析 (列体检 §3b #1)。12-01 生产 181 格有字, 3 格带 %。
+  # 解析得出的进 actual_audience_data (同 A 族); 解析不出、格子又不是空的, 原文留在 raw_extra._audience_raw。
+  观众分析: _audience_raw
 
 # 定稿 2026-08-30 —— 依据是【入库后 43 行全量文案】, 不再是起草时的 30 行样本。
 # 起草稿按方向名推的两个值都不对, 已按实际文案改:
@@ -160,7 +163,28 @@ project_specific_fields_to_raw_extra:
   - 父记录
   # ── 2026-11-25 列体检 §3a #7: linkcheck 写的这几列以前落在 _undeclared、每晚进告警清单。只留痕, 不映任何 typed 列 ──
   - 互动数                          # 统一表的互动公式列。本表指标走「数据整理」解析, 这列只留痕, 不映 interactions
-  - 观众分析                        # 后台人群原文。只留底, 不解析 (列体检 §3b #1, 等排期)
+  #   (「观众分析」批 4 ⑩a 起挪到 field_mapping → _audience_raw, 见上面)
+  # ── I-42 ① (批 4, D-175 第 4 条): linkcheck 写的另外 19 列。12-01 只读重数: 182 篇全带着 raw_extra._undeclared, 就是这 19 个键。
+  #    只留痕, 一列都不映 typed 列 (BJS_phase2 早就声明了同一套)。读它们的地方都是先读顶层、再读 _undeclared, 挪上来读到的值不变 ──
+  - 上次评论数                      # 巡查机器人上一轮的评论数快照。不是评论数, 永不映 comments_count
+  - 最近检查时间                    # 评论同步和 v1_27 读它 (巡查状态 / 评论区快照 同), 顶层和 _undeclared 都认
+  - 已确认存活
+  - 排队刷新
+  - 是否巡查
+  - 巡查状态                        # 同 最近检查时间
+  - 连续失败次数
+  - 诊断信息                        # 同步读它, 顶层和 _undeclared 都认
+  - 评论状态                        # 起量后干预 ⑤ 经 _cm_cell 读 (先顶层、再 _undeclared)
+  - 置顶状态                        # 批 4 ⑤ 起量后干预经 _cm_cell 读 (先顶层、再 _undeclared)
+  - 评论区快照                      # 同 最近检查时间
+  - 评论关键词                      # 我们自己铺评用的关键词, 不是蓝词 (D-175 第 5 条)
+  - 负面状态
+  - 负面评论快照
+  - 负面词
+  - 平台                            # 冗余列 (已知 platform)
+  - 是否截图                        # linkcheck 的截图标记 (12-01: 24 篇有值)
+  - 阅读量                          # 数值列。12-01 只读核对: 有值的 177 篇每篇都等于「数据整理」解析出的 reads (曝光量 171 篇, 同样每篇
+  - 曝光量                          #    都等于解析出的 impressions)。指标照旧走上面的 metrics_from_kv_text, 这两列只留痕, 永不映 typed 列
 
 data_supplement_needed:
   - field: account_followers
@@ -175,15 +199,18 @@ onboarding_meta:
   onboarded_by: 接表管家起草
   strategy_lead: [待填]
   notes: |
-    DRAFT — B 家族(无巡查/检查/数据回收列)。
+    DRAFT — B 家族(无巡查/检查/数据回收列)。〔起草时的样子; 11 月起 linkcheck 给这张表加了巡查那一套, 见上面 I-42 ①。
+    schema_family 照旧写 B: 只是说明, 存进 projects, 没有代码按它分路。〕
     特殊点:
       1) 产品=百健士儿童藻油(DHA+叶黄素复配,澳洲藻田来源);
       2) 无 intent 列(同 WTG 金标准, intent=null);
       3) 方向只有 2 种(好物分享-产品贴/提问贴);
       4) 流量状态含特殊值「蓝词」(映射为 参考)、「伪爆帖500」「伪20评」(映射为 数据异常);
       5) 蓝词字段有 7 种选项但样本中 0 行有值;
-      6) 本表【无】曝光量/阅读量/互动量列 → 数值推断 tier 无效,仅依赖状态字段;
-      7) 观众分析列不存在 → 无 actual_audience_data;
+      6) 本表【无】曝光量/阅读量/互动量列 → 数值推断 tier 无效,仅依赖状态字段;〔已过时: 9/1 起指标走「数据整理」,
+         后来又多了 阅读量 / 曝光量 两个数值列 (只留痕, 见 I-42 ①); 判爆只看评论数 (D-062)〕
+      7) 观众分析列不存在 → 无 actual_audience_data;〔已过时: 这一列后来有了 (12-01 生产 181 格有字),
+         批 4 ⑩a 起映 _audience_raw, 解析得出的进 actual_audience_data〕
       8) 样本 43 行全部「已发布」,流量状态 42 行「无水花」+1 行「无水花 / 爆贴」多选。
     
     待 preflight 校正:

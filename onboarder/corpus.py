@@ -43,10 +43,9 @@ STANDARD_FIELD_MAP = """\
 - 爆帖置顶评论 → pinned_comment
 - 随贴评论 → _comment_text(进 comments 表);随贴评论素人 → _commenter_codes(发评论的素人编号, 不是评论, 不进 comments)
 - 数据回收情况 → data_quality_status
-- 观众分析 → 【条件】仅当是 WTG 那种可解析的半结构化文本(如"性别分布:男4%女96%;年龄分布…")
-  才映 _audience_raw(sync parse 进 actual_audience_data);若为空或非该格式(如 NUC 多为空)→
-  按【原列名「观众分析」】进 project_specific_fields_to_raw_extra。否则 sync 会无条件消费
-  _audience_raw、parse 出 None,该列既没解析也没留 raw_extra → 丢数据
+- 观众分析 → 一律映 _audience_raw。sync 解析得出的(WTG 那种半结构化文本,如"性别分布:男4%女96%;年龄分布…")
+  进 actual_audience_data;解析不出、格子又不是空的,归一后的原文留在 raw_extra._audience_raw,不丢。
+  别再按原列名进 project_specific_fields_to_raw_extra(批 4 起 sync 不会再丢解析不出的原文,那条理由没了)
 - 帐号昵称 → _account_name;粉丝数 → _account_followers;主页链接 → _account_url(暂进 raw_extra)
 其余"保留但不处理"的列(图片/附件/巡查/副本/截图/合作码/父记录…)才进 project_specific_fields_to_raw_extra。"""
 

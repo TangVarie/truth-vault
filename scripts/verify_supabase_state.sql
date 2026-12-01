@@ -515,7 +515,8 @@ SELECT '92', 'I · 数据一致性',
                 ('^truth_vault\.backup_(comments|nfa)_commenter_20261125$'),
                 ('^truth_vault\.backup_notes_i17_20261125$'),
                 ('^truth_vault\.backup_notes_i40_20261129$'),
-                ('^truth_vault\.backup_quarantine_i42_20261208$')
+                ('^truth_vault\.backup_quarantine_i42_20261208$'),
+                ('^truth_vault\.backup_notes_audience_inferred_at_20261208$')
         )
         SELECT COUNT(*)
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -905,6 +906,20 @@ SELECT '116', 'J · 看板与权限',
     '0',
     'N/A = notes_v1_38 还没跑. > 0 = 有人给前端角色开了读权限: REVOKE ALL ON truth_vault.v_commenter_network FROM anon, authenticated; '
     '(文件本身已经收了, 重跑 notes_v1_38 也行).'
+
+-- ── 批 4 ⑩c (D-169 ⑦) 追加的行 ─────────────────────────────────────────────
+UNION ALL
+SELECT '117', 'I · 数据一致性',
+    '人群画像非空、却没盖 audience_inferred_at 或和 essence_annotated_at 不是同一刻的篇数 (批 4 ⑩c; 盖戳 = essence 写人群的那一刻)',
+    COALESCE(pg_temp.safe_count(
+        $q$SELECT COUNT(*) FROM truth_vault.notes
+        WHERE inferred_audience_profile IS NOT NULL AND inferred_audience_profile <> '{}'::jsonb
+          AND (audience_inferred_at IS NULL OR audience_inferred_at IS DISTINCT FROM essence_annotated_at)$q$
+    )::TEXT, 'N/A'),
+    '0',
+    'schemas/notes_v1_40_audience_inferred_at_backfill.sql 跑之前约 7.5k (12-01 生产 7,491: 存量全没盖戳, 看板 audience_tracked 因此一直是 0). '
+    '跑完应为 0; 之后 essence 每写一次人群画像都和 essence_annotated_at 同一刻盖戳 (annotate_essence_pass.write_essence_back). '
+    '跑完还 > 0 = 合并之前那几晚标的漏了 (再跑一遍 v1_40, 能重跑), 或者有别的路径写了人群画像 / essence 时间却没写这一列, 要查是哪条路径.'
 
 )
 SELECT

@@ -81,6 +81,7 @@ from _common import (
     skip_on_demand_on_cron,
     update_project_date_range,
     warn_missing_migration_once,
+    _audience_text,
     _direction_key,
     effective_direction_key,
     _iso_now,
@@ -2097,17 +2098,27 @@ def transform_row(
             note["tier"] = "爆"
             note["tier_source"] = "数值推断"
 
-    # ── 观众分析 → actual_audience_data (WTG · 确定性解析, 不用 LLM) ──
+    # ── 观众分析 → actual_audience_data (确定性解析, 不用 LLM) ──
     # 飞书「观众分析」列映射成 _audience_raw 时, 解析半结构化文本
     # ("性别分布：男4%女96%；年龄分布：...；阅读时长：12.5秒") 进 JSONB.
+    # 解析不出 (None) 而格子不是空的 → 归一后的原文留在 raw_extra._audience_raw (批 4 ⑩a, D-169 ⑦)。以前这一路什么都不存,
+    # 原文就丢了 (列体检 11-25 §3b #1)。只剩模板没填数的格子 (「性别分布：；年龄分布：」) 也留: 规则就是「解析不出、又不是空的」。
+    # 解析成功的不另存: actual_audience_data._raw 里已经有原文 (截到 500 字; 12-01 生产最长的格子 250 字)。
+    # 不管解没解出来都算消费掉, 免得收尾的 leftover 把没归一的富文本 list 原样塞进 raw_extra。
+    # raw_extra 每轮整份重写: 哪天这一格解析得出来了, 旧的 _audience_raw 就没了, 不会两边都有。
+    # 守卫: scripts/check_audience_actual.py §2 §3。
     if "_audience_raw" in intermediates:
         # parse_audience_analysis 内部已把 list/dict(富文本多段)归一成【；分段文本】再解析
         # (见 _common._audience_text: 段空串拼接、保住 ；分段, 不像 _direction_key 用逗号连)——
-        # 飞书把「观众分析」返回成富文本 list 时也不再静默丢数据(codex PR#59)。
+        # 飞书把「观众分析」返回成富文本 list 时也不再静默丢数据(codex PR#59)。留原文走同一个归一。
         parsed_audience = parse_audience_analysis(intermediates["_audience_raw"])
         if parsed_audience:
             note["actual_audience_data"] = parsed_audience
             note["audience_actual_synced_at"] = _iso_now()
+        else:
+            aud_text = _audience_text(intermediates["_audience_raw"]).strip()
+            if aud_text:
+                note.setdefault("raw_extra", {})["_audience_raw"] = aud_text
         consumed_intermediates.add("_audience_raw")
 
     # ── 伪爆贴标记(synthetic)= 运营人工判定的"假爆款", 指标不可信 → 【最高优先级】不算爆款 ──
@@ -3323,7 +3334,7 @@ def main() -> int:
     #
     # 判据不能只看"这一轮有没有出现"。飞书 list_records 不返回空字段, 所以一列
     # 【一直是空的】和【被删/改名了】在 API 层长得一模一样 —— 而常空的核心列是常态:
-    # 实测 ANSHEN 的 曝光/阅读/互动/观众分析/蓝词 全 0, LNKT 的 reads 全 0, TGV 的
+    # 实测 ANSHEN 的 曝光/阅读/互动/观众分析/蓝词 全 0 (9 月; 批 4 起 ANSHEN 的观众分析也映 _audience_raw), LNKT 的 reads 全 0, TGV 的
     # 曝光阅读全 0 …… 只看"没出现"就报, 十几个项目天天误报, 正是这套东西一直在治的病。
     #
     # 所以再加一个条件: 【它以前填过吗】。库里就有答案, 不用新 API 也不用维护白名单 ——

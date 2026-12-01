@@ -27,8 +27,11 @@ v1_29 和 Step 0b 的看板 / 安全文件都跑过之后)。
      里放一行乱码, 一篇 synthetic 也放一行乱码 → 3 (乱码、02-30、_undeclared 的乱码; synthetic 不算, 摘录里的「复扫：」不算复扫);
      同一份合成数据上重跑 notes_v1_37, 文件末尾回读 (owner 看的那个 SELECT) 的 unparsed_lines = 3、rescan_lines = 1;
      删掉视图 → #114 / #115 / #116 都是 N/A (= 还没跑); 复扫的认法、格子取法、取哪些篇、拆行在视图、回读和 #115 里一字不差
+  #117 (批 4 ⑩c, v1_40 在这一步之前跑过、夹具清干净了): 底数 0; 人群非空 × (没盖戳 / 盖的和 essence 时间不同 / essence 时间是空的)
+     各一篇 → 3, 人群 {} / NULL 没盖戳、盖得和 essence 时间一样的不算; audience_inferred_at 改名 → N/A (都在事务里, 回滚)
 反证 (改坏之后必须红):
   · #92 的 VALUES 删掉 D-129 那一条 → §1「登记过的名字不算」红
+  · #117 去掉 IS DISTINCT FROM essence_annotated_at 那一半 → 3 变 2, 红; 去掉 <> '{}' → 3 变 4, 红
   · #92b 只留 anon → §2 authenticated 那一步红
   · #109 / cleanup 的规则去掉 c.created_at < rp.last_rp → 改指之后的评论被删, §5 红
   · #110 / withdraw 的规则去掉 r.created_at < last_rp → 改指之后才推的样本被数 / 被撤, §5 红
@@ -186,7 +189,9 @@ def main() -> int:
     s8_pulse_v7_row()
     # §9 批 4 ⑨ ⑪ 的 #114 / #115 / #116
     s9_batch4_view_rows()
-    print("✅ check_verify_rows_pg: §0–§9 全过")
+    # 批 4 ⑩c 的 #117
+    s117_audience_inferred_at()
+    print("✅ check_verify_rows_pg: §0–§9、#117 全过")
     return 0
 
 
@@ -423,6 +428,26 @@ def s9_batch4_view_rows() -> None:
                 raise SystemExit(f"❌ §9 {name} 里这段应出现 {n} 次, 实际 {flat[name].count(frag)}: {frag}")
     print("  §9 #114 两个蓝词视图 × 两个前端角色 · #115 认不出的行 (复扫按结构认、摘录里的不算; _undeclared 兜底; 不算 synthetic; "
           "v1_37 回读数出同一个 3) · #116 铺评网络视图 · 视图不在 → N/A · 拆法三处一字不差 ✓")
+
+
+def s117_audience_inferred_at() -> None:
+    """#117 (批 4 ⑩c): 人群画像非空、却没盖 audience_inferred_at 或和 essence_annotated_at 不同一刻的篇数。都在事务里, 回滚。"""
+    want(verify(), "117", "0", "CI 库上的底数 (v1_40 的夹具在这一步之前跑完、清干净了)")
+    seed = ("BEGIN;\nINSERT INTO truth_vault.projects (project_id, brand, product, category) VALUES ('CI_B4AU', 'b', 'p', '保健品');\n"
+            "INSERT INTO truth_vault.notes (note_id, project_id, raw_content, inferred_audience_profile, essence_annotated_at, "
+            "audience_inferred_at) VALUES\n"
+            "  ('CI_B4AU_unstamped', 'CI_B4AU', 'x', '{\"a\": 1}', '2026-12-01 00:00', NULL),\n"
+            "  ('CI_B4AU_differs',   'CI_B4AU', 'x', '{\"a\": 1}', '2026-12-01 00:00', '2026-11-01 00:00'),\n"
+            "  ('CI_B4AU_no_ess',    'CI_B4AU', 'x', '{\"a\": 1}', NULL, NULL),\n"
+            "  ('CI_B4AU_same',      'CI_B4AU', 'x', '{\"a\": 1}', '2026-12-01 00:00', '2026-12-01 00:00'),\n"
+            "  ('CI_B4AU_empty',     'CI_B4AU', 'x', '{}', '2026-12-01 00:00', NULL),\n"
+            "  ('CI_B4AU_null',      'CI_B4AU', 'x', NULL, '2026-12-01 00:00', NULL);\n")
+    want(verify(seed, "\nROLLBACK;\n"), "117", "3",
+         "没盖戳 / 盖得和 essence 时间不同 / essence 时间是空的各 1 篇; 人群 {} / NULL、盖得一样的不算")
+    na = "BEGIN;\nALTER TABLE truth_vault.notes RENAME COLUMN audience_inferred_at TO audience_inferred_at_ci;\n"
+    want(verify(na, "\nROLLBACK;\n"), "117", "N/A", "没有 audience_inferred_at 这一列")
+    want(verify(), "117", "0", "事务回滚之后")
+    print("  #117 人群非空却没盖戳 / 和 essence 时间不同一刻: 底数 0, 数得对 ({} / NULL / 盖得一样的不算), 没列 → N/A ✓")
 
 
 RP_BLOCK = re.compile(r"WITH rp AS \((.*?)GROUP BY a\.row_id", re.S)

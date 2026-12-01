@@ -183,6 +183,11 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #         'owner (via I-42)' (同 I-03)。同一记录的 missing_required 行不碰。期望数写死, 库里对不上就停、什么都不改。
 #         不是同步的前置 (没有代码读 pending 的隔离行)。备份表 backup_quarantine_i42_20261208 先登记 (docs/backup-registry.md、
 #         verify #92), 登记的 PR 合了再跑。可重跑 (第二遍 0 行变化; 回滚在备份表注释里; 夹具 check_quarantine_close_i42.sql)。
+#   - schemas/notes_v1_40_audience_inferred_at_backfill.sql → 数据回填 (owner 跑一次, 批 4 ⑩c, D-169 ⑦): 人群画像非空、
+#         audience_inferred_at 还空着的篇填成 essence_annotated_at (12-01 约 7.5k 篇; 之后 essence 写人群时自己盖戳)。先备份
+#         note_id 和原值; 回填那一段同一个事务里关掉审计 / updated_at 触发器 (同 v1_23), 期间别的会话写 notes 要等 (读不受影响)。
+#         在代码合并、过了一晚 essence 之后跑; 避开 daily-sync、features-sync 和 14:00 UTC 写作台 tv-sync。不是同步的前置。
+#         可重跑 (第二遍 0 行变化; 夹具 check_audience_inferred_at_backfill_setup.sql / check_audience_inferred_at_backfill.sql); 跑完看 verify #117。
 #   - autowriter-migrations/001_create_autowriter_schema.sql → 把 autowriter 表从 public 迁到 autowriter schema
 #   - autowriter-migrations/002_add_external_source.sql     → items 加 (external_source, external_source_id) 列
 #         + per-user partial UNIQUE (user_id, external_source, external_source_id) WHERE external_source IS NOT NULL.
