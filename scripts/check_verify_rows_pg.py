@@ -25,6 +25,7 @@ v1_29 和 Step 0b 的看板 / 安全文件都跑过之后)。
      #114 给 anon 一个视图 → 1、两个视图都给 anon + authenticated → 4; #116 给 anon → 1、anon + authenticated → 2;
      #115 合成三篇: 一篇的格子里有发现行、复扫行、摘录里带「复扫：」的发现行、空行、一行乱码、一行 02-30, 一篇只在 _undeclared
      里放一行乱码, 一篇 synthetic 也放一行乱码 → 3 (乱码、02-30、_undeclared 的乱码; synthetic 不算, 摘录里的「复扫：」不算复扫);
+     同一份合成数据上重跑 notes_v1_37, 文件末尾回读 (owner 看的那个 SELECT) 的 unparsed_lines = 3、rescan_lines = 1;
      删掉视图 → #114 / #115 / #116 都是 N/A (= 还没跑); 复扫的认法、格子取法、取哪些篇、拆行在视图、回读和 #115 里一字不差
 反证 (改坏之后必须红):
   · #92 的 VALUES 删掉 D-129 那一条 → §1「登记过的名字不算」红
@@ -40,6 +41,7 @@ v1_29 和 Step 0b 的看板 / 安全文件都跑过之后)。
   · #115 数复扫行改成只找子串「复扫：」→ 摘录里带「复扫：」的发现行被减两次, §9 读 2 不是 3, 红; 不排 synthetic → 4;
     不看 _undeclared → 2; 视图和 #115 里复扫的认法 / 格子取法 / 取哪些篇 / 拆行有一处不一样 → §9 逐字比红
   · #114 只数一个视图或只数 anon → §9 的 4 红; #116 只数 anon → §9 的 2 红
+  · notes_v1_37 回读的 unparsed_lines 不减复扫行 → 4, §9 红
 """
 from __future__ import annotations
 
@@ -389,6 +391,17 @@ def s9_batch4_view_rows() -> None:
     """
     got = verify(fx, "\nROLLBACK;\n")
     want(got, "115", "3", "乱码、02-30、_undeclared 里的乱码; 复扫行、摘录里带「复扫：」的发现行、空行、synthetic 都不算")
+    # owner 看的是 notes_v1_37 文件末尾的回读: 同一份合成数据上重跑整份文件 (事务里, 回滚), 它的 unparsed_lines 也必须是 3、复扫 1
+    v37 = (ROOT / "schemas" / "notes_v1_37_blue_word_hits.sql").read_text(encoding="utf-8")
+    res = subprocess.run(["psql", "-X", "-qA", "-P", "footer=off", "-v", "ON_ERROR_STOP=1", "-F", SEP],
+                         input=fx + v37 + "\nROLLBACK;\n", text=True, capture_output=True, timeout=120)
+    if res.returncode:
+        raise SystemExit(f"❌ §9 在合成数据上重跑 notes_v1_37 失败:\n{res.stderr[-2000:]}")
+    head, row = res.stdout.strip().splitlines()[-2:]
+    rb = dict(zip(head.split(SEP), row.split(SEP)))
+    if (rb.get("unparsed_lines"), rb.get("rescan_lines")) != ("3", "1"):
+        raise SystemExit(f"❌ §9 notes_v1_37 回读的 unparsed_lines / rescan_lines 应为 3 / 1 (同 #115), 实际 "
+                         f"{rb.get('unparsed_lines')} / {rb.get('rescan_lines')}")
     na = verify("BEGIN;\nDROP VIEW truth_vault.v_blue_word_hits_weekly; DROP VIEW truth_vault.v_blue_word_hits;\n"
                 "DROP VIEW truth_vault.v_commenter_network;\n", "\nROLLBACK;\n")
     for o in ("114", "115", "116"):
@@ -408,8 +421,8 @@ def s9_batch4_view_rows() -> None:
         for name, n in (("notes_v1_37", n37), ("verify", nver)):
             if flat[name].count(frag) != n:
                 raise SystemExit(f"❌ §9 {name} 里这段应出现 {n} 次, 实际 {flat[name].count(frag)}: {frag}")
-    print("  §9 #114 两个蓝词视图 × 两个前端角色 · #115 认不出的行 (复扫按结构认、摘录里的不算; _undeclared 兜底; 不算 synthetic) · "
-          "#116 铺评网络视图 · 视图不在 → N/A · 拆法三处一字不差 ✓")
+    print("  §9 #114 两个蓝词视图 × 两个前端角色 · #115 认不出的行 (复扫按结构认、摘录里的不算; _undeclared 兜底; 不算 synthetic; "
+          "v1_37 回读数出同一个 3) · #116 铺评网络视图 · 视图不在 → N/A · 拆法三处一字不差 ✓")
 
 
 RP_BLOCK = re.compile(r"WITH rp AS \((.*?)GROUP BY a\.row_id", re.S)
