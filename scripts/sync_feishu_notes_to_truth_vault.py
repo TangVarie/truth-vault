@@ -675,7 +675,7 @@ _CM_POSTHOC_COLS = ("爆帖控评置顶", "爆帖置顶评论")
 #   ⚠️ 按值精确认, 不用 posthoc_done_labels: 那个函数只去掉「待…」「等…」「…无法…」, 「无置顶」会被它当成做过。
 #   ⚠️ reason 是固定的一句, 不带取值 (两个取值的原字也都不出现): 同一篇会在 成功 ↔ 掉了 之间来回 (audit_log 里两个方向
 #   都有几十次), 带取值的话每翻一次库里的 JSON 就变一次。这一句里也不能出现别的风控来源列的「列名」(来源列消失那道闸
-#   按「列名」子串认 reason)。
+#   按「列名」子串认 reason; check_comment_maintained.py ⑰j 钉住)。
 #   这一列不进 risk_source_columns: 它只影响闸二敏感性那一栏 (只报告), 列没了就是这一路不判了, 不值得整轮红。
 #   认不出的取值 (linkcheck 加了新值) 每晚打一行 ::warning, 只报篇数, 不挡 (见 plan_pin_status_unrecognized)。
 _CM_PIN_STATUS_COL = "置顶状态"
