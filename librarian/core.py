@@ -933,7 +933,8 @@ def _render_fields(brief: dict, fields) -> str:
 
 def _render_cards(cards: list[dict], tiers: Optional["T.Ctx"] = None) -> str:
     """候选卡那一段。``tiers`` 开着 (D-191): 内部卡卡头第二格写关系 (本品牌 / 同品类 / 别的品类 / 别的客户) 不写品牌;
-    不是本品牌的卡四个字段切原句、遮名字, 摘要照给但遮名字。不传 / 关着 → 和以前一字不差。外部卡两种都不变。"""
+    不是本品牌的卡四个字段 (没策展的卡: 情绪杠杆 / 人群两格) 切原句、遮名字, 摘要照给但遮名字。不传 / 关着 → 和以前一字不差。
+    外部卡两种都不变。"""
     on = tiers is not None and tiers.on
     blocks = []
     for c in cards:
@@ -978,7 +979,10 @@ def _render_cards(cards: list[dict], tiers: Optional["T.Ctx"] = None) -> str:
         else:  # 未策展: essence + 摘要兜底
             aud = c.get("target_audience")
             aud = ", ".join(aud) if isinstance(aud, list) else (aud or "?")
-            body = f"  (未策展) 情绪杠杆: {c.get('emotional_lever') or '?'} · 人群: {aud}"
+            lever = c.get('emotional_lever') or '?'
+            if not own:   # D-191: 别的客户的卡这两格也切原句、遮名字 (关着 own 恒为真, 和以前一字不差)
+                lever, aud = T.transform(lever, raw, tiers.lex), T.transform(aud, raw, tiers.lex)
+            body = f"  (未策展) 情绪杠杆: {lever} · 人群: {aud}"
         if c.get("validated_hits"):
             body += "\n  命中已验证规律: " + " · ".join(c["validated_hits"])
         excerpt = (c.get("raw_excerpt") or "").strip().replace("\n", " ")[:200]
@@ -1008,8 +1012,9 @@ _CONTACT_RE = re.compile(
 
 def clean_note(text, *, lex: Optional[tuple] = None, excerpt: Optional[str] = None) -> str:
     """模型写的一句批注 → 去首尾空白, 带网址 / 联系方式的整句丢成空串, 其余截到 NOTE_CAP 字。
-    D-191: 带别的客户的品牌 / 产品名 (``lex``, 这次的词表, 本品牌的词不在里面) 的整句丢; 和那张卡的原文 (``excerpt``, 只给不是
-    本品牌的内部卡) 有逐字相同的 ≥10 字的整句丢。两样都不传 = 和以前一样。"""
+    D-191: 带别的客户的品牌 / 产品名 (``lex``, 这次的词表, 本品牌的词不在里面) 的整句丢; 和别的客户的原文 (``excerpt``: 一段字,
+    或者 T.hay 并好的几段; _enrich 给的是这次给馆员看的那一摞里所有别的客户的内部卡的原文) 有逐字相同的 ≥10 字的整句丢。
+    两样都不传 = 和以前一样。"""
     t = str(text or "").strip()
     if _CONTACT_RE.search(t):
         return ""
@@ -1062,15 +1067,17 @@ def _enrich(card: dict, why_relevant, borrow_what, tiers: Optional["T.Ctx"] = No
     摘录截到 X.EXCERPT_CAP (600) 字: 内部卡视图本来就截在 600, 外部卡是标题 + 整篇正文 (最长 1,300 多字)。
     投流那一句不在这里加: 这一行会进缓存, 那一句回包时现加 (_label_paid)。
     D-191 (``tiers`` 给了): 多 rel / category / provenance / structure_only 四个键; 不是本品牌的内部卡进缓存之前就只借结构
-    (excerpt 拿掉、切原句、遮名字; 回包时 T.structure_only 按书架再算一遍, 不信这一行写的 rel)。"""
+    (excerpt 拿掉、切原句、遮名字; 回包时 T.structure_only 按书架再算一遍, 不信这一行写的 rel)。两句批注不管挂在哪张卡上
+    (本品牌的、别的客户的、外部的) 都和这一摞里每张别的客户的卡的原文比 (tiers.foreign, T.with_shown 填; 评审 12-01)。"""
     excerpt = card.get("raw_excerpt")
     rel = None if tiers is None or X.is_external(card) else T.relation(card, tiers)
     raw = excerpt if rel in (T.REL_SAME, T.REL_OTHER) else None
     lex = tiers.lex if tiers is not None else None
+    against = T.hay(raw, tiers.foreign) if tiers is not None else None
     row = {
         "source_note_id": card.get("source_note_id"),
-        "why_relevant": clean_note(why_relevant, lex=lex, excerpt=raw),
-        "borrow_what": clean_note(borrow_what, lex=lex, excerpt=raw),
+        "why_relevant": clean_note(why_relevant, lex=lex, excerpt=against),
+        "borrow_what": clean_note(borrow_what, lex=lex, excerpt=against),
         "tier": card.get("tier"),
         "synthetic": bool(card.get("synthetic")),  # 指标未验证(伪爆贴); 消费方可据此降权/标注
         "hook_type": card.get("hook_type"),
@@ -1371,6 +1378,7 @@ def librarian_select(brief: dict, *, model: Optional[str] = None,
                             tiers=T.suffix(tctx))
     key = cache_key(brief, lib_v)
     shown = shortlist(cards, brief, tiers=tctx) + ext
+    tctx = T.with_shown(tctx, shown)   # D-191 评审: 批注和这一摞里每张别的客户的卡的原文比, 不只是批注挂的那张
 
     if dry_run:
         if delivery:   # 诊断要看到生产冷路径真发出去的 prompt, 包括卡面的命中标记 (只读; codex review on #195)

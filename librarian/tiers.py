@@ -3,14 +3,19 @@
 owner 12-01 原话: 「允许，只借结构、不借原文，反正我们尽量加速一个新项目的成熟速度，从一个有基础的地方去发展出属于自己项目的特色，
 既不要每次从零开始也不要每个项目都长成一样没有自己的特点」。这里做三件事, 都在馆员 (TV) 这一头, 写作台的 brief 一个键都不加:
 
-一、认品类 (resolve_category): map > card (预留) > own > ext > word > none, 每一步都是「恰好一个品类才算, 否则这一步没有」。
+一、认品类 (resolve_category): map > card (预留) > own > ext > word > none, 每一步都是「恰好一个品类才算, 否则这一步没有」;
+  「其他」在哪一步都不算品类 (NO_TIER: 拿它分层, 同品类的 12 个位子就给了一堆互不相干的卡)。
   · map: brief.project_id → autowriter.tv_project_map → truth_vault.projects.category (两张表由下面的后台读数读, 10 分钟一次)。
   · card: 【预留的口子, 今天恒为 None】写作台的「项目情境卡」(背景 / 信息 / 内容 / 调性 / 红线 / 品类) 落地之后, 品类从卡上来,
     排在 map 后面、own 前面 (见 _context_card_category)。
-  · own: 书架上本品牌的卡 (卡的品牌出现在 brief 的品牌 / 项目名里, 短拉丁词按词边界, 同 X._term_regex) 都是同一个品类。
+  · own: 书架上本品牌的卡都是同一个品类。哪些卡算本品牌 (own_brands): 有映射的项目 = 卡的品牌和映射到的 TV 项目的品牌是同一个词
+    (书架卡的品牌就是它 TV 项目的品牌, 12-01 只读: 334 张 0 张不一样); 没映射的 = 卡的品牌出现在 brief 的品牌 / 项目名里
+    (短拉丁词按词边界, 同 X._term_regex; 和老预筛的同品牌 +3 一个口径)。评审 12-01: 后一条是包含关系, 项目名里提到别的客户
+    (「新牌对标乙牌」) 或者品牌是别的客户品牌的加长版 (「乙牌课堂」) 时会把别的客户的卡认成本品牌、原文整段借出去 ——
+    有映射就不靠它。没映射的项目只剩这条 (W-69 ② 建 TV 项目 + tv-map add 之后就有映射了)。
   · ext: brief 的品牌 / 项目名对上的外部品类 (external_shelf_v1.json 的 categories), 每一个都经 internal_category 换成 TV 的品类词,
     全部换得出来、而且只换出一个品类才算 (配置顺序不算数)。
-  · word: 项目级文本里只出现一个受控词表的品类词 (「其他」不算) —— 老的 +2 那条信号, 留作兜底。
+  · word: 项目级文本里只出现一个受控词表的品类词 —— 老的 +2 那条信号, 留作兜底。
   · none: 认不出 → 预筛和以前一字不差。
 
 二、预筛分层 (shortlist_tiered): 本品牌卡 n_own 张时, 同品类 (公司别的客户) 的卡至多 q = max(0, SAME_BASE - n_own) 张。
@@ -20,14 +25,19 @@ owner 12-01 原话: 「允许，只借结构、不借原文，反正我们尽量
 
 三、只借结构 (structure_only / strip_row / clean_note 那两条): 回给消费方的【不是本品牌的内部卡】一律:
   · excerpt = None (不借原文);
-  · 四个结构字段 (钩子 / 结构 / 为何有效 / 可借手法) 和两句批注里: 和这张卡原文 (raw_excerpt) 逐字相同的 ≥10 字的一段 → 「…」;
+  · 四个结构字段 (钩子 / 结构 / 为何有效 / 可借手法) 里: 和这张卡原文 (raw_excerpt) 逐字相同的 ≥10 字的一段 → 「…」;
     引号 (「」“”『』和成对的 ") 里 ≥8 字的一段 → 「…」; 词表里的品牌 / 产品名 → 某品牌 / 某产品 (X.apply_mask)。
-  · 词表 (lexicon): TV 项目的品牌 + 产品 (产品按 ，,、/ 拆开)、外部书架登记的品牌、mask_terms、书架上卡的品牌; 受控词表里的
-    品类词和不到 2 个字的词不进; 这次 brief 自己的品牌 / 产品不遮。词表【不冻结】、不进缓存键 (新客户进来当天就遮上),
-    /health select.tiers 报词数和摘要。
-  · 本品牌的卡、外部参考卡 (D-140 那条路) 原样不动。
-  「是不是本品牌」在回包那一刻按内存里的书架现算 (source_note_id → 卡的品牌, 对 brief 的品牌 + 项目名), 不信缓存行里写的 rel:
+  · 两句批注 (馆员写的) 同上, 而且比的原文不止这张卡的: 这次给馆员看的那一摞 (预筛 + 外部卡) 里【每一张】不是本品牌的内部卡的
+    原文都比 (Ctx.foreign) —— 馆员看得到别的卡的摘要, 可能抄进另一张卡 (包括本品牌的卡、外部卡) 的批注里 (评审 12-01)。
+    冷路径整句丢 (clean_note); 回包时 (缓存行) 切掉那一段。
+  · 词表 (lexicon): TV 项目的品牌 + 产品 (产品按 ，,、/；;+&|（）() 和空白拆开, 留 2 个字以上的)、外部书架登记的品牌、mask_terms、
+    书架上卡的品牌; 受控词表里的品类词和不到 2 个字的词不进; 这次项目自己的品牌 / 产品不遮。词表【不冻结】、不进缓存键
+    (新客户进来当天就遮上), /health select.tiers 报词数和摘要。
+  · 本品牌的卡: excerpt 和四个字段原样; 批注里别的客户的原文 / 名字照样切 / 遮 (部署前 / 回滚命中的缓存行的批注没过滤过);
+    缺 rel / category / provenance / structure_only 就补上 (内容不动)。外部参考卡 (D-140 那条路) 回包时原样不动。
+  「是不是本品牌」在回包那一刻按内存里的书架现算 (source_note_id → 卡的品牌, 对 own_brands), 不信缓存行里写的 rel:
   不在书架上的卡算别的客户 (fail closed)。所以开关关掉 (回滚) 命中部署前的缓存行时, 本品牌的卡照样带原文, 别人的照样不带。
+  这一步自己出错 → 每一行内部卡都拿掉原文、四个字段和批注照样切 / 遮 (再出错就把那几个字段整个拿掉)。
   只借结构不设开关 (owner 的规矩, 同投流那一句: 合并就生效); 回滚它只能 git revert。
 
 开关 LIBRARIAN_CATEGORY_TIERS (默认开; 0 / false / no / off 关): 只管一和二和 prompt 的样子 (卡头的关系标签、遮过的摘要、任务说明多的
@@ -65,7 +75,10 @@ CATEGORY_VOCAB = ("处方药", "OTC药", "保健品", "医疗器械", "美妆", 
                   "服饰鞋包", "教育", "其他")
 _VOCAB = frozenset(CATEGORY_VOCAB)
 _VOCAB_LOWER = frozenset(v.lower() for v in CATEGORY_VOCAB)
-WORD_SKIP = frozenset({"其他"})          # 「其他」是个常用词, 项目文本里出现它不说明品类
+# 「其他」在哪一步都不算认出了品类: 项目文本里它是个常用词; 映射 / 本品牌的卡 / 对齐表给出「其他」也说明不了同品类 —— 拿它分层,
+# 同品类的 12 个位子就给了一堆互不相干的「其他」卡 (评审 12-01; 那天 0 个 TV 项目是「其他」)。
+NO_TIER = frozenset({"其他"})
+_TIERABLE = _VOCAB - NO_TIER
 SOURCES = ("map", "card", "own", "ext", "word", "none")
 
 REL_OWN, REL_SAME, REL_OTHER = "own", "same", "other"
@@ -84,9 +97,12 @@ NOTE_FIELDS = ("why_relevant", "borrow_what")
 QUOTE_MIN = 8                 # 引号里 ≥8 字的一段算原句
 VERBATIM_MIN = 10             # 和原文逐字相同的 ≥10 字算原句
 CUT = "「…」"
-_PRODUCT_SPLIT = re.compile(r"[，,、/／]")
+# 产品那一格常写几样: 「甲款，乙款」「甲款；乙款」「甲 + 乙」「甲款（乙款）」「甲Pro XQ9 套装」。评审 12-01: 只按 ，,、/ 拆时
+# 「乐享Pro；XQ9 套装」整个当一个词, 哪儿都对不上, 两个名字都没遮 (19 个 TV 项目里 3 个产品格有别的分隔符、4 个有空格)。
+_PRODUCT_SPLIT = re.compile(r"[，,、/／；;+＋&＆|｜（）()\s]+")
 _PAIRED_QUOTES = re.compile(r"「([^「」\n]*)」|“([^“”\n]*)”|『([^『』\n]*)』")
 _WS = re.compile(r"\s+")
+_SEP = "\x00"                 # 比对用的原文串里几段之间的隔断 (比对的字里没有它, 跨不过去)
 
 READ_TTL_S = 600.0            # 读成之后多久不重读
 READ_RETRY_S = 60.0           # 有一张读失败之后多久重读
@@ -210,13 +226,55 @@ def _key(card: Optional[dict]) -> str:
 
 
 def is_own_brand(brand: Any, text: str) -> bool:
-    """卡的品牌出现在 brief 的品牌 / 项目名里 = 本品牌。短拉丁品牌 (≤3 个字母数字) 两边不许紧挨着字母数字 (X._term_regex)。"""
+    """卡的品牌出现在 brief 的品牌 / 项目名里 = 本品牌 (没映射的项目用这条)。短拉丁品牌 (≤3 个字母数字) 两边不许紧挨着字母数字
+    (X._term_regex)。"""
     b = brand.strip() if isinstance(brand, str) else ""
     return bool(b and text and re.search(X._term_regex(b), text, flags=re.I))
 
 
+def mapped_brands(brief: dict, snap: "Snap") -> Optional[tuple]:
+    """写作台项目映射到的 TV 项目的品牌 (去空白)。没映射 / 那两张表没读成过 / 映射到的 TV 项目不在项目表里或没写品牌 → None。"""
+    pid = str(brief.get("project_id") or "")
+    if not pid or snap.maps is None or snap.projects is None:
+        return None
+    tv_ids = {str(m.get("tv_project_id")) for m in snap.maps if str(m.get("project_id") or "") == pid}
+    brands = {p["brand"].strip() for p in snap.projects
+              if str(p.get("project_id")) in tv_ids and isinstance(p.get("brand"), str) and p["brand"].strip()}
+    return tuple(sorted(brands)) or None
+
+
+def own_brands(cards: list, text: str, mapped: Optional[tuple]) -> frozenset:
+    """书架上算本品牌的品牌 (小写)。有映射: 卡的品牌和映射到的 TV 项目的品牌是同一个词 (X._same_term, 不是包含) —— brief 的品牌 /
+    项目名里提到谁都不算; 没映射: 卡的品牌出现在 brief 的品牌 / 项目名里 (is_own_brand, 和老预筛的同品牌 +3 一个口径)。"""
+    if mapped:
+        return frozenset(_key(c) for c in cards
+                         if _key(c) and any(X._same_term(c["brand"].strip(), b) for b in mapped))
+    return frozenset(_key(c) for c in cards if _key(c) and is_own_brand(c.get("brand"), text))
+
+
+class Hay(str):
+    """比对原句用的一串 (hay() 造): 几段原文各一份原样、一份空白压成一个空格的, 中间用 _SEP 隔开。"""
+    __slots__ = ()
+
+
+def hay(*raws: Any) -> Hay:
+    """几段原文 (字符串; 已经是 Hay 的原样并进来; 别的跳过) → 一个 Hay。"""
+    parts: list = []
+    for r in raws:
+        if isinstance(r, Hay):
+            if r:
+                parts.append(str(r))
+        elif isinstance(r, str) and r:
+            r = r.replace(_SEP, "")
+            parts.append(r)
+            n = _WS.sub(" ", r)
+            if n != r:
+                parts.append(n)
+    return Hay(_SEP.join(parts))
+
+
 class Ctx(NamedTuple):
-    """一次借阅的分层上下文 (context() 算; 回包时 structure_only 也用它)。"""
+    """一次借阅的分层上下文 (context() 算, with_shown() 补 foreign; 回包时 structure_only 也用它)。"""
     on: bool                  # 开关 (只管预筛 / prompt / 版本串)
     category: Optional[str]   # 认出来的 TV 品类词; None = 认不出
     src: str                  # 哪一步认出来的 (SOURCES 之一)
@@ -224,9 +282,10 @@ class Ctx(NamedTuple):
     q: int                    # 同品类的名额 (same_quota)
     fine: frozenset           # 外部书架上和这个项目登记在同一个外部品类的品牌 (小写): 同品类里先放它们的卡
     text: str                 # brief_text: 品牌 + 项目名, 小写
-    own: frozenset            # 书架上算本品牌的品牌 (小写)
+    own: frozenset            # 书架上算本品牌的品牌 (小写; own_brands)
     lex: tuple                # 这次要遮的词 [{t, k}] (本品牌自己的词已经去掉)
     shelf: dict               # source_note_id → 书架上的卡 (回包时现算 rel、拿原文比对)
+    foreign: Hay = Hay()      # 这次给馆员看的那一摞里不是本品牌的内部卡的原文 (批注拿它比; with_shown 填)
 
 
 def relation(card: Optional[dict], ctx: Ctx) -> str:
@@ -265,25 +324,25 @@ def _context_card_category(brief: dict, snap: Snap) -> Optional[str]:
 
 def resolve_category(brief: dict, cards: list, snap: Snap, cfg: Optional[dict], own: frozenset,
                      project_text: str = "") -> tuple:
-    """(TV 品类词, 来源)。每一步恰好一个品类才算, 否则看下一步; 都没有 → (None, "none")。"""
+    """(TV 品类词, 来源)。每一步恰好一个品类、而且不是「其他」(NO_TIER) 才算, 否则看下一步; 都没有 → (None, "none")。"""
     pid = str(brief.get("project_id") or "")
     if pid and snap.maps is not None and snap.projects is not None:
         tv_ids = {str(m.get("tv_project_id")) for m in snap.maps if str(m.get("project_id") or "") == pid}
         cats = {p.get("category") for p in snap.projects if str(p.get("project_id")) in tv_ids and p.get("category")}
-        if tv_ids and len(cats) == 1 and cats <= _VOCAB:
+        if tv_ids and len(cats) == 1 and cats <= _TIERABLE:
             return next(iter(cats)), "map"
     card_cat = _context_card_category(brief, snap)
-    if card_cat in _VOCAB:
+    if card_cat in _TIERABLE:
         return card_cat, "card"
     cats = {c.get("category") for c in cards
             if not X.is_external(c) and _key(c) and _key(c) in own and c.get("category")}
-    if len(cats) == 1 and cats <= _VOCAB:
+    if len(cats) == 1 and cats <= _TIERABLE:
         return next(iter(cats)), "own"
     if cfg:
         aliases = X.internal_categories_for(brief, cfg)
-        if aliases and all(a in _VOCAB for a in aliases) and len(set(aliases)) == 1:
+        if aliases and all(a in _TIERABLE for a in aliases) and len(set(aliases)) == 1:
             return aliases[0], "ext"
-    words = [v for v in CATEGORY_VOCAB if v not in WORD_SKIP and v.lower() in (project_text or "")]
+    words = [v for v in CATEGORY_VOCAB if v in _TIERABLE and v.lower() in (project_text or "")]
     if len(words) == 1:
         return words[0], "word"
     return None, "none"
@@ -315,16 +374,20 @@ def full_lexicon(snap: Snap, cfg: Optional[dict], cards: list) -> list:
     return out
 
 
-def request_lexicon(full: list, brief: dict, snap: Snap, own: frozenset, text: str) -> tuple:
-    """这次要遮的词: 整张词表去掉这个项目自己的 (映射到的 TV 项目、品牌对得上的 TV 项目的品牌和产品; 书架上算本品牌的品牌;
-    出现在 brief 品牌 / 项目名里的词)。"""
+def request_lexicon(full: list, brief: dict, snap: Snap, own: frozenset, text: str,
+                    mapped: Optional[tuple] = None) -> tuple:
+    """这次要遮的词: 整张词表去掉这个项目自己的 —— 映射到的 TV 项目的品牌和产品、书架上算本品牌的品牌, 和这几个词是同一个词的
+    (配置 / mask_terms 里的写法)。没映射的项目 (mapped is None) 还按老口径去掉: 品牌出现在 brief 品牌 / 项目名里的 TV 项目的词、
+    出现在 brief 品牌 / 项目名里的词。有映射就不看 brief 的字 (项目名里提到别的客户, 那个客户的名字照遮; 评审 12-01)。"""
     pid = str(brief.get("project_id") or "")
     own_tv = {str(m.get("tv_project_id")) for m in snap.maps or () if pid and str(m.get("project_id") or "") == pid}
-    own_tv |= {str(p.get("project_id")) for p in snap.projects or () if is_own_brand(p.get("brand"), text)}
+    if mapped is None:
+        own_tv |= {str(p.get("project_id")) for p in snap.projects or () if is_own_brand(p.get("brand"), text)}
+    mine = [e["t"] for e in full if e["o"] is not None and e["o"] in own_tv] + list(mapped or ()) + list(own)
     keep = []
     for e in full:
-        if (e["o"] is not None and e["o"] in own_tv) or (text and re.search(X._term_regex(e["t"]), text, flags=re.I)) \
-                or any(X._same_term(e["t"], b) for b in own):
+        if (e["o"] is not None and e["o"] in own_tv) or any(X._same_term(e["t"], m) for m in mine) \
+                or (mapped is None and text and re.search(X._term_regex(e["t"]), text, flags=re.I)):
             continue
         keep.append({"t": e["t"], "k": e["k"]})
     return tuple(keep)
@@ -335,29 +398,30 @@ def names_term(text: Any, lex: tuple) -> bool:
     return isinstance(text, str) and any(re.search(X._term_regex(e["t"]), text, flags=re.I) for e in lex or ())
 
 
-def _grams(raw: str) -> tuple:
-    norm = _WS.sub(" ", raw)
-    return raw, norm, {s[i:i + VERBATIM_MIN] for s in {raw, norm} for i in range(len(s) - VERBATIM_MIN + 1)}
+def _as_hay(raw: Any) -> Hay:
+    return raw if isinstance(raw, Hay) else hay(raw)
 
 
 def shares_verbatim(text: Any, raw: Any) -> bool:
-    """这段字和原文有没有逐字相同的 ≥VERBATIM_MIN 字 (原文也按空白压成一个空格比一遍)。"""
-    if not isinstance(text, str) or not isinstance(raw, str) or len(text) < VERBATIM_MIN or not raw:
+    """这段字和原文 (一段字符串, 或者 hay() 并好的几段) 有没有逐字相同的 ≥VERBATIM_MIN 字 (原文也按空白压成一个空格比一遍)。"""
+    if not isinstance(text, str) or len(text) < VERBATIM_MIN:
         return False
-    _, _, grams = _grams(raw)
-    return any(text[i:i + VERBATIM_MIN] in grams for i in range(len(text) - VERBATIM_MIN + 1))
+    h = _as_hay(raw)
+    return bool(h) and any(_SEP not in w and w in h
+                           for w in (text[i:i + VERBATIM_MIN] for i in range(len(text) - VERBATIM_MIN + 1)))
 
 
 def cut_verbatim(text: str, raw: Any) -> str:
-    """和原文逐字相同的 ≥VERBATIM_MIN 字一段段换成「…」(从左往右, 每段取到最长)。"""
-    if not isinstance(raw, str) or not raw or len(text) < VERBATIM_MIN:
+    """和原文 (同上) 逐字相同的 ≥VERBATIM_MIN 字一段段换成「…」(从左往右, 每段取到最长)。"""
+    h = _as_hay(raw)
+    if not h or not isinstance(text, str) or len(text) < VERBATIM_MIN:
         return text
-    raw, norm, grams = _grams(raw)
-    out, i = [], 0
-    while i < len(text):
-        if text[i:i + VERBATIM_MIN] in grams:
+    out, i, n = [], 0, len(text)
+    while i < n:
+        w = text[i:i + VERBATIM_MIN]
+        if len(w) == VERBATIM_MIN and _SEP not in w and w in h:
             j = i + VERBATIM_MIN
-            while j < len(text) and (text[i:j + 1] in raw or text[i:j + 1] in norm):
+            while j < n and text[j] != _SEP and text[i:j + 1] in h:
                 j += 1
             out.append(CUT)
             i = j
@@ -393,13 +457,32 @@ def transform(text: Any, raw: Any, lex: tuple) -> Any:
     return X.apply_mask(out, list(lex), None) if lex and out else out
 
 
-def strip_row(row: dict, raw: Any, lex: tuple) -> dict:
-    """一行不是本品牌的内部卡 → 只借结构的样子 (原地改 row, 也回它)。"""
+def strip_row(row: dict, raw: Any, lex: tuple, note_raw: Any = None) -> dict:
+    """一行不是本品牌的内部卡 → 只借结构的样子 (原地改 row, 也回它)。四个字段只和这张卡的原文 (raw) 比 —— 写作台 card_v 看它们,
+    不能跟着这次给馆员看的是哪一摞变; 两句批注和 note_raw 比 (不给就是 raw; 调用方给的是这张卡的原文 + Ctx.foreign)。"""
     row["excerpt"] = None
-    for f in STRUCT_FIELDS + NOTE_FIELDS:
+    for f in STRUCT_FIELDS:
         if f in row:
             row[f] = transform(row[f], raw, lex)
+    for f in NOTE_FIELDS:
+        if f in row:
+            row[f] = transform(row[f], raw if note_raw is None else note_raw, lex)
     return row
+
+
+def own_notes(row: dict, ctx: "Ctx") -> dict:
+    """本品牌的一行回包时: excerpt 和四个字段一个字不动; 两句批注里别的客户的原文 (Ctx.foreign) 切掉、别的客户的名字遮掉 ——
+    冷路径的 clean_note 已经整句丢过, 这里管的是部署前 / 回滚命中的缓存行 (那时的批注没过滤过)。不切引号 (本品牌的原句可以引)。
+    没变就回原来那个 dict。"""
+    new = {}
+    for f in NOTE_FIELDS:
+        v = row.get(f)
+        if isinstance(v, str) and v:
+            t = cut_verbatim(v, ctx.foreign)
+            t = X.apply_mask(t, list(ctx.lex), None) if ctx.lex and t else t
+            if t != v:
+                new[f] = t
+    return dict(row, **new) if new else row
 
 
 def annotate(card: dict, ctx: Ctx) -> dict:
@@ -412,9 +495,9 @@ def annotate(card: dict, ctx: Ctx) -> dict:
             "structure_only": rel != REL_OWN}
 
 
-def note_verdict(text: str, lex: Optional[tuple], raw: Optional[str]) -> bool:
-    """馆员写的一句批注留不留: 带别的客户的品牌 / 产品名 (lex), 或者和那张卡的原文 (raw, 只给不是本品牌的内部卡) 有逐字相同的
-    ≥10 字 → 不留。丢掉的记数。"""
+def note_verdict(text: str, lex: Optional[tuple], raw: Any) -> bool:
+    """馆员写的一句批注留不留: 带别的客户的品牌 / 产品名 (lex), 或者和原文 (raw: _enrich 给的是这次给馆员看的那一摞里不是本品牌的
+    内部卡的原文, 不管批注挂在哪张卡上) 有逐字相同的 ≥10 字 → 不留。丢掉的记数。"""
     if names_term(text, lex or ()) or shares_verbatim(text, raw):
         with _LOCK:
             STATS["notes_dropped"] += 1
@@ -424,9 +507,11 @@ def note_verdict(text: str, lex: Optional[tuple], raw: Optional[str]) -> bool:
 
 def structure_only(selected: Any, ctx: Ctx) -> Any:
     """回包前 (_label_paid 之前; 命中缓存的、新选的走同一个地方) 按书架现算每一行的关系:
-    · 外部卡: 原样 (D-140); · 本品牌: 原样 —— 只有缓存行写着它不是本品牌时 (卡的品牌后来对上了) 按书架上的卡把原文和四个字段还回去;
+    · 外部卡: 原样 (D-140);
+    · 本品牌: excerpt 和四个字段原样 —— 只有缓存行写着它不是本品牌时 (卡的品牌后来对上了) 按书架上的卡把原文和四个字段还回去;
+      批注过一遍 own_notes; 缺 rel / category / provenance / structure_only 的 (部署前 / 回滚命中的缓存行) 补上;
     · 别的: 复制一份, excerpt 拿掉, 四个字段和批注切原句、遮名字, rel / category / provenance / structure_only 按现算的写。
-    不改传进来的行。出错 → 每一行内部卡都拿掉 excerpt (fail closed), 记数。"""
+    不改传进来的行。出错 → 每一行内部卡都按别的客户的卡处理 (_closed: 拿掉原文、切 / 遮; fail closed), 记数。"""
     if not isinstance(selected, list):
         return selected
     try:
@@ -439,16 +524,18 @@ def structure_only(selected: Any, ctx: Ctx) -> Any:
             rel = relation(card, ctx)
             lent[rel] += 1
             if rel == REL_OWN:
+                tags = annotate(card, ctx)
                 if c.get("structure_only") is True or c.get("rel") not in (None, REL_OWN):
                     excerpt = card.get("raw_excerpt")
                     c = dict(c, **{f: card.get(f) for f in STRUCT_FIELDS},
-                             excerpt=excerpt[:X.EXCERPT_CAP] if isinstance(excerpt, str) else excerpt,
-                             **annotate(card, ctx))
-                out.append(c)
+                             excerpt=excerpt[:X.EXCERPT_CAP] if isinstance(excerpt, str) else excerpt, **tags)
+                c = own_notes(c, ctx)
+                missing = {k: v for k, v in tags.items() if k not in c}
+                out.append(dict(c, **missing) if missing else c)
                 continue
             raw = (card.get("raw_excerpt") if card is not None else None) or c.get("excerpt")
             withheld += bool(c.get("excerpt"))        # 回包时还带着原文 (部署前 / 回滚时命中的缓存行), 在这里拿掉
-            row = strip_row(dict(c), raw, ctx.lex)
+            row = strip_row(dict(c), raw, ctx.lex, hay(raw, ctx.foreign))
             row.update(rel=rel, category=card.get("category") if card is not None else c.get("category"),
                        provenance=provenance(rel, ctx), structure_only=True)
             out.append(row)
@@ -458,28 +545,42 @@ def structure_only(selected: Any, ctx: Ctx) -> Any:
             STATS["withheld"] += withheld
         return out
     except Exception:  # noqa: BLE001
-        logger.exception("只借结构: 回包处理出错, 这次内部卡一律不带原文")
+        logger.exception("只借结构: 回包处理出错, 这次内部卡一律当别的客户的卡 (不带原文、切原句、遮名字)")
         with _LOCK:
             STATS["errors"] += 1
-        return [dict(c, excerpt=None) if isinstance(c, dict) and not X.is_external(c) else c for c in selected]
+        return [_closed(c, ctx) if isinstance(c, dict) and not X.is_external(c) else c for c in selected]
+
+
+def _closed(c: dict, ctx: Ctx) -> dict:
+    """structure_only 出错时的一行内部卡 (不管是谁的): excerpt 拿掉; 四个字段和批注照别的客户的卡切原句 (和缓存行自己带的原文、
+    Ctx.foreign 比)、遮名字; 这也出错 → 那几个字段整个拿掉 (评审 12-01: 只拿掉 excerpt 不算 fail closed)。"""
+    row = dict(c, excerpt=None)
+    try:
+        return strip_row(row, c.get("excerpt"), ctx.lex, hay(c.get("excerpt"), ctx.foreign))
+    except Exception:  # noqa: BLE001
+        for f in STRUCT_FIELDS + NOTE_FIELDS:
+            if f in row:
+                row[f] = None
+        return row
 
 
 # ── 一次借阅的上下文 ───────────────────────────────────────────────────────────
 def context(sb, brief: dict, cards: list, *, project_text: str = "", path=None, count: bool = True) -> Ctx:
-    """认品类、数本品牌的卡、算名额和这次的词表。等后台读数最多 READ_WAIT_S 秒; 绝不抛 (出错: 品类当认不出, 词表退到书架上的
-    品牌, 记数)。"""
+    """认品类、认本品牌 (own_brands: 有映射按映射)、数本品牌的卡、算名额和这次的词表。等后台读数最多 READ_WAIT_S 秒; 绝不抛
+    (出错: 品类当认不出, 本品牌用出错之前认出的 (还没读到映射就按 brief 的字), 词表退到书架上别的品牌, 记数)。"""
     on = enabled()
     shelf = {str(c.get("source_note_id")): c for c in cards if isinstance(c, dict)}
     text = brand_text(brief)
-    own = frozenset(_key(c) for c in cards if _key(c) and is_own_brand(c.get("brand"), text))
-    n_own = sum(1 for c in cards if not X.is_external(c) and _key(c) in own)
+    own = own_brands(cards, text, None)
     try:
         snap = snapshot(sb)
+        mapped = mapped_brands(brief, snap)
+        own = own_brands(cards, text, mapped)
         cfg = X.load_config(path) if path is not None else X.load_config()
         cat, src = resolve_category(brief, cards, snap, cfg, own, project_text)
         fine = frozenset(b.lower() for b in (X.registered_brands_for(brief, cfg) if cfg else []))
         full = full_lexicon(snap, cfg, cards)
-        lex = request_lexicon(full, brief, snap, own, text)
+        lex = request_lexicon(full, brief, snap, own, text, mapped)
         with _LOCK:
             _STATE["lex"] = tuple((e["t"], e["k"]) for e in full)
     except Exception:  # noqa: BLE001
@@ -489,12 +590,26 @@ def context(sb, brief: dict, cards: list, *, project_text: str = "", path=None, 
         cat, src, fine = None, "none", frozenset()
         lex = tuple({"t": c["brand"].strip(), "k": "品牌"} for c in cards
                     if _key(c) and _key(c) not in own and len(c["brand"].strip()) >= 2)
+    n_own = sum(1 for c in cards if not X.is_external(c) and _key(c) in own)
     q = same_quota(n_own)
     if count:
         with _LOCK:
             STATS["src"][src] += 1
             STATS["base_stage"] += int(q > 0 and cat is not None)
     return Ctx(on, cat, src, n_own, q, fine, text, own, lex, shelf)
+
+
+def with_shown(ctx: Ctx, shown: list) -> Ctx:
+    """预筛完 (shown = 这次给馆员看的那一摞, 含外部卡) 把里面不是本品牌的内部卡的原文并成 Ctx.foreign: 馆员写的批注不管挂在哪张卡上,
+    都不许和它们有逐字相同的 ≥10 字 (评审 12-01: 只和批注挂的那张卡比, 抄另一张卡的摘要就漏过去了)。只算这一摞 (馆员只看得到
+    这些), 不是整架。绝不抛: 出错就把这一摞里所有内部卡的原文都并进来 (本品牌的也算上, 宁可多丢几句批注)。"""
+    try:
+        raws = [c.get("raw_excerpt") for c in shown
+                if isinstance(c, dict) and not X.is_external(c) and relation(c, ctx) != REL_OWN]
+    except Exception:  # noqa: BLE001
+        logger.warning("只借结构: 并这一摞的原文出错, 全部内部卡都算进来", exc_info=True)
+        raws = [c.get("raw_excerpt") for c in shown or () if isinstance(c, dict) and not c.get("external")]
+    return ctx._replace(foreign=hay(*raws))
 
 
 def suffix(ctx: Ctx) -> Optional[str]:
@@ -555,13 +670,13 @@ def shortlist_tiered(cards: list, brief: dict, ctx: Optional[Ctx], *, cap: int, 
 # ── /health ──────────────────────────────────────────────────────────────────
 def _alias_counts(snap: Snap, cfg: Optional[dict]) -> tuple:
     """(alias_mismatch, alias_bad): internal_category 里和数据推出来的不一致的行数 (登记的品牌 → TV 项目的品类, 推得出才比);
-    值不在受控词表里的行数。读不到 TV 项目 / 配置 → (None, None)。"""
+    值不在受控词表里、或者是「其他」(NO_TIER, 认品类时不算) 的行数。读不到 TV 项目 / 配置 → (None, None)。"""
     if not cfg or snap.projects is None:
         return None, None
     alias = cfg.get("internal_category") or {}
     mismatch = bad = 0
     for ext, val in alias.items():
-        bad += val not in _VOCAB
+        bad += val not in _TIERABLE
         derived = {p.get("category") for p in snap.projects for b in cfg["categories"].get(ext, [])
                    if _matches(str(p.get("brand") or "").strip(), str(b).strip())}
         mismatch += bool(derived) and derived != {val}

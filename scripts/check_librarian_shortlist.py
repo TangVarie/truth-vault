@@ -61,7 +61,7 @@ get_supabase / call_anthropic / 缓存读写), 核对 LLM 真正看到的候选�
 
 §13 品类分层 + 别的客户的卡只借结构 (D-191, owner 12-01; librarian/tiers.py)。夹具全是假品牌 (新牌 / 乙牌 / 丙牌 …)、
 假的外部书架配置 (临时文件)。§1–§12 跑的时候分层开关先关着 (只借结构照常), 这一节换回真读法、开关两种状态都跑。
-反证 (12-01 实跑, 46 个都红; check_external_shelf.py §10 的 4 个在那边跑):
+反证 (12-01 实跑, 76 个都红; check_external_shelf.py §10 的 5 个在那边跑; (122)–(150) 是 12-01 评审那一轮加的):
   (80) 分层预筛不放本品牌的卡 / (81) 名额不看本品牌卡数 / (82) 补位区也放同品类的卡 / (83) 分层预筛不留 rank 前 8     → 红
   (84) q == 0 也走分层预筛 (成熟品牌和老预筛不一样了) / (85) 不拿掉 excerpt / (86) 不遮产品名 / (87) 引号门槛改成 80   → 红
   (88) 不切和原文逐字相同的段 / (89) prompt 卡头还写品牌 / (90) prompt 摘要不遮名字 / (91) 版本串后缀不摘要品类       → 红
@@ -72,7 +72,14 @@ get_supabase / call_anthropic / 缓存读写), 核对 LLM 真正看到的候选�
   (110) own 两个品类取第一个 / (111) 读数线程里的异常没兜住 / (112) 读数在锁里做 (卡死) / (113) 读数在借阅线程里做          → 红
   (114) 读成了每次都重读 / (115) 读失败丢掉上一次读成的 / (116) 没等到的那次读每次借阅都记一笔 / (117) /health 摘要是字符串 → 红
   (118) 夜跑印完整项目 id / (119) 夜跑不报底子期没借到同品类 / (120) 夜跑不数带着原文的 / (121) 夜跑那一段崩了带掉哨兵行   → 红
-  (check_external_shelf.py §10) 对齐表的值写成 OTC / 少一行 / load_config 不核形状 / tiers 抄的受控词表少一个词       → 红
+  (122) strip_row 不遮批注 / (123) 原文不按空白压一遍 / (124) 算上下文出错时词表是空的 / (125) 『』不算引号                → 红
+  (126) 认不出品类时卡头写「别的品类」/ (127) 出处也写 / (128) 没策展的卡卡头还写品牌 / (129) 没策展的卡那两格不遮     → 红
+  (130) 补进来的外部卡没带 tiers / (131) 冷路径批注只和自己那张卡的原文比 / (132) 不调 with_shown / (133) 只收同品类的  → 红
+  (134) 回包时本品牌的批注不切 / (135) 不遮 / (136) 别的客户的卡的批注回包时只和自己那张比 / (137) 几段原文之间没隔断    → 红
+  (138) 产品只按 ，,、/ 拆 / (139) 有映射还按 brief 的字认本品牌 / (140) 按包含认 / (141) 有映射的词表还把 brief 里提到的
+  TV 项目算自己的 / (142) 还不遮 brief 里出现的词 / (143) 出错兜底不切不遮 / (144) 兜底再出错还留着字段                → 红
+  (145) 本品牌的缓存行不补四个键 / (146)–(149) map / own / ext / 情境卡认「其他」/ (150) alias_bad 不数「其他」           → 红
+  (check_external_shelf.py §10) 对齐表的值写成 OTC / 写成「其他」/ 少一行 / load_config 不核形状 / tiers 抄的词表少一个词 → 红
 
 跑法: cd scripts && python check_librarian_shortlist.py
 """
@@ -1277,7 +1284,6 @@ print("✓ D-154: 出处帖在飞书里删了满 36 小时的卡不借 (默认�
 # 夹具全是假的: 新牌 (这次写作的项目, 写作台项目 d-new → TV 项目 TV_N, 教育)、乙牌 (别的客户, 教育)、丙牌 (别的客户, 保健品)、
 # 丁牌 (别的客户, 美妆)、戊牌 (别的客户, 只在 TV 项目表里)。外部书架配置也是假的 (写在临时文件里), 不碰真配置的品牌。
 import json  # noqa: E402
-import re  # noqa: E402
 import tempfile  # noqa: E402
 
 TI = core.T
@@ -1458,6 +1464,46 @@ assert R(dict(w, system_prompt="其他都不重要")) == (None, "none"), "「其
 assert R(dict(w, draft_topic="美妆")) == (None, "none"), "只看项目级字段, 本次 delta 不算"
 assert TI.is_own_brand("RIO", "rio 夏季") and not TI.is_own_brand("RIO", "period 夏季") and not TI.is_own_brand("", "x"), \
     "短拉丁品牌按词边界 (X._term_regex), 不会在长词里对上"
+# 「其他」在哪一步都不算 (评审 12-01): 映射到「其他」的 TV 项目、本品牌的卡全是「其他」、对齐表 / 情境卡给「其他」→ 这一步不算, 往下看
+snap_oth = TI.Snap(tuple(TV_ROWS), tuple(MAP_ROWS) + ({"tv_project_id": "TV_E", "project_id": "d-oth"},))
+oth = {"consumer": "deskcore", "project_id": "d-oth", "brand": "戊牌", "project_name": "戊牌"}
+assert R(oth, [tcard("o1", "戊牌", "其他", 1)], snap_oth) == (None, "none"), "映射 / 本品牌的卡给出「其他」: 不算认出了品类"
+assert R(dict(oth, system_prompt="写美妆"), [tcard("o1", "戊牌", "其他", 1)], snap_oth) == ("美妆", "word"), "「其他」不算, 往下看"
+cfg_oth = dict(cfg, internal_category=dict(cfg["internal_category"], 外空="其他"))
+assert TI.resolve_category(dict(reg, brand="壬牌", project_name=""), [], snap, cfg_oth, frozenset(), "") == (None, "none"), \
+    "对齐表写「其他」: ext 不算"
+TI._context_card_category = lambda brief, s: "其他"
+assert R(dict(NEW, project_id="d-x"), TN) == ("教育", "own"), "情境卡给「其他」: 不算"
+TI._context_card_category = saved_hook
+# 本品牌 (评审 12-01): 有映射的项目按映射到的 TV 项目的品牌认 (同一个词, 不是包含); 没映射的才看 brief 的品牌 / 项目名
+assert TI.mapped_brands(NEW, snap) == ("新牌",) and TI.mapped_brands(dict(NEW, project_id="d-two"), snap) == ("丙牌", "乙牌")
+assert TI.mapped_brands(dict(NEW, project_id="d-gone"), snap) is None and TI.mapped_brands(dict(NEW, project_id="d-x"), snap) is None \
+    and TI.mapped_brands(NEW, TI.Snap(None, None)) is None, "没映射 / 映射到的 TV 项目不在表里 / 表没读成过 → None (老口径)"
+SH_OWN = TB[:2] + TN[:2]
+assert TI.own_brands(SH_OWN, TI.brand_text(dict(NEW, project_name="新牌对标乙牌")), ("新牌",)) == frozenset({"新牌"}), \
+    "有映射: 项目名里提到别的客户 (乙牌) 也不算本品牌"
+assert TI.own_brands(SH_OWN, TI.brand_text(dict(NEW, project_name="新牌对标乙牌")), None) == frozenset({"新牌", "乙牌"}), \
+    "没映射: 还是老口径 (包含) —— 剩下的口子, 靠 W-69 ② 建映射 (D-191 记着)"
+assert TI.own_brands(SH_OWN, "乙牌课堂", ("乙牌课堂",)) == frozenset() and TI.own_brands(SH_OWN, "乙牌课堂", None) == {"乙牌"}, \
+    "有映射: 品牌是别的客户品牌的加长版 (乙牌课堂 ⊃ 乙牌) 也不算"
+assert TI.own_brands([tcard("r", "RIO", "酒类", 1)], "", ("rio",)) == frozenset({"rio"}), "同一个词不分大小写 (X._same_term)"
+snap_q = TI.Snap(tuple(TV_ROWS) + ({"project_id": "TV_Q", "brand": "乙牌课堂", "product": "乙牌课堂会员", "category": "教育"},),
+                 tuple(MAP_ROWS) + ({"tv_project_id": "TV_Q", "project_id": "d-q"},))
+brief_q = {"consumer": "deskcore", "project_id": "d-q", "brand": "乙牌课堂", "project_name": "乙牌课堂-求职"}
+mq, tq = TI.mapped_brands(brief_q, snap_q), TI.brand_text(brief_q)
+full_q = TI.full_lexicon(snap_q, cfg, SHELF13)
+lex_q = {e["t"] for e in TI.request_lexicon(full_q, brief_q, snap_q, TI.own_brands(TB, tq, mq), tq, mq)}
+assert mq == ("乙牌课堂",) and {"乙牌", "乙牌课程", "乙行"} <= lex_q and not {"乙牌课堂", "乙牌课堂会员"} & lex_q, \
+    f"有映射: 词表只去掉映射到的 TV 项目的词, brief 的字里出现的别的客户名字照遮: {lex_q}"
+lex_q_old = {e["t"] for e in TI.request_lexicon(full_q, brief_q, snap_q, TI.own_brands(TB, tq, None), tq, None)}
+assert "乙牌" not in lex_q_old, "前提: 老口径 (没映射) 会把乙牌当成这个项目自己的词、不遮 —— 上面那条咬得住"
+# 产品那一格按 ，,、/；;+&|（）() 和空白拆, 留 2 个字以上的 (评审 12-01: 只按 ，,、/ 拆, 「乐享Pro；XQ9 套装」整个对不上)
+snap_p = TI.Snap(({"project_id": "TV_P", "brand": "甲牌", "category": "个护",
+                   "product": "乐享Pro；XQ9 套装（礼盒）+双子&星|月\n新线｜极光(mini);晨露"},), ())
+terms_p = [e["t"] for e in TI.full_lexicon(snap_p, None, [])]
+assert terms_p == ["甲牌", "乐享Pro", "XQ9", "套装", "礼盒", "双子", "新线", "极光", "mini", "晨露"], terms_p
+assert TI.transform("用XQ9 做前后对比，乐享Pro的卖点放在第二段", "原文无关", tuple({"t": t, "k": "产品"} for t in terms_p[1:])) \
+    == "用某产品 做前后对比，某产品的卖点放在第二段"
 
 # ② 预筛分层: 新品牌 (本品牌 0 张, q = 12): rank 前 8 不变 + 12 张同品类 + 4 张别的品类
 ctx = ctx_for(NEW, SHELF13)
@@ -1610,21 +1656,32 @@ assert TI.STATS["notes_dropped"] == 2
 # 回包时按书架现算, 不信缓存行: 部署前的缓存行 (没有 rel、别的客户的卡带着原文) / 不在书架上的卡 / 缓存行说是别人的、其实是本品牌的
 OLD13 = [{"source_note_id": "TN_01", "why_relevant": "同品牌", "borrow_what": "借钩子", "tier": "爆", "synthetic": False,
           "hook_type": "h", "structure": "s", "why_it_worked": "w", "transferable_tactic": "t", "excerpt": "excerpt of TN_01"},
-         {"source_note_id": "TB_00", "why_relevant": "跨主题", "borrow_what": "借结构", "tier": "爆", "synthetic": False,
+         {"source_note_id": "TB_00", "why_relevant": "开头像：体检报告上的数字一项一项好起来了", "borrow_what": "借乙牌的结构", "tier": "爆", "synthetic": False,
           "hook_type": "反问开头", "structure": "s", "why_it_worked": "乙牌的帖", "transferable_tactic": "t", "excerpt": EXCERPT_B0},
          {"source_note_id": "GONE_1", "why_relevant": "r", "borrow_what": "b", "tier": "爆", "hook_type": "h", "structure": "s",
           "why_it_worked": "说「丙牌营养粉喝了半年真的有用」", "transferable_tactic": "t", "excerpt": "不在书架上的卡的原文", "rel": "own"},
          {"source_note_id": "TN_02", "why_relevant": "r", "borrow_what": "b", "tier": "爆", "hook_type": "h", "structure": "s",
-          "why_it_worked": "某品牌的帖", "transferable_tactic": "t", "excerpt": None, "rel": "other", "structure_only": True}]
+          "why_it_worked": "某品牌的帖", "transferable_tactic": "t", "excerpt": None, "rel": "other", "structure_only": True},
+         {"source_note_id": "TN_03", "why_relevant": "像那张：三个月后终于拿到了第一份正式工作", "borrow_what": "像乙牌那样收尾",
+          "tier": "爆", "hook_type": "h", "structure": "说「新牌网课陪我走过最难的三个月」", "why_it_worked": "w",
+          "transferable_tactic": "t", "excerpt": "excerpt of TN_03"}]
 key_on = core.librarian_select(NEW, dry_run=True)["cache_key"]
 core.get_cache = lambda sb, key: [dict(c) for c in OLD13] if key == key_on else None
 seen13["n"] = 0
 hit13 = core.librarian_select(NEW)
 assert seen13["n"] == 0, "命中缓存: 不调模型"
-assert {k: v for k, v in hit13[0].items() if k != "paid_boost"} == dict(OLD13[0], validated_hits=[], external=False), \
-    ("部署前的本品牌缓存行: 只借结构那一步一个字节都不动 (validated_hits / external 是命中缓存时一直就补的)", hit13[0])
-assert hit13[1]["excerpt"] is None and hit13[1]["why_it_worked"] == "某品牌的帖" and hit13[1]["rel"] == "same", \
-    "部署前的缓存行: 别的客户的卡回包时拿掉原文、遮名字"
+TAGS_OWN = {"rel": "own", "category": "教育", "provenance": "本品牌自己的帖", "structure_only": False}
+assert {k: v for k, v in hit13[0].items() if k != "paid_boost"} == dict(OLD13[0], validated_hits=[], external=False, **TAGS_OWN), \
+    ("部署前的本品牌缓存行: 内容一个字节都不动, 只补上 rel / category / provenance / structure_only (validated_hits / external "
+     "是命中缓存时一直就补的)", hit13[0])
+assert hit13[1]["excerpt"] is None and hit13[1]["why_it_worked"] == "某品牌的帖" and hit13[1]["rel"] == "same" \
+    and hit13[1]["borrow_what"] == "借某品牌的结构" and hit13[1]["why_relevant"] == "开头像：「…」", \
+    "部署前的缓存行: 别的客户的卡回包时拿掉原文、四个字段和批注遮名字; 批注里抄的这一摞里另一张卡 (丙牌那张) 的原文切掉"
+assert {k: v for k, v in hit13[4].items() if k not in ("paid_boost", "why_relevant", "borrow_what")} == \
+    {k: v for k, v in dict(OLD13[4], validated_hits=[], external=False, **TAGS_OWN).items() if k not in ("why_relevant", "borrow_what")} \
+    and (hit13[4]["why_relevant"], hit13[4]["borrow_what"]) == ("像那张：「…」", "像某品牌那样收尾"), \
+    ("部署前的本品牌缓存行: 原文和四个字段不动 (本品牌自己的引号也不切); 批注里抄的别的客户的原文 (这一摞里乙牌那张的摘要) 切掉、"
+     "别的客户的名字遮掉", hit13[4])
 assert hit13[2]["excerpt"] is None and hit13[2]["rel"] == "other" and hit13[2]["why_it_worked"] == "说「…」", \
     "不在书架上的卡: 算别的客户 (不信缓存行写的 own), 不带原文"
 assert hit13[3]["excerpt"] == "excerpt of TN_02" and hit13[3]["why_it_worked"] == "新牌网课的用户故事" and hit13[3]["rel"] == "own" \
@@ -1637,8 +1694,8 @@ key_off = core.cache_key(NEW, core.library_version(SHELF13 + TN))
 assert core.librarian_select(NEW, dry_run=True)["cache_key"] == key_off != key_on
 core.get_cache = lambda sb, key: [dict(c) for c in OLD13[:2]] if key == key_off else None
 rb = core.librarian_select(NEW)
-assert rb[0]["excerpt"] == "excerpt of TN_01" and rb[1]["excerpt"] is None and rb[1]["why_it_worked"] == "某品牌的帖", \
-    f"回滚之后本品牌的卡还带原文, 别的客户的照样只借结构: {rb}"
+assert rb[0]["excerpt"] == "excerpt of TN_01" and rb[1]["excerpt"] is None and rb[1]["why_it_worked"] == "某品牌的帖" \
+    and rb[1]["borrow_what"] == "借某品牌的结构" and rb[0]["rel"] == "own", f"回滚之后本品牌的卡还带原文, 别的客户的照样只借结构: {rb}"
 del os.environ[TI.TIERS_ENV]
 core.get_cache = lambda sb, key: None
 # 外部卡原样 (D-140 那条路): 回包和 _enrich 的那一行一样 (多 paid_boost)
@@ -1712,9 +1769,76 @@ TB[1].update(why_it_worked="w")
 # 出错兜底: 只借结构那一步自己崩了 → 内部卡一律不带原文 (fail closed), 外部卡不动, 记数
 saved_rel = TI.relation
 TI.relation = lambda card, c: (_ for _ in ()).throw(RuntimeError("boom"))
-fb = TI.structure_only([dict(OLD13[0]), dict(EXT13)], ctx)
+fb = TI.structure_only([dict(OLD13[0]), dict(OLD13[1]), dict(EXT13)], ctx)
 TI.relation = saved_rel
-assert fb[0]["excerpt"] is None and fb[1] == EXT13 and TI.STATS["errors"] >= 1, "出错时内部卡一律不带原文"
+assert fb[0]["excerpt"] is None and fb[1]["excerpt"] is None and fb[2] == EXT13 and TI.STATS["errors"] >= 1, "出错时内部卡一律不带原文"
+assert (fb[1]["why_it_worked"], fb[1]["borrow_what"]) == ("某品牌的帖", "借某品牌的结构"), \
+    f"出错兜底也切原句、遮名字 (评审 12-01: 只拿掉 excerpt 不算 fail closed): {fb[1]}"
+saved_tf = TI.transform
+TI.transform = lambda *a: (_ for _ in ()).throw(RuntimeError("boom2"))
+fb2 = TI.structure_only([dict(OLD13[1])], ctx)
+TI.transform = saved_tf
+assert fb2[0]["excerpt"] is None and all(fb2[0][f] is None for f in TI.STRUCT_FIELDS + TI.NOTE_FIELDS), \
+    f"兜底里切 / 遮也出错: 那几个字段整个拿掉: {fb2}"
+
+# ⑤b 批注和这一摞里【每一张】别的客户的卡的原文比 (评审 12-01): 抄了另一张卡的摘要 —— 挂在本品牌的卡上、别的客户的另一张卡上、
+#     外部卡上 —— 都整句丢 (馆员看得到这一摞每张卡的摘要)
+core.X.shelf_for = lambda sb, brief, **kw: [dict(EXT13)]
+core.call_anthropic = llm13("TN_00", "TB_00", "TC_00", "ext:E9", notes={
+    "TN_00": ("像同品类那张：三个月后终于拿到了第一份正式工作", "借新牌网课的开头"),
+    "TB_00": ("体检报告上的数字一项一项好起来了", "借结尾引导私信"),
+    "TC_00": ("申诉帖的开头", "我在某品牌报了课，三个月后终于拿到"),
+    "ext:E9": ("体检报告上的数字一项一项", "借开头的反问")})
+t_use(TierSB())
+x13 = {r["source_note_id"]: r for r in core.librarian_select(dict(NEW, draft_topic="抄另一张卡"))}
+assert (x13["TN_00"]["why_relevant"], x13["TN_00"]["borrow_what"], x13["TN_00"]["excerpt"]) == \
+    ("", "借新牌网课的开头", "excerpt of TN_00"), f"本品牌的卡的批注抄了同品类那张的摘要: 丢 (原文照带): {x13['TN_00']}"
+assert (x13["TB_00"]["why_relevant"], x13["TB_00"]["borrow_what"]) == ("", "借结尾引导私信"), \
+    f"别的客户的卡的批注抄了另一个客户那张的摘要: 丢 {x13['TB_00']}"
+assert (x13["TC_00"]["why_relevant"], x13["TC_00"]["borrow_what"]) == ("申诉帖的开头", ""), \
+    f"抄的是馆员看到的遮过名字的摘要 (「某品牌」那几个字对不上, 后面的对得上): 丢 {x13['TC_00']}"
+assert (x13["ext:E9"]["why_relevant"], x13["ext:E9"]["borrow_what"], x13["ext:E9"]["excerpt"]) == \
+    ("", "借开头的反问", EXT13["raw_excerpt"]), f"外部卡的批注抄了内部卡的摘要: 丢 (外部卡的摘录不动): {x13['ext:E9']}"
+assert TI.STATS["notes_dropped"] == 4, TI.STATS["notes_dropped"]
+core.X.shelf_for = lambda sb, brief, **kw: []
+# 有映射的项目: 项目名里提到别的客户 (新牌对标乙牌), 那个客户的卡照样只借结构、名字照遮 (评审 12-01)
+core.call_anthropic = llm13("TB_00")
+t_use(TierSB())
+vs = core.librarian_select(dict(NEW, project_name="新牌对标乙牌"))[0]
+assert vs["rel"] == "same" and vs["excerpt"] is None and vs["why_it_worked"] == "某产品的真实经历引起共鸣：「…」", vs
+# 补进来的外部卡 (_ensure_external) 也带四个键
+saved_fx = (core.X.forceable, core.X.min_external_for)
+core.X.forceable = lambda cards, path=None: [c for c in cards if c.get("external")]
+core.X.min_external_for = lambda cards, path=None: 1
+fx = core._ensure_external([core._enrich(TN[0], "r", "b", ctx)], [dict(EXT13)], ctx)
+core.X.forceable, core.X.min_external_for = saved_fx
+assert fx[-1]["forced"] is True and (fx[-1]["rel"], fx[-1]["provenance"], fx[-1]["structure_only"], fx[-1]["excerpt"]) == \
+    ("same", TI.PROVENANCE["external"], False, EXT13["raw_excerpt"]), f"补进来的外部卡: {fx[-1]}"
+# 算上下文出错: 品类当认不出, 词表退到书架上别的客户的品牌 (不是空的), 本品牌的不进
+saved_fl = TI.full_lexicon
+TI.full_lexicon = lambda *a: (_ for _ in ()).throw(RuntimeError("boom"))
+t_use(TierSB())
+ctx_err = TI.context(core.get_supabase(), NEW, SHELF13 + TN, project_text=core._project_text(NEW), path=CFG_PATH)
+TI.full_lexicon = saved_fl
+assert (ctx_err.category, ctx_err.src, TI.STATS["errors"]) == (None, "none", 1) and ctx_err.own == frozenset({"新牌"}) \
+    and {e["t"] for e in ctx_err.lex} == {"乙牌", "丙牌", "丁牌"}, ctx_err[:9]
+# 品类认不出: 卡头写「别的客户」、出处写「公司别的客户的帖」, 不说「别的品类」(说不清是不是同品类)
+unk = dict(NEW, project_id="d-x", brand="无名", project_name="无名")
+t_use(TierSB())
+p_unk = core.librarian_select(unk, dry_run=True)["prompt"]
+assert "[TC_00] 爆|别的客户|保健品" in p_unk and "|别的品类|" not in p_unk and "|同品类|" not in p_unk, p_unk[:400]
+core.call_anthropic = llm13("TC_00")
+r_unk = core.librarian_select(unk)[0]
+assert (r_unk["rel"], r_unk["provenance"]) == ("other", "公司别的客户的帖·只借可迁移的手法"), r_unk
+# 没策展的别的客户的卡: 卡头也写关系, 情绪杠杆 / 人群两格也遮名字
+TU = tcard("TU_00", "丁牌", "美妆", 9.0, is_curated=False, emotional_lever="丁丁面霜带来的焦虑", target_audience=["丁牌老用户"])
+core.fetch_candidates = lambda sb, **kw: [dict(c) for c in SHELF13 + TN + [TU]]
+t_use(TierSB())
+p_u = core.librarian_select(NEW, dry_run=True)["prompt"]
+u0 = p_u.split("[TU_00]")[1].split("\n\n")[0]
+assert u0.startswith(" 爆|别的品类|美妆") and "情绪杠杆: 某产品带来的焦虑 · 人群: 某品牌老用户" in u0 \
+    and not [x for x in LEX_OTHERS if x in p_u], u0
+core.fetch_candidates = lambda sb, **kw: [dict(c) for c in SHELF13 + TN]
 
 # ⑥ clean_note: 带别的客户的品牌 / 产品 → 丢; 和原文逐字 ≥10 字 → 丢 (只给不是本品牌的卡传原文); 手法批注留; 老规则照旧
 LX = ctx.lex
@@ -1726,6 +1850,14 @@ assert core.clean_note("三个月后终于拿到了", excerpt=EXCERPT_B0) == "�
 assert core.clean_note("借新牌网课的开头", lex=LX) == "借新牌网课的开头", "本品牌自己的词不丢"
 assert core.clean_note("加v领取资料", lex=LX) == "" and core.clean_note("x" * 50) == "x" * core.NOTE_CAP, "老规则照旧"
 assert core.clean_note("借乙牌的结尾") == "借乙牌的结尾", "不传词表 = 和以前一样"
+assert TI.cut_quotes("说『这是一段够长的引号里的话』, 再说『短句』") == "说「…」, 再说『短句』", "『』也是引号"
+RAW_WS = "三个月后\n\n终于拿到了第一份正式工作的录用通知"
+assert TI.cut_verbatim("她说三个月后 终于拿到了第一份正式工作", RAW_WS) == "她说「…」" \
+    and TI.shares_verbatim("三个月后 终于拿到了第一份", RAW_WS) and core.clean_note("三个月后 终于拿到了第一份", excerpt=RAW_WS) == "", \
+    "原文按空白压成一个空格也比一遍 (摘要里的换行在 prompt 里是空格)"
+assert not TI.shares_verbatim("一二三四五六七八九十", TI.hay("一二三四五", "六七八九十")) \
+    and TI.shares_verbatim("一二三四五六七八九十", TI.hay("零一二三四五六七八九十", "x")), "并起来的几段原文之间不能连着对"
+assert TI.cut_verbatim("前面一二三四五六七八九十后面", TI.hay("x", "一二三四五六七八九十")) == "前面「…」后面"
 
 # ⑦ 后台读数: 读的是那两张表那几列; 10 分钟一次、失败 60 秒重读; 失败沿用上一次; 从没读成过 → map 跳过、词表退到书架 + 配置的品牌;
 #    不往借阅里抛; 读卡住最多等 READ_WAIT_S、不占着锁; /health 只有布尔、整数和 None
@@ -1796,11 +1928,11 @@ assert (h["tv_projects"], h["mapped_projects"]) == (len(TV_ROWS), 4) and isinsta
     and h["lexicon_terms"] > 0 and not [x for x in LEX_OTHERS if x in json.dumps(h, ensure_ascii=False)], h
 core.X.load_config = lambda path=CFG_PATH: real_load(CFG_PATH)
 assert (TI.tiers_health()["alias_mismatch"], TI.tiers_health()["alias_bad"]) == (0, 0), "对齐表和数据推出来的一致"
-CFG_PATH.write_text(json.dumps(dict(FAKE_CFG, internal_category={"外教": "母婴", "外补": "保健品", "外药": "OTC"}),
+CFG_PATH.write_text(json.dumps(dict(FAKE_CFG, internal_category={"外教": "母婴", "外补": "其他", "外药": "OTC"}),
                                ensure_ascii=False), encoding="utf-8")
 core.X._cache.pop(str(CFG_PATH), None)
-assert (TI.tiers_health()["alias_mismatch"], TI.tiers_health()["alias_bad"]) == (1, 1), \
-    "对齐表写的 (母婴) 和数据推出来的 (乙牌 → 教育) 不一致记一行; 不在词表里的记一行"
+assert (TI.tiers_health()["alias_mismatch"], TI.tiers_health()["alias_bad"]) == (2, 2), \
+    "对齐表写的 (母婴 / 其他) 和数据推出来的 (新牌 → 教育 / 丙牌 → 保健品) 不一致各记一行; 不在词表里的 (OTC)、「其他」各记一行"
 CFG_PATH.write_text(json.dumps(FAKE_CFG, ensure_ascii=False), encoding="utf-8")
 core.X._cache.pop(str(CFG_PATH), None)
 fake_real = types.SimpleNamespace(calls=[])
@@ -1925,6 +2057,7 @@ logging.getLogger("flywheel_librarian").disabled = False
 print("✓ D-191: 认品类 map > (情境卡, 预留) > own > ext > word, 每步恰好一个才算; 新品牌同品类补到 q = 12 - 本品牌卡数, rank 前 8 "
       "照旧、剩下的从别的品类补; q = 0 / 认不出 / 关着和老预筛一个字节都不差; 版本串 :ct1.src.q.sha6 (关着不带, 词表不进); "
       "prompt 写关系不写品牌、别的客户的名字一个都不出现; 回包不是本品牌的内部卡不带原文、切原句、遮名字, 批注带名字 / 抄原文的丢; "
-      "回包按书架现算 (部署前 / 回滚命中的缓存行本品牌照带原文); 外部卡不动; 先遮再加投流那一句; 词表不冻结; "
+      "回包按书架现算 (部署前 / 回滚命中的缓存行本品牌照带原文); 批注和这一摞里每张别的客户的卡比; 有映射的项目按映射认本品牌; "
+      "「其他」不算品类; 外部卡不动; 先遮再加投流那一句; 词表不冻结; "
       "后台读数 10 分钟一次、失败沿用 / 60 秒重读、卡住不堵借阅、不占锁; /health 只有数; 夜跑那一段只印、6 位哈希")
 print("\ncheck_librarian_shortlist: all checks passed")

@@ -33,8 +33,10 @@ check_external_shelf.py —— 外部参考书架 (D-117 ②, D-138; prompts/ext
   §9 external_shelf (D-189): 带 explore 的回包说品牌在不在书架上 (registered / unregistered / off), 选卡崩了也说;
      三个词是和写作台 (aw librarian_client.EXTERNAL_SHELF_STATES) 的契约, 照字钉死
   §10 internal_category (D-191): 外部品类 → TV 受控词表的品类词, 只做词表对齐 (D-038 §6.1)。键和 categories 一一对上、
-     值都在 schemas/controlled_vocab_v0_2.json 的 category 里、值是一个词 (不是列表、不是品牌)、整张表钉死;
-     librarian/tiers.py 里抄的那份词表和词表文件一致; 形状不对的配置整份不用。反证: 值改成 'OTC' (词表里是 OTC药) → 红
+     值都在 schemas/controlled_vocab_v0_2.json 的 category 里、不是「其他」(认品类时不算)、值是一个词 (不是列表、不是品牌)、
+     整张表钉死;
+     librarian/tiers.py 里抄的那份词表和词表文件一致; 形状不对的配置整份不用。反证: 值改成 'OTC' (词表里是 OTC药) /
+     「其他」→ 红
 
 跑法: cd scripts && python check_external_shelf.py
 """
@@ -923,6 +925,8 @@ def alias_problems(cfg: dict, vocab: list) -> list[str]:
             out.append(f"{k}: 值要是一个品类词, 不是 {type(v).__name__}")
         elif v not in vocab:
             out.append(f"{k}: {v!r} 不在受控词表的 category 里")
+        elif v in T.NO_TIER:
+            out.append(f"{k}: 「其他」认品类时不算 (librarian/tiers.py NO_TIER), 写了等于没写")
         elif v.lower() in brands:
             out.append(f"{k}: {v!r} 是个品牌, 不是品类词")
     return out
@@ -936,7 +940,7 @@ def s10_internal_category() -> None:
     assert any("internal_category" in line and "D-038 §6.1" in line for line in CFG["_comment"]), "配置里要写明这张表只做词表对齐"
     # 反证: 守卫本身要咬得住
     for patch, why in (({"戒烟": "OTC"}, "不在受控词表"), ({"戒烟": ["OTC药"]}, "列表"), ({"戒烟": "力克雷"}, "品牌"),
-                       ({"新品类": "教育"}, "多了键")):
+                       ({"新品类": "教育"}, "多了键"), ({"戒烟": "其他"}, "其他")):
         bad_cfg = {**CFG, "internal_category": {**CFG["internal_category"], **patch}}
         assert alias_problems(bad_cfg, vocab), f"改坏 ({why}) 守卫要红"
     missing = {**CFG, "internal_category": {k: v for k, v in CFG["internal_category"].items() if k != "藻油"}}
@@ -959,8 +963,8 @@ def s10_internal_category() -> None:
     assert X.internal_categories_for({"brand": "途鸽", "project_name": "途鸽D-4"}, CFG) == ["教育"]
     assert X.internal_categories_for({"brand": "某没登记的品牌"}, CFG) == []
     assert X.registered_brands_for({"brand": "路觅"}, CFG) == ["途鸽", "路觅"], "细分品类: 同一个外部品类里登记的品牌 (含自己)"
-    print(f"  §10 internal_category: {len(ALIAS_TABLE)} 行钉死 · 键和 categories 一一对上 · 值都在受控词表里、不是品牌 · "
-          "tiers 抄的词表和文件一致 · 形状不对整份不用 · 反证 (OTC / 列表 / 品牌 / 多一行 / 少一行) 都红 ✓")
+    print(f"  §10 internal_category: {len(ALIAS_TABLE)} 行钉死 · 键和 categories 一一对上 · 值都在受控词表里、不是「其他」、不是品牌 · "
+          "tiers 抄的词表和文件一致 · 形状不对整份不用 · 反证 (OTC / 其他 / 列表 / 品牌 / 多一行 / 少一行) 都红 ✓")
 
 
 def main() -> int:
