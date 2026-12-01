@@ -7667,7 +7667,7 @@ owner 10-27 填回裁决表：83 格（不一致 43 + 复核 40），每一格�
 
 **10-30 核过覆盖（生产只读）。**
 
-- `tv_note_links` 里 `ingested` 的 1,992 篇都在 TV 里，都有 essence。其中 1,984 篇有 ba0f570c 的 primary 答案；没有的 8 篇是 BJS_phase2 10-29 当天进 TV 的，等夜跑补，下次周检看一眼。
+- `tv_note_links` 里 `ingested` 的 1,992 篇都在 TV 里，都有 essence。其中 1,984 篇有 ba0f570c 的 primary 答案；没有的 8 篇是 BJS_phase2 10-29 当天进 TV 的，等夜跑补，下次周检看一眼。**11-30 周检核了，这件关**：截到 11-30 晚 tv-sync 之前，`ingested` 的 2,530 篇都在 TV 里、都有 essence、都有 ba0f570c 的 primary 答案，缺 0；BJS_phase2 10-29 进 TV 的 20 篇全有，那 8 篇补上了。复核 14:11 UTC 数到 2,531、缺 1：是当晚 14:03 tv-sync 新补录的一篇，当天进 TV、标过 essence，等当晚的抽取补，这就是上面说的做法。
 - 对上写作台版本的（`body_exact` / `title_exact` / `fuzzy` / `edited`，507 篇）全有。
 - `unmatched` 821 篇里没答案的 93 篇全是 RIO_phase1 正文不到 20 字、没有分档的行（06-10～09-03），按设计不抽。
 
