@@ -5,20 +5,24 @@ v_dash_system_pulse 第 7 版 (schemas/dashboard_views_v7_pulse_desk.sql) 要 ow
 CI 没有看板的构建和 node, 看板这一半只能静态钉: 下面每一节钉一个「改坏了 CI 照样绿、/console 却坏了或悄悄变了」的地方。
 
   §1 v7 的视图: 前 18 列的表达式和别名跟 v5 一个一个一样 (顺序也一样), 后 6 列是新列、顺序固定; 用 CREATE OR REPLACE,
-     没有 DROP VIEW (DROP 会让 Supabase 的默认授权把 anon 的写权限发回来); v5 文件头写着「已被 v7 接替」
+     没有 DROP VIEW (DROP 会让 Supabase 的默认授权把 anon 的写权限发回来); v5 文件头写着「已被 v7 接替」;
+     文件最后一句是 COMMIT 之后的回读 (Supabase SQL Editor 只显示最后一个结果; 放在 COMMIT 前面 owner 只看到「没有行」)
   §2 dashboard/lib/dashboard-data.ts: pulse.v7 只在这一行真有 desk_state 这个键时才建 (看键在不在, 不看真假);
-     三个状态词都过 portState(), 认不出的一律当 "none" (不算在线)
+     三个状态词都过 portState(), 认不出的一律当 "none" (不算在线); 篇数和两个时间各读各的列
   §3 dashboard/app/console/page.tsx (锚点注释之间逐字核):
      · 旧灯那一段原样: 6 个端口、在线数还是那 6 个累计数里 > 0 的个数、分母 7 —— 读不到新列时 /console 和今天一字不差
      · 新灯那一段: 在线只数 desk_state / sync_run_state / snaps_state 这三个心跳里 === "online" 的, 分母 = 这三个;
        写作台、飞书投放表、指标快照三个端口各用自己的状态上色, 都在前 5 个 (LiveMonitor 只显示前 5 个); 别的端口灰色不判;
+       五个端口各显示自己的那个时间 / 数 (写作台 = desk_sync_last + 血缘篇数, 飞书 = sync_run_last, 快照 = snaps_last,
+       ssll = ssll_last; essence 保留 kind "parse", LiveMonitor 靠它显示标注进度)
        新灯时多一个「经验卡」数 (命中检测那个端口拿掉了, 经验卡的数不能丢)
      · 接线: 有 v7 用新灯、没有用旧灯; LiveMonitor 的 total 不写死
   §4 对外的 /board、首页、LiveMonitor、public-board-adjustments 一个字都不提 v7 的新列 (对外页面不动)
   §5 死组件 SystemStatus.tsx 不在了; 看板代码 (app / components / lib) 不读 aw_n / aw_last (通道 2 退役后是死的)
   §6 接线和记录: scripts/README.md Step 0b 列了 v7 (在收 v_dash_* 写权限之后、工作台之前, 同 CI); verify_supabase_state.sql
      有 #113 (数这 6 列, 期望 6); check_verify_rows_pg.py 的 §0 底数里有 ("113", "6"); ci.yml 的 sql job 在
-     「Apply workbench v1」之前有一条 psql 连着跑 夹具前半 → v7 两遍 → 夹具后半
+     「Apply workbench v1」之前有一条 psql 连着跑 夹具前半 → v7 两遍 → 夹具后半; 这一步和 python job 那一步都不许
+     continue-on-error / if: (那样红了也不挡)
 挡【不】住:
   · 看板真渲染出来什么样 (CI 没有 node): 合并前本机 npm run typecheck / build, 合并后 Vercel 预览对着生产看一眼。
   · v7 的状态在库里算得对不对: 那是 scripts/check_dash_pulse_v7.sql (sql job) 的事, 36 / 72 小时边界、三个心跳的取法都在那里。
@@ -50,6 +54,16 @@ DASH_DIRS = ("dashboard/app", "dashboard/components", "dashboard/lib")
 
 NEW_COLS = ["desk_lineage_n", "desk_sync_last", "sync_run_last", "desk_state", "sync_run_state", "snaps_state"]
 HEARTBEAT = {"写作台": "desk_state", "飞书投放表": "sync_run_state", "指标快照": "snaps_state"}
+# §3 新灯五个端口各显示什么: (tsFmt 里的时间, 正好这几个; 必须有的片段)。换了端口、换了时间、丢了 kind "parse" 都红
+PORT_SHOWS = {
+    "写作台": (["v7.desk_sync_last"], ["comma(v7.desk_lineage_n)"]),
+    "飞书投放表": (["v7.sync_run_last"], ["comma(pulse?.feishu_n ?? o.notes)"]),
+    "指标快照": (["pulse?.snaps_last"], ["comma(pulse?.snaps_n ?? 0)"]),
+    "essence 解析": ([], ['kind: "parse" as const', "comma(pulse?.annotated_n ?? o.essence)"]),
+    "ssll 资产库": (["pulse?.ssll_last"], ["comma(pulse?.ssll_n ?? 0)"]),
+}
+READBACK_RE = re.compile(r"commit\s*;\s*select\s+desk_lineage_n\s*,\s*desk_state\s*,\s*sync_run_state\s*,\s*snaps_state\s+"
+                         r"from\s+public\.v_dash_system_pulse\s*;\s*$", re.I)
 
 # §2 dashboard-data.ts 里必须逐字有的几行 (空白不计)
 DATA_LINES = [
@@ -57,6 +71,7 @@ DATA_LINES = [
     'const PORT_STATES: readonly string[] = ["online", "stale", "down", "none"];',
     'const portState = (x: unknown): PortState => (typeof x === "string" && PORT_STATES.includes(x) ? (x as PortState) : "none");',
     'v7: Object.prototype.hasOwnProperty.call(r, "desk_state") ?',
+    'desk_lineage_n: num(r.desk_lineage_n), desk_sync_last: r.desk_sync_last ?? null, sync_run_last: r.sync_run_last ?? null,',
     'desk_state: portState(r.desk_state), sync_run_state: portState(r.sync_run_state), snaps_state: portState(r.snaps_state),',
 ]
 # §3 旧灯: 批 4 之前 /console 的那几行, 一字不差 (只有变量名从 livePorts / onlinePorts / 写死的 7 换成 legacy*)
@@ -90,6 +105,7 @@ PUBLIC_BANNED = re.compile(r"\bv7\b|PulseV7|" + "|".join(NEW_COLS))
 AW_DEAD = re.compile(r"\baw_(?:n|last)\b")
 CI_RUN = ("run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_dash_pulse_v7_setup.sql -f schemas/dashboard_views_v7_pulse_desk.sql "
           "-f schemas/dashboard_views_v7_pulse_desk.sql -f scripts/check_dash_pulse_v7.sql")
+CI_RUN_PY = "run: python check_console_pulse.py"
 
 
 def _flat(s: str) -> str:
@@ -200,6 +216,9 @@ def s1_sql(files: dict[str, str]) -> list[str]:
         fails.append("§1 v7 里有 DROP VIEW: 重建会让 Supabase 默认授权把 anon 的写权限发回来, 只许 CREATE OR REPLACE")
     if "已被 dashboard_views_v7_pulse_desk.sql 接替" not in files[V5]:
         fails.append("§1 v5 文件头要写「已被 dashboard_views_v7_pulse_desk.sql 接替」(跑过 v7 再单独跑 v5 会报错)")
+    if not READBACK_RE.search(v7t):
+        fails.append("§1 v7 的最后一句要是 COMMIT 之后的回读 select desk_lineage_n, desk_state, sync_run_state, snaps_state "
+                     "from public.v_dash_system_pulse; (SQL Editor 只显示最后一个结果, 放在 COMMIT 前面 owner 什么都看不到)")
     return fails
 
 
@@ -257,6 +276,19 @@ def s3_console(files: dict[str, str]) -> list[str]:
         for name, e in zip(names, entries):
             if name not in HEARTBEAT and ("STATE_COLOR" in e or "color: MUTE" not in _flat(e)):
                 fails.append(f"§3「{name}」不是三个心跳之一, 要灰色 (MUTE) 不判")
+        if sorted(names) != sorted(PORT_SHOWS):
+            fails.append(f"§3 新灯的端口应正好是 {list(PORT_SHOWS)}, 实际 {names}")
+        for name, e in zip(names, entries):
+            if name not in PORT_SHOWS:
+                continue
+            ts, frags = PORT_SHOWS[name]
+            e = _flat(e)
+            got_ts = re.findall(r"tsFmt\(([^)]*)\)", e)
+            if got_ts != ts:
+                fails.append(f"§3「{name}」显示的时间应是 {ts}, 实际 {got_ts}")
+            for fr in frags:
+                if fr not in e:
+                    fails.append(f"§3「{name}」少了 {fr}")
     flat_all = [_flat(x) for x in t.splitlines()]
     for ln in WIRING_LINES:
         if _flat(ln) not in flat_all:
@@ -306,7 +338,23 @@ def s6_wiring(files: dict[str, str]) -> list[str]:
     hits = [m.start() for m in re.finditer(r"(?m)^\s+" + re.escape(CI_RUN) + r"\s*$", ci)]
     if len(hits) != 1 or not (0 <= sql_at < hits[0] < wb_at):
         fails.append("§6 ci.yml 的 sql job 要在「Apply workbench v1」之前有一条 (只一条): " + CI_RUN)
+    py_hits = [m.start() for m in re.finditer(r"(?m)^\s+" + re.escape(CI_RUN_PY) + r"\s*$", ci)]
+    for label, at in (("sql job 的 v7 那一步", hits), ("python job 的 check_console_pulse 那一步", py_hits)):
+        if len(at) != 1:
+            if label.startswith("python"):
+                fails.append(f"§6 ci.yml 要正好一处 {CI_RUN_PY} (实际 {len(at)} 处)")
+            continue
+        block = _step_block(ci, at[0])
+        if re.search(r"(?m)^\s+(continue-on-error|if)\s*:", block):
+            fails.append(f"§6 ci.yml {label} 不许带 continue-on-error / if: (红了也不挡、或者悄悄不跑)")
     return fails
+
+
+def _step_block(ci: str, pos: int) -> str:
+    """pos 所在的那一个 step: 从它前面最近的 `      - ` 到下一个 `      - `。"""
+    a = ci.rfind("\n      - ", 0, pos)
+    b = ci.find("\n      - ", pos)
+    return ci[a:b if b >= 0 else len(ci)]
 
 
 SECTIONS = (s1_sql, s2_data, s3_console, s4_public, s5_dead, s6_wiring)
@@ -369,12 +417,16 @@ MUTATIONS = [
     ("v7 改成先 DROP VIEW 再建", "§1", _sub(V7, "create or replace view public.v_dash_system_pulse",
                                         "drop view if exists public.v_dash_system_pulse;\ncreate or replace view public.v_dash_system_pulse")),
     ("v5 文件头那句「已被 v7 接替」删了", "§1", _sub(V5, "已被 dashboard_views_v7_pulse_desk.sql 接替", "以后可能被接替")),
+    ("回读挪回 COMMIT 前面 (SQL Editor 只显示 COMMIT 的结果)", "§1", lambda f: {**f, V7: _readback_before_commit(f[V7])}),
+    ("回读删了", "§1", _sub(V7, "\nselect desk_lineage_n, desk_state, sync_run_state, snaps_state from public.v_dash_system_pulse;\n", "\n")),
     # §2
     ("dashboard-data 不看键, 无条件建 v7", "§2", _sub(DATA, 'v7: Object.prototype.hasOwnProperty.call(r, "desk_state")', "v7: true")),
     ("dashboard-data 看真假不看键 (r.desk_state ?)", "§2", _sub(DATA, 'v7: Object.prototype.hasOwnProperty.call(r, "desk_state")', "v7: r.desk_state")),
     ("认不出的状态词当 online", "§2", _sub(DATA, '(x as PortState) : "none")', '(x as PortState) : "online")')),
     ("状态词不过 portState, 原样透传", "§2", _sub(DATA, "desk_state: portState(r.desk_state)", "desk_state: r.desk_state")),
     ("PORT_STATES 多认一个词", "§2", _sub(DATA, '["online", "stale", "down", "none"];', '["online", "stale", "down", "none", "ok"];')),
+    ("desk_sync_last 读成 sync_run_last", "§2", _sub(DATA, "desk_sync_last: r.desk_sync_last ?? null", "desk_sync_last: r.sync_run_last ?? null")),
+    ("血缘篇数读成 feishu_n", "§2", _sub(DATA, "desk_lineage_n: num(r.desk_lineage_n)", "desk_lineage_n: num(r.feishu_n)")),
     # §3
     ("旧灯分母改成 6", "§3", _sub(CONSOLE, "const legacyTotal = 7;", "const legacyTotal = 6;")),
     ("旧灯在线数少数一个 (去掉 o.cards)", "§3", _sub(CONSOLE, "o.baokuanReal, o.cards].filter", "o.baokuanReal].filter")),
@@ -387,6 +439,13 @@ MUTATIONS = [
     ("写作台挪到第 6 个 (被 slice(0, 5) 藏掉)", "§3", _move_desk_to_sixth),
     ("写作台用飞书同步的状态上色", "§3", _sub(CONSOLE, "color: STATE_COLOR[v7.desk_state]", "color: STATE_COLOR[v7.sync_run_state]")),
     ("ssll 也按状态上色", "§3", _sub(CONSOLE, '{ name: "ssll 资产库", color: MUTE,', '{ name: "ssll 资产库", color: STATE_COLOR[v7.snaps_state],')),
+    ("写作台显示飞书同步的时间", "§3", _sub(CONSOLE, "tsFmt(v7.desk_sync_last)", "tsFmt(v7.sync_run_last)")),
+    ("写作台的篇数写成飞书条数", "§3", _sub(CONSOLE, "血缘 ${comma(v7.desk_lineage_n)} 篇", "血缘 ${comma(pulse?.feishu_n ?? 0)} 篇")),
+    ("指标快照显示 ssll 的时间", "§3", _sub(CONSOLE, "tsFmt(pulse?.snaps_last)", "tsFmt(pulse?.ssll_last)")),
+    ("新灯 essence 丢了 kind parse (标注进度不显示)", "§3", _sub(CONSOLE, '{ name: "essence 解析", kind: "parse" as const, color: MUTE,',
+                                                              '{ name: "essence 解析", color: MUTE,')),
+    ("新灯 ssll 换成命中检测", "§3", _sub(CONSOLE, '{ name: "ssll 资产库", color: MUTE, val: `最近 ${tsFmt(pulse?.ssll_last)} · ${comma(pulse?.ssll_n ?? 0)} 条` },',
+                                       '{ name: "命中检测", color: MUTE, val: `${comma(o.baokuanReal)} 爆款判级` },')),
     ("LiveMonitor 的分母又写死成 7", "§3", _sub(CONSOLE, "total={portsTotal}", "total={7}")),
     ("有 v7 也一直用旧灯", "§3", _sub(CONSOLE, "const livePorts = v7 ? v7Ports : legacyPorts;", "const livePorts = legacyPorts;")),
     ("新灯时不加经验卡", "§3", _sub(CONSOLE, '    ...(v7 ? [{ k: "经验卡", v: comma(o.cards) }] : []),\n', "")),
@@ -408,7 +467,19 @@ MUTATIONS = [
     ("sql job 只跑一遍 v7、不跑夹具后半", "§6", _sub(CI, " -f schemas/dashboard_views_v7_pulse_desk.sql -f scripts/check_dash_pulse_v7.sql",
                                                  " -f scripts/check_dash_pulse_v7_setup.sql")),
     ("sql job 那一步挪到工作台之后", "§6", lambda f: {**f, CI: _move_ci_after_workbench(f[CI])}),
+    ("sql job 那一步加 continue-on-error", "§6", _sub(CI, "\n        run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_dash_pulse_v7_setup.sql",
+                                                    "\n        continue-on-error: true\n        run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_dash_pulse_v7_setup.sql")),
+    ("python job 那一步加 if: false", "§6", _sub(CI, "\n        working-directory: scripts\n        run: python check_console_pulse.py",
+                                                "\n        if: false\n        working-directory: scripts\n        run: python check_console_pulse.py")),
+    ("python job 那一步删了", "§6", lambda f: {**f, CI: re.sub(r"\n      - name: \"看板写作台灯[^\n]*\n        working-directory: scripts\n"
+                                                              r"        run: python check_console_pulse\.py\n", "\n", f[CI], count=1)}),
 ]
+
+
+def _readback_before_commit(v7: str) -> str:
+    rb = "\nselect desk_lineage_n, desk_state, sync_run_state, snaps_state from public.v_dash_system_pulse;\n"
+    assert v7.count(rb) == 1 and v7.count("\ncommit;\n") == 1
+    return v7.replace(rb, "\n", 1).replace("\ncommit;\n", rb + "\ncommit;\n", 1)
 
 
 def _move_ci_after_workbench(ci: str) -> str:
@@ -445,8 +516,9 @@ def main() -> int:
     if fails:
         print(f"❌ /console 写作台灯 / 端口在线: {len(fails)} 条不过")
         return 1
-    print("  ✓ §1 v7 前 18 列同 v5、后 6 列对、只 CREATE OR REPLACE · §2 看键建 v7、认不出的状态当 none · "
-          "§3 旧灯原样 (6 端口、x/7)、新灯只数 3 个心跳 · §4 对外页面不动 · §5 死灯删了 · §6 Step 0b / verify #113 / CI 接上了")
+    print("  ✓ §1 v7 前 18 列同 v5、后 6 列对、只 CREATE OR REPLACE、回读在 COMMIT 之后 · §2 看键建 v7、认不出的状态当 none · "
+          "§3 旧灯原样 (6 端口、x/7)、新灯只数 3 个心跳、各端口显示自己的时间 · §4 对外页面不动 · §5 死灯删了 · "
+          "§6 Step 0b / verify #113 / CI 接上了")
     return selftest(files)   # 反证每次都跑 (CI 只调一行)
 
 

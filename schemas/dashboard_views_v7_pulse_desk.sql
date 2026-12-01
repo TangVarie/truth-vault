@@ -25,7 +25,8 @@
 --   所以先验属主, 不够格当场停。
 --
 -- 看板 (dashboard/lib/dashboard-data.ts) 读到 desk_state 这个键才用新灯, 读不到照旧灯: 这份文件跑之前、之后代码都能用。
--- 0 元、几秒、只换视图定义, 不写任何表 (不用备份); 能重跑。跑完对照 verify_supabase_state.sql #113 (期望 6)。
+-- 0 元、几秒、只换视图定义, 不写任何表 (不用备份); 能重跑。最后一句是提交之后的回读 (SQL Editor 只显示最后一个结果);
+--   跑完再对照 verify_supabase_state.sql #113 (期望 6)。
 -- 守卫: scripts/check_dash_pulse_v7.sql (CI 夹具, 36 / 72 小时边界、三个心跳各自的取法、oid 和权限)、
 --       scripts/check_console_pulse.py (前 18 列和 v5 逐个一样、看板读不到新列照旧灯)。
 -- ─────────────────────────────────────────────────────────────
@@ -125,10 +126,10 @@ begin
   end loop;
 end $$;
 
--- 回读 (只出篇数和状态词): 跑完贴回这一行即可
-select desk_lineage_n, desk_state, sync_run_state, snaps_state from public.v_dash_system_pulse;
-
 commit;
+
+-- 提交之后再读一遍 (SQL Editor 只显示最后一个结果, 所以这一句放在 COMMIT 后面; 只出篇数和状态词): 跑完贴回这一行即可
+select desk_lineage_n, desk_state, sync_run_state, snaps_state from public.v_dash_system_pulse;
 
 -- ─────────────────────────────────────────────────────────────
 -- 回滚 (退回 v5): 列不能用 CREATE OR REPLACE 删, 只能
@@ -137,5 +138,6 @@ commit;
 --   3) 跑 schemas/security_revoke_anon_write_dash_views.sql —— DROP 之后重建的视图会被 Supabase 的默认授权发回 anon 的写权限
 --   4) 对照 verify_supabase_state.sql: #106 = 0、#105 = 18、#113 = 0
 --   看板读不到新列会自己退回旧灯, 不用改代码。
--- ⚠️ 跑过 v7 之后单独重跑 v5 会报 cannot drop columns from view: 不碍事, 什么都没改 (v5 文件头也写了)。
+-- ⚠️ 跑过 v7 之后单独重跑 v5 会报 cannot drop columns from view: 视图的列、oid 和权限都不变; 只有视图注释可能退回 v5 那句
+--    (psql 不带 ON_ERROR_STOP 时报错之后接着跑, v5 的 comment on view 会生效; 再跑一遍本文件就回来了)。v5 文件头也写了。
 -- ─────────────────────────────────────────────────────────────
