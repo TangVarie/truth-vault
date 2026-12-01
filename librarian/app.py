@@ -30,7 +30,8 @@
           RELAY_FORCE(可选, backup / primary / 空=自动) /
           RELAY_PRIMARY_TIMEOUT_S(可选, 配了备用站时主站等几秒就切; 不设 = 22, 见 clients.py 的 AU-F09 时限) /
           LIBRARIAN_RETURN_GATE(可选, 不需要设: 回流闸筛书架的开关在代码里 core.RETURN_GATE_DEFAULT, 2026-11-16 起默认开, D-151 / D-156; 应急关设 0;
-          设了非空值才盖过代码默认)
+          设了非空值才盖过代码默认) /
+          LIBRARIAN_CATEGORY_TIERS(可选, 不需要设: 品类分层默认开, D-191; 回滚设 0 —— 只关分层, 别的客户的卡只借结构照常)
   见 repo 根 railway.json。
 """
 
@@ -44,6 +45,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from . import external as X
+from .tiers import tiers_health
 from .core import (MERGE_STATS, STATUS_DEGRADED, gate_health, librarian_select_full, merge_health,
                    paid_health, vanished_health)
 
@@ -122,10 +124,14 @@ def health() -> dict:
         # D-154 出处帖已经删了的卡 (vanished): 开没开 (默认开)、上次读 v_notes_vanished 成没成 (read_ok)、视图里缺席满
         # 36 小时 / 还在宽限里各几篇 (long_gone / in_grace)、最近一次筛书架拿掉几张卡 (dropped)、保底留了几个品牌
         # (brands_kept)、累计读失败 / 没等到几次 (read_errors)。同样只有数、布尔和 None, 不带 note_id、品牌名。
+        # D-191 品类分层 + 只借结构 (tiers): 开没开、规则版本、TV 项目 / 映射那两张表读成没成、读到几个、词表几个词和摘要 (整数)、
+        # alias 表和数据对不上几行 (alias_mismatch, 上线第二天看它是 0)、各来源认出几次、回包按关系各几张、拿掉原文几张、
+        # 丢掉的批注几句。只有布尔、整数和 None, 不带品牌、品类词、项目 id。
         "select": {**merge_health(),
                    "primary_timeout_s": _clients.primary_limit_s(),
                    "call_timeout_s": _clients.CALL_TIMEOUT_S, "request_budget_s": _clients.REQUEST_BUDGET_S,
-                   "return_gate": gate_health(), "paid_boost": paid_health(), "vanished": vanished_health()},
+                   "return_gate": gate_health(), "paid_boost": paid_health(), "vanished": vanished_health(),
+                   "tiers": tiers_health()},
     }
 
 

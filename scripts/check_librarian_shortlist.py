@@ -59,6 +59,21 @@ get_supabase / call_anthropic / 缓存读写), 核对 LLM 真正看到的候选�
   (72) 借阅等读完才回 / (73) 只读第一页                                                                 → 红
   (75) _card_digest 不看摘录 / (76) 不看档位 / (77) 不看伪爆标记 / (78) 不看 curated_at / (79) 不排序    → 红
 
+§13 品类分层 + 别的客户的卡只借结构 (D-191, owner 12-01; librarian/tiers.py)。夹具全是假品牌 (新牌 / 乙牌 / 丙牌 …)、
+假的外部书架配置 (临时文件)。§1–§12 跑的时候分层开关先关着 (只借结构照常), 这一节换回真读法、开关两种状态都跑。
+反证 (12-01 实跑, 46 个都红; check_external_shelf.py §10 的 4 个在那边跑):
+  (80) 分层预筛不放本品牌的卡 / (81) 名额不看本品牌卡数 / (82) 补位区也放同品类的卡 / (83) 分层预筛不留 rank 前 8     → 红
+  (84) q == 0 也走分层预筛 (成熟品牌和老预筛不一样了) / (85) 不拿掉 excerpt / (86) 不遮产品名 / (87) 引号门槛改成 80   → 红
+  (88) 不切和原文逐字相同的段 / (89) prompt 卡头还写品牌 / (90) prompt 摘要不遮名字 / (91) 版本串后缀不摘要品类       → 红
+  (92) 关着也带后缀 / (93) 词表进了缓存键 / (94) 开关关不掉 / (95) 关着任务说明也多那三句 / (96) 先加投流那一句再遮    → 红
+  (97) 不在书架上的卡算本品牌 / (98) 回包信缓存行写的 rel (回滚时本品牌丢原文) / (99) 本品牌的行也被改 / (100) 外部卡也被改 → 红
+  (101) 只借结构那一步出错时原样放行 / (102) 进缓存的那份还带别的客户的原文 / (103) 批注抄原文不丢 / (104) 批注带名字不丢 → 红
+  (105) 本品牌自己的词也遮 / (106) 品类词进词表 / (107) map 两个品类取第一个 / (108) ext 取第一个对上的 / (109) 「其他」算品类词 → 红
+  (110) own 两个品类取第一个 / (111) 读数线程里的异常没兜住 / (112) 读数在锁里做 (卡死) / (113) 读数在借阅线程里做          → 红
+  (114) 读成了每次都重读 / (115) 读失败丢掉上一次读成的 / (116) 没等到的那次读每次借阅都记一笔 / (117) /health 摘要是字符串 → 红
+  (118) 夜跑印完整项目 id / (119) 夜跑不报底子期没借到同品类 / (120) 夜跑不数带着原文的 / (121) 夜跑那一段崩了带掉哨兵行   → 红
+  (check_external_shelf.py §10) 对齐表的值写成 OTC / 少一行 / load_config 不核形状 / tiers 抄的受控词表少一个词       → 红
+
 跑法: cd scripts && python check_librarian_shortlist.py
 """
 from __future__ import annotations
@@ -84,6 +99,14 @@ core._read_paid_source = lambda sb, table, where, cols, order: []
 # 「读到了, 一篇都没有」: 那几节的书架、版本串、读库次数都不因为它变。§12 换回真的读法, 对着假库逐条测。
 REAL_READ_VANISHED = core._read_vanished
 core._read_vanished = lambda sb: (frozenset(), 0)
+# 品类分层 (D-191) 默认开, 每次借阅会去读 TV 项目和写作台映射那两张小表 (10 分钟一次)。§1–§12 测的是分层之前就有的行为
+# (老预筛、版本串、在飞合并、回流闸、投流、已删的帖): 那两张表同样先换成「读到了, 一行都没有」, 开关先关着 —— 关着的时候
+# 预筛、版本串、缓存键、prompt 和 D-191 之前一字不差 (这一条本身在 §13 钉着)。只借结构不看开关, §1–§12 里照样在跑:
+# 夹具里不是本品牌的卡回包不带原文, 那几节只断言本品牌的卡 / 不碰原文。§13 换回真的读法、开关两种状态都跑。
+REAL_READ_TIERS = core.T._read_source
+core.T._read_source = lambda sb, schema, table, cols: []
+SHIPPED_TIERS_DEFAULT = core.T.TIERS_DEFAULT
+core.T.TIERS_DEFAULT = False
 
 
 def card(nid, brand, category, rank, audience=None):
@@ -1249,4 +1272,659 @@ logging.getLogger("flywheel_librarian").disabled = False
 print("✓ D-154: 出处帖在飞书里删了满 36 小时的卡不借 (默认开, 环境变量只能关); 还在宽限里 / 时刻读不懂的照借; 10 分钟读一次, "
       "读失败沿用上一次的名单、从没读成过不筛、读卡住不堵借阅; 品牌保底; 先于回流闸; library_version 摘要卡面 "
       "(档位 / 伪爆标记 / 摘录 / curated_at 变了缓存键就换)")
+
+# ══ §13 · 品类分层 + 别的客户的卡只借结构 (D-191, owner 12-01) ═══════════════════════════════════════════════════
+# 夹具全是假的: 新牌 (这次写作的项目, 写作台项目 d-new → TV 项目 TV_N, 教育)、乙牌 (别的客户, 教育)、丙牌 (别的客户, 保健品)、
+# 丁牌 (别的客户, 美妆)、戊牌 (别的客户, 只在 TV 项目表里)。外部书架配置也是假的 (写在临时文件里), 不碰真配置的品牌。
+import json  # noqa: E402
+import re  # noqa: E402
+import tempfile  # noqa: E402
+
+TI = core.T
+logging.getLogger("flywheel_librarian").disabled = True   # 下面故意让读数失败、卡住
+core._read_vanished = lambda sb: (frozenset(), 0)          # 已删的帖、投流在 §11 / §12 测过了, 这一节的假库不认
+core._VANISHED.update(at=None, ids=None, thread=None, started=0.0, late=None)
+core._read_paid_source = lambda sb, table, where, cols, order: []
+saved_env_t = os.environ.pop(TI.TIERS_ENV, None)
+saved_t = (TI._clock, TI.READ_WAIT_S, core.RETURN_GATE_DEFAULT, core.X.shelf_for)
+core.RETURN_GATE_DEFAULT = False
+core.X.shelf_for = lambda sb, brief, **kw: []
+core.get_supabase = lambda *a, **k: object()
+tclock = [50000.0]
+TI._clock = lambda: tclock[0]
+TI._read_source = REAL_READ_TIERS
+
+TV_ROWS = [
+    {"project_id": "TV_B", "brand": "乙牌", "product": "乙牌课程、乙牌留学/乙行", "category": "教育"},
+    {"project_id": "TV_C", "brand": "丙牌", "product": "丙牌营养粉", "category": "保健品"},
+    {"project_id": "TV_D", "brand": "丁牌", "product": "丁丁面霜", "category": "美妆"},
+    {"project_id": "TV_N", "brand": "新牌", "product": "新牌网课", "category": "教育"},
+    {"project_id": "TV_E", "brand": "戊牌", "product": "教育，X", "category": "其他"},   # 品类词 / 一个字的「产品」不进词表
+]
+MAP_ROWS = [{"tv_project_id": "TV_N", "project_id": "d-new"}, {"tv_project_id": "TV_B", "project_id": "d-b"},
+            {"tv_project_id": "TV_B", "project_id": "d-two"}, {"tv_project_id": "TV_C", "project_id": "d-two"},
+            {"tv_project_id": "TV_GONE", "project_id": "d-gone"}]
+TABLES = {"projects": TV_ROWS, "tv_project_map": MAP_ROWS}
+tier_calls: list = []
+TFAIL: set = set()
+TSTALL: dict = {}
+
+
+class TierSB:
+    """假库: 只认那两张小表 select(cols).limit(n).execute(); 记下每次读了哪张表、哪几列、limit 多少。"""
+
+    def schema(self, name):
+        return _TierQ(name)
+
+
+class _TierQ:
+    def __init__(self, schema):
+        self.q = {"schema": schema}
+
+    def table(self, name):
+        self.q["table"] = name
+        return self
+
+    def select(self, cols):
+        self.q["cols"] = cols
+        return self
+
+    def limit(self, n):
+        self.q["limit"] = n
+        return self
+
+    def execute(self):
+        q = self.q
+        tier_calls.append((q["schema"], q["table"], q["cols"], q.get("limit")))
+        if q["table"] in TSTALL:
+            assert TSTALL[q["table"]].wait(20), "卡住的那次读没被放行"
+        if q["table"] in TFAIL:
+            raise RuntimeError(f"PostgREST down ({q['table']})")
+        return types.SimpleNamespace(data=[dict(r) for r in TABLES[q["table"]]])
+
+
+def t_settle():
+    t = TI._STATE["thread"]
+    if t is not None:
+        t.join(20)
+        assert not t.is_alive(), "后台那次读没结束"
+
+
+def t_use(sb):
+    """换一个库, 像刚起的进程: 那两张表没读过, 计数清零。"""
+    t_settle()
+    core.get_supabase = lambda *a, **k: sb
+    TI._STATE.update(at=None, next=None, projects=None, maps=None, thread=None, started=0.0, late=None, lex=None)
+    TI.STATS.update(read_ok=None, read_errors=0, errors=0, src={s: 0 for s in TI.SOURCES}, base_stage=0,
+                    lent={"own": 0, "same": 0, "other": 0}, withheld=0, notes_dropped=0)
+    tier_calls.clear()
+    return sb
+
+
+# 假的外部书架配置 (只用来认品类 ext 那一步和细分品类; 形状和真配置一样, 过得了 load_config)
+TMP = pathlib.Path(tempfile.mkdtemp(prefix="tiers_cfg_"))
+FAKE_CFG = {"version": 1, "min_comments": 20, "max_age_days": 90, "min_external": 1, "max_per_borrow": 2,
+            "show_per_request": 6, "mask_terms": ["己牌"], "min_external_categories": [],
+            "categories": {"外教": ["新牌", "庚牌"], "外教二": ["乙牌"], "外补": ["丙牌"], "外药": ["辛牌"], "外空": ["壬牌"]},
+            "internal_category": {"外教": "教育", "外教二": "教育", "外补": "保健品", "外药": "OTC药"}}
+CFG_PATH = TMP / "shelf.json"
+CFG_PATH.write_text(json.dumps(FAKE_CFG, ensure_ascii=False), encoding="utf-8")
+real_load = core.X.load_config
+core.X.load_config = lambda path=CFG_PATH: real_load(CFG_PATH if path == core.X.CONFIG_PATH else path)
+
+
+def tcard(nid, brand, category, rank, **kw):
+    c = {"source_note_id": nid, "brand": brand, "category": category, "rank_score": rank, "target_audience": None,
+         "tier": "爆", "curated_at": "2026-11-01", "is_curated": True, "hook_type": "h", "structure": "s",
+         "why_it_worked": "w", "transferable_tactic": "t", "raw_excerpt": f"excerpt of {nid}", "synthetic": False}
+    c.update(kw)
+    return c
+
+
+# 真实的那种失败: 别的品类 (丙牌 / 丁牌) 40 张 rank 都高, 同品类 (乙牌) 13 张排在 41 名以后
+TC = [tcard(f"TC_{i:02d}", "丙牌", "保健品", 2.00 - i * 0.01) for i in range(30)]
+TD = [tcard(f"TD_{i:02d}", "丁牌", "美妆", 1.50 - i * 0.01) for i in range(10)]
+TB = [tcard(f"TB_{i:02d}", "乙牌", "教育", 1.20 - i * 0.01) for i in range(13)]
+EXCERPT_B0 = "我在乙牌报了课，三个月后终于拿到了第一份正式工作的录用通知，回头看那段日子真的很难熬"
+TB[0].update(hook_type="反问开头",
+             structure='先讲「乙牌课程帮我拿到面试邀请」再讲细节，最后说"三个月拿到offer真的不难"',
+             why_it_worked="乙牌留学的真实经历引起共鸣：三个月后终于拿到了第一份正式工作",
+             transferable_tactic="用“短句”收尾，可以套到新牌网课的开头", raw_excerpt=EXCERPT_B0)
+TC[0].update(raw_excerpt="丙牌营养粉我喝了半年，体检报告上的数字一项一项好起来了", why_it_worked="丙牌营养粉的前后对比")
+TN = [tcard(f"TN_{i:02d}", "新牌", "教育", 0.50 - i * 0.01, why_it_worked="新牌网课的用户故事") for i in range(4)]
+SHELF13 = TC + TD + TB
+NEW = {"consumer": "deskcore", "project_id": "d-new", "brand": "新牌", "project_name": "新牌-申诉",
+       "system_prompt": "写给想换工作的人", "explore": False}
+ids13 = lambda cs: [c["source_note_id"] for c in cs]   # noqa: E731
+top8 = ids13(sorted(SHELF13, key=core._rank_key)[:8])
+
+
+def ctx_for(brief, cards, sb=None):
+    t_use(sb or TierSB())
+    return TI.context(core.get_supabase(), brief, cards, project_text=core._project_text(brief), path=CFG_PATH)
+
+
+# ⓪ 冻结的常数 (W-62 窗口里改一个就是部署日, D-188 补记) 和名额表
+assert (TI.TIERS_REV, TI.SAME_BASE, core.SHORTLIST_GLOBAL_KEEP, core.SHORTLIST_CAP) == (1, 12, 8, 24), "冻结的常数变了"
+assert [TI.same_quota(n) for n in (0, 4, 8, 11, 12, 13, 41)] == [12, 8, 4, 1, 0, 0, 0], "名额表: q = max(0, 12 - n_own)"
+assert SHIPPED_TIERS_DEFAULT is True, "品类分层代码默认开 (合并就生效; 回滚设 LIBRARIAN_CATEGORY_TIERS=0)"
+TI.TIERS_DEFAULT = True
+for raw, want in (("0", False), ("off", False), ("FALSE", False), ("no", False), ("1", True), ("on", True), ("", True)):
+    os.environ[TI.TIERS_ENV] = raw
+    assert TI.enabled() is want, f"LIBRARIAN_CATEGORY_TIERS={raw!r} 该是 {want}"
+del os.environ[TI.TIERS_ENV]
+
+# ① 认品类: map > card (预留) > own > ext > word > none, 每一步恰好一个才算
+snap = TI.Snap(tuple(TV_ROWS), tuple(MAP_ROWS))
+cfg = core.X.load_config(CFG_PATH)
+assert cfg and cfg["internal_category"]["外教"] == "教育", "假配置要过得了 load_config"
+own_of = lambda brief, cards: frozenset(TI._key(c) for c in cards if TI.is_own_brand(c.get("brand"), TI.brand_text(brief)))  # noqa: E731
+R = lambda brief, cards=(), s=snap: TI.resolve_category(brief, list(cards), s, cfg, own_of(brief, cards),   # noqa: E731
+                                                       core._project_text(brief))
+assert R(NEW, TN) == ("教育", "map"), "映射到的 TV 项目只有一个品类 → map"
+assert R(dict(NEW, project_id="d-b"), [tcard("x", "新牌", "保健品", 1)]) == ("教育", "map"), "map 比 own 先"
+assert R(dict(NEW, project_id="d-two"), TN) == ("教育", "own"), "映射到两个品类的 TV 项目: map 这一步不算, 看 own"
+assert R(dict(NEW, project_id="d-gone"), TN) == ("教育", "own"), "映射到的 TV 项目不在项目表里: map 不算"
+assert R(NEW, TN, TI.Snap(None, None)) == ("教育", "own"), "那两张表从没读成过: map 跳过"
+assert R(dict(NEW, project_id="d-x"), TN + [tcard("y", "新牌", "美妆", 1)]) == ("教育", "ext"), \
+    "本品牌的卡两个品类: own 不算, 落到 ext (新牌登记在外部品类里)"
+assert R(dict(NEW, project_id="d-x", brand="新品牌甲", project_name=""), [tcard("y", "新品牌甲", "美妆", 1),
+                                                                      tcard("z", "新品牌甲", "教育", 1)]) == (None, "none")
+saved_hook = TI._context_card_category
+TI._context_card_category = lambda brief, s: "母婴"
+assert R(dict(NEW, project_id="d-x"), TN) == ("母婴", "card") and R(NEW, TN) == ("教育", "map"), \
+    "预留的情境卡那一步: 排在 map 后面、own 前面"
+TI._context_card_category = lambda brief, s: "不是品类词"
+assert R(dict(NEW, project_id="d-x"), TN) == ("教育", "own"), "情境卡给的不是受控词表里的词: 不算"
+TI._context_card_category = saved_hook
+assert TI._context_card_category(NEW, snap) is None, "情境卡今天还没有: 恒为 None"
+reg = {"consumer": "deskcore", "project_id": "d-r", "brand": "庚牌", "project_name": "庚牌-找工作"}
+assert R(reg) == ("教育", "ext"), "登记在外部品类里、没有映射也没有自己卡的品牌 → ext (经 internal_category 换成 TV 品类词)"
+assert R(dict(reg, project_name="庚牌 丙牌")) == (None, "none"), \
+    "对上两个外部品类、换出两个 TV 品类: ext 不算 (不按配置顺序取第一个)"
+assert R(dict(reg, brand="辛牌", project_name="")) == ("OTC药", "ext")
+assert R(dict(reg, brand="壬牌", project_name="")) == (None, "none"), "外部品类没有对齐那一行: 换不出来, 不算"
+assert R(dict(reg, project_name="庚牌 壬牌")) == (None, "none"), "对上的外部品类有一个换不出来: 整步不算"
+cfg_ok_two = dict(cfg, internal_category=dict(cfg["internal_category"], 外药="教育"))
+assert TI.resolve_category(dict(reg, project_name="庚牌 辛牌"), [], snap, cfg_ok_two, frozenset(), "") == ("教育", "ext"), \
+    "对上两个外部品类、换出同一个 TV 品类: 算"
+cfg_bad = dict(cfg, internal_category=dict(cfg["internal_category"], 外药="OTC"))
+assert TI.resolve_category(dict(reg, brand="辛牌", project_name=""), [], snap, cfg_bad, frozenset(), "") == (None, "none"), \
+    "对齐表的值不在受控词表里 (OTC ≠ OTC药): 当认不出"
+w = {"consumer": "deskcore", "project_id": "d-w", "brand": "", "project_name": "无名"}
+assert R(dict(w, system_prompt="写美妆种草")) == ("美妆", "word"), "项目文本里只有一个品类词 → word (老的 +2 那条)"
+assert R(dict(w, system_prompt="美妆和个护都写")) == (None, "none"), "两个品类词: 不算"
+assert R(dict(w, system_prompt="其他都不重要")) == (None, "none"), "「其他」不算品类词"
+assert R(dict(w, draft_topic="美妆")) == (None, "none"), "只看项目级字段, 本次 delta 不算"
+assert TI.is_own_brand("RIO", "rio 夏季") and not TI.is_own_brand("RIO", "period 夏季") and not TI.is_own_brand("", "x"), \
+    "短拉丁品牌按词边界 (X._term_regex), 不会在长词里对上"
+
+# ② 预筛分层: 新品牌 (本品牌 0 张, q = 12): rank 前 8 不变 + 12 张同品类 + 4 张别的品类
+ctx = ctx_for(NEW, SHELF13)
+assert (ctx.category, ctx.src, ctx.n_own, ctx.q) == ("教育", "map", 0, 12), ctx[:5]
+legacy13 = core._shortlist_legacy(SHELF13, NEW)
+assert not set(ids13(TB)) & set(ids13(legacy13)), "前提: 老预筛一张同品类的卡都给不到 (真实的那种失败)"
+sl = core.shortlist(SHELF13, NEW, tiers=ctx)
+same = [c for c in sl if c["category"] == "教育"]
+assert len(sl) == 24 and len(same) == 12 and ids13(same) == ids13(TB[:12]), f"同品类该补满 12 张: {ids13(sl)}"
+assert set(top8) <= set(ids13(sl)), "rank 前 8 张照旧无条件保留"
+fill = [x for x in ids13(sl) if x not in top8 and x not in ids13(TB)]
+assert fill == ids13(TC[8:12]), f"剩下 4 个位子按 rank 从【不是同品类】的卡里补: {fill}"
+assert ids13(sl) == ids13(sorted(sl, key=core._rank_key)), "输出照旧按 rank 降序"
+assert core.shortlist(SHELF13, NEW) == legacy13 and core.shortlist(SHELF13, NEW, tiers=None) == legacy13, \
+    "不传上下文 (老调用方) → 老预筛"
+# rank 前 8 是无条件的: 剩下的位子按 (人群词, rank) 补, 人群词命中的别的品类卡排在前 8 前面也挤不掉它们
+aud_d = [tcard(f"AD_{i}", "丁牌", "美妆", 0.20 - i * 0.01, target_audience=["想换工作的人"]) for i in range(6)]
+ctx_k = ctx_for(NEW, SHELF13 + aud_d)
+sl_k = core.shortlist(SHELF13 + aud_d, NEW, tiers=ctx_k)
+assert set(top8) <= set(ids13(sl_k)) and [x for x in ids13(sl_k) if x.startswith("AD_")] == ids13(aud_d[:4]) \
+    and len([c for c in sl_k if c["category"] == "教育"]) == 12, f"前 8 照旧 + 12 张同品类 + 4 张人群词命中的: {ids13(sl_k)}"
+# 本品牌 4 张 (rank 全库最低): 全进; 同品类 8 张; 别的品类补 4 张
+ctx4 = ctx_for(NEW, SHELF13 + TN)
+sl4 = core.shortlist(SHELF13 + TN, NEW, tiers=ctx4)
+assert ctx4.q == 8 and set(ids13(TN)) <= set(ids13(sl4)) and ids13([c for c in sl4 if c["brand"] == "乙牌"]) == ids13(TB[:8]) \
+    and len(sl4) == 24, f"本品牌 4 张全进、同品类 8 张: {ids13(sl4)}"
+# 同品类的卡已经在 rank 前 8 里的算进名额; 细分品类 (同一个外部品类里登记的品牌) 先放; 人群词其次
+hi_b = [tcard(f"HB_{i}", "乙牌", "教育", 3.0 - i * 0.01) for i in range(3)]
+fine_cards = [tcard(f"GB_{i:02d}", "庚牌", "教育", 0.90 - i * 0.01) for i in range(3)]
+aud_card = [tcard("AB_00", "乙牌", "教育", 0.10, target_audience=["想换工作的人"])]
+shelf_f = SHELF13 + hi_b + fine_cards + aud_card
+ctx_f = ctx_for(NEW, shelf_f)
+assert ctx_f.fine == frozenset({"新牌", "庚牌"}) and ctx_f.q == 12, ctx_f.fine
+sl_f = core.shortlist(shelf_f, NEW, tiers=ctx_f)
+got_same = [c["source_note_id"] for c in sl_f if c["category"] == "教育"]
+assert len(got_same) == 12 and set(ids13(hi_b)) <= set(got_same), "rank 前 8 里的同品类卡算进名额 (一共还是 12 张)"
+assert set(ids13(fine_cards)) <= set(got_same) and "AB_00" in got_same and "TB_04" in got_same \
+    and "TB_05" not in got_same, f"同品类里先放细分品类 (同一个外部品类里登记的品牌) 的卡, 再放人群词命中的, 再按 rank: {got_same}"
+# 开关关着 / 品类认不出 / q == 0 → 老预筛, 一个字节都不差
+assert core.shortlist(SHELF13, NEW, tiers=ctx._replace(on=False)) == legacy13, "关着: 老预筛"
+assert core.shortlist(SHELF13, NEW, tiers=ctx._replace(category=None)) == legacy13, "品类认不出: 老预筛"
+# 成熟品牌 (本品牌 12 / 13 / 20 / 41 张): 和老预筛一个字节都不差。夹具里同品类、不是本品牌的卡在老预筛的补位区里
+# (带人群词, 老预筛靠 +1 把它们排在别的品类前面), 分层的算法要是在 q == 0 时也跑, 结果就不一样 (下面那条反证钉着)
+for n in (12, 13, 20, 41):
+    mine = [tcard(f"M{n}_{i:02d}", "新牌", "教育", 0.40 - i * 0.001) for i in range(n)]
+    peers = [tcard(f"P{n}_{i:02d}", "乙牌", "教育", 0.30 - i * 0.001, target_audience=["想换工作的人"]) for i in range(6)]
+    shelf_m = SHELF13 + mine + peers
+    ctx_m = ctx_for(NEW, shelf_m)
+    assert ctx_m.n_own == n and ctx_m.q == 0, (n, ctx_m.n_own, ctx_m.q)
+    leg = core._shortlist_legacy(shelf_m, NEW)
+    assert core.shortlist(shelf_m, NEW, tiers=ctx_m) == leg, f"本品牌 {n} 张: 预筛必须和老预筛一个字节都不差"
+    if n < 16:   # 8 + n < 24: 还有补位区, 老预筛在那里放了同品类的卡
+        assert any(c["source_note_id"].startswith("P") for c in leg), "前提: 同品类的卡在老预筛的补位区里"
+        forced = TI.shortlist_tiered(shelf_m, NEW, ctx_m._replace(q=1), cap=24, keep=8, legacy=core._shortlist_legacy)
+        assert forced != leg, "反证: 分层的算法在这个夹具上和老预筛不一样 (q == 0 走老预筛是构造出来的, 不是碰巧)"
+
+# ③ 版本串后缀和缓存键: 开着 :ct1.{src}.{q}.{sha6}; 关着和以前一字不差; 映射 / 来源 / 名额 / 品类变了就换; rank 变了不换
+t_use(TierSB())
+core.fetch_candidates = lambda sb, **kw: [dict(c) for c in SHELF13]
+dry_on = core.librarian_select(NEW, dry_run=True)
+sha = __import__("hashlib").sha256(f"教育\x1f{','.join(sorted(['新牌', '庚牌']))}".encode()).hexdigest()[:6]
+assert dry_on["library_version"].endswith(f":ct1.map.12.{sha}") and dry_on["tiers"] == {"on": True, "src": "map", "q": 12, "n_own": 0}, \
+    dry_on["library_version"]
+assert TI.SUFFIX_RE.search(dry_on["library_version"]).groups() == ("1", "map", "12", sha)
+assert TI.STATS["src"]["map"] == 0, "dry-run 不记来源计数"
+os.environ[TI.TIERS_ENV] = "0"
+dry_off = core.librarian_select(NEW, dry_run=True)
+legacy_v = core.library_version(SHELF13)
+assert dry_off["library_version"] == legacy_v and dry_off["cache_key"] == core.cache_key(NEW, legacy_v) \
+    and dry_off["prompt"] == core.build_prompt(NEW, legacy13), "关着: 版本串、缓存键、prompt 和 D-191 之前一字不差"
+assert dry_off["tiers"]["on"] is False and core.ROLE_TASK_INSTR_TIERS in dry_on["prompt"] \
+    and core.TIERS_INSTR not in dry_off["prompt"], "开着用的是多三句的任务说明, 关着没有"
+del os.environ[TI.TIERS_ENV]
+v_of = lambda c: core.library_version(SHELF13, tiers=TI.suffix(c))   # noqa: E731
+assert len({v_of(ctx), v_of(ctx._replace(src="own")), v_of(ctx._replace(q=11)), v_of(ctx._replace(category="保健品")),
+            v_of(ctx._replace(fine=frozenset({"庚牌"})))}) == 5, "来源 / 名额 / 品类 / 细分品类变了, 版本串都换"
+assert TI.suffix(ctx._replace(on=False)) is None and core.library_version(SHELF13, tiers=None) == legacy_v
+reranked = [dict(c, rank_score=c["rank_score"] + 0.001) for c in SHELF13]
+assert core.library_version(reranked, tiers=TI.suffix(ctx)) == v_of(ctx), "只有 rank 变了: 缓存键不换"
+assert TI.suffix(ctx_for(dict(NEW, project_id="d-x", brand="无名", project_name="无名"), SHELF13)).startswith("ct1.none.12."), "认不出也带后缀 (prompt 变了)"
+
+# ④ prompt: 任务说明多三句 (关着一字不差); 卡头写关系不写品牌; 不是本品牌的卡切原句、遮名字, 摘要照给但遮名字; 本品牌的原样
+seen13: dict = {}
+
+
+def llm13(*picks, notes=None):
+    def llm(prompt, model, *, system=None, **kw):
+        seen13["system"] = "\n".join(b["text"] for b in system)
+        seen13["n"] = seen13.get("n", 0) + 1
+        return json.dumps({"selected": [{"source_note_id": n, "why_relevant": (notes or {}).get(n, ("同品类申诉帖的开头", ""))[0],
+                                         "borrow_what": (notes or {}).get(n, ("", "借结尾引导私信"))[1]} for n in picks]},
+                          ensure_ascii=False)
+    return llm
+
+
+assert core.ROLE_TASK_INSTR_TIERS.count(core.TIERS_INSTR) == 1 and core.TIERS_INSTR not in core.ROLE_TASK_INSTR \
+    and core.ROLE_TASK_INSTR_TIERS.replace("\n" + core.TIERS_INSTR, "") == core.ROLE_TASK_INSTR, "开着多三句, 别的一字不动"
+assert core.TIERS_INSTR.count("。") == 3 and "投流" not in core.TIERS_INSTR and "外部参考" not in core.TIERS_INSTR \
+    and "至少挑" not in core.TIERS_INSTR, "三句; 不提投流 (D-151 第 13 条) / 外部参考的用法"
+core.fetch_candidates = lambda sb, **kw: [dict(c) for c in SHELF13 + TN]
+core.get_cache = lambda sb, key: None
+writes13: list = []
+core.put_cache = lambda sb, key, brief, lib_v, sel, **kw: writes13.append((key, lib_v, json.loads(json.dumps(sel))))
+t_use(TierSB())
+core.call_anthropic = llm13("TN_00", "TB_00", "TC_00", notes={"TB_00": ("同品类申诉帖的开头", "借乙牌的结尾"),
+                                                             "TC_00": ("体检报告上的数字一项一项好起来", "借结尾引导私信"),
+                                                             "TN_00": ("新牌自己的老帖", "借新牌网课的开头")})
+st13: dict = {}
+sel13 = core.librarian_select(NEW, _status_out=st13)
+sysx = seen13["system"]
+cand = sysx.split("═══ 候选经验卡")[1].split("═══ 项目背景")[0]
+assert core.ROLE_TASK_INSTR_TIERS in sysx, "开着: 任务说明多那三句"
+assert "[TN_00] 爆|本品牌|教育" in cand and "[TB_00] 爆|同品类|教育" in cand and "[TC_00] 爆|别的品类|保健品" in cand, \
+    "卡头第二格写关系, 不写品牌"
+LEX_OTHERS = ("乙牌", "乙牌课程", "乙牌留学", "乙行", "丙牌", "丙牌营养粉", "丁牌", "丁丁面霜", "戊牌", "己牌", "庚牌")
+assert not [x for x in LEX_OTHERS if x in sysx], f"别的客户的品牌 / 产品名一个都不出现在给馆员的 prompt 里: {[x for x in LEX_OTHERS if x in sysx]}"
+b0 = cand.split("[TB_00]")[1].split("\n\n")[0]
+assert "结构: 先讲「…」再讲细节，最后说「…」" in b0 and "为何有效: 某产品的真实经历引起共鸣：「…」" in b0, b0
+assert "摘要: 我在某品牌报了课，三个月后终于拿到了第一份正式工作的录用通知" in b0, "不是本品牌的卡摘要照给 (挑题材要看), 名字遮掉"
+n0 = cand.split("[TN_00]")[1].split("\n\n")[0]
+assert "为何有效: 新牌网课的用户故事" in n0 and "摘要: excerpt of TN_00" in n0, "本品牌的卡原样"
+
+# ⑤ 回包只借结构: 不是本品牌的内部卡 excerpt 拿掉、切原句、遮名字、批注带别的客户名字 / 抄原文的整句丢; 本品牌的原样
+by13 = {s["source_note_id"]: s for s in sel13}
+assert list(by13) == ["TN_00", "TB_00", "TC_00"] and st13["status"] == "ok", st13
+own_row = by13["TN_00"]
+assert own_row["excerpt"] == "excerpt of TN_00" and own_row["why_it_worked"] == "新牌网课的用户故事" \
+    and own_row["borrow_what"] == "借新牌网课的开头" and own_row["rel"] == "own" and own_row["structure_only"] is False \
+    and own_row["provenance"] == "本品牌自己的帖", f"本品牌的卡原样借 (自己的品牌 / 产品不遮): {own_row}"
+b = by13["TB_00"]
+assert b["excerpt"] is None and b["structure_only"] is True and b["rel"] == "same" and b["category"] == "教育" \
+    and b["provenance"] == "同品类·公司别的客户的帖·只借结构，不提品牌", b
+assert (b["hook_type"], b["structure"], b["why_it_worked"], b["transferable_tactic"]) == \
+    ("反问开头", "先讲「…」再讲细节，最后说「…」", "某产品的真实经历引起共鸣：「…」", "用“短句”收尾，可以套到新牌网课的开头"), \
+    f"四个字段: 引号里 ≥8 字切掉、短引号留着; 和原文逐字相同的 ≥10 字切掉; 别的客户的产品 / 品牌遮掉, 本品牌的不遮: {b}"
+assert b["why_relevant"] == "同品类申诉帖的开头" and b["borrow_what"] == "", "批注带别的客户的品牌: 整句丢"
+c0 = by13["TC_00"]
+assert c0["excerpt"] is None and c0["rel"] == "other" and c0["provenance"] == "别的品类·公司别的客户的帖·只借可迁移的手法" \
+    and c0["why_it_worked"] == "某产品的前后对比" and c0["why_relevant"] == "" and c0["borrow_what"] == "借结尾引导私信", \
+    f"批注和原文逐字相同 ≥10 字: 整句丢; 「借结尾引导私信」这种手法批注留着: {c0}"
+cached13 = {c["source_note_id"]: c for c in writes13[-1][2]}
+assert cached13["TB_00"]["excerpt"] is None and cached13["TC_00"]["excerpt"] is None \
+    and cached13["TN_00"]["excerpt"] == "excerpt of TN_00" and cached13["TB_00"]["rel"] == "same", \
+    "进缓存的那份也不带别的客户的原文 (回包时再按书架算一遍)"
+assert [dict(c, paid_boost=False) for c in writes13[-1][2]] == sel13, "回包 = 进缓存的那份 + paid_boost (再做一遍只借结构不变样)"
+h13 = TI.tiers_health()
+assert h13["lent"] == {"own": 1, "same": 1, "other": 1} and h13["src"]["map"] == 1 and h13["base_stage"] == 1 \
+    and h13["notes_dropped"] == 2 and h13["withheld"] == 0, h13
+assert TI.STATS["notes_dropped"] == 2
+# 回包时按书架现算, 不信缓存行: 部署前的缓存行 (没有 rel、别的客户的卡带着原文) / 不在书架上的卡 / 缓存行说是别人的、其实是本品牌的
+OLD13 = [{"source_note_id": "TN_01", "why_relevant": "同品牌", "borrow_what": "借钩子", "tier": "爆", "synthetic": False,
+          "hook_type": "h", "structure": "s", "why_it_worked": "w", "transferable_tactic": "t", "excerpt": "excerpt of TN_01"},
+         {"source_note_id": "TB_00", "why_relevant": "跨主题", "borrow_what": "借结构", "tier": "爆", "synthetic": False,
+          "hook_type": "反问开头", "structure": "s", "why_it_worked": "乙牌的帖", "transferable_tactic": "t", "excerpt": EXCERPT_B0},
+         {"source_note_id": "GONE_1", "why_relevant": "r", "borrow_what": "b", "tier": "爆", "hook_type": "h", "structure": "s",
+          "why_it_worked": "说「丙牌营养粉喝了半年真的有用」", "transferable_tactic": "t", "excerpt": "不在书架上的卡的原文", "rel": "own"},
+         {"source_note_id": "TN_02", "why_relevant": "r", "borrow_what": "b", "tier": "爆", "hook_type": "h", "structure": "s",
+          "why_it_worked": "某品牌的帖", "transferable_tactic": "t", "excerpt": None, "rel": "other", "structure_only": True}]
+key_on = core.librarian_select(NEW, dry_run=True)["cache_key"]
+core.get_cache = lambda sb, key: [dict(c) for c in OLD13] if key == key_on else None
+seen13["n"] = 0
+hit13 = core.librarian_select(NEW)
+assert seen13["n"] == 0, "命中缓存: 不调模型"
+assert {k: v for k, v in hit13[0].items() if k != "paid_boost"} == dict(OLD13[0], validated_hits=[], external=False), \
+    ("部署前的本品牌缓存行: 只借结构那一步一个字节都不动 (validated_hits / external 是命中缓存时一直就补的)", hit13[0])
+assert hit13[1]["excerpt"] is None and hit13[1]["why_it_worked"] == "某品牌的帖" and hit13[1]["rel"] == "same", \
+    "部署前的缓存行: 别的客户的卡回包时拿掉原文、遮名字"
+assert hit13[2]["excerpt"] is None and hit13[2]["rel"] == "other" and hit13[2]["why_it_worked"] == "说「…」", \
+    "不在书架上的卡: 算别的客户 (不信缓存行写的 own), 不带原文"
+assert hit13[3]["excerpt"] == "excerpt of TN_02" and hit13[3]["why_it_worked"] == "新牌网课的用户故事" and hit13[3]["rel"] == "own" \
+    and hit13[3]["structure_only"] is False, "缓存行说是别人的、书架上是本品牌的: 按书架还回原文和四个字段"
+assert OLD13[1]["excerpt"] == EXCERPT_B0 and "paid_boost" not in OLD13[1], "不改传进来的缓存行"
+assert TI.tiers_health()["withheld"] == 2, "回包时还带着原文、在这里拿掉的记数 (部署前 / 回滚命中的缓存行)"
+# 回滚 (LIBRARIAN_CATEGORY_TIERS=0): 缓存键回到部署前那一把, 命中部署前的缓存行 —— 本品牌的卡照样带原文, 别人的照样不带
+os.environ[TI.TIERS_ENV] = "0"
+key_off = core.cache_key(NEW, core.library_version(SHELF13 + TN))
+assert core.librarian_select(NEW, dry_run=True)["cache_key"] == key_off != key_on
+core.get_cache = lambda sb, key: [dict(c) for c in OLD13[:2]] if key == key_off else None
+rb = core.librarian_select(NEW)
+assert rb[0]["excerpt"] == "excerpt of TN_01" and rb[1]["excerpt"] is None and rb[1]["why_it_worked"] == "某品牌的帖", \
+    f"回滚之后本品牌的卡还带原文, 别的客户的照样只借结构: {rb}"
+del os.environ[TI.TIERS_ENV]
+core.get_cache = lambda sb, key: None
+# 外部卡原样 (D-140 那条路): 回包和 _enrich 的那一行一样 (多 paid_boost)
+EXT13 = {"source_note_id": "ext:E9", "external": True, "category": "外教", "comments": 90, "masked": True,
+         "raw_excerpt": "别家的帖, 提到乙牌", "structure": "先问后答「这是一段很长的引号里的话」", "why_it_worked": "抓到时每天 30 条评论",
+         "rank_score": 0.5}
+core.X.shelf_for = lambda sb, brief, **kw: [dict(EXT13)]
+core.call_anthropic = llm13("ext:E9", "TN_00")
+t_use(TierSB())
+sel_e = core.librarian_select(dict(NEW, project_id="d-new"))
+e_row = sel_e[0]
+assert e_row["excerpt"] == "别家的帖, 提到乙牌" and e_row["structure"] == EXT13["structure"] and e_row["rel"] == "same" \
+    and e_row["structure_only"] is False and e_row["provenance"] == "外部·别家同品类的帖·只借结构，不提品牌", \
+    f"外部卡不归只借结构那一步管 (D-140 的遮挡照旧): {e_row}"
+assert TI.structure_only([dict(EXT13)], ctx) == [dict(EXT13)], "外部卡一个字节都不动"
+core.X.shelf_for = lambda sb, brief, **kw: []
+# 先只借结构、再加投流那一句: 那一句原样在最前面 (写作台 card_v 按原话摘掉它), 投没投过流的同一张卡 card_v 一样。
+# 夹具里有个客户的产品名正好是那一句里的几个字 (「内容带来」): 要是先加那一句再遮, 那一句就被遮坏了, 写作台摘不掉
+TABLES["projects"] = TV_ROWS + [{"project_id": "TV_Z", "brand": "壹牌", "product": "内容带来", "category": "其他"}]
+t_use(TierSB())
+core._read_paid_source = lambda sb, table, where, cols, order: [{"note_id": "TB_00"}] if table == "notes" else []
+core._PAID.update(at=None, next=None, flagged=None, events=None, window=None, thread=None, started=0.0, late=None)
+core._PAID["ok_at"] = {"flagged": None, "events": None}
+core.call_anthropic = llm13("TB_00")
+paid_row = core.librarian_select(dict(NEW, draft_topic="换个选题"))[0]
+core._read_paid_source = lambda sb, table, where, cols, order: []
+core._PAID.update(at=None, next=None, flagged=None, events=None, window=None, thread=None, started=0.0, late=None)
+core._PAID["ok_at"] = {"flagged": None, "events": None}
+plain_row = core.librarian_select(dict(NEW, draft_topic="换个选题"))[0]
+TABLES["projects"] = TV_ROWS
+assert paid_row["paid_boost"] is True and paid_row["why_it_worked"].startswith(core.PAID_BOOSTED_LINE + "。某产品"), paid_row
+
+
+def card_v(r):     # 写作台 card_v 的样子: 按原话摘掉投流那一句前缀
+    why = r["why_it_worked"]
+    for line in (core.PAID_BOOST_LINE, core.PAID_BOOSTED_LINE):
+        why = why[len(line) + 1:] if why.startswith(line + "。") else ("" if why == line else why)
+    return {k: (why if k == "why_it_worked" else r[k]) for k in TI.STRUCT_FIELDS + ("excerpt",)}
+
+
+assert card_v(paid_row) == card_v(plain_row), "遮在投流那一句之前: 摘掉那一句前缀后两边一样 (aw card_v)"
+# 词表: 本品牌的词不遮; 品类词、一个字的不进; 不冻结 (新 TV 项目 10 分钟后就遮上), 不进缓存键
+full = TI.full_lexicon(snap, cfg, SHELF13)
+terms = {e["t"] for e in full}
+assert {"乙牌", "乙牌课程", "乙牌留学", "乙行", "丙牌营养粉", "丁丁面霜", "新牌网课", "己牌", "庚牌", "辛牌", "壬牌"} <= terms \
+    and "教育" not in terms and "X" not in terms, f"词表: TV 项目品牌 + 产品 (按 、/ 拆开)、配置品牌、mask_terms; 品类词和一个字的不进: {terms}"
+assert not {"新牌", "新牌网课"} & {e["t"] for e in ctx.lex} and "乙牌" in {e["t"] for e in ctx.lex}, "这次的词表去掉本品牌自己的词"
+TABLES["projects"] = TV_ROWS + [{"project_id": "TV_K", "brand": "癸牌", "product": "癸牌新品", "category": "美妆"}]
+TB[1].update(why_it_worked="癸牌新品的开箱")
+core.fetch_candidates = lambda sb, **kw: [dict(c) for c in SHELF13 + TN]
+core.call_anthropic = llm13("TB_01")
+t_use(TierSB())
+tclock[0] += 1
+k1 = core.librarian_select(NEW, dry_run=True)["cache_key"]
+TABLES["projects"] = TV_ROWS
+tclock[0] += TI.READ_TTL_S + 1
+t_settle()
+k0 = core.librarian_select(NEW, dry_run=True)["cache_key"]
+t_settle()
+assert k0 == k1, "词表变了 (新进一个客户) 缓存键不换: 词表不进缓存键"
+TABLES["projects"] = TV_ROWS + [{"project_id": "TV_K", "brand": "癸牌", "product": "癸牌新品", "category": "美妆"}]
+r_before = core.librarian_select(NEW)[0]
+tclock[0] += TI.READ_TTL_S + 1
+core.librarian_select(NEW, dry_run=True)
+t_settle()
+r_after = core.librarian_select(dict(NEW, draft_topic="又一个选题"))[0]
+assert r_before["why_it_worked"] == "癸牌新品的开箱" and r_after["why_it_worked"] == "某产品的开箱", \
+    f"词表不冻结: 新 TV 项目读进来之后就遮上 ({r_before['why_it_worked']} → {r_after['why_it_worked']})"
+TABLES["projects"] = TV_ROWS
+TB[1].update(why_it_worked="w")
+# 出错兜底: 只借结构那一步自己崩了 → 内部卡一律不带原文 (fail closed), 外部卡不动, 记数
+saved_rel = TI.relation
+TI.relation = lambda card, c: (_ for _ in ()).throw(RuntimeError("boom"))
+fb = TI.structure_only([dict(OLD13[0]), dict(EXT13)], ctx)
+TI.relation = saved_rel
+assert fb[0]["excerpt"] is None and fb[1] == EXT13 and TI.STATS["errors"] >= 1, "出错时内部卡一律不带原文"
+
+# ⑥ clean_note: 带别的客户的品牌 / 产品 → 丢; 和原文逐字 ≥10 字 → 丢 (只给不是本品牌的卡传原文); 手法批注留; 老规则照旧
+LX = ctx.lex
+assert core.clean_note("借乙牌的结尾", lex=LX) == "" and core.clean_note("像丙牌营养粉那样对比", lex=LX) == ""
+assert core.clean_note("借结尾引导私信", lex=LX, excerpt=EXCERPT_B0) == "借结尾引导私信"
+assert core.clean_note("三个月后终于拿到了第一份", lex=LX, excerpt=EXCERPT_B0) == "" \
+    and core.clean_note("三个月后终于拿到了第一份", lex=LX) == "三个月后终于拿到了第一份", "抄原文的整句丢 (不给原文就不比)"
+assert core.clean_note("三个月后终于拿到了", excerpt=EXCERPT_B0) == "三个月后终于拿到了", "9 个字不算原句"
+assert core.clean_note("借新牌网课的开头", lex=LX) == "借新牌网课的开头", "本品牌自己的词不丢"
+assert core.clean_note("加v领取资料", lex=LX) == "" and core.clean_note("x" * 50) == "x" * core.NOTE_CAP, "老规则照旧"
+assert core.clean_note("借乙牌的结尾") == "借乙牌的结尾", "不传词表 = 和以前一样"
+
+# ⑦ 后台读数: 读的是那两张表那几列; 10 分钟一次、失败 60 秒重读; 失败沿用上一次; 从没读成过 → map 跳过、词表退到书架 + 配置的品牌;
+#    不往借阅里抛; 读卡住最多等 READ_WAIT_S、不占着锁; /health 只有布尔、整数和 None
+t_use(TierSB())
+TI.snapshot(core.get_supabase())
+t_settle()
+assert sorted(c[:3] for c in tier_calls) == [("autowriter", "tv_project_map", "tv_project_id, project_id"),
+                                            ("truth_vault", "projects", "project_id, brand, product, category")] \
+    and all(c[3] == TI.READ_ROWS for c in tier_calls), tier_calls
+assert (TI.READ_TTL_S, TI.READ_RETRY_S) == (600, 60) and 0 < TI.READ_WAIT_S <= 5
+TI.snapshot(core.get_supabase())
+tclock[0] += TI.READ_TTL_S - 1
+TI.snapshot(core.get_supabase())
+t_settle()
+assert len(tier_calls) == 2, "10 分钟内不重读"
+TFAIL.add("projects")
+tclock[0] += 2
+s_fail = TI.snapshot(core.get_supabase())
+t_settle()
+s_fail = TI.snapshot(core.get_supabase())
+assert len(tier_calls) == 4 and s_fail.projects is not None and len(s_fail.projects) == len(TV_ROWS) \
+    and TI.STATS["read_ok"] is False and TI.STATS["read_errors"] == 1, "一张读失败: 沿用它上一次读成的, 另一张照常, 记数"
+tclock[0] += TI.READ_RETRY_S - 1
+TI.snapshot(core.get_supabase())
+assert len(tier_calls) == 4, "失败之后 60 秒内不重读"
+TFAIL.clear()
+tclock[0] += 2
+TI.snapshot(core.get_supabase())
+t_settle()
+assert len(tier_calls) == 6 and TI.STATS["read_ok"] is True, "失败之后 60 秒重读"
+TFAIL.update({"projects", "tv_project_map"})
+t_use(TierSB())
+ctx_blind = TI.context(core.get_supabase(), NEW, SHELF13 + TN, project_text=core._project_text(NEW), path=CFG_PATH)
+t_settle()
+blind_terms = {e["t"] for e in ctx_blind.lex}
+assert ctx_blind.src == "own" and "丙牌" in blind_terms and "庚牌" in blind_terms and "己牌" in blind_terms \
+    and "丙牌营养粉" not in blind_terms, "从没读成过: map 跳过 (落到 own); 词表只有书架和配置里的品牌 (产品名遮不了)"
+TFAIL.clear()
+t_use(object())                                              # 连 .schema 都没有的库
+core.call_anthropic = llm13("TN_00", "TB_00")
+safe = core.librarian_select(NEW)
+t_settle()
+assert [s["source_note_id"] for s in safe] == ["TN_00", "TB_00"] and safe[1]["excerpt"] is None \
+    and TI.STATS["read_errors"] == 2, "读数崩了不往借阅里抛; 只借结构照做"
+TI.READ_WAIT_S = 0.2
+go13 = threading.Event()
+TSTALL["projects"] = go13
+t_use(TierSB())
+t0 = time.monotonic()
+s_late = TI.snapshot(core.get_supabase())
+assert time.monotonic() - t0 < 5 and s_late == TI.Snap(None, None), "读卡住: 最多等 READ_WAIT_S, 用手上那份"
+assert TI._LOCK.acquire(timeout=1), "读还卡着的时候锁不该被占着"
+TI._LOCK.release()
+TI.snapshot(core.get_supabase())
+assert TI.STATS["read_errors"] == 1 and len([c for c in tier_calls if c[1] == "projects"]) == 1, \
+    "同一次读只记一笔、不另起一次读"
+go13.set()
+t_settle()
+TSTALL.clear()
+assert TI.snapshot(core.get_supabase()).projects is not None, "卡住的那次读完自己写回"
+TI.READ_WAIT_S = saved_t[1]
+assert TI.tiers_health()["lexicon_terms"] is None, "这个进程还没算过词表: 不报数"
+TI.context(core.get_supabase(), NEW, SHELF13, project_text=core._project_text(NEW), path=CFG_PATH)
+h = TI.tiers_health()
+flat = [v for v in h.values() if not isinstance(v, dict)] + [x for v in h.values() if isinstance(v, dict) for x in v.values()]
+assert all(v is None or isinstance(v, (bool, int)) for v in flat), f"/health 里只有布尔、整数和 None: {h}"
+assert (h["tv_projects"], h["mapped_projects"]) == (len(TV_ROWS), 4) and isinstance(h["lexicon_digest"], int) \
+    and h["lexicon_terms"] > 0 and not [x for x in LEX_OTHERS if x in json.dumps(h, ensure_ascii=False)], h
+core.X.load_config = lambda path=CFG_PATH: real_load(CFG_PATH)
+assert (TI.tiers_health()["alias_mismatch"], TI.tiers_health()["alias_bad"]) == (0, 0), "对齐表和数据推出来的一致"
+CFG_PATH.write_text(json.dumps(dict(FAKE_CFG, internal_category={"外教": "母婴", "外补": "保健品", "外药": "OTC"}),
+                               ensure_ascii=False), encoding="utf-8")
+core.X._cache.pop(str(CFG_PATH), None)
+assert (TI.tiers_health()["alias_mismatch"], TI.tiers_health()["alias_bad"]) == (1, 1), \
+    "对齐表写的 (母婴) 和数据推出来的 (乙牌 → 教育) 不一致记一行; 不在词表里的记一行"
+CFG_PATH.write_text(json.dumps(FAKE_CFG, ensure_ascii=False), encoding="utf-8")
+core.X._cache.pop(str(CFG_PATH), None)
+fake_real = types.SimpleNamespace(calls=[])
+
+
+class _RealQ:
+    def schema(self, n):
+        fake_real.calls.append(("schema", n))
+        return self
+
+    def table(self, n):
+        fake_real.calls.append(("table", n))
+        return self
+
+    def select(self, c):
+        fake_real.calls.append(("select", c))
+        return self
+
+    def limit(self, n):
+        fake_real.calls.append(("limit", n))
+        return self
+
+    def execute(self):
+        return types.SimpleNamespace(data=[{"project_id": "a"}, "不是一行"])
+
+
+assert REAL_READ_TIERS(_RealQ(), "truth_vault", "projects", "project_id") == [{"project_id": "a"}] \
+    and ("limit", TI.READ_ROWS) in fake_real.calls, "真读法: 一页读完, 只留像行的"
+
+# ⑧ 夜跑那盏灯 (check_librarian_traffic.py) 的品类分层那一段: 只印不判; 项目只印 6 位哈希; 两种 ::warning; 退出码不变
+assert T.TIERS_SUFFIX.pattern == TI.SUFFIX_RE.pattern, "夜跑解后缀的式子要和馆员写的一样"
+PID = "d-0123456789-abcdef"
+CROWS = [
+    {"consumer": "deskcore", "created_at": "2026-12-10T00:00:00", "project_id": PID, "library_version": "x:ct1.map.12.abcdef",
+     "selected": [{"source_note_id": "a", "rel": "own"}, {"source_note_id": "b", "rel": "other"},
+                  {"source_note_id": "ext:c", "external": True, "rel": "same"}]},
+    {"consumer": "deskcore", "created_at": "2026-12-10T00:00:00", "project_id": PID, "library_version": "x:ct1.map.12.abcdef",
+     "selected": [{"source_note_id": "b", "rel": "other"}]},
+    {"consumer": "autowriter", "created_at": "2026-12-10T00:00:00", "project_id": PID, "library_version": "x:ct1.map.11.abcdef",
+     "selected": [{"source_note_id": "d", "rel": "other"}, "不是卡"]},
+    {"consumer": "deskcore", "created_at": "2026-12-10T00:00:00", "project_id": "d-2", "library_version": "x:ct1.own.0.123456",
+     "selected": [{"source_note_id": "e", "rel": "same"}, {"source_note_id": "f"}]},
+    {"consumer": "deskcore", "created_at": "2026-12-10T00:00:00", "project_id": "d-3", "library_version": "x:ext1m1",
+     "selected": [{"source_note_id": "g", "rel": "other", "excerpt": "部署前的行"}]},          # 没有后缀: 不算
+    {"consumer": "sanshengliubu", "created_at": "2026-12-10T00:00:00", "project_id": "d-4",
+     "library_version": "x:ct1.map.12.abcdef", "selected": [{"source_note_id": "h", "rel": "same"}]},   # 不是写作台
+]
+
+
+def tiers_report(rows, gha=True, fail=False):
+    sbr = PaidSB(cache=rows, fail=["flywheel_librarian_cache"] if fail else [])
+    buf, old = io.StringIO(), os.environ.pop("GITHUB_ACTIONS", None)
+    if gha:
+        os.environ["GITHUB_ACTIONS"] = "true"
+    try:
+        with contextlib.redirect_stdout(buf):
+            g = T.gather_tiers(sbr, "2026-12-05T00:00:00")
+            n = T.report_tiers(g)
+    finally:
+        os.environ.pop("GITHUB_ACTIONS", None)
+        if old is not None:
+            os.environ["GITHUB_ACTIONS"] = old
+    return g, n, buf.getvalue()
+
+
+saved_run = PaidSB._run
+
+
+def _run_with_cols(self, q):
+    if q["table"] == "flywheel_librarian_cache" and q["table"] not in self.fail:
+        assert q["cols"] == "project_id, library_version, selected" and q["in"][0] == "consumer", q
+        return types.SimpleNamespace(data=[{k: r.get(k) for k in ("project_id", "library_version", "selected")}
+                                           for r in self.cache if r["created_at"] >= q["gte"][1] and r["consumer"] in q["in"][1]])
+    return saved_run(self, q)
+
+
+PaidSB._run = _run_with_cols
+g, n, text = tiers_report(CROWS)
+h6 = __import__("hashlib").sha256(PID.encode()).hexdigest()[:6]
+assert (g["rows"], g["ct_rows"], g["rel"], g["ext"], g["norel"], g["leaks"]) == \
+    (5, 4, {"own": 1, "same": 1, "other": 3}, 1, 1, 0), g
+assert g["projects"][h6]["borrows"] == 3 and g["projects"][h6]["srcq"] == {"map/12", "map/11"}, g["projects"]
+assert PID not in text and h6 in text and "同品类占 20%" in text and n == 1 and text.count("::warning") == 1 \
+    and "底子期" in text, f"底子期、认出了品类、借 3 次一张同品类都没有: 打一条 ::warning; 项目只印 6 位哈希: {text}"
+leak_rows = CROWS[:1] + [dict(CROWS[3], selected=[{"source_note_id": "x", "rel": "same", "excerpt": "别人的原文"}])]
+g, n, text = tiers_report(leak_rows)
+assert g["leaks"] == 1 and "::warning" in text and "带着原文" in text and n == 1, "带后缀的缓存行里别的客户的卡带着原文: 打 ::warning"
+g, n, text = tiers_report(CROWS, gha=False)
+assert "::warning" not in text and n == 1, "不在 GHA 里不打 ::warning (只印 ⚠)"
+g, n, text = tiers_report(CROWS, fail=True)
+assert g["error"] == "RuntimeError" and n == 0 and "没有数" in text, "缓存读不到: 说没有数, 不抛"
+g, n, text = tiers_report([])
+assert g["ct_rows"] == 0 and "无从比" in text and n == 0, "没有借卡: 不除零"
+g = T.gather_tiers(object(), "2026-12-05T00:00:00")
+assert g["error"] == "AttributeError", "库对象不对: 不抛"
+PaidSB._run = saved_run
+import unittest.mock as _m  # noqa: E402
+fake_common = types.SimpleNamespace(get_supabase_client=lambda: object())
+with _m.patch.dict(sys.modules, {"_common": fake_common}), \
+        _m.patch.object(T, "gather", lambda sb, s, s7: {"aw_batches": 0, "aw_versions": 0, "lib_hits": 0, "lib_new_briefs": 0,
+                                                         "lib_by_consumer": {}, "aw_batches_7d": 0, "lib_hits_7d": 0}), \
+        _m.patch.object(T, "gather_tiers", lambda sb, s7: (_ for _ in ()).throw(RuntimeError("boom"))), \
+        _m.patch.object(sys, "argv", ["x"]):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = T.main()
+# 哨兵行拆开写: 整行写在这里, check_system_map G3 会把本文件当成一盏夜跑灯
+assert rc == 0 and ("LIBRARIAN_TRAFFIC_CHECK_DONE" + " rc=0") in buf.getvalue() and "品类分层那一段没跑完" in buf.getvalue(), \
+    "品类分层那一段崩了: 退出码和哨兵行不受影响"
+
+t_settle()
+core.X.load_config = real_load
+TI._clock, TI.READ_WAIT_S, core.RETURN_GATE_DEFAULT, core.X.shelf_for = saved_t
+TI.TIERS_DEFAULT = SHIPPED_TIERS_DEFAULT
+if saved_env_t is not None:
+    os.environ[TI.TIERS_ENV] = saved_env_t
+t_use(object())
+for f in TMP.iterdir():
+    f.unlink()
+TMP.rmdir()
+logging.getLogger("flywheel_librarian").disabled = False
+print("✓ D-191: 认品类 map > (情境卡, 预留) > own > ext > word, 每步恰好一个才算; 新品牌同品类补到 q = 12 - 本品牌卡数, rank 前 8 "
+      "照旧、剩下的从别的品类补; q = 0 / 认不出 / 关着和老预筛一个字节都不差; 版本串 :ct1.src.q.sha6 (关着不带, 词表不进); "
+      "prompt 写关系不写品牌、别的客户的名字一个都不出现; 回包不是本品牌的内部卡不带原文、切原句、遮名字, 批注带名字 / 抄原文的丢; "
+      "回包按书架现算 (部署前 / 回滚命中的缓存行本品牌照带原文); 外部卡不动; 先遮再加投流那一句; 词表不冻结; "
+      "后台读数 10 分钟一次、失败沿用 / 60 秒重读、卡住不堵借阅、不占锁; /health 只有数; 夜跑那一段只印、6 位哈希")
 print("\ncheck_librarian_shortlist: all checks passed")
