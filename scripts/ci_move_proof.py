@@ -11,7 +11,8 @@ ci_move_proof.py —— 把 ci.yml 的内联 heredoc 块【逐字】搬进 scrip
   (c) 被搬的步骤只有 run 变了: 旧 run 恰好是一整块 python - <<'PY' … PY, 新 run 恰好是 python check_x.py
       (可带行尾注释), working-directory 必须是 scripts —— 这样 cwd 和 import 目录都不变
       (sys.path[0] 从 '' 变成 scripts 的绝对路径, 指的是同一个目录)。
-  (d) scripts/check_x.py 标记行以下的文本和旧 heredoc 正文逐字节相同; 标记行以上只许有一个模块 docstring(ast 查)。
+  (d) scripts/check_x.py 标记行以下的文本和旧 heredoc 正文逐字节相同; 标记行以上只许有一个模块 docstring(ast 查),
+      前两行不许有 coding 声明(# -*- coding: … -*-: 它改的是整个文件的解码, 正文逐字相同也会读成别的字, ast 看不见注释)。
   (e) 标记行里写的 sha 是真的: 那个提交里同名步骤的 run 和基线逐字相同。
 另外把正文里【读】__file__ / sys.argv / sys.path、调 chdir、import subprocess 的地方列出来要人看一眼(不判红):
   这几样在「stdin 喂 heredoc」和「跑文件」两种跑法下不一样。
@@ -19,7 +20,7 @@ ci_move_proof.py —— 把 ci.yml 的内联 heredoc 块【逐字】搬进 scrip
 挡【不】住: 合并以后脚本照样会被改 —— 这只是 PR 时的证明。基线换了(别人先合了改这两块的 PR)就对新基线重跑,
   漏搬的改动会在 (d) 红。
 
-退出码: 0 = 证明成立; 1 = 至少一条不成立(逐条打印)。只读, 不碰库, 不联网。
+退出码: 0 = 证明成立; 1 = 至少一条不成立(逐条打印); 2 = 没给基线 ref, 或者读不到 <ref>:ci.yml。只读, 不碰库, 不联网。
 """
 from __future__ import annotations
 
@@ -37,6 +38,7 @@ COMPILE = "Compile all scripts"
 HEREDOC = re.compile(r"python - <<'PY'\n(.*)\nPY\n", re.S)
 OPENER = "<<'PY'"   # 和 check_system_map.py 的 G2 数的是同一个串
 CALL = re.compile(r"python (check_[a-z0-9_]+\.py)(?:\s+#.*)?")
+CODING = re.compile(r"[ \t\f]*#.*?coding[:=]")   # PEP 263 的 coding 声明, 只在前两行起作用
 MARKER = re.compile(r"^# ── 以下逐字搬自 ci\.yml「(.+)」的内联块 \(([0-9a-f]{7,40})\), 一字未改 .*──\n", re.M)
 
 
@@ -141,6 +143,9 @@ def main() -> int:
             if not (len(pre) <= 1 and all(isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)
                                           and isinstance(n.value.value, str) for n in pre)):
                 fails.append(f"(d) scripts/{c.group(1)}: 标记行以上有代码(只许一个模块 docstring)")
+                continue
+            if any(CODING.match(ln) for ln in src.splitlines()[:2]):
+                fails.append(f"(d) scripts/{c.group(1)}: 前两行有 coding 声明, 它会改整个文件的解码方式, 去掉")
                 continue
             if mk.group(1) != a.get("name"):
                 fails.append(f"(e) scripts/{c.group(1)}: 标记行写的步骤名「{mk.group(1)}」和 ci.yml 里的不一样")

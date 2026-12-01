@@ -29,8 +29,8 @@ check_system_map.py
 from __future__ import annotations
 
 import argparse
+import ast
 import re
-import shlex
 import sys
 from pathlib import Path
 
@@ -352,44 +352,97 @@ def check_ci_size(verbose: bool = True) -> list[str]:
 # 这条钉的是: 每个 scripts/check_*.py 至少被某个 .github/workflows/*.yml 的某一步【用 python 当脚本跑】。
 # 只进 py_compile 清单那种「只编译」不算。不在 CI 跑的写进 NOT_RUN 并写明理由;
 # NOT_RUN 里的文件没了, 或者其实已经有步骤在跑, 也红(登记过期)。
+# 理由是「由另一个 check 脚本用子进程跑」的, 再登记进 RUN_BY: 那个脚本自己得有步骤在跑, 源码里还得真有
+#   一个 subprocess.…(…) 调用、参数里写着这个文件名 —— 那几行被删了也红, 不会悄悄少跑一个守卫。
 #
-# 怎么算「跑」(_g7_scripts_run): 把 run: 当 shell 切词(shlex), 去掉注释, 接上续行和跨行引号,
-#   跳过 heredoc 正文(那是喂给解释器的 stdin, 不是 shell 命令), 再按 ; && || | & ( ) 切成一条条命令。
+# 怎么算「跑」(_g7_scripts_run): 把 run: 按 bash 的规矩切词(_g7_words: 单双引号、反斜杠转义、词首的 # 注释;
+#   只有没加引号、没转义的 ( ) ; < > | & 才是操作符), 接上续行和跨行引号, 跳过 heredoc 正文
+#   (那是喂给解释器的 stdin, 不是 shell 命令), 再按操作符切成一条条命令。
 #   命令词是 python / python3 / 任何 …/python(比如 "$RUNNER_TEMP/cm/bin/python"), 前面可以有
-#   VAR=… / if / ! / time / exec / env; 跳过 -u、-X x、-W x 这类开关后, 第一个参数是 check_x.py、
-#   scripts/check_x.py、./check_x.py 或 ../scripts/check_x.py。
+#   VAR=… / if / ! / time / exec / env; 跳过开关后第一个参数是 check_x.py、scripts/check_x.py、
+#   ./check_x.py 或 ../scripts/check_x.py。开关只跳白名单里【不会让 python 提前退出、也不改跑什么】的:
+#   -u -B -E -I -O -P -s -S -q -v -b -d -i -R(可连写, 如 -uB)和 -W x / -X x(参数可连写, 如 -Xutf8);
+#   别的开关(-V -h --version -c -m -x …)一律当没跑。
 #   算: python check_x.py / python3 check_x.py --selftest / python scripts/check_x.py /
 #       "$RUNNER_TEMP/…/python" check_x.py / cd scripts && python check_x.py
-#   不算: echo python check_x.py / true  # python check_x.py / python -m py_compile scripts/check_x.py /
+#   不算: echo python check_x.py / echo ';' python check_x.py / true  # ; python check_x.py /
+#         test -f scripts/check_x.py / python -V check_x.py / python -m py_compile scripts/check_x.py /
 #         python - <<'PY' 正文里出现的 python check_x.py
 # 反证每次都跑(_g7_selftest, CI 只调一行): 上面每种写法按预期算 / 不算; 把真 workflow 里某个只被一行
-#   调用跑的 check_*.py 改成 echo skipped、或者只留在注释里 → 红; 删掉一个 NOT_RUN 里的文件 → 红;
-#   一个已经在跑的写进 NOT_RUN → 红。
+#   调用跑的 check_*.py 改成 echo skipped、或者只留在注释里 → 红; NOT_RUN 里登记一个不存在的文件 → 红;
+#   一个已经在跑的写进 NOT_RUN → 红; RUN_BY 的带跑脚本不跑了、或者源码里只剩注释 / print 里的文件名 → 红。
 #
-# 挡【不】住:
+# 挡【不】住(下面这些会【误绿】):
+#   · 死代码。它只认「这条命令是 python 跑 check_x.py」, 不推 shell 的控制流: false && python check_x.py、
+#     exit 0; python check_x.py、if false; then python check_x.py; fi、定义了却没人调的 shell 函数
+#     f() { python check_x.py; } —— 这些都算跑了。2026-12-01 的 17 个 workflow 里没有这种写法, review 时看一眼。
+#   · 它不是 bash: $(…) / $((…)) 收尾的 ) 后面紧跟的词会被当成命令词(echo $(date) python check_x.py 算跑了)。
 #   · 被调用了但那一步 if: false / continue-on-error, 或者整个 workflow 根本不触发 —— 它只看「有没有一步在跑」。
-#   · 脚本本身空跑。那是各自反证的事。
-#   · 跑在错的 working-directory —— 那会 can't open file 红, 不是静默。
-#   · 用变量、python -m、bash -c "…" 之类间接跑的: 认不出来就算没跑 → 误红, 不会误绿。
-#     遇到了就改 _g7_scripts_run 的认法(加一条反证), 或者写进 NOT_RUN 并写明理由。
+#   · 脚本本身空跑。那是各自反证的事。RUN_BY 只看「有这么一个子进程调用」, 不看它是不是在死代码里。
+# 不会静默的(会红, 用不着它挡): 跑在错的 working-directory —— can't open file。
+# 认不出来的(会【误红】): 用变量($PY check_x.py)、python -m、bash -c "…"、`…`、"$(python check_x.py)"
+#   之类间接跑的。遇到了就改 _g7_scripts_run 的认法(加一条反证), 或者写进 NOT_RUN 并写明理由。
 NOT_RUN = {
     "check_flywheel_health.py": "手动跑的只读体检(连生产库, docs/12、scripts/README.md), 不是 CI 守卫",
     "check_relay_failover.py": "由 check_prompt_cache_fallback.py §8 用子进程跑(ci.yml 只调后者)",
 }
+RUN_BY = {"check_relay_failover.py": "check_prompt_cache_fallback.py"}   # 被带着跑的 → 带它跑的那个
 _G7_PY = re.compile(r"python(?:3(?:\.\d+)?)?")
 _G7_ARG = re.compile(r"(?:\./|\./scripts/|\.\./scripts/|scripts/)?(check_[^/\s]+\.py)")
+_G7_FLAG = re.compile(r"-[bBdEiIOPqRsSuv]+")
+_G7_FLAG_ARG = re.compile(r"-[bBdEiIOPqRsSuv]*[WX](.*)")      # 组 1 空 = 参数是下一个词
 _G7_PREFIX = {"if", "then", "elif", "else", "do", "while", "until", "!", "{", "time", "exec", "env"}
-_G7_OPS = set("();<>|&")
+_G7_OPS = "();<>|&"
 
 
-def _g7_words(text: str) -> list[str]:
-    lex = shlex.shlex(text, posix=True, punctuation_chars=True)
-    lex.whitespace_split = True
-    return list(lex)
+def _g7_words(text: str) -> list[tuple[str, bool]]:
+    """按 bash 的规矩切词 → [(词, 是不是操作符)]。只有没加引号、没转义的 ( ) ; < > | & 才是操作符
+    (echo ';' 里那个分号只是 echo 的参数); # 只在词首才开注释(a#b 是一个词)。引号没闭合 → ValueError。"""
+    out: list[tuple[str, bool]] = []
+    word: list[str] | None = None                                # None = 当前不在词里
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in " \t\r\n" or c in _G7_OPS:
+            if word is not None:
+                out.append(("".join(word), False))
+                word = None
+            j = i + 1
+            if c in _G7_OPS:
+                while j < n and text[j] in _G7_OPS:
+                    j += 1
+                out.append((text[i:j], True))
+            i = j
+        elif c == "#" and word is None:                          # 注释: 到行尾
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif c == "\\" and text[i + 1:i + 2] == "\n":            # 续行
+            i += 2
+        else:
+            if word is None:
+                word = []
+            if c in "'\"":
+                j = i + 1
+                while j < n and text[j] != c:
+                    j += 2 if c == '"' and text[j] == "\\" else 1
+                if j >= n:
+                    raise ValueError("引号没闭合")
+                word.append(text[i + 1:j])
+                i = j + 1
+            elif c == "\\":                                      # 转义: 下一个字符原样进词
+                word.append(text[i + 1:i + 2])
+                i += 2
+            else:
+                word.append(c)
+                i += 1
+    if word is not None:
+        out.append(("".join(word), False))
+    return out
 
 
 def _g7_scripts_run(run: str) -> set[str]:
-    """一段 run: 里被 python 当脚本跑的 check_*.py。认不出来的一律算没跑(宁可误红, 不许误绿)。"""
+    """一段 run: 里被 python 当脚本跑的 check_*.py。认不出来的写法一律算没跑(误红);
+    但它不推 shell 的控制流, 死代码里的调用照样算跑了(误绿), 见 G7 头注释「挡【不】住」。"""
     lines, out, i = run.split("\n"), set(), 0
     while i < len(lines):
         chunk = lines[i]
@@ -410,12 +463,12 @@ def _g7_scripts_run(run: str) -> set[str]:
                 i += 1
         at_cmd, k, tags = True, 0, []
         while k < len(words):
-            w = words[k]
+            w, is_op = words[k]
             k += 1
-            if set(w) <= _G7_OPS:
+            if is_op:
                 if "<" in w or ">" in w:                               # 重定向: 连同后面那个词一起跳过
                     if w == "<<" and k < len(words):
-                        tags.append(words[k].lstrip("-"))
+                        tags.append(words[k][0].lstrip("-"))
                     k += 1
                 else:
                     at_cmd = True
@@ -428,9 +481,15 @@ def _g7_scripts_run(run: str) -> set[str]:
             if not _G7_PY.fullmatch(w.rsplit("/", 1)[-1]):
                 continue
             j = k
-            while j < len(words) and words[j].startswith("-") and words[j] not in ("-", "-m", "-c"):
-                j += 2 if words[j] in ("-W", "-X") else 1
-            m = _G7_ARG.fullmatch(words[j]) if j < len(words) else None
+            while j < len(words) and not words[j][1]:
+                fa = _G7_FLAG_ARG.fullmatch(words[j][0])
+                if _G7_FLAG.fullmatch(words[j][0]):
+                    j += 1
+                elif fa:
+                    j += 1 if fa.group(1) else 2
+                else:
+                    break
+            m = _G7_ARG.fullmatch(words[j][0]) if j < len(words) and not words[j][1] else None
             if m:
                 out.add(m.group(1))
         for tag in tags:                                               # heredoc 正文不是 shell
@@ -438,6 +497,16 @@ def _g7_scripts_run(run: str) -> set[str]:
                 i += 1
             i += 1
     return out
+
+
+def _g7_subprocess_names(src: str) -> set[str]:
+    """源码里每个 subprocess.…(…) 调用的参数里出现过的字符串常量(路径怎么拼都行, 注释 / print 里的不算)。"""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(src)):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess"):
+            names |= {c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+    return names
 
 
 def _g7_problems(per_run: list[set[str]], have: set[str], not_run: dict[str, str]) -> list[str]:
@@ -452,6 +521,20 @@ def _g7_problems(per_run: list[set[str]], have: set[str], not_run: dict[str, str
     return problems
 
 
+def _g7_run_by_problems(called: set[str], have: set[str], run_by: dict[str, str], src_of) -> list[str]:
+    problems = []
+    for n, runner in sorted(run_by.items()):
+        if n not in have:
+            continue                                                   # 文件没了: NOT_RUN 那条会报
+        if runner not in have or runner not in called:
+            problems.append(f"RUN_BY 说 {n} 由 {runner} 带着跑, 可是 {runner} 自己没有 workflow 步骤在跑。"
+                            f"给 {n} 自己接一步 CI, 或者改 RUN_BY / NOT_RUN。")
+        elif n not in _g7_subprocess_names(src_of(runner)):
+            problems.append(f"RUN_BY 说 {n} 由 {runner} 用子进程跑, 可是 {runner} 里找不到参数写着 {n} 的 "
+                            f"subprocess.…(…) 调用。把调用加回去, 或者给 {n} 自己接一步 CI。")
+    return problems
+
+
 _G7_COUNTS = [
     "python check_x.py",
     "python3 check_x.py --selftest",
@@ -461,18 +544,32 @@ _G7_COUNTS = [
     "set -e\npython -u check_x.py | tee out.txt",
     "python - <<'PY'\nprint(1)\nPY\npython check_x.py",
     "OUT=$(python -X utf8 check_x.py 2>&1) || exit 1",
+    "python -uB -Wdefault check_x.py",
+    "echo ${#X} a#b; python check_x.py",
 ]
 _G7_IGNORES = [
     "echo skipped",
     "true  # python check_x.py",
+    "true  # ; python check_x.py",
+    "# a && python check_x.py",
     "# python check_x.py",
     "echo python check_x.py",
+    "echo ';' python check_x.py",
+    r"echo \; python check_x.py",
     'echo "run: python check_x.py"',
+    "test -f scripts/check_x.py",
+    "cat scripts/check_x.py",
+    "python -V check_x.py",
+    "python -h check_x.py",
+    "python --version check_x.py",
     "python -m py_compile \\\n  scripts/check_x.py",
     "python - <<'PY'\npython check_x.py\nPY",
     'echo "a\npython check_x.py\n"',
     "python worker/check_x.py",
 ]
+_G7_SUBPROC_YES = 'import subprocess, sys\nsubprocess.run([sys.executable, str(HERE / "check_x.py")], cwd=str(HERE))\n'
+_G7_SUBPROC_NO = ['import subprocess\n# subprocess.run(["check_x.py"])\nprint("check_x.py")\n',
+                  'import subprocess\nsubprocess.run(["true"])\nNEXT = "check_x.py"\n']
 
 
 def _g7_selftest(runs: list[str], per_run: list[set[str]], have: set[str]) -> list[str]:
@@ -496,12 +593,20 @@ def _g7_selftest(runs: list[str], per_run: list[set[str]], have: set[str]) -> li
         mutated = per_run[:idx] + [_g7_scripts_run(new_run)] + per_run[idx + 1:]
         if not any(f"scripts/{n} " in p for p in _g7_problems(mutated, have, NOT_RUN)):
             bad.append(f"G7 反证没红: 把跑 {n} 的那一行{label}之后, G7 还是绿的")
-    gone = sorted(NOT_RUN)[0]
-    if not any(f"NOT_RUN 里的 {gone} 已经不在" in p for p in _g7_problems(per_run, have - {gone}, NOT_RUN)):
-        bad.append(f"G7 反证没红: 删掉 NOT_RUN 里的 {gone} 之后, G7 还是绿的")
+    gone = "check_g7_selftest_gone.py"                                # 造一条, NOT_RUN 哪天清空了也照样测
+    if not any(f"NOT_RUN 里的 {gone} 已经不在" in p for p in _g7_problems(per_run, have, {**NOT_RUN, gone: "反证"})):
+        bad.append("G7 反证没红: NOT_RUN 里登记了一个 scripts/ 里没有的文件, G7 还是绿的")
     if not any(f"NOT_RUN 里的 {n} 其实已经有步骤在跑" in p
                for p in _g7_problems(per_run, have, {**NOT_RUN, n: "反证"})):
         bad.append(f"G7 反证没红: 把正在跑的 {n} 写进 NOT_RUN 之后, G7 还是绿的")
+    # RUN_BY: 全用造的, 不靠真文件
+    rb, both = {"check_x.py": "check_r.py"}, {"check_x.py", "check_r.py"}
+    if _g7_run_by_problems({"check_r.py"}, both, rb, lambda _: _G7_SUBPROC_YES):
+        bad.append(f"G7 反证: 这种子进程调用应该算带着跑了 check_x.py, 却没认出来: {_G7_SUBPROC_YES!r}")
+    if not _g7_run_by_problems(set(), both, rb, lambda _: _G7_SUBPROC_YES):
+        bad.append("G7 反证没红: RUN_BY 的带跑脚本自己没步骤在跑, G7 还是绿的")
+    bad += [f"G7 反证没红: 带跑脚本里只有这样的 check_x.py, G7 还是绿的: {s!r}"
+            for s in _G7_SUBPROC_NO if not _g7_run_by_problems({"check_r.py"}, both, rb, lambda _, s=s: s)]
     return bad
 
 
@@ -515,12 +620,15 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
                     runs.append(st["run"])
     per_run = [_g7_scripts_run(r) for r in runs]
     have = {p.name for p in (ROOT / "scripts").glob("check_*.py")}
+    called = set().union(*per_run)
     problems = _g7_problems(per_run, have, NOT_RUN)
+    problems += _g7_run_by_problems(called, have, RUN_BY,
+                                    lambda name: (ROOT / "scripts" / name).read_text(encoding="utf-8"))
     bad = _g7_selftest(runs, per_run, have)
     if verbose:
-        called = set().union(*per_run)
+        n_cases = len(_G7_COUNTS) + len(_G7_IGNORES) + 4 + 2 + len(_G7_SUBPROC_NO)
         print(f"  G7 {len(have)} 个 check_*.py, {len(have & called)} 个有步骤在跑, "
-              f"{len(NOT_RUN)} 个登记为不在 CI 跑; 反证 {len(_G7_COUNTS) + len(_G7_IGNORES) + 4} 条"
+              f"{len(NOT_RUN)} 个登记为不在 CI 跑(其中 {len(RUN_BY)} 个由别的脚本带着跑); 反证 {n_cases} 条"
               + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
     return problems + bad
 
