@@ -589,7 +589,8 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 | `TIKHUB_API_KEY` | — | — | — | — | — | — | ✓ external-corpus · cover-pilot | ✓ refresh + Railway | — | — |
 | `SOCIALDATAX_API_KEY` (linkcheck 的第二个数据源) | — | — | — | — | — | — | — | ✓ refresh + Railway | — | — |
 | `RAILWAY_PROJECT_TOKEN` / `RAILWAY_API_TOKEN` (linkcheck 面板管自己的定时服务; 可选) | — | — | — | — | — | — | — | ✓ Railway 面板 | — | — |
-| `GITHUB_TOKEN` (自动) | ✓ sync-watchdog · workbench-snapshot (只读夜跑和本 workflow 的运行记录) | — | — | — | — | — | — | — | — | — |
+| `GITHUB_TOKEN` (自动) | ✓ sync-watchdog · workbench-snapshot (只读夜跑和本 workflow 的运行记录) · phrase-dryrun (写成 `github.token`, 只在下一行那把没配时给检出 aw 用) | — | — | — | — | — | — | — | — | — |
+| `AW_READ_TOKEN` (**可选**, 12-02 加, 转私有的前置, OPEN-ITEMS S-25; 只读 (Contents: Read-only)、只对 autowriter 一个库; 没配时退回本仓自带的 `github.token`, aw 还公开就照旧拉得到; aw 转私有之前要配上) | ✓ phrase-dryrun (只在检出 aw 那一步的 `with.token`, 不留凭证, 后面的步骤拿不到; 守卫 `scripts/check_phrase_dryrun_workflow.py` §2 钉死写法) | — | — | — | — | — | — | — | — | — |
 
 - **轮换 SOP (照矩阵走, 一行一行勾)**: ① Supabase 控制台生成新 service_role → ② 按列更新 TV Actions 12 个
   workflow 共用的 repo secret (1 处)、TV Railway 3 服务、aw Railway 2 服务、Jev Railway 1 服务、Jev Actions
@@ -597,6 +598,10 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
   (飞书: TV Actions + TV Railway onboarder + linkcheck 两处 + aw Railway deskcore 的 `DESKCORE_FEISHU_*` (W-71, 配了才有); TikHub: Jev Actions + linkcheck 两处), 漏了 linkcheck
   巡查会悄悄停, TV 这边不会红 → ③ Vercel **不配** service_role (anon 即可) → ④ 各仓手动跑一次 workflow / 打一次
   `/health` 验证 → ⑤ 作废旧钥匙 → ⑥ 当晚看 sync-watchdog (B-10 起缺 secret 会红, 换错也会红)。
+  `AW_READ_TOKEN` 只有 TV 这一处 repo secret: 到期或要换时在 GitHub 新建一把同样只读、只对 autowriter 的, 换掉这一个 secret,
+  下一次点 phrase-dryrun 看检出 aw 那一步绿 (配了但过期, 那一步会红、不会退回)。
+- **不在矩阵里的令牌**: 四库合并闸门 `scripts/codex_gate.py` 读 PR 用的是跑它的人本机环境里的 `GH_TOKEN` (没有就用 `GITHUB_TOKEN`),
+  只读即可, 不是 Actions secret, 不进这张表; 没设就不带登录 (只读得到公开仓)。12-02 起才会带上 (S-25)。
 - **挡不住什么**: 矩阵是手抄的。TV 自己的 workflow 有 CI 守卫 `scripts/check_secret_matrix.py` (11-25 起): 用到的
   `secrets.X` (去掉 `GITHUB_TOKEN` 和 `*_URL`) 不在这一节、或者那一行的 TV Actions 格没写这个 workflow, CI 就红。
   另外三个库 TV 的 CI 看不到, 靠 `docs/handoff-2026-11-22-four-repos.md` §4.1 那份「新服务 / 新密钥」清单 (docs/04 验收清单也指过去)。

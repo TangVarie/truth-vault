@@ -5,17 +5,20 @@
   §1 触发和输入: 名字是 W-62 phrase dry-run; 只有 workflow_dispatch; 输入只有 aw_sha (必填)、mode (smoke | run, 缺省 smoke)、
      三个日子 (缺省是预先登记的 2026-10-01 / 2026-10-01 / 2026-12-07); 没有门槛、篇数、--write-phrases 的输入
   §2 权限、并发、时限、secret: 只有 contents: read; 自己的 concurrency 组; job 时限 20 分钟; job 只有 runs-on / timeout-minutes /
-     permissions / env / steps 这几个键 (没有 continue-on-error, 没有 defaults 换 shell); 只用两把已有的 secret
+     permissions / env / steps 这几个键 (没有 continue-on-error, 没有 defaults 换 shell); 库的钥匙只用两把已有的 secret
      (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY, 夜跑也用), 只在跑脚本那一步的 env 里 (job 的 env、checkout、装依赖都拿不到);
+     另外只许一把新的 AW_READ_TOKEN (12-02 加, 转私有的前置, S-25: 可选、只读、只对 aw), 只在检出 aw 那一步的 with.token,
+     只许写成 `secrets.AW_READ_TOKEN || github.token` 这一种 (没配时退回本仓自带的令牌, 和以前一样); github.token 别处一律不许;
      不用 GITHUB_TOKEN、不读 vars
-  §3 输入先查后用: 输入只经 job 的 env (IN_*) 进 shell, run 里、checkout 的 with 里一处表达式都没有; 第一步就是检查输入 (在任何
+  §3 输入先查后用: 输入只经 job 的 env (IN_*) 进 shell, run 里一处表达式都没有, checkout 的 with 里只有检出 aw 的 token 那一处
+     (写法同 §2); 第一步就是检查输入 (在任何
      checkout 之前; 键只有 name / timeout-minutes / run, 不换 shell), 除了最后删输出那一步, 哪一步都不带 if; 把检查那一步原样丢进
      bash: 好的输入过; 坏的 (39 / 41 位、大写、带换行、带 $(...)、mode 不认识、日子不对) 停, 注入的命令没执行、原样的坏输入
      不回显; 不是 main 停; 13:50-15:00 UTC 停; run 在 2026-12-07 15:00 UTC 之前停 (改了日子也停); 在 verify_until 当天
      15:00 UTC 之前停
-  §4 aw 只跑合进默认分支的 commit: aw 的 checkout 写死 TangVarie/autowriter + 默认分支 (ref 不用输入)、fetch-depth 0、不留凭证
-     (TV 的 checkout 也不留); 核对那一步紧挨在跑脚本之前、只有它切 commit、键只有 name / timeout-minutes / working-directory / run
-     (不换 shell); 要在默认分支本身那条线上 (first-parent); 用本地 git 建一个假的 aw (有一个 PR 是用合并 commit 合进来的) 原样跑:
+  §4 aw 只跑合进默认分支的 commit: aw 的 checkout 写死 TangVarie/autowriter + 默认分支 (ref 不用输入)、fetch-depth 0、不留凭证、
+     token 只有 §2 那一种写法 (TV 的 checkout 也不留凭证、不带 token); 核对那一步紧挨在跑脚本之前、只有它切 commit、键只有
+     name / timeout-minutes / working-directory / run (不换 shell); 要在默认分支本身那条线上 (first-parent); 用本地 git 建一个假的 aw (有一个 PR 是用合并 commit 合进来的) 原样跑:
      默认分支那条线上的 commit (合并 commit 也算) 过、真切过去了; PR 里的中间 commit (在历史里, 不在那条线上)、别的分支上的、
      aw 里没有的、不是 commit 的、还没有那个脚本的, 都停
   §5 跑脚本那一步: 在 aw 里跑 python scripts/phrase_dryrun_run.py; smoke 只加 --sample 40, run 只加三个日子; --out-dir 在
@@ -30,8 +33,8 @@
      不 eval; 哪里都没有 --write-phrases
   §7 依赖: 装的是 scripts/requirements-phrase-dryrun.txt, 在跑脚本之前; 里面有 requests, 每一个都钉死 (==) 而且和夜跑的
      requirements.lock 同一个版本
-  §8 登记和说明: RISKS.md R-032 service_role 那一行写了 phrase-dryrun; ci.yml 跑这个守卫、py_compile 带上它; 文件头写了为什么
-     放在 TV、只跑合了的 commit、只出计数、什么时候点、smoke 不是读数
+  §8 登记和说明: RISKS.md R-032 service_role 那一行、AW_READ_TOKEN 那一行都写了 phrase-dryrun; ci.yml 跑这个守卫、py_compile
+     带上它; 文件头写了为什么放在 TV、只跑合了的 commit、只出计数、什么时候点、smoke 不是读数、AW_READ_TOKEN 可选只读、没配时退回
 
 反证 (每次都跑; --selftest 只跑反证): 把 workflow 原文 (和依赖文件) 改坏几十处, 每一处都要在它那一节变红。
 跑法: cd scripts && python check_phrase_dryrun_workflow.py
@@ -67,6 +70,9 @@ AW_BRANCH = "claude/xhs-content-workstation-BSEuH"
 REGISTERED = ("2026-10-01", "2026-10-01", "2026-12-07")    # select_until / verify_from / verify_until, 看读数之前登记的
 READ_AT = datetime(2026, 12, 7, 15, 0, tzinfo=timezone.utc)  # 那天 14:00 UTC 的 tv-sync 写完 tv_edit_diffs 之后
 SECRETS = {"SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"}
+# 检出 aw 用的令牌 (S-25): 可选、只读、只对 aw; 没配时 secret 是空串, || 退回本仓自带的 github.token (和以前一样)。只许这一种写法
+AW_TOKEN = "AW_READ_TOKEN"
+AW_TOKEN_EXPR = "${{ secrets.%s || github.token }}" % AW_TOKEN
 IN_ENV = {"IN_AW_SHA": "${{ inputs.aw_sha }}", "IN_MODE": "${{ inputs.mode }}",
           "IN_SELECT_UNTIL": "${{ inputs.select_until }}", "IN_VERIFY_FROM": "${{ inputs.verify_from }}",
           "IN_VERIFY_UNTIL": "${{ inputs.verify_until }}"}
@@ -127,6 +133,16 @@ class Ctx:
     @property
     def checkouts(self) -> list:
         return [s for s in self.steps if str(s.get("uses", "")).startswith("actions/checkout")]
+
+    @property
+    def aw_checkout(self) -> dict:
+        return self.one("检出 aw 那一步", lambda s: str(s.get("uses", "")).startswith("actions/checkout")
+                        and (s.get("with") or {}).get("repository") == AW_REPO)
+
+    @property
+    def aw_token_at(self) -> str:
+        """检出 aw 那一步的 with.token 在 walk() 里的位置: 唯一许放 AW_READ_TOKEN 和 github.token 的地方。"""
+        return f".jobs.dryrun.steps[{self.steps.index(self.aw_checkout)}].with.token"
 
     @property
     def ancestry(self) -> dict:
@@ -453,29 +469,44 @@ def sec2(c: Ctx) -> str:
     assert job.get("permissions") == {"contents": "read"}, f"只要读本仓的权限: {job.get('permissions')}"
     assert job.get("env") == IN_ENV, f"job 的 env 只有五个输入, 没有 secret: {job.get('env')}"
     used = set(re.findall(r"secrets\.([A-Za-z0-9_]+)", c.raw))
-    assert used == SECRETS, f"只用 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 两把: {sorted(used)}"
+    assert used == SECRETS | {AW_TOKEN}, \
+        f"只用 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 两把, 外加检出 aw 的 {AW_TOKEN}: {sorted(used)}"
     nightly = set(re.findall(r"secrets\.([A-Za-z0-9_]+)", (WF.parent / "daily-sync.yml").read_text(encoding="utf-8")))
-    assert used <= nightly, f"不加新 secret (夜跑没有的): {sorted(used - nightly)}"
-    for bad in ("GITHUB_TOKEN", "github.token", "vars."):
+    assert used - {AW_TOKEN} <= nightly, f"除了 {AW_TOKEN}, 不加新 secret (夜跑没有的): {sorted(used - {AW_TOKEN} - nightly)}"
+    for bad in ("GITHUB_TOKEN", "vars."):
         assert bad not in c.raw, f"workflow 里出现了 {bad}"
-    with_secrets = [s.get("name") or s.get("uses") for s in c.steps if "secrets." in json.dumps(s, ensure_ascii=False)]
-    assert with_secrets == [c.runstep.get("name")], f"secret 只在跑脚本那一步: {with_secrets}"
-    assert c.runstep.get("env") == RUN_ENV, f"跑脚本那一步的 env 正好是两把 secret: {c.runstep.get('env')}"
+    tok_at, ir = c.aw_token_at, c.steps.index(c.runstep)
+    # 本仓自带的令牌只许是检出 aw 那一处的退路, 整串一字不差 (看解析之后的字符串: 注释里提到不算, 别处一律不许)
+    gt = [(w, t) for w, t in walk(c.wf) if re.search(r"github\s*\.\s*token|github_token", t, re.I)]
+    assert gt == [(tok_at, AW_TOKEN_EXPR)], f"github.token 只许在检出 aw 那一步的 with.token, 写成 {AW_TOKEN_EXPR!r}: {gt}"
+    with_secrets = [c.steps.index(s) for s in c.steps if "secrets." in json.dumps(s, ensure_ascii=False)]
+    assert with_secrets == [c.steps.index(c.aw_checkout), ir], \
+        f"secret 只在检出 aw 那一步 (令牌) 和跑脚本那一步 (库的钥匙): 出现在第 {with_secrets} 步"
+    assert c.runstep.get("env") == RUN_ENV, f"跑脚本那一步的 env 正好是两把库的钥匙: {c.runstep.get('env')}"
     for where, text in walk(c.wf):
-        if "secrets." in text:
-            assert where.startswith(f".jobs.dryrun.steps[{c.steps.index(c.runstep)}].env."), f"secret 出现在 {where}"
-    return "只读权限、自己的组、20 分钟、job 的键钉死; 只用两把已有的 secret, 只在跑脚本那一步的 env 里"
+        if "secrets." not in text:
+            continue
+        if where == tok_at:
+            assert text == AW_TOKEN_EXPR, \
+                f"检出 aw 的令牌只许写成 {AW_TOKEN_EXPR!r} (只读那一把; 没配时退回 github.token, 和以前一样): {text!r}"
+        else:
+            assert where.startswith(f".jobs.dryrun.steps[{ir}].env."), f"secret 出现在 {where}"
+    return (f"只读权限、自己的组、20 分钟、job 的键钉死; 库的钥匙只用两把已有的, 只在跑脚本那一步的 env 里; {AW_TOKEN} 只在检出 aw 的"
+            " with.token, 只许「没配就退回 github.token」那一种写法")
 
 
 # ── §3 ───────────────────────────────────────────────────────────────────────────────────────────
 def sec3(c: Ctx) -> str:
     exprs = [(w, t) for w, t in walk(c.wf) if "${{" in t]
+    tok_at = c.aw_token_at
     for where, text in exprs:
         if where.startswith(".jobs.dryrun.env."):
             assert text == IN_ENV.get(where.rsplit(".", 1)[1]), f"{where}: {text}"
+        elif where == tok_at:   # 检出 aw 的令牌: 只许这一种写法 (S-25)
+            assert text == AW_TOKEN_EXPR, f"检出 aw 的 token 只许写成 {AW_TOKEN_EXPR!r}: {text[:80]!r}"
         else:   # 别处只许是整个一把 secret (放在哪一步归 §2 管); 输入、别的表达式一律不许 (run 里、checkout 的 with 里)
             assert re.fullmatch(r"\$\{\{ secrets\.[A-Z0-9_]+ \}\}", text), \
-                f"表达式只许在 job 的 env (输入) 和跑脚本那一步的 env (secret) 里, {where} 有: {text[:80]!r}"
+                f"表达式只许在 job 的 env (输入)、检出 aw 的 token、跑脚本那一步的 env (secret) 里, {where} 有: {text[:80]!r}"
     assert "github.event.inputs" not in c.raw, "输入统一从 inputs 取"
     assert sum(t.count("inputs.") for _w, t in exprs) == len(IN_ENV), "每个输入在表达式里只出现一次 (job 的 env)"
     v = c.validate
@@ -506,8 +537,8 @@ def sec4(c: Ctx) -> str:
     tv, aw = cos
     assert tv.get("with") == {"persist-credentials": False}, f"TV 的 checkout 只有 persist-credentials: false: {tv.get('with')}"
     assert aw.get("with") == {"repository": AW_REPO, "ref": AW_BRANCH, "path": "aw", "fetch-depth": 0,
-                              "persist-credentials": False}, \
-        f"aw 的 checkout: 写死 {AW_REPO} 和默认分支 (ref 不用输入)、fetch-depth 0、不留凭证: {aw.get('with')}"
+                              "persist-credentials": False, "token": AW_TOKEN_EXPR}, \
+        f"aw 的 checkout: 写死 {AW_REPO} 和默认分支 (ref 不用输入)、fetch-depth 0、不留凭证、token 只许 {AW_TOKEN_EXPR}: {aw.get('with')}"
     assert all(set(s) == {"uses", "with"} for s in cos), "checkout 的键只有 uses / with (不带 if / env / continue-on-error)"
     a, r = c.ancestry, c.runstep
     ia, ir = c.steps.index(a), c.steps.index(r)
@@ -657,6 +688,9 @@ def sec8(c: Ctx) -> str:
     row = next((ln for ln in sec.group(0).splitlines() if ln.startswith("| `SUPABASE_SERVICE_ROLE_KEY`")), "")
     assert re.search(r"(?<![\w-])phrase-dryrun(?![\w-])", row.split("|")[2] if row else ""), \
         "R-032 矩阵里 service_role 那一行的 TV Actions 格要写 phrase-dryrun"
+    aw_row = next((ln for ln in sec.group(0).splitlines() if ln.startswith(f"| `{AW_TOKEN}`")), "")
+    assert re.search(r"(?<![\w-])phrase-dryrun(?![\w-])", aw_row.split("|")[2] if aw_row else ""), \
+        f"R-032 矩阵里要有 {AW_TOKEN} 那一行, TV Actions 格写 phrase-dryrun"
     ci = CI.read_text(encoding="utf-8")
     assert "run: python check_phrase_dryrun_workflow.py" in ci and "scripts/check_phrase_dryrun_workflow.py \\" in ci, \
         "ci.yml 的 python job 要跑这个守卫、py_compile 要带上它"
@@ -665,9 +699,11 @@ def sec8(c: Ctx) -> str:
                    "first-parent", "PR 里的中间 commit 不算", "squash 合并",
                    "不加新 secret", AW_BRANCH, "只出计数", "不是读数", "--select-until 2026-10-01 --verify-from 2026-10-01 "
                    "--verify-until 2026-12-07", "2026-12-07 15:00 UTC", "14:00 UTC 的 tv-sync", "13:50-15:00 UTC",
-                   "--sample 40", "--write-phrases", "退出码: 0", "2 参数不对", "3 读库失败", "4 挑词和核验两批碰上了"):
+                   "--sample 40", "--write-phrases", "退出码: 0", "2 参数不对", "3 读库失败", "4 挑词和核验两批碰上了",
+                   AW_TOKEN, "Contents: Read-only", "没配时退回本仓自带的 github.token", "S-25"):
         assert needle in head, f"文件头注释里没写 {needle}"
-    return "R-032 写了 phrase-dryrun; ci.yml 接了这个守卫; 文件头写了为什么在 TV、只跑合了的、只出计数、什么时候点、smoke 不是读数"
+    return (f"R-032 service_role 和 {AW_TOKEN} 两行都写了 phrase-dryrun; ci.yml 接了这个守卫; 文件头写了为什么在 TV、只跑合了的、"
+            "只出计数、什么时候点、smoke 不是读数、令牌可选只读、没配时退回")
 
 
 SECTIONS = [(1, sec1), (2, sec2), (3, sec3), (4, sec4), (5, sec5), (6, sec6), (7, sec7), (8, sec8)]
@@ -700,6 +736,9 @@ PRINTED = '          if [ "$ok" = true ]; then cat "$W62/stdout.json"; fi\n'
 FIRST_PARENT = f'git rev-list --first-parent "refs/remotes/origin/{AW_BRANCH}" | grep -xF -- "$IN_AW_SHA" > /dev/null ||'
 EXC_PICK = ("awk '/^Traceback \\(most recent call last\\):$/ {h = \"\"; t = 1; next} t && h == \"\" && /^[^ ]/ {h = $0} END {print h}' "
             "\"$W62/stderr.txt\" | grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)(:|$)'")
+AW_TOKEN_LINE = f"          token: {AW_TOKEN_EXPR}\n"
+SRV_LINE = "          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}\n"
+TV_CO = "      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n      - uses: actions/setup-python@v5\n"
 MUTATIONS = [
     # (说明, 改哪份, 原文, 改成, 原文出现几次 (写死的数), 该红的那一节)
     ("加一个定时", "wf", "on:\n  workflow_dispatch:\n", "on:\n  schedule:\n    - cron: '17 9 * * *'\n  workflow_dispatch:\n", 1, 1),
@@ -713,15 +752,35 @@ MUTATIONS = [
     ("secret 挪到 job 的 env", "wf", "      IN_VERIFY_UNTIL: ${{ inputs.verify_until }}\n",
      "      IN_VERIFY_UNTIL: ${{ inputs.verify_until }}\n      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}\n", 1, 2),
     ("权限放宽成 contents: write", "wf", "    permissions:\n      contents: read\n", "    permissions:\n      contents: write\n", 1, 2),
-    ("多用一把新 secret", "wf", "          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}\n",
-     "          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}\n          PROBE: ${{ secrets.CI_PROBE_NEW_KEY }}\n", 1, 2),
+    ("多用一把新 secret", "wf", SRV_LINE, SRV_LINE + "          PROBE: ${{ secrets.CI_PROBE_NEW_KEY }}\n", 1, 2),
     ("concurrency 和闸二共用一个组", "wf", "  group: phrase-dryrun\n", "  group: gate2-run\n", 1, 2),
     ("job 时限放到 360", "wf", "    timeout-minutes: 20\n", "    timeout-minutes: 360\n", 1, 2),
     ("job 出错也算过", "wf", "    timeout-minutes: 20\n", "    timeout-minutes: 20\n    continue-on-error: true\n", 1, 2),
     ("job 用 defaults 换 shell", "wf", "    timeout-minutes: 20\n",
      "    timeout-minutes: 20\n    defaults:\n      run:\n        shell: bash -x {0}\n", 1, 2),
     ("装依赖那一步也拿到 secret", "wf", STEP_INSTALL, STEP_INSTALL + "        env:\n          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}\n", 1, 2),
-    ("aw 的 checkout 带上 token", "wf", "          path: aw\n", "          path: aw\n          token: ${{ secrets.GITHUB_TOKEN }}\n", 1, 2),
+    # 检出 aw 的令牌 (S-25): 只许 AW_TOKEN_EXPR 那一种写法、只在检出 aw 那一步; 下面每一种改法都要红
+    ("aw 的 checkout 改用 secrets.GITHUB_TOKEN", "wf", AW_TOKEN_LINE, "          token: ${{ secrets.GITHUB_TOKEN }}\n", 1, 2),
+    ("检出 aw 的令牌不退回 (没配 AW_READ_TOKEN 就是空的, 检出会红)", "wf", AW_TOKEN_LINE,
+     "          token: ${{ secrets.AW_READ_TOKEN }}\n", 1, 2),
+    ("检出 aw 只写 github.token (不取 AW_READ_TOKEN)", "wf", AW_TOKEN_LINE, "          token: ${{ github.token }}\n", 1, 2),
+    ("退回的次序反了", "wf", AW_TOKEN_LINE, "          token: ${{ github.token || secrets.AW_READ_TOKEN }}\n", 1, 2),
+    ("换成写权限的那把", "wf", AW_TOKEN_LINE, "          token: ${{ secrets.AW_WRITE_TOKEN || github.token }}\n", 1, 2),
+    ("退回换成 secrets.GITHUB_TOKEN", "wf", AW_TOKEN_LINE,
+     "          token: ${{ secrets.AW_READ_TOKEN || secrets.GITHUB_TOKEN }}\n", 1, 2),
+    ("检出 aw 多带一把 ssh-key", "wf", AW_TOKEN_LINE, AW_TOKEN_LINE + "          ssh-key: ${{ secrets.AW_DEPLOY_KEY }}\n", 1, 2),
+    ("AW_READ_TOKEN 写在跑脚本那一步的 env", "wf", SRV_LINE, SRV_LINE + "          AW_READ_TOKEN: ${{ secrets.AW_READ_TOKEN }}\n", 1, 2),
+    ("github.token 另给跑脚本那一步", "wf", SRV_LINE, SRV_LINE + "          GH_TOKEN: ${{ github.token }}\n", 1, 2),
+    ("AW_READ_TOKEN 挪到 job 的 env", "wf", "      IN_VERIFY_UNTIL: ${{ inputs.verify_until }}\n",
+     "      IN_VERIFY_UNTIL: ${{ inputs.verify_until }}\n      AW_READ_TOKEN: ${{ secrets.AW_READ_TOKEN }}\n", 1, 2),
+    ("TV 的 checkout 也带令牌", "wf", TV_CO, TV_CO.replace("persist-credentials: false\n", "persist-credentials: false\n" + AW_TOKEN_LINE),
+     1, 2),
+    ("装依赖那一步拿到令牌", "wf", STEP_INSTALL, STEP_INSTALL + "        env:\n          GH_TOKEN: ${{ secrets.AW_READ_TOKEN }}\n", 1, 2),
+    ("核对那一步拿到令牌 (git 能拿它再 fetch)", "wf", ANCESTRY_HEAD,
+     ANCESTRY_HEAD + "        env:\n          GH_TOKEN: " + AW_TOKEN_EXPR + "\n", 1, 2),
+    ("令牌拼进核对那一步的 run", "wf", '          git checkout --quiet --detach "$IN_AW_SHA"\n',
+     '          git -c http.extraheader="AUTHORIZATION: bearer ${{ secrets.AW_READ_TOKEN }}" fetch -q origin\n'
+     '          git checkout --quiet --detach "$IN_AW_SHA"\n', 1, 3),
     ("secret 在跑脚本那一步换了名字", "wf", "          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}\n",
      "          SB_URL: ${{ secrets.SUPABASE_URL }}\n", 1, 2),
     ("输入直接拼进 run", "wf", 'echo "输入查过了: mode=$IN_MODE, aw ${IN_AW_SHA:0:7}"',
@@ -800,6 +859,7 @@ MUTATIONS = [
     ("文件头不说 smoke 不是读数", "wf", "数不是读数, 过没过线没人看", "数仅供参考", 1, 8),
     ("文件头不说什么时候点", "wf", "# 什么时候点: run 在 2026-12-07 15:00 UTC 之后", "# 什么时候点: run 在 12-07 之后", 1, 8),
     ("文件头不说 PR 里的中间 commit 不算", "wf", "PR 里的中间 commit 不算: ", "", 1, 8),
+    ("文件头不说令牌没配时退回", "wf", "没配时退回本仓自带的 github.token", "没配时另想办法", 1, 8),
 ]
 
 
