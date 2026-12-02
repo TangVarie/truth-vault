@@ -645,8 +645,10 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
 # 现在三份都写成「第一条 ** 全包含, 后面逐条排除运行时不读的路径」。排除少了只是回到以前(每次都部署);
 # 排除多了才是事故: 代码改了却不部署, 线上一直跑旧版, /health 又不报提交号, 没有任何症状。这条钉的是后一种:
 #   · 三份配置都有 build.watchPatterns, 第一条是 **, 后面每一条都是否定(! 开头);
-#   · 每条否定都从仓库根写起(!/…), 除了结尾的 /** 不带通配符: !**/*.md、!/*.md、!README.md 这类写法会把
-#     prompts/ 和各服务目录下的同名文件一起排除;
+#   · 每条否定只许 !/名字 和 !/名字/** 两种(白名单, WATCH_NEG_STEM): 从仓库根写起, 名字的每一段只由字母、数字、
+#     点、下划线、连字符组成, 且不是 . 或 ..。!**/*.md、!/*.md、!README.md 这类写法会把 prompts/ 和各服务目录下的
+#     同名文件一起排除; 反斜杠、花括号、@( ) 这类写法在有的匹配器里能拼出 prompts 却躲过下面那条名字检查
+#     (2026-12-02 复审: !/pro\mpts 在 git 下就是 /prompts), 所以按白名单拦, 不按「不带通配符」拦;
 #   · 否定里不出现运行时要用的名字(WATCH_RUNTIME)。
 # 反证每次都跑(_g8_selftest): 上面每种改坏各造一份, 都得红; 一份好的得绿。
 #
@@ -661,6 +663,7 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
 #   · 排除少了(文档改动照旧触发部署)不红; 每个目录是不是两条都写了也不查(少一条最多是排除不生效)。
 RAILWAY_CONFIGS = ("railway.json", "worker/railway.json", "onboarder/railway.json")
 WATCH_ALL = "**"
+WATCH_NEG_STEM = re.compile(r"/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
 WATCH_RUNTIME = ("prompts", "scripts", "mappings", "schemas", "librarian", "worker", "onboarder",
                  "requirements", "railway.json", "service_auth", "relay_failover")
 
@@ -680,9 +683,10 @@ def _g8_problems(name: str, patterns) -> list[str]:
         if not p.startswith("!"):
             problems.append(f"{name}: watchPatterns 里的 {p!r} 不是否定。只许「第一条 {WATCH_ALL} + 后面全是 ! 开头的排除」, "
                             "别的写法这条守卫判不了它会不会漏掉代码。")
-        elif not body.startswith("/") or stem in ("", "/") or any(c in stem for c in "*?["):
-            problems.append(f"{name}: 排除 {p!r} 没有从仓库根写起, 或者带了通配符。只许 !/名字 和 !/名字/** 两种: "
-                            "带通配符或不带开头斜杠的排除会连 prompts/ 和各服务目录下的文件一起排除掉。")
+        elif not WATCH_NEG_STEM.fullmatch(stem) or any(seg in (".", "..") for seg in stem.split("/")):
+            problems.append(f"{name}: 排除 {p!r} 没有从仓库根写起, 或者带了通配符、反斜杠、括号这类字符。只许 !/名字 和 "
+                            "!/名字/** 两种, 名字的每一段只由字母、数字、点、下划线、连字符组成, 且不是 . 或 ..: "
+                            "别的写法会连 prompts/ 和各服务目录下的文件一起排除掉, 或者这条守卫判不了它排除了什么。")
         hit = [w for w in WATCH_RUNTIME if w in p.lower()]
         if hit:
             problems.append(f"{name}: 排除 {p!r} 碰到了服务运行时要用的 {' / '.join(hit)}。"
@@ -690,7 +694,8 @@ def _g8_problems(name: str, patterns) -> list[str]:
     return problems
 
 
-_G8_GOOD = ["**", "!/README.md", "!/docs", "!/docs/**", "!/.github", "!/.github/**"]
+_G8_GOOD = ["**", "!/README.md", "!/OPEN-ITEMS.md", "!/CURRENT_STATE.md", "!/docs", "!/docs/**",
+            "!/data-analysis", "!/data-analysis/**", "!/.github", "!/.github/**"]
 _G8_BAD = [
     None, [], ["**", 3],                                     # 没有 / 空 / 不是字符串
     ["/docs/**"], ["librarian/**", "worker/**"], ["/**", "!/docs"], ["!/docs", "**"],     # 第一条不是 **
@@ -703,6 +708,9 @@ _G8_BAD = [
     ["**", "!/librarian"], ["**", "!/librarian/README.md"], ["**", "!/worker/**"], ["**", "!/onboarder"],
     ["**", "!/requirements.txt"], ["**", "!/railway.json"], ["**", "!/service_auth.py"],
     ["**", "!/relay_failover.py"], ["**", "!/docs", "!/docs/**", "!/Prompts/**"],
+    # 不在白名单里的字符(2026-12-02 复审): 名字检查认不出, 匹配器却可能当成 /prompts
+    ["**", "!/pro\\mpts"], ["**", "!/pro\\mpts/**"], ["**", "!/{p,x}rompt{s,}"], ["**", "!/@(prompt)s"],
+    ["**", "!/."], ["**", "!/.."], ["**", "!/docs/.."], ["**", "!//"], ["**", "!/docs/"],   # 不是一个名字
 ]
 
 

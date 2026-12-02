@@ -10241,4 +10241,4 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 
 - Railway 线上实际怎么认这些模式，要合了以后分三步核（S-24）。Jev、aw、linkcheck 三个库的路径过滤还没做。
 
-**怎么撤**：授权 owner 一句话就收回；路径过滤 revert 三份 `railway.json` 里的 `watchPatterns`，再在 Railway 里给三个服务各点一次 Redeploy（S-24）。
+**怎么撤**：授权 owner 一句话就收回；路径过滤 revert 三份 `railway.json` 里的 `watchPatterns`（连同 `scripts/check_system_map.py` 的 G8 一起撤，只删 `watchPatterns` 过不了 CI），再在 Railway 里给三个服务各点一次 Redeploy（S-24）。
