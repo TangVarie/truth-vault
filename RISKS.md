@@ -577,6 +577,7 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 | `RELAY_FORCE` (repo **variable**, 不是 secret; 可选, D-148: `backup` / `primary` / 空) | ✓ 同上 4 个 workflow | 可选 | 可选 | 可选 | — | 可选 | — | — | — | — |
 | `GOOGLE_API_KEY` (embedding) | — | — | — | — | ✓ `dedup` / 回填 / 补录 | — | — | — | — | — |
 | `FEISHU_APP_ID` / `FEISHU_APP_SECRET` | ✓ daily-sync · preflight · first-image-sync · first-image-trial · cover-match (D-187, 手动点, 只下载附件比像素) | — | — | ✓ | — | — | — | ✓ refresh + Railway (`cli.py`; 和 TV 是不是同一个飞书应用比不了 (这条连接只给变量名, 不读值), 11-29 起按同一个对待: 换钥匙两边一起换, S-21 ①) | — | — |
+| `DESKCORE_FEISHU_APP_ID` / `DESKCORE_FEISHU_APP_SECRET` (写作台把稿子导进飞书用, W-71 / D-194; **可选**, 不配只是写手被告知找负责人; 要对各项目的表有「可编辑」; 和上一行是不是同一个飞书应用比不了, 按同一个对待, 换钥匙一起换) | — | — | — | — | ✓ deskcore (`deskcore/feishuexport.py`; tv-sync 不读) | — | — | — | — | — |
 | `FEISHU_APP_TOKEN` / `FEISHU_TABLE_ID` (linkcheck 的表位置, 是配置不是钥匙, 但放在 secret 里) | — | — | — | — | — | — | — | ✓ refresh + Railway | — | — |
 | `WORKER_API_KEY` | ✓ features-sync · backfill-features (调用方) | 🔑 | — | — | — | — | — | — | — | — |
 | `ONBOARDER_API_KEY` | ✓ onboard-table (调用方) | — | — | 🔑 | — | — | — | — | — | — |
@@ -593,7 +594,7 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 - **轮换 SOP (照矩阵走, 一行一行勾)**: ① Supabase 控制台生成新 service_role → ② 按列更新 TV Actions 12 个
   workflow 共用的 repo secret (1 处)、TV Railway 3 服务、aw Railway 2 服务、Jev Railway 1 服务、Jev Actions
   repo secret (1 处, 4 个 workflow 共用)。换飞书或 TikHub 的钥匙时, ② 还要换 **linkcheck 的 Actions secret 和 Railway 服务**
-  (飞书: TV Actions + TV Railway onboarder + linkcheck 两处; TikHub: Jev Actions + linkcheck 两处), 漏了 linkcheck
+  (飞书: TV Actions + TV Railway onboarder + linkcheck 两处 + aw Railway deskcore 的 `DESKCORE_FEISHU_*` (W-71, 配了才有); TikHub: Jev Actions + linkcheck 两处), 漏了 linkcheck
   巡查会悄悄停, TV 这边不会红 → ③ Vercel **不配** service_role (anon 即可) → ④ 各仓手动跑一次 workflow / 打一次
   `/health` 验证 → ⑤ 作废旧钥匙 → ⑥ 当晚看 sync-watchdog (B-10 起缺 secret 会红, 换错也会红)。
 - **挡不住什么**: 矩阵是手抄的。TV 自己的 workflow 有 CI 守卫 `scripts/check_secret_matrix.py` (11-25 起): 用到的
