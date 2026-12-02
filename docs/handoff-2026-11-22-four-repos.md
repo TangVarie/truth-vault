@@ -92,9 +92,10 @@
 **合并和部署**
 
 - 每个 PR 都过 Codex 和 CI（第 4 节）。Codex 回「额度用完」就别合，告诉 owner。
-- **TV 合并前先看当天的 features-sync：在排队或在跑就不合。** 它最长 240 分钟一直在用 Railway worker，这时合进 main 会让 worker 半路重新部署（`worker/railway.json` 没有 watch paths）。定时是 12:47 UTC，可 GitHub 排队漂移之后，11 月实际都在约 17:50–22:45 UTC 起跑（11-09 跑到 23:20）。以前会话间约定的「12:47–16:47 UTC 不合」照旧守，但它挡不住漂移后的那一趟：当天那趟没跑完之前，约 16:00–23:30 UTC 都别合。核法分两条（定时那一趟起跑之前 API 里根本没有它，「没在排队」说明不了什么；手动点过的一趟也会冒充「今天的」）：
+- **TV 合并前先看当天的 features-sync：在排队或在跑就不合。** 它最长 240 分钟一直在用 Railway worker，这时合进 main 会让 worker 半路重新部署。**12-02 起三份 `railway.json` 都有路径过滤（`build.watchPatterns`，S-24、D-195）**：只改 `railway.json` 里点名的 9 份仓库根 `.md`（以后新加在仓库根的 `.md` 不在内，只改它照旧会部署）、`docs/`、`data-analysis/`、`dashboard/`、`.github/` 的合并，按设计不再触发 Railway 部署，这种合并不用避开 features-sync（先用 `git diff --name-only origin/main...HEAD` 看清每个文件都在这几处）。**线上认不认这些排除还没核：S-24 第 ② 步核过之前，纯文档合并也照旧核。** 只要改到别的任何路径（代码、`scripts/`、`prompts/`、`mappings/`、`schemas/`、三份 `railway.json` 等），照旧要核。定时是 12:47 UTC，可 GitHub 排队漂移之后，11 月实际都在约 17:50–22:45 UTC 起跑（11-09 跑到 23:20）。以前会话间约定的「12:47–16:47 UTC 不合」照旧守，但它挡不住漂移后的那一趟：当天那趟没跑完之前，约 16:00–23:30 UTC 都别合。核法分两条（定时那一趟起跑之前 API 里根本没有它，「没在排队」说明不了什么；手动点过的一趟也会冒充「今天的」）：
   - `curl -s 'https://api.github.com/repos/TangVarie/truth-vault/actions/workflows/features-sync.yml/runs?event=schedule&per_page=1'`：最新的定时那一趟要是**今天（UTC）的**、`status` 是 `completed`。不是今天的，16:00–23:30 UTC 都不合。
   - `curl -s 'https://api.github.com/repos/TangVarie/truth-vault/actions/workflows/features-sync.yml/runs?per_page=3'`：不管哪种触发，都不能有 `queued` 或 `in_progress`。
+  - 路径过滤上线后分三步核（查法见第 4 节第 9 步；结果记在 OPEN-ITEMS 的 S-24）：① 加过滤的那次合并自己改了三份 `railway.json`，应当有一条 Railway deployment、`success`。② 之后第一次只改被排除路径的合并，应当**没有** `success` 的 Railway deployment（隔十几分钟再查一次，确认不是来得晚）。有，说明 Railway 不认这种排除写法，等于回到每次合并都部署，没有坏处，换写法再试。③ 之后第一次改到被监视路径的合并，应当**有**。没有，说明过滤把代码也挡在外面了：当天 revert 掉三份 `railway.json` 里的 `watchPatterns`（连同 `scripts/check_system_map.py` 的 G8 一起撤，只删 `watchPatterns` 过不了 CI），并在 Railway 里给三个服务各点一次 Redeploy（那次 revert 自己也可能不触发部署；会话没有 Railway 权限就找 owner）。配了过滤之后，空提交按设计也不触发部署（没核过；要拉起服务别靠空提交，用 Redeploy）。
 - 不 force-push；不 rebase 别人的分支；只往会话指定的开发分支推。
 - 不让 Codex 往 `codex/audit-fixes-20261114` 这类分支推代码；Jev 的 `codex/audit-fixes-20261114`（#34，已关）不要复活，它会把 owner 否决过的 hard_ambiguous 加回来（owner 11-04 定的是宁严勿松）。
 - Jev、aw、linkcheck 合进默认分支都会重启 Railway 服务；纯文档改动不值得单独为它重启，攒到下一次有代码的 PR 一起上。
@@ -112,7 +113,7 @@
 8. 取消订阅；把默认分支合回开发分支并推（`git fetch origin <默认分支> && git merge --no-edit origin/<默认分支> && git push`）。
 9. 合完核部署：Railway 每次部署都会在 GitHub 留一条 deployment（creator `railway-app[bot]`，environment 是 ` / production`，前面有个空格）。不带登录就能查（和 codex_gate 共用每小时 60 次）：`curl -s 'https://api.github.com/repos/TangVarie/<repo>/deployments?environment=%20%2F%20production&per_page=5'`，找 `sha` 等于合并提交的那条，再读它的 `statuses_url`，要有 `success`。四个库都这么核。另外：
    - aw 再核 `https://autowriter-production.up.railway.app/health` 的 `build.commit`（合并提交前 12 位）和 `build.protocol_version`。
-   - TV 一次合并只有一条 Railway deployment，librarian、worker、onboarder 分不开；它们的 `/health` 不报提交号（librarian 是 `https://truth-vault-production.up.railway.app/health`）。看板用 Vercel 连接器看 production 部署（TV 的 deployments 列表里也混着 `vercel[bot]` 的 Preview / Production，所以要带 environment 过滤）。
+   - TV 一次合并只有一条 Railway deployment，librarian、worker、onboarder 分不开；12-02 起有路径过滤（第 3 节，S-24）：**S-24 第 ② 步核过之后**，只改被排除路径的合并没有 Railway deployment 才算正常、不用核 Railway；**核过之前**，第一次纯文档合并照第 3 节查两次（隔十几分钟），结果写回 S-24。改到了被监视路径却找不到 `sha` 等于合并提交的那条，才是问题（照第 3 节第 ③ 步办）。它们的 `/health` 不报提交号（librarian 是 `https://truth-vault-production.up.railway.app/health`）。看板用 Vercel 连接器看 production 部署（TV 的 deployments 列表里也混着 `vercel[bot]` 的 Preview / Production，所以要带 environment 过滤）。
    - Jev 的 `/health`（`https://judge-production-601c.up.railway.app/health`，**要带 `-601c`**，不带的是另一个服务）只证明服务起来了：`version` 一直是 0.1.0，`policy_sha256` 只在改了 `config/data_policy.yaml` 时才变。
    - linkcheck 免口令的只有面板的 `/healthz`（回 `ok`）。会话没有 Railway 和飞书的权限，看不到 cron 日志；动了花钱路径的 PR，合之前和 owner 约好由 owner 在 Railway 看下一轮 cron。
 
@@ -243,6 +244,7 @@ W-56（下一次 `check_rules` 之后核新的题）、AU-F07、W-33、W-28、S-
 - `ci.yml` 现在约 497.7 KB，守卫卡在 505,000 字节；到 516,314 字节 GitHub 会直接 startup_failure（0 个 job、没有日志、CI 整个不跑）。**不要往 ci.yml 里加内联逻辑**，新守卫写成 `scripts/check_*.py`，ci.yml 里只留一行调用。
 - heredoc 棘轮：ci.yml 里 `<<'PY'` 的个数必须**等于** `CI_HEREDOC_CAP = 69`（`scripts/check_system_map.py` G2）；挪走一块也会红，要在同一个 PR 里把上限调下来；往上调要 DECISIONS 记一条。
 - 加定时 workflow 要进 `sync-watchdog.yml` 的 WATCHED；加 `*_CHECK_DONE rc=` 灯要在 `docs/29` 登记；新的 `schemas/notes_v1_NN` 要进 `scripts/README.md` Step 0 和 sql job（跑两次）；`docs/00` §3 地图里的 `tv:` / `script:` / `wf:` 改名要同 PR 改图。
+- 三份 `railway.json` 的路径过滤（12-02，S-24、D-195）排除了点名的 9 份仓库根 `.md`（以后新加在仓库根的 `.md` 不在内，只改它照旧会部署）、`docs/`、`data-analysis/`、`dashboard/`、`.github/`：librarian、worker（连同它用子进程跑的 `scripts/` 脚本）、onboarder 运行时不能读这几处的文件，要读就在同一个 PR 里先删掉那条排除。守卫（`scripts/check_system_map.py` G8）只查配置的写法，查不了代码读了什么。
 - 定时任务只从 main 跑，GitHub 排队常晚几个小时（daily-sync 实际 08–11 UTC，首图 21–23 UTC），没到点没跑不算坏。手动触发 daily-sync 会把没验证过的 on_demand 项目也同步，**别为了「补跑」手动点**；它的 `project` 输入要写全名（如 `NRT_phase2`），写短名什么都不做还显示绿。首图手动触发默认 `dry_run=true`。
 - 定时任务（UTC）：daily-sync `17 2 * * *`；features-sync `47 12 * * *`；first-image-sync `37 15 * * *`（每晚最多 40 张图、约 0.97 元封顶，写死在代码里；要停就在 Actions 里把它 Disable）；sync-watchdog `41 23 * * *`；feature-discovery 每季度，第一次 2027-01-02。**TV 里没有 tv-sync**，那是 aw 的 Railway cron。
 - 首图问卷每晚读的是 fi-v0.2（`scripts/first_image_pass.py` 的 `BANK_PATH` / `BANK_VERSION`）；fi-v0.3（`prompts/first_image_questions_v0_3.yaml`）备好了、还没换。
