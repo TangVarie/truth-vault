@@ -15,6 +15,14 @@
   ⑥ _current_tiers 不分批                            → §5 单次 in_ 超 100, 红
   ⑦ --allow-mass-tier-flip 不读 ALLOW_MASS_TIER_FLIP → §6 红
 
+§10 (2026-12-02) 稿件 ID 格被改坏: 写作台把稿件 ID 直接写进飞书表之后, 这两格有值但不是 UUID 的行不再整行进不来 ——
+不写那两列、原值留 raw_extra._lineage_id_invalid、main 按项目出一行告警计数, 其余内容照常入库。真走 transform_row;
+main 的计数和告警借 §9 那一趟端到端核。反证 (12-02 临时替换引擎里的东西实跑, 不改文件):
+  ⑧ _UUID_RE 换成什么都认 (= 改动前)                 → §10 坏值照样写进 UUID 列, 红
+  ⑨ 坏值写成 None 而不是不带键                       → §10 红 (None 会把库里写作台回填的冲掉)
+  ⑩ _UUID_RE 只认小写带连字符的标准写法              → §10 红 (库认的大写 / 无连字符 / 花括号写法被新挡)
+  ⑪ main 里不数 lineage_id_invalid                   → §9 那一趟红
+
 跑法: cd scripts && python check_ingest_guards.py
 """
 from __future__ import annotations
@@ -593,7 +601,9 @@ def check_missing_body_recovery() -> None:
     import io, json, logging, os, sys
     os.environ.setdefault("FEISHU_APP_ID", "x")
     os.environ.setdefault("FEISHU_APP_SECRET", "y")
-    rows = [_bjs_row("recC2", url="https://xhslink.cn/o/C2", parent="recP", kol="YQ04"),   # 父行之前
+    with_ids = _bjs_row("recC2", url="https://xhslink.cn/o/C2", parent="recP", kol="YQ04")
+    with_ids["fields"].update({_ITEM: _BAD_ID, _VER: _UUID_B})    # §10 借这一趟: 稿件 ID 一格被改坏、一格是好的
+    rows = [with_ids,                                                                       # 父行之前
             parent,
             child,
             {"record_id": "recE", "fields": {"父记录": [{"type": "text", "table_id": "tblBJS", "text_arr": []}]}},
@@ -666,6 +676,12 @@ def check_missing_body_recovery() -> None:
         assert "BJS_phase2_recK" in qb.asked_ids and "BJS_phase2_recP" not in qb.asked_ids, \
             f"§9 父行这一轮飞书里有正文就不读库: {qb.asked_ids}"
         assert "飞书里正文空了" in log
+        c2 = by["BJS_phase2_recC2"]
+        assert st["lineage_id_invalid"] == 1 and log.count("稿件 ID 格不是 UUID") == 1 and "BJS_phase2: 1 行" in log, \
+            f"§10 main 要按项目出一行告警计数: {st}"
+        assert _BAD_ID not in log, "§10 告警只报计数, 不回显格里的原值(日志是公开的)"
+        assert "source_autowriter_item_id" not in c2 and c2["source_autowriter_version_id"] == _UUID_B \
+            and c2["raw_extra"][engine._LINEAGE_INVALID_KEY] == {_ITEM: _BAD_ID}, "§10 坏的那格不写列、原值留痕, 好的那格照写"
 
         cap["quarantined"] = []
         rc, st, notes, log, qb = run(dry=True)
@@ -686,6 +702,52 @@ def check_missing_body_recovery() -> None:
           "不计错照常盖戳; 空占位 / 没链接的不碰; dry-run 不读库 ✓")
 
 
+# ── §10 稿件 ID 格被改坏 (2026-12-02) ────────────────────────────────────────────
+_ITEM, _VER = "_source_autowriter_item_id", "_source_autowriter_version_id"
+_UUID_A, _UUID_B = "00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b"
+_BAD_ID = "稿件一〔手改过〕"
+
+
+def check_lineage_id_cells() -> None:
+    fk = set(engine._LINEAGE_FK_COLS.values())
+    key = engine._LINEAGE_INVALID_KEY
+
+    def rest(n: dict) -> dict:      # 去掉稿件 ID 两列和坏值留痕之后的行
+        out = {k: v for k, v in n.items() if k not in fk}
+        out["raw_extra"] = {k: v for k, v in (n.get("raw_extra") or {}).items() if k != key}
+        return out
+
+    plain = _note(_row(**{"流量状态": "爆贴"}))
+    ok = _note(_row(**{"流量状态": "爆贴", _ITEM: _UUID_A, _VER: [{"text": f" {_UUID_B} ", "type": "text"}]}))
+    assert ok["source_autowriter_item_id"] == _UUID_A and ok["source_autowriter_version_id"] == _UUID_B, \
+        "§10 合法值照旧原样写(富文本格展平、去首尾空白)"
+    assert key not in (ok.get("raw_extra") or {}), "§10 合法值不留坏值痕"
+    for form in (_UUID_A.upper(), _UUID_A.replace("-", ""), "{" + _UUID_A + "}"):
+        assert _note(_row(**{_ITEM: form})).get("source_autowriter_item_id") == form, \
+            f"§10 库认的写法今天进得了库, 不能新挡: {form[:9]}…"
+
+    bad = _note(_row(**{"流量状态": "爆贴", _ITEM: _BAD_ID, _VER: _UUID_B}))
+    assert "source_autowriter_item_id" not in bad, \
+        "§10 坏值不写这一列, 而且是【不带这个键】: 写 None 会把库里写作台回填的值冲掉(这一列在 UPSERT_PROTECTED_COLS 里)"
+    assert bad["source_autowriter_version_id"] == _UUID_B, "§10 两格各判各的"
+    assert bad["raw_extra"][key] == {_ITEM: _BAD_ID}, "§10 原值留在 raw_extra._lineage_id_invalid, 按飞书列名"
+    assert rest(bad) == rest(ok) == rest(plain) and bad["tier"] == "爆" and bad["raw_content"], \
+        "§10 这一行其余内容和没有这两格的行一模一样"
+
+    for cell in ("abc", _UUID_A[:-1], _UUID_A + "0", "urn:uuid:" + _UUID_A, f"{_UUID_A}, {_UUID_B}", "{" + _UUID_A, 12345,
+                 [{"text": "改坏了", "type": "text"}]):
+        n, _metric, und = engine.transform_row(MAPPING, "rec1", _row(**{_ITEM: cell, _VER: cell}))
+        assert not fk & set(n), f"§10 不是 UUID 的值不许进 UUID 列: {cell!r}"
+        assert n["raw_extra"][key] == {_ITEM: cell, _VER: cell}, "§10 留的是格里的原值(不是展平后的串)"
+        assert rest(n) == rest(_note(_row())) and und == [], "§10 其余内容照常; 这两列仍是全局声明的, 不进 _undeclared"
+    for cell in ("", "   ", None, []):
+        n = _note(_row(**{_ITEM: cell}))
+        assert not fk & set(n) and key not in (n.get("raw_extra") or {}), f"§10 空格 / 只有空白照旧: 不写, 也不算坏 {cell!r}"
+    assert set(engine.UPSERT_PROTECTED_COLS) >= fk, "§10 「不带键 = 留库里的值」靠这两列在受保护名单里"
+    print("  §10 稿件 ID 格: 合法值(含库认的大写 / 无连字符 / 花括号)照旧; 不是 UUID → 不带这一列 + 原值留 raw_extra + "
+          "其余照常入库; 空格不算坏; main 按项目出一行告警计数(§9 那一趟) ✓")
+
+
 def main() -> int:
     check_future_publish_time()
     check_cleared_status()
@@ -696,7 +758,8 @@ def main() -> int:
     check_wiring()
     check_reuse_previous_inheritance()
     check_missing_body_recovery()
-    print("\ncheck_ingest_guards: 9 节全过")
+    check_lineage_id_cells()
+    print("\ncheck_ingest_guards: 10 节全过")
     return 0
 
 
