@@ -3103,6 +3103,7 @@ def main() -> int:
         return dict((row or {}).get("data_quality_flags") or {})
 
     body_kept_ids: list[str] = []
+    lineage_invalid_ids: list[str] = []
     for item in all_items:
         if args.limit and stats["total"] >= args.limit:
             truncated_by_limit = True
@@ -3226,6 +3227,7 @@ def main() -> int:
                 stats["tier_unmapped"] += 1
             if (note.get("raw_extra") or {}).get(_LINEAGE_INVALID_KEY):
                 stats["lineage_id_invalid"] += 1
+                lineage_invalid_ids.append(feishu_record_id)
             pending_notes.append(note)
             if metric:
                 pending_metrics.append(metric)
@@ -3346,11 +3348,14 @@ def main() -> int:
     if stats["publish_time_future"]:
         logger.warning("【未来发布时间】%d 篇 publish_time 在 24 小时之后, 已置空(原值在 raw_extra._publish_time_raw)。",
                        stats["publish_time_future"])
-    if stats["lineage_id_invalid"]:
-        logger.warning("【稿件 ID 格不是 UUID】%s: %d 行的 %s 格有值但不是 UUID, 没写进 notes 的稿件 ID 列(当作空, 库里的值"
-                       "不动), 原值在 raw_extra.%s; 这些行其余内容照常入库。去飞书把这一格改回写作台写的值, 或清空。",
-                       mapping["project_id"], stats["lineage_id_invalid"], " / ".join(_LINEAGE_FK_COLS),
-                       _LINEAGE_INVALID_KEY)
+    if lineage_invalid_ids:
+        # 行照常入库、退出码不变, 所以打成注解才看得见(同下面「飞书正文被清空」); 带 record_id 好去飞书找行, 不带格里的原值。
+        msg = (f"{mapping['project_id']}: {len(lineage_invalid_ids)} 行的 {' / '.join(_LINEAGE_FK_COLS)} 格有值但不是 UUID, "
+               f"没写进 notes 的稿件 ID 列(当作空, 库里的值不动), 原值在 raw_extra.{_LINEAGE_INVALID_KEY}; 这些行其余内容"
+               f"照常入库。去飞书把这一格改回写作台写的值, 或清空: {lineage_invalid_ids[:10]}")
+        logger.warning("【稿件 ID 格不是 UUID】%s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=稿件 ID 格不是 UUID ({mapping['project_id']})::{msg}", flush=True)
 
     # ── 整批 tier 翻转闸 (审计 A-06, D-091) ──────────────────────────────────────
     # 08-18 OKMAN 一晚 285 篇升爆(82.4%), 第二天改回, 285 条处方药参照在三省六部躺了 50 天(D-086)。

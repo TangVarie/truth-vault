@@ -22,6 +22,11 @@ main 的计数和告警借 §9 那一趟端到端核。反证 (12-02 临时替�
   ⑨ 坏值写成 None 而不是不带键                       → §10 红 (None 会把库里写作台回填的冲掉)
   ⑩ _UUID_RE 只认小写带连字符的标准写法              → §10 红 (库认的大写 / 无连字符 / 花括号写法被新挡)
   ⑪ main 里不数 lineage_id_invalid                   → §9 那一趟红
+告警要看得见、找得到行 (12-02 复审后补; 行照常入库、退出码不变, 只剩注解看得见), 同样的办法实跑:
+  ⑫ 不打 ::warning 注解 / 注解标题不带项目           → §9 那一趟红
+  ⑬ 计数按坏格子数累加 (一行两格都坏被数成 2)        → §9 那一趟红
+  ⑭ 告警不带 record_id                               → §9 那一趟红
+  ⑮ 告警里回显格子的原值                             → §9 那一趟红
 
 跑法: cd scripts && python check_ingest_guards.py
 """
@@ -598,13 +603,14 @@ def check_missing_body_recovery() -> None:
         "§9 读不到和没有这篇要分得开(旗子: 没有 = 新篇从空开始, 读不到 = 这一轮不写)"
 
     # 端到端: 驱动真的 main()。子行排在父行前面也接得上; 正文清空的老笔记照常入库盖戳; 只有找不到父行的那条红
-    import io, json, logging, os, sys
+    import contextlib, io, json, logging, os, sys
     os.environ.setdefault("FEISHU_APP_ID", "x")
     os.environ.setdefault("FEISHU_APP_SECRET", "y")
     with_ids = _bjs_row("recC2", url="https://xhslink.cn/o/C2", parent="recP", kol="YQ04")
     with_ids["fields"].update({_ITEM: _BAD_ID, _VER: _UUID_B})    # §10 借这一趟: 稿件 ID 一格被改坏、一格是好的
+    both_bad = {"record_id": "recP", "fields": dict(parent["fields"], **{_ITEM: _BAD_ID, _VER: _BAD_ID})}   # §10 父行两格都坏: 数的是行, 不是格
     rows = [with_ids,                                                                       # 父行之前
-            parent,
+            both_bad,
             child,
             {"record_id": "recE", "fields": {"父记录": [{"type": "text", "table_id": "tblBJS", "text_arr": []}]}},
             cleared,
@@ -614,7 +620,9 @@ def check_missing_body_recovery() -> None:
         "fetch_acknowledged_quarantine", "ensure_accounts_batch", "upsert_metrics_batch", "update_project_date_range",
         "fetch_all_pages", "upsert_notes_batch", "load_mapping")}
     saved_argv = sys.argv
+    saved_gha = os.environ.get("GITHUB_ACTIONS")
     try:
+        os.environ["GITHUB_ACTIONS"] = "true"      # §10 连 ::warning 那行一起看 (print 的, 另收在 cap["out"])
         m2 = dict(m)
         m2["sync_config"] = dict(m["sync_config"], feishu_table_id="tblBJS")
         cap: dict = {"quarantined": []}
@@ -654,7 +662,10 @@ def check_missing_body_recovery() -> None:
             engine.logger.addHandler(h)
             sys.argv = ["x", "BJS_phase2"] + (["--dry-run"] if dry else [])
             cap["notes"] = []
-            rc = engine.main()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = engine.main()
+            cap["out"] = out.getvalue()
             engine.logger.removeHandler(h)
             log = buf.getvalue()
             return rc, json.loads(log.split("Done: ")[1].split("\n")[0]), cap["notes"], log, qb
@@ -677,11 +688,17 @@ def check_missing_body_recovery() -> None:
             f"§9 父行这一轮飞书里有正文就不读库: {qb.asked_ids}"
         assert "飞书里正文空了" in log
         c2 = by["BJS_phase2_recC2"]
-        assert st["lineage_id_invalid"] == 1 and log.count("稿件 ID 格不是 UUID") == 1 and "BJS_phase2: 1 行" in log, \
-            f"§10 main 要按项目出一行告警计数: {st}"
-        assert _BAD_ID not in log, "§10 告警只报计数, 不回显格里的原值(日志是公开的)"
+        assert st["lineage_id_invalid"] == 2 and log.count("稿件 ID 格不是 UUID") == 1 and "BJS_phase2: 2 行" in log, \
+            f"§10 main 要按项目出一行告警计数, 数的是行(父行两格都坏也只算一行): {st}"
+        notes_ = [ln for ln in cap["out"].splitlines() if ln.startswith("::warning title=稿件 ID 格不是 UUID (BJS_phase2)::")]
+        assert len(notes_) == 1 and "BJS_phase2: 2 行" in notes_[0], \
+            f"§10 行照常入库、退出码不变, 得打成 Actions 注解才看得见: {cap['out']!r}"
+        assert "['recC2', 'recP']" in log and "['recC2', 'recP']" in notes_[0], "§10 告警和注解都带 record_id, 好去飞书找到是哪几行"
+        assert _BAD_ID not in log and _BAD_ID not in cap["out"], "§10 告警只报计数和 record_id, 不回显格里的原值(日志是公开的)"
         assert "source_autowriter_item_id" not in c2 and c2["source_autowriter_version_id"] == _UUID_B \
             and c2["raw_extra"][engine._LINEAGE_INVALID_KEY] == {_ITEM: _BAD_ID}, "§10 坏的那格不写列、原值留痕, 好的那格照写"
+        assert engine._LINEAGE_INVALID_KEY not in (by["BJS_phase2_recC"].get("raw_extra") or {}), \
+            "§10 子行只接父行的正文, 不接父行的稿件 ID 格"
 
         cap["quarantined"] = []
         rc, st, notes, log, qb = run(dry=True)
@@ -691,6 +708,10 @@ def check_missing_body_recovery() -> None:
         for k, v in saved.items():
             setattr(engine, k, v)
         sys.argv = saved_argv
+        if saved_gha is None:
+            os.environ.pop("GITHUB_ACTIONS", None)
+        else:
+            os.environ["GITHUB_ACTIONS"] = saved_gha
 
     src = Path(engine.__file__).read_text(encoding="utf-8")
     body = src[src.index("def main("):]
@@ -745,7 +766,7 @@ def check_lineage_id_cells() -> None:
         assert not fk & set(n) and key not in (n.get("raw_extra") or {}), f"§10 空格 / 只有空白照旧: 不写, 也不算坏 {cell!r}"
     assert set(engine.UPSERT_PROTECTED_COLS) >= fk, "§10 「不带键 = 留库里的值」靠这两列在受保护名单里"
     print("  §10 稿件 ID 格: 合法值(含库认的大写 / 无连字符 / 花括号)照旧; 不是 UUID → 不带这一列 + 原值留 raw_extra + "
-          "其余照常入库; 空格不算坏; main 按项目出一行告警计数(§9 那一趟) ✓")
+          "其余照常入库; 空格不算坏; main 按项目出一行告警 + Actions 注解(带 record_id, 按行计数; §9 那一趟) ✓")
 
 
 def main() -> int:
