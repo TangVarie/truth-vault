@@ -11,6 +11,7 @@ check_system_map.py
   G5  投流三列不得映进指标列
   G6  ci.yml 的字节数不得超过上限(体积棘轮)
   G7  每个 scripts/check_*.py 都得有一个 workflow 步骤用 python 跑它(不跑的要登记理由)
+  G8  三个 Railway 服务的路径过滤(watchPatterns)先全包含、只排除运行时不读的路径
 
 ⚠️ **这三条各自挡得住什么、挡不住什么，写在下面每一节里。一个说不清自己边界的
 守卫，用的人会高估它。**
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import json
 import re
 import sys
 from pathlib import Path
@@ -633,13 +635,114 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
     return problems + bad
 
 
+# ══════════════════════════════════════════════════════════════════════
+# G8 · Railway 路径过滤(watchPatterns)不许把服务运行时要用的路径排除掉
+# ══════════════════════════════════════════════════════════════════════
+#
+# 2026-12-02 (S-24, D-195): 本仓三个 Railway 服务各读一份配置(librarian 读仓库根 railway.json, worker 读
+# worker/railway.json, onboarder 读 onboarder/railway.json)。以前三份都没有 watchPatterns, main 上任何合并
+# (只改 DECISIONS.md 的也算)都让三个服务重新部署; features-sync 最长 240 分钟一直占着 worker, 合并会把它半路打断。
+# 现在三份都写成「第一条 ** 全包含, 后面逐条排除运行时不读的路径」。排除少了只是回到以前(每次都部署);
+# 排除多了才是事故: 代码改了却不部署, 线上一直跑旧版, /health 又不报提交号, 没有任何症状。这条钉的是后一种:
+#   · 三份配置都有 build.watchPatterns, 第一条是 **, 后面每一条都是否定(! 开头);
+#   · 每条否定都从仓库根写起(!/…), 除了结尾的 /** 不带通配符: !**/*.md、!/*.md、!README.md 这类写法会把
+#     prompts/ 和各服务目录下的同名文件一起排除;
+#   · 否定里不出现运行时要用的名字(WATCH_RUNTIME)。
+# 反证每次都跑(_g8_selftest): 上面每种改坏各造一份, 都得红; 一份好的得绿。
+#
+# 挡【不】住:
+#   · Railway 实际怎么解释这些模式。它的匹配器不开源, CI 里试不了。2026-12-02 本地拿 git、node-ignore、pathspec、
+#     minimatch、picomatch 把仓库里每个文件过了一遍: ** 在每一种里都全包含(/** 在「模式不处理开头的斜杠」的实现里
+#     一个文件都匹配不上, 所以不用它); 目录只写 !/x/** 时 git 和 node-ignore 不认(目录本身还算命中),
+#     只写 !/x 时逐个文件匹配的实现不认, 所以每个目录两条都写。上线后照 OPEN-ITEMS S-24 的三步核。
+#   · 哪天服务开始读被排除的路径(docs/、data-analysis/、dashboard/、.github/、仓库根的 .md): 这条不看代码。
+#     给三个服务或 worker 跑的脚本加读文件的代码时, 这几处不能读; 要读就先把那条排除删掉。
+#   · 新加一个运行时目录、又有人把它排除: 不在 WATCH_RUNTIME 里的名字它不认识, 加目录时把名字补进来。
+#   · 排除少了(文档改动照旧触发部署)不红; 每个目录是不是两条都写了也不查(少一条最多是排除不生效)。
+RAILWAY_CONFIGS = ("railway.json", "worker/railway.json", "onboarder/railway.json")
+WATCH_ALL = "**"
+WATCH_RUNTIME = ("prompts", "scripts", "mappings", "schemas", "librarian", "worker", "onboarder",
+                 "requirements", "railway.json", "service_auth", "relay_failover")
+
+
+def _g8_problems(name: str, patterns) -> list[str]:
+    """一份配置的 watchPatterns 哪里不对; [] = 没问题。"""
+    if not isinstance(patterns, list) or not patterns or not all(isinstance(p, str) for p in patterns):
+        return [f"{name}: build.watchPatterns 不在了, 或者不是非空的字符串数组。没有它, 纯文档的合并也会让这个服务"
+                "重新部署(features-sync 在跑的时候会被半路打断)。"]
+    problems = []
+    if patterns[0] != WATCH_ALL:
+        problems.append(f"{name}: watchPatterns 第一条是 {patterns[0]!r}, 应为 {WATCH_ALL!r}(全包含)。"
+                        "否定只对前面已经包含进来的文件起作用; 第一条不是全包含, 没列到的代码改了就不部署。")
+    for p in patterns[1:]:
+        body = p[1:]
+        stem = body[:-3] if body.endswith("/**") else body
+        if not p.startswith("!"):
+            problems.append(f"{name}: watchPatterns 里的 {p!r} 不是否定。只许「第一条 {WATCH_ALL} + 后面全是 ! 开头的排除」, "
+                            "别的写法这条守卫判不了它会不会漏掉代码。")
+        elif not body.startswith("/") or stem in ("", "/") or any(c in stem for c in "*?["):
+            problems.append(f"{name}: 排除 {p!r} 没有从仓库根写起, 或者带了通配符。只许 !/名字 和 !/名字/** 两种: "
+                            "带通配符或不带开头斜杠的排除会连 prompts/ 和各服务目录下的文件一起排除掉。")
+        hit = [w for w in WATCH_RUNTIME if w in p.lower()]
+        if hit:
+            problems.append(f"{name}: 排除 {p!r} 碰到了服务运行时要用的 {' / '.join(hit)}。"
+                            "这些路径改了必须重新部署, 不能排除。")
+    return problems
+
+
+_G8_GOOD = ["**", "!/README.md", "!/docs", "!/docs/**", "!/.github", "!/.github/**"]
+_G8_BAD = [
+    None, [], ["**", 3],                                     # 没有 / 空 / 不是字符串
+    ["/docs/**"], ["librarian/**", "worker/**"], ["/**", "!/docs"], ["!/docs", "**"],     # 第一条不是 **
+    ["**", "docs/**"],                                       # 第二条不是否定
+    ["**", "!**/*.md"], ["**", "!/*.md"], ["**", "!*.md"],   # 通配的排除: prompts/*.md 也没了
+    ["**", "!README.md"], ["**", "!docs/**"], ["**", "!essence_annotator.md"],            # 没从根写起
+    ["**", "!/**"], ["**", "!**"], ["**", "!/"], ["**", "!/docs/*"],                      # 全排除 / 半截通配
+    ["**", "!/prompts"], ["**", "!/prompts/**"], ["**", "!/prompts/flywheel_librarian.md"],
+    ["**", "!/scripts/**"], ["**", "!/scripts/README.md"], ["**", "!/mappings"], ["**", "!/schemas/**"],
+    ["**", "!/librarian"], ["**", "!/librarian/README.md"], ["**", "!/worker/**"], ["**", "!/onboarder"],
+    ["**", "!/requirements.txt"], ["**", "!/railway.json"], ["**", "!/service_auth.py"],
+    ["**", "!/relay_failover.py"], ["**", "!/docs", "!/docs/**", "!/Prompts/**"],
+]
+
+
+def _g8_selftest() -> list[str]:
+    bad = [f"G8 反证没红: 这样的 watchPatterns 应该判红, 却过了: {pats!r}"
+           for pats in _G8_BAD if not _g8_problems("selftest", pats)]
+    if _g8_problems("selftest", _G8_GOOD):
+        bad.append(f"G8 反证: 这样的 watchPatterns 应该过, 却判红了: {_G8_GOOD!r}")
+    return bad
+
+
+def check_watch_patterns(verbose: bool = True) -> list[str]:
+    problems: list[str] = []
+    counts = []
+    for name in RAILWAY_CONFIGS:
+        f = ROOT / name
+        try:
+            cfg = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            problems.append(f"{name} 读不出来({type(exc).__name__}) —— 三个 Railway 服务各读一份配置, 少一份这条就守不到它")
+            continue
+        build = cfg.get("build") if isinstance(cfg, dict) else None
+        pats = build.get("watchPatterns") if isinstance(build, dict) else None
+        problems += _g8_problems(name, pats)
+        counts.append(len(pats) - 1 if isinstance(pats, list) and pats else 0)
+    bad = _g8_selftest()
+    if verbose:
+        print(f"  G8 {len(RAILWAY_CONFIGS)} 份 Railway 配置, 第一条全包含, 排除各 {' / '.join(map(str, counts))} 条; "
+              f"反证 {len(_G8_BAD) + 1} 条" + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
+    return problems + bad
+
+
 CHECKS = {"g1": ("数据流向图", check_map),
           "g2": ("ci.yml 内联棘轮", check_ci_ratchet),
           "g3": ("灯登记册", check_lights),
           "g4": ("features 批大小与实测记录", check_features_batch),
           "g5": ("投流三列不得映指标列", check_promo_not_metric),
           "g6": ("ci.yml 体积棘轮", check_ci_size),
-          "g7": ("每个 check_*.py 都有步骤在跑", check_guards_invoked)}
+          "g7": ("每个 check_*.py 都有步骤在跑", check_guards_invoked),
+          "g8": ("Railway 路径过滤不排除运行时路径", check_watch_patterns)}
 
 
 
