@@ -10239,6 +10239,6 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 
 ### 没定 / 留着的
 
-- Railway 线上实际怎么认这些模式，要合了以后分三步核（S-24）。Jev、aw、linkcheck 三个库的路径过滤还没做。
+- Railway 线上实际怎么认这些模式，要合了以后分三步核（S-24）。Jev、aw、linkcheck 三个库的路径过滤还没做。（12-02 补：三步都核过，S-24 关；Jev 的 TangVarie/JevforCoentent#51 15:05 UTC 合了；写作台的在 TangVarie/autowriter#192；linkcheck 的部署设置在 Railway 面板上，只能在面板里加，列成 owner 可选的事。owner 12-02 回：D-194、D-195 里工程判的几处都不否决。）
 
 **怎么撤**：授权 owner 一句话就收回；路径过滤 revert 三份 `railway.json` 里的 `watchPatterns`（连同 `scripts/check_system_map.py` 的 G8 一起撤，只删 `watchPatterns` 过不了 CI），再在 Railway 里给三个服务各点一次 Redeploy（S-24）。
