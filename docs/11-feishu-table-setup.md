@@ -152,6 +152,10 @@ user_pain_point 等多维度，可能还要配 LLM 子分类（见 NUC_phase1.ya
 - `_source_autowriter_item_id` / `_source_autowriter_version_id` 两个 UUID **自动提升进**
   `notes.source_autowriter_item_id` / `source_autowriter_version_id` FK 列（schema 已有，UUID）
   → `v_model_comparison` / `v_prompt_performance` 能 JOIN 到 `autowriter.versions` 出模型对比。
+- 这两格有值但不是 UUID（被手改过）：不写 FK 列（当作空，库里的值不动），原值留
+  `raw_extra._lineage_id_invalid`，夜跑按项目告警一行（Actions 注解，带前 10 个 record_id、不带格里的原值；
+  Done 行 `lineage_id_invalid` 是行数）；这一行其余内容照常入库（2026-12-02，守卫
+  `check_ingest_guards.py` §10）。
 - 其余 4 列（project/batch id · `_ai_engine` · `_exported_at`）落 `notes.raw_extra` 留痕。
 
 **直接加这 6 列即可**，飞轮主链路（飞书 → TV → ssll/aw 注入）不受影响。CI 有
