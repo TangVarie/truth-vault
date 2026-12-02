@@ -1,7 +1,11 @@
 # W-62 用词清单的干跑 (W-62 ① 跑数 + ④ 时间外回测; D-166 / D-167): 只能手动点, 没有定时。跑 autowriter 仓 (aw) 的
 # scripts/phrase_dryrun_run.py (aw#185), 只读、只出计数。守卫: scripts/check_phrase_dryrun_workflow.py (CI 的 python job 跑)。
 # 为什么放在 TV: 开发用的云端会话里没有生产库的钥匙; TV 的 Actions 早就有 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
-#   (和 aw 是同一个 Supabase 项目), 直接用, 不加新 secret。两把只给跑脚本那一步, 别的步骤 (checkout、装依赖) 拿不到。
+#   (和 aw 是同一个 Supabase 项目), 直接用, 库的钥匙不加新 secret。两把只给跑脚本那一步, 别的步骤 (checkout、装依赖) 拿不到。
+# 检出 aw 用的令牌 (12-02 加, 为四个库转私有做准备, OPEN-ITEMS S-25): 可选的 repo secret AW_READ_TOKEN, 只对 autowriter 一个库、
+#   只读 (Contents: Read-only); 只写在检出 aw 那一步的 token 上, 不留凭证 (persist-credentials: false), 后面的步骤拿不到。
+#   没配时退回本仓自带的 github.token, 和以前完全一样 (aw 还是公开仓就拉得到)。aw 转私有之前要配上, 不然这一步会红。
+#   配了但过期 / 被撤, 这一步也红, 不会退回: 换一把新的, 或者 (aw 还公开时) 把这个 secret 删掉。
 # 只跑已经合进 aw 默认分支 (claude/xhs-content-workstation-BSEuH) 的 commit: aw_sha 要是完整的 40 位, 还要在默认分支本身
 #   那条线上 (first-parent: squash 合并出来的那个, 或者合并 commit), 不在就停。PR 里的中间 commit 不算: 用合并 commit 合进来的
 #   PR, 它的中间 commit 也在默认分支的历史里, 但那不是审完的样子。钥匙只交给审过、合了的代码。rebase 合并会把 PR 的每个 commit
@@ -111,6 +115,7 @@ jobs:
           path: aw
           fetch-depth: 0
           persist-credentials: false
+          token: ${{ secrets.AW_READ_TOKEN || github.token }}
       - name: "核对 aw_sha 已经合进 aw 的默认分支, 再切过去"
         timeout-minutes: 2
         working-directory: aw
