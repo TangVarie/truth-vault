@@ -108,7 +108,7 @@
 2. 在 PR 上评论 `@codex review`（评论结尾带 Claude Code 的署名尾巴）。Codex 机器人是 `chatgpt-codex-connector[bot]`。
 3. 有意见：修、在那条 thread 上回、推、再 `@codex review`。可选的意见回一句、能顺手改就带进下一次推送。
 4. Codex 干净、CI 绿：把 PR 转成 ready（`update_pull_request` draft=false）。转 ready 会触发 Codex 再审一次（「Draft marked ready」），**等它审完**。
-5. 在 TV 的克隆里跑：`python3 scripts/codex_gate.py TangVarie/<repo> <PR号>`。输出 `PASS`（退出码 0）才行；`FINDINGS`（1）要修；`WAIT`（2）是还没审完、head 变了、或者读不到，**WAIT 不算过**。它默认用不带登录的 curl 读公开仓（每小时 60 次）；12-02 起环境里有 `GH_TOKEN`（没有就看 `GITHUB_TOKEN`）时带上 `Authorization` 头（令牌从标准输入交给 curl，不进命令行，输出里不出现，S-25）。**仓库转私有后，跑 codex_gate 前先在环境里设 `GH_TOKEN`（只读即可）**，不设读不到私有仓，只会一直 WAIT。
+5. 在 TV 的克隆里跑：`python3 scripts/codex_gate.py TangVarie/<repo> <PR号>`。输出 `PASS`（退出码 0）才行；`FINDINGS`（1）要修；`WAIT`（2）是还没审完、head 变了、或者读不到，**WAIT 不算过**。它默认用不带登录的 curl 读公开仓（每小时 60 次）；12-02 起环境里有 `GH_TOKEN`（没有就看 `GITHUB_TOKEN`）时带上 `Authorization` 头（令牌从标准输入交给 curl，不进命令行，输出里不出现，S-25）。**仓库转私有后，跑 codex_gate 前先在环境里设 `GH_TOKEN`（只读即可）**，不设读不到私有仓，只会一直 WAIT。WAIT 里写着 `sent GH_TOKEN` / `sent GITHUB_TOKEN` 的，先看那把令牌是不是过期了、有没有读权限（终端里残留一把别处用的令牌，以前没影响，现在会把 PASS 变成 WAIT）；仓库还公开时可以 `env -u GH_TOKEN -u GITHUB_TOKEN python3 scripts/codex_gate.py …` 不带令牌再跑一次对照。
 6. 再核：CI 在当前 head 上全绿、没有未解决的 review thread、没有冲突。
 7. squash 合并：带 `expectedHeadSha`，并且**显式给 `commit_message`**（不给的话，开发分支上的旧提交会全被塞进合并信息）。TV 先照第 3 节那两条核 features-sync（今天的定时那一趟已 completed，否则 16:00–23:30 UTC 不合；且没有任何一趟 queued / in_progress）。
 8. 取消订阅；把默认分支合回开发分支并推（`git fetch origin <默认分支> && git merge --no-edit origin/<默认分支> && git push`）。
