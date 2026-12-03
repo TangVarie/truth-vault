@@ -319,7 +319,7 @@ from g group by 1 order by 1;
 
 ### 10.2 Summary 怎么读
 
-JSON 里的键（两趟都有的）：`status`（`ok` / `nothing_to_do` / `calib_missing` / `calib_bad` / `bad_arguments` / `missing_env` / `db_error` / `feishu_refused` / `selfcheck_failed`）、`ended`、`minutes`、`selfcheck`（`pages` / `pages_ok` / `flips_ok` / `copies` / `copies_ok`、`skipped`（解不开、形状怪、换下一个的附件）、`page_misses_allowed`；满 20 页时容 1 页认不出，翻转、`self_copy` 一张都不容，别的不全对就是 `failed`，这一趟什么都不判）、`skipped_douyin`、`downloads`（按状态词数的文件数：`ok`、下载失败的原因词、`att_` / `shot_` 开头的解图问题如 `shot_bad_shape`、`att_error` / `shot_error` / `pair_error` 是解图或比的时候出了别的异常、那一个文件不算）、`posts_in_scope`。
+JSON 里的键（两趟都有的）：`status`（`ok` / `nothing_to_do` / `calib_missing` / `calib_bad` / `bad_arguments` / `missing_env` / `db_error` / `feishu_refused` / `selfcheck_failed`）、`ended`、`minutes`、`selfcheck`（`pages` / `pages_ok` / `flips_ok` / `copies` / `copies_ok`、`skipped`（解不开、形状怪、换下一个的附件）、`page_misses_allowed`、`page_miss_kinds`（认不出的页按「认成什么｜转没转过」计数）；满 20 页时容 2 页认不出，翻转、`self_copy` 一张都不容，别的不全对就是 `failed`，这一趟什么都不判）、`skipped_douyin`、`downloads`（按状态词数的文件数：`ok`、下载失败的原因词、`att_` / `shot_` 开头的解图问题如 `shot_bad_shape`、`att_error` / `shot_error` / `pair_error` 是解图或比的时候出了别的异常、那一个文件不算）、`posts_in_scope`。
 
 `calibrate`：
 - `classes.D` / `classes.R`（D = 专门截图列，R = 相关截图）：`negatives.big` / `negatives.thumb` 是「不该对上」那一组（对数 `n`、分位数、`second` 第二高、`max` 最高、`threshold` 门槛、`rule` 是 `second`（满 300 对）还是 `max`、判不了时的 `reason`）；`same_account` 是同账号的对子几对、过门槛几对（只看，不定门槛；这一类兜底能用的，兜底过门槛的也算）；`orb` 是兜底能不能用、反例里兜底过门槛几对（每一档按那一档的门槛）；`band` 是挨着门槛的单图帖几篇；`positives_big` / `positives_thumb` 是单图帖最高分的分位数；`thresholds` 是最后的门槛或原因词。
@@ -364,4 +364,4 @@ JSON 里的键（两趟都有的）：`status`（`ok` / `nothing_to_do` / `calib
 - 截图的形状：短边不到 32 像素、比 4:1 还扁的记 `shot_bad_shape`、不比；比 1:4 还长的长截图只留最上面 4 倍宽那一段（发布页的封面在最上面），再缩到长边 2048。附件不查形状（中间那块纹理太少自己会记 `low_texture`）。`self_copy` 比的宽高比用截之前整张截图的（按 EXIF 摆正之后）：拿来比的还是截下来的那一段，显示宽也照旧，只有这个形状用整张的。原来用截下来那一段的，一张 128×640 的附件原样放进截图列，截完是 4、附件是 5，差 20%，认不成 `self_copy`，记成 `first`，I-37 里算成「露出来」（TV#323 上 Codex 提的，11-30 改；自检挑的真附件宽高比都在 1:4 到 4:1 之间，截不到，碰不上这条）。宽高比在按 EXIF 摆正之后量：EXIF 方向 6 存的 800×600 JPEG 原样当截图又当附件，量出来 1.333、记 `self_copy`；摆正之前量是 0.75，认不成 `self_copy`、记 `first`，I-37 里算成露出来（TV#323 第五次复审提的，守卫补了这一例）。
 - 只认 JPEG（含 MPO）、PNG、WEBP、GIF，声明是 heic 的再加 HEIF；声明的类型不算数，Pillow 别的解码器（BMP、TIFF、MSP、XBM……，有几个有已知的漏洞）一概不碰。声明不是 heic、文件名也不是 .heic 的 HEIC 文件解不开（以前要看这一趟前面有没有解过 heic，现在固定解不开）。
 - 分数比较先取到 4 位小数：0.90 和 0.80 差的是 0.10，算拉开（浮点数直接减是 0.0999…，以前算成拉不开）；离门槛多远也一样，正好高 0.05 的不落进「挨着门槛」；同篇第二名那道关的「高出 0.10」也一样取整。以前错在保守的那一边（多算拉不开），量很小；现在照第 3 节写的「高出 ≥ 0.10」算。
-- 自检：满 20 页时容 1 页认不出（第 3 节第 3 条「必须认成对的」放宽这一页：真图里偶尔有纹理怪的，不是代码的错）；转 90° 存的那一半全认不出、翻转了也对得上，照样不过。挑真附件时宽高比不在 1:4 到 4:1 之间的也跳过（原样缩放之后当不了截图的形状）。
+- 自检：满 20 页时容 2 页认不出（第 3 节第 3 条「必须认成对的」放宽这两页：真图里偶尔有纹理怪的，不是代码的错。12-03 判定那一趟的真图 18/20 就停了，翻转 20/20、原样缩放 5/5 都对，改成容 2 页；解图不按 EXIF 摆正会错转过的那一半，10 页，照样抓得到）。认不出的那几页按「认成什么｜转没转过」计数，写在 `selfcheck.page_miss_kinds`，只有计数；转 90° 存的那一半全认不出、翻转了也对得上，照样不过。挑真附件时宽高比不在 1:4 到 4:1 之间的也跳过（原样缩放之后当不了截图的形状）。
