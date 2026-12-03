@@ -1631,6 +1631,44 @@ def sec7b(M, c) -> str:
             "(细搜按整数像素宽)")
 
 
+
+def sec7c(M, c) -> str:
+    """满 20 页的自检 (12-03): 容 2 页认不出, 第 3 页就不过; 解图不按 EXIF 摆正错的是转过的那一半 (10 页), 照样不过;
+    认不出的页按「认成什么 | 转没转过」计数。"""
+    n = M.SELFCHECK_PAGES + 1
+    imgs = tuple(enc(scene(300 + i)) for i in range(n))
+
+    def run_sc(Mx, miss_first: int = 0) -> dict:
+        orig = Mx.classify_shot
+        left = [miss_first]
+
+        def classify(item, thr, orb_ok):
+            if len(item["atts"]) == 2 and left[0] > 0:       # 只动合成页那几次 (原样缩放的那几次只有 1 个附件)
+                left[0] -= 1
+                return "none", None
+            return orig(item, thr, orb_ok)
+        Mx.classify_shot = classify
+        try:
+            run = Mx.Run(posts=[], download=lambda f: imgs[int(f["file_token"][1:])], workers=1, deadline=0)
+            return Mx.selfcheck(run, [{"file_token": f"t{i}", "type": "image/jpeg", "name": "x.jpg"} for i in range(n)])
+        finally:
+            Mx.classify_shot = orig
+    old, new_ = SC_BREAKS["解图不按 EXIF 摆正"]
+    noexif_mod = _load(c.src.replace(old, new_), "sc7c" + hashlib.md5(b"noexif").hexdigest()[:6])
+    green, two, three, noexif = run_sc(M), run_sc(M, 2), run_sc(M, 3), run_sc(noexif_mod)
+    assert green["pages"] == M.SELFCHECK_PAGES == 20 and green["page_misses_allowed"] == M.SELFCHECK_PAGE_MISSES == 2, green
+    assert green["status"] == "ok" and green["pages_ok"] == green["flips_ok"] == 20 and green["page_miss_kinds"] == {}, \
+        f"没改坏的 20 页全认对, 没有认不出的: {green}"
+    assert two["status"] == "ok" and two["pages_ok"] == 18 and two["page_miss_kinds"] == {"none|plain": 1, "none|rotated": 1}, \
+        f"满 20 页认不出 2 页还算过 (12-03 判定那一趟就是 18/20), 按认成什么、转没转过计数: {two}"
+    assert three["status"] == "failed" and three["pages_ok"] == 17, f"认不出第 3 页就不过: {three}"
+    assert noexif["status"] == "failed" and noexif["pages"] == 20 and noexif["pages_ok"] <= 10 and \
+        set(noexif["page_miss_kinds"]) <= {k for k in noexif["page_miss_kinds"] if k.endswith("|rotated")} and \
+        sum(noexif["page_miss_kinds"].values()) >= 10, f"解图不按 EXIF 摆正: 转过的那一半全认不出, 容 2 页也不过: {noexif}"
+    _no_leak("自检满 20 页", json.dumps([green, two, three, noexif], ensure_ascii=False))
+    return ("满 20 页的自检: 容 2 页认不出、第 3 页不过; 解图不按 EXIF 摆正错一半 (转过的那 10 页) 照样不过; "
+            "认不出的页按认成什么、转没转过计数")
+
 # ════════════════════════════════════════════════════════════════════
 # §8 只读、不调模型
 # ════════════════════════════════════════════════════════════════════
@@ -2051,7 +2089,7 @@ def sec11(M, c) -> str:
     return "R-032 两行写了 cover-match、轮换写 12 个; ci.yml 接了守卫和依赖; docs/36 有「怎么跑」; 文件头写了要紧的几句"
 
 
-SECTIONS = [(1, sec1), (2, sec2), (3, sec3), (4, sec4), (5, sec5), (6, sec6), (60, sec6b), (7, sec7), (70, sec7b), (8, sec8),
+SECTIONS = [(1, sec1), (2, sec2), (3, sec3), (4, sec4), (5, sec5), (6, sec6), (60, sec6b), (7, sec7), (70, sec7b), (71, sec7c), (8, sec8),
             (9, sec9), (90, sec9b), (10, sec10), (11, sec11)]
 LABEL = {60: "6", 70: "7", 90: "9"}     # 一节分两部分的, 编号照样写那一节
 SLOW = {1, 7, 70}                      # 反证前那一遍不重跑 (§7 第二部分只在对准它的反证里跑)
@@ -2280,6 +2318,10 @@ MUTATIONS = [
     ("自检的翻转不看分数", "src", '        info["flips_ok"] += tier_score(flip, a, "big")[0] < FLOOR\n', '        info["flips_ok"] += 1\n', 1, 70),
     ("自检不满 20 页也容一页", "src", '    misses = SELFCHECK_PAGE_MISSES if info["pages"] >= SELFCHECK_PAGES else 0\n',
      "    misses = SELFCHECK_PAGE_MISSES\n", 1, 70),
+    ("满 20 页又只容 1 页 (12-03 判定那一趟 18/20 就会停)", "src", "SELFCHECK_PAGE_MISSES = 2 ", "SELFCHECK_PAGE_MISSES = 1 ", 1, 71),
+    ("满 20 页容 3 页", "src", "SELFCHECK_PAGE_MISSES = 2 ", "SELFCHECK_PAGE_MISSES = 3 ", 1, 71),
+    ("认不出的页不计数", "src", '            info["page_miss_kinds"][kind] = info["page_miss_kinds"].get(kind, 0) + 1\n',
+     "            pass\n", 1, 71),
     ("细搜回到 ±0.5% 三档 (会跨过真宽度)", "src", "    for k in sorted(widths):\n        s = k / work\n",
      "    for k in sorted({max(1, round(clamp(s0 * f) * work)) for _c, s0 in refined[:2] for f in (0.995, 1.0, 1.005)}):\n"
      "        s = k / work\n", 1, 70),

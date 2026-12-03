@@ -29,6 +29,8 @@
           ANTHROPIC_BASE_URL_BACKUP + ANTHROPIC_API_KEY_BACKUP(备用中转站, 可选, 两个都配才启用, D-148) /
           RELAY_FORCE(可选, backup / primary / 空=自动) /
           RELAY_PRIMARY_TIMEOUT_S(可选, 配了备用站时主站等几秒就切; 不设 = 22, 见 clients.py 的 AU-F09 时限) /
+          LIBRARIAN_THINKING(可选, 不设 = 请求里没有 thinking 字段; adaptive / between_tools / disabled 之一才发, 被 400 一次就本进程不再发,
+          见 core 的「降级分类」。默认模型不收 disabled (回 400、那一次降级), 关思考用 between_tools) /
           LIBRARIAN_RETURN_GATE(可选, 不需要设: 回流闸筛书架的开关在代码里 core.RETURN_GATE_DEFAULT, 2026-11-16 起默认开, D-151 / D-156; 应急关设 0;
           设了非空值才盖过代码默认) /
           LIBRARIAN_CATEGORY_TIERS(可选, 不需要设: 品类分层默认开, D-191; 回滚设 0 —— 只关分层, 别的客户的卡只借结构照常)
@@ -46,7 +48,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import external as X
 from .tiers import tiers_health
-from .core import (MERGE_STATS, STATUS_DEGRADED, gate_health, librarian_select_full, merge_health,
+from .core import (MERGE_STATS, STATUS_DEGRADED, degraded_health, gate_health, librarian_select_full, merge_health,
                    paid_health, vanished_health)
 
 STATUS_ERROR = "error"   # 应用层崩溃(core 之外), 与 core 的 degraded 区分开
@@ -127,11 +129,13 @@ def health() -> dict:
         # D-191 品类分层 + 只借结构 (tiers): 开没开、规则版本、TV 项目 / 映射那两张表读成没成、读到几个、词表几个词和摘要 (整数)、
         # alias 表和数据对不上几行 (alias_mismatch, 上线第二天看它是 0)、各来源认出几次、回包按关系各几张、拿掉原文几张、
         # 丢掉的批注几句。只有布尔、整数和 None, 不带品牌、品类词、项目 id。
+        # 12-01 降级分类 (degraded): 本进程模型选卡降级了几次 (total) 和按分类各几次 (parse_empty / parse_prose / max_tokens /
+        # refusal / other, 见 core 的「降级分类」), thinking_dropped = LIBRARIAN_THINKING 被 400 闩掉过几次 (0 或 1)。只有整数。
         "select": {**merge_health(),
                    "primary_timeout_s": _clients.primary_limit_s(),
                    "call_timeout_s": _clients.CALL_TIMEOUT_S, "request_budget_s": _clients.REQUEST_BUDGET_S,
                    "return_gate": gate_health(), "paid_boost": paid_health(), "vanished": vanished_health(),
-                   "tiers": tiers_health()},
+                   "tiers": tiers_health(), "degraded": degraded_health()},
     }
 
 

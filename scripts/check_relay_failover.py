@@ -1143,6 +1143,7 @@ def sec9_health() -> None:
     paid = sel.pop("paid_boost", None)         # D-151 第 13 条: 投流标注的子块也单独核
     gone = sel.pop("vanished", None)           # D-154: 出处帖已经删了的卡, 子块也单独核
     tiers = sel.pop("tiers", None)             # D-191: 品类分层 + 只借结构, 子块也单独核
+    degr = sel.pop("degraded", None)           # 12-01 降级分类: 子块单独核 (下面), 只有整数
     check(set(sel) == {"merged", "wait_timeouts", "primary_timeout_s", "call_timeout_s", "request_budget_s"}
           and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in sel.values())
           and (sel["primary_timeout_s"], sel["call_timeout_s"], sel["request_budget_s"]) == (30.0, 45.0, 60.0),
@@ -1182,6 +1183,12 @@ def sec9_health() -> None:
           and tiers["on"] is LC.T.enabled() and tiers["read_ok"] is None and tiers["tv_projects"] is None
           and tiers["lexicon_terms"] is None and tiers["read_errors"] == 0,
           f"librarian: select.tiers (D-191) 只有布尔 / 整数 / None, 没读过库时不报数 ({tiers})")
+    # 12-01 降级分类: 键是 total + 五个分类 + thinking_dropped, 值只有整数 (不带回包文字、不带 project_id); 这个进程里没降级过
+    check(isinstance(degr, dict)
+          and set(degr) == {"total", *LC.DEGRADED_CLASSES, "thinking_dropped"}
+          and all(isinstance(v, int) and not isinstance(v, bool) for v in degr.values())
+          and degr == LC.degraded_health(),
+          f"librarian: select.degraded (12-01) 只有整数, 键是 total + 分类 + thinking_dropped ({degr})")
     fresh(**BASE, **BOTH, RELAY_PRIMARY_TIMEOUT_S="55")
     sel = TestClient(LA.app).get("/health").json().get("select") or {}
     check(sel.get("primary_timeout_s") == 40.0,

@@ -1,9 +1,29 @@
 {
   "$schema": "https://railway.app/railway.schema.json",
-  "//": "onboarder 服务的 Railway 配置,与 librarian(读 repo 根 railway.json)并存。新建 service 后,在它的 Settings 里把 'Config file / Railway Config File' 路径指到 /onboarder/railway.json,它就读这份(而非 repo 根那份 librarian 配置)。见 onboarder/README。",
+  "//": "onboarder 服务的 Railway 配置,与 librarian(读 repo 根 railway.json)并存。新建 service 后,在它的 Settings 里把 'Config file / Railway Config File' 路径指到 /onboarder/railway.json,它就读这份(而非 repo 根那份 librarian 配置)。见 onboarder/README。watchPatterns (S-24, D-195): 第一条 ** 全包含, 后面逐条排除三个服务运行时都不读的路径(仓库根的几份 .md、docs/、data-analysis/、dashboard/、.github/), 只改这些路径的合并不触发部署; 每个目录写两条(!/x 和 !/x/**), 只写一条时有的 gitignore 实现不认。要多排除一条, 先核三个服务和 worker 跑的脚本都不读它; 守卫是 scripts/check_system_map.py 的 G8。",
   "build": {
     "builder": "NIXPACKS",
-    "buildCommand": "pip install -r onboarder/requirements.txt"
+    "buildCommand": "pip install -r onboarder/requirements.txt",
+    "watchPatterns": [
+      "**",
+      "!/CURRENT_STATE.md",
+      "!/DECISIONS.md",
+      "!/HANDOFF.md",
+      "!/IMPLEMENTATION_GUIDE.md",
+      "!/MIGRATION_PLAN.md",
+      "!/ONBOARDING.md",
+      "!/OPEN-ITEMS.md",
+      "!/README.md",
+      "!/RISKS.md",
+      "!/docs",
+      "!/docs/**",
+      "!/data-analysis",
+      "!/data-analysis/**",
+      "!/dashboard",
+      "!/dashboard/**",
+      "!/.github",
+      "!/.github/**"
+    ]
   },
   "deploy": {
     "startCommand": "uvicorn onboarder.app:app --host 0.0.0.0 --port $PORT",

@@ -60,7 +60,10 @@ DEFAULT_SELECT_MAX = 5
 SHELF_FETCH_CAP = 1000        # 整个书架 (10-08 实查 306 张; PostgREST 单页上限 1000, 够用到书架翻三倍)
 SHORTLIST_CAP = 24            # 喂给 LLM 的候选上限
 SHORTLIST_GLOBAL_KEEP = 8     # rank 最高的 8 张不管贴不贴题永远在 —— 跨主题迁移 (docs/14 §2) 要有料可借
-LIBRARIAN_MAX_TOKENS = 1000   # 输出封顶: 5 张 × (id + 两句 ≤30 字) ≈ 600 token, 留 ~60% 余量 (原 1500)
+LIBRARIAN_MAX_TOKENS = 3000   # 输出封顶: 5 张 × (id + 两句 ≤30 字) ≈ 600 token (D-088 定 1000, 原 1500)。12-01 抬到 3000:
+#                               默认模型不传 thinking 时自己会思考, 思考也占 max_tokens (名字遮挡那一遍踩过同一个坑);
+#                               封在 1000 时思考一长, 回包就是空的或半截 JSON。按实际产出计费, 正常选卡写不到 1000,
+#                               抬上限只动今天本来就失败的那几次。见下面「降级分类」那一段
 
 # ── prompt 分段(Anthropic prompt caching 友好, 同 autowriter generator 的策略) ──
 # 把【稳定且大】的部分作为带 cache_control: ephemeral 的 system 块, 重复请求共享缓存
@@ -1140,18 +1143,143 @@ def _refresh_external(c: dict, now: float) -> None:
         c["posted_days_ago"] = int((now - posted) // X.DAY_S)
 
 
-def _select_via_llm(brief: dict, cards: list[dict], model: str, delivery: Optional[dict] = None,
-                    tiers: Optional["T.Ctx"] = None) -> list[dict]:
-    """调 LLM 选取 → 解析 → 校验 id 在候选内 → 富集卡内容。失败抛异常给上层降级。
-    用带 cache_control 的 system 块(候选卡 + 项目包)+ delta user message → prompt caching。"""
-    raw = call_anthropic(
-        build_user_message(brief), model,
-        system=build_system_blocks(brief, cards, delivery, tiers),
-        max_tokens=LIBRARIAN_MAX_TOKENS,   # D-088: 输出封顶, 冷路径的耗时大头就是这几百 token
-    )
+# ── 降级分类 (12-01 馆员降级排查) ──────────────────────────────────────────────────────────
+# 11-24 到 11-30 的降级全是同一种: 中转站回 HTTP 200, 解析不出 'selected' (Railway 日志 11-25 9 次、11-30 2 次, 全是
+# "missing 'selected' list"; 没有超时、没有 5xx)。回包形状以前不记, 分不出是空的、被 max_tokens 截了、前面带了一段话,
+# 还是拒答。现在三件事:
+#   ① 解析宽一点: 整段不是 JSON 时, 找括号配得上、带 'selected' 列表的 JSON 对象 (前面有一段话 / 包了 ``` 都能取);
+#      截断的半截 JSON 仍然算失败, 不去拼残片。整段就是 JSON 时走原来的 parse_json, 结果和以前一样。
+#      这条宽路只认「恰好一个、列表不空」(同样的内容出现两遍算一个): 一段话里先引了个空的 {"selected": []} 再给答案、
+#      先「草稿 {…}」再「最终 {…}」、只取到空列表 → 照旧降级 (12-01 复核)。宽路上的空列表要是算 no_match, 会把 [] 写进
+#      缓存, 同一个 brief 到 library_version 变之前再也不调模型 (TV-06 那步说的就是这个), 写作台接着的 borrow_lessons 也只命中 []。
+#   ② 降级那行日志带分类 + 回包形状 (只有固定词和整数, 不带回包文字): parse_empty (没有文字) / parse_prose (有文字但取不出)
+#      / max_tokens (被封顶截了) / refusal (拒答) / other (调用本身失败、编了 id 等, 这类照旧带 traceback)。
+#      /health 的 select.degraded 按分类计数 (本进程、重启清零, 只有整数)。成功的冷选卡打一行 INFO (同样只有形状和耗时)。
+#   ③ LIBRARIAN_THINKING (不设 = 请求和今天一个字节不差): 设成 THINKING_TYPES 里的一个才把 {"type": 值} 放进请求;
+#      中转站对它回一次 HTTP 400 → 本进程之后不再发 (闩住, 重启才复位), 这次请求照常降级, 不在请求里重试
+#      (开了 PROMPT_CACHE_ENABLED 也一样: 带 thinking 的 400 不走 clients 的 cache_control 降级重发, 不记 prompt_cache_fallbacks)。
+#      值按默认模型选: 它不收 disabled (回 400, 闩接住、那一次降级), 关思考用 between_tools, adaptive 和不发一样;
+#      disabled 留在词表里只给换成收它的模型时用。
+#      动它会改挑出来的卡 (W-62 给卡那一臂): 只在诊断看到思考块、手动探一次成功之后再开, 开的那天记进 D-188 的补记。
+DEGRADED_CLASSES = ("parse_empty", "parse_prose", "max_tokens", "refusal", "other")
+DEGRADED_STATS: dict = {"total": 0, **{k: 0 for k in DEGRADED_CLASSES}, "thinking_dropped": 0}
+_DEGRADED_LOCK = threading.Lock()
+THINKING_ENV = "LIBRARIAN_THINKING"
+THINKING_TYPES = ("adaptive", "between_tools", "disabled")
+_THINKING_DROPPED = threading.Event()   # 进程级的闩: 置上之后 thinking_param() 恒 None
+
+
+class LibrarianReplyError(ValueError):
+    """回包里取不出 'selected' 列表 (分类看回包形状, 见 degraded_class)。"""
+
+
+def degraded_health() -> dict:
+    with _DEGRADED_LOCK:
+        return dict(DEGRADED_STATS)
+
+
+def thinking_param() -> Optional[dict]:
+    """LIBRARIAN_THINKING 设成 THINKING_TYPES 里的一个 → {"type": 值}; 没设 / 不认识 / 闩已经置上 → None (请求里没有这个字段)。"""
+    val = (os.environ.get(THINKING_ENV) or "").strip().lower()
+    if val not in THINKING_TYPES or _THINKING_DROPPED.is_set():
+        return None
+    return {"type": val}
+
+
+def _drop_thinking() -> None:
+    with _DEGRADED_LOCK:   # 查和置在同一把锁里: 两个请求同时被 400 也只记一次、只打一行
+        if _THINKING_DROPPED.is_set():
+            return
+        _THINKING_DROPPED.set()
+        DEGRADED_STATS["thinking_dropped"] += 1
+    logger.warning("librarian: 带 thinking 字段的请求被拒 (HTTP 400), 本进程之后不再发 %s (重启复位)", THINKING_ENV)
+
+
+def extract_selection(raw) -> Optional[dict]:
+    """回包 → 带 'selected' 列表的 dict; 取不出 → None。整段是 JSON 走 parse_json (和以前一样, 空列表照旧是 no_match);
+    不是的话从左往右找括号配得上、带 'selected' 列表的 JSON 对象, 恰好一个 (同样的内容重复算一个) 且列表不空才认;
+    两个不一样的 (草稿 + 最终、先引了个空的) / 只有空列表 / 一个没有 → None。截断的半截不算 (raw_decode 配不上括号);
+    认出的那个之外还出现 "selected" (比如完整的草稿 + 截断的最终) 也 → None, 不拿草稿顶。"""
     parsed = parse_json(raw)
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("selected"), list):
-        raise ValueError("librarian response missing 'selected' list")
+    if isinstance(parsed, dict) and isinstance(parsed.get("selected"), list):
+        return parsed
+    text = raw if isinstance(raw, str) else ""
+    dec = json.JSONDecoder()
+    found: dict = {}
+    spans: list = []
+    i = text.find("{")
+    while i != -1:
+        try:
+            obj, end = dec.raw_decode(text, i)
+        except json.JSONDecodeError:
+            obj = None
+        if isinstance(obj, dict) and isinstance(obj.get("selected"), list):
+            found.setdefault(json.dumps(obj, ensure_ascii=False, sort_keys=True), obj)
+            spans.append((i, end))
+            i = text.find("{", end)   # 这一个里面的 {} 不再单算
+        else:
+            i = text.find("{", i + 1)
+    if len(found) != 1:
+        return None
+    rest = text
+    for a, b in reversed(spans):
+        rest = rest[:a] + rest[b:]
+    if '"selected"' in rest:
+        return None   # 认出的那个之外还有一个没写完 / 配不上的 "selected" (草稿 + 截断的最终): 说不清是哪个, 降级、不进缓存 (Codex 12-01)
+    obj = next(iter(found.values()))
+    return obj if obj["selected"] else None
+
+
+def _lead(raw) -> str:
+    """回包开头是什么 (固定词, 不带文字): none / brace / bracket / fence / text。"""
+    t = (raw if isinstance(raw, str) else "").lstrip()
+    if not t:
+        return "none"
+    return "fence" if t.startswith("```") else {"{": "brace", "[": "bracket"}.get(t[0], "text")
+
+
+def degraded_class(shape: dict, exc: BaseException) -> str:
+    """降级分类 (DEGRADED_CLASSES)。只有取不出 'selected' 的才按形状分; 别的失败 (调用抛了、编了 id) 都是 other。"""
+    if not isinstance(exc, LibrarianReplyError):
+        return "other"
+    stop = shape.get("stop_reason")
+    if stop in ("refusal", "max_tokens"):
+        return stop
+    return "parse_prose" if shape.get("text_len") else "parse_empty"
+
+
+def _shape_text(shape: dict) -> str:
+    """回包形状的那半行日志: 只有固定词和整数。"""
+    return "stop=%s out_tok=%s blocks=t%s/k%s/o%s text_len=%s lead=%s" % (
+        shape.get("stop_reason", "-"), shape.get("output_tokens", "-"), shape.get("text_blocks", "-"),
+        shape.get("thinking_blocks", "-"), shape.get("other_blocks", "-"), shape.get("text_len", "-"),
+        shape.get("lead", "-"))
+
+
+def _select_via_llm(brief: dict, cards: list[dict], model: str, delivery: Optional[dict] = None,
+                    tiers: Optional["T.Ctx"] = None, shape: Optional[dict] = None) -> list[dict]:
+    """调 LLM 选取 → 解析 → 校验 id 在候选内 → 富集卡内容。失败抛异常给上层降级。
+    用带 cache_control 的 system 块(候选卡 + 项目包)+ delta user message → prompt caching。
+    ``shape``: 调用方给的 dict, 填回包形状 (clients.reply_shape + lead), 降级那行日志用; 不放回包文字。"""
+    shape = {} if shape is None else shape
+    think = thinking_param()
+    try:
+        raw = call_anthropic(
+            build_user_message(brief), model,
+            system=build_system_blocks(brief, cards, delivery, tiers),
+            max_tokens=LIBRARIAN_MAX_TOKENS,   # D-088: 输出封顶, 冷路径的耗时大头就是这几百 token
+            meta=shape,
+            **({"thinking": think} if think is not None else {}),
+        )
+    except Exception as exc:
+        if think is not None and getattr(exc, "status_code", None) == 400:
+            _drop_thinking()
+        raise
+    shape["lead"] = _lead(raw)
+    parsed = extract_selection(raw)
+    if parsed is None:
+        shape.setdefault("text_len", len(raw) if isinstance(raw, str) else 0)
+        raise LibrarianReplyError("librarian response missing 'selected' list")
 
     by_id = {c.get("source_note_id"): c for c in cards}
     out = []
@@ -1444,14 +1572,23 @@ def _cached_or_select(sb, brief: dict, key: str, lib_v: str, cards: list[dict], 
     if delivery:
         shown, hits_ok = _with_hits(sb, shown, delivery)
     t0 = time.monotonic()
+    shape: dict = {}
     try:
-        selected = _ensure_external(_select_via_llm(brief, shown, model, delivery, tiers), shown, tiers)
-    except Exception:
+        selected = _ensure_external(_select_via_llm(brief, shown, model, delivery, tiers, shape=shape), shown, tiers)
+    except Exception as exc:
         # 降级: 绝不阻塞写稿。但必须记日志 —— 否则 schema 缺列 / 解析全错这类真 bug
         # 会被静默吞成 [],服务永远返回空、看不出问题(原审计标的"排障盲区")。
-        logger.exception(
-            "librarian_select LLM 选取失败,降级返回 [] (consumer=%s project_id=%s shelf=%d shown=%d)",
+        # 12-01: 带分类和回包形状 (见「降级分类」); 取不出 'selected' 的那几类 traceback 没信息量, 不带; other 照旧带。
+        kind = degraded_class(shape, exc)
+        with _DEGRADED_LOCK:
+            DEGRADED_STATS["total"] += 1
+            DEGRADED_STATS[kind] += 1
+        logger.error(
+            "librarian_select LLM 选取失败,降级返回 [] class=%s %s err=%s ms=%d "
+            "(consumer=%s project_id=%s shelf=%d shown=%d)",
+            kind, _shape_text(shape), type(exc).__name__, int((time.monotonic() - t0) * 1000),
             brief.get("consumer"), brief.get("project_id"), len(cards), len(shown),
+            exc_info=kind == "other",
         )
         _status_out["status"] = STATUS_DEGRADED
         return []
@@ -1459,6 +1596,7 @@ def _cached_or_select(sb, brief: dict, key: str, lib_v: str, cards: list[dict], 
     _status_out["status"] = STATUS_OK if selected else STATUS_NO_MATCH
     select_ms = int((time.monotonic() - t0) * 1000)
     _status_out["select_ms"] = select_ms
+    logger.info("librarian select ok: %s n=%d ms=%d", _shape_text(shape), len(selected), select_ms)
     if use_cache and hits_ok:
         try:
             put_cache(sb, key, brief, lib_v, selected, select_ms=select_ms)

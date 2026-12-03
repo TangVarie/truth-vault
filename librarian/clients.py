@@ -90,6 +90,38 @@ def _record_usage(msg) -> None:
             PROMPT_CACHE_USAGE[key] += int(getattr(u, attr, 0) or 0)
 
 
+# ── 回包形状 (12-01 馆员降级排查): 只记形状, 绝不记正文 ──────────────────────────────────
+# 11-24/25、11-30 那几次降级全是 HTTP 200 之后解析不出 'selected', 但日志里看不出回包是空的、被 max_tokens 截了、
+# 前面带了一段话, 还是被拒答 —— 回包的形状以前一个字都没记。call_anthropic(meta={}) 把形状填进调用方给的 dict:
+# 停止原因 (固定词表) / 输出 token 数 / text·thinking·其它块各几个 / text 总长度。只有固定词和整数, 不放回包里的任何文字。
+STOP_WORDS = ("end_turn", "max_tokens", "refusal", "stop_sequence", "tool_use", "pause_turn")
+
+
+def stop_word(stop) -> str:
+    """停止原因映射到固定词表: 认识的原样, 不认识的 → other, 没有 → none。中转站回什么字符串都进不了日志 / /health。"""
+    if stop is None:
+        return "none"
+    return stop if isinstance(stop, str) and stop in STOP_WORDS else "other"
+
+
+def reply_shape(msg) -> dict:
+    """一次回包的形状 (见 STOP_WORDS 上面那段)。值只有 STOP_WORDS / other / none 和整数 (output_tokens 读不到是 None)。"""
+    n_text = n_think = n_other = text_len = 0
+    for b in getattr(msg, "content", None) or []:
+        kind = getattr(b, "type", None)
+        if kind == "text":
+            n_text += 1
+            text_len += len(getattr(b, "text", None) or "")
+        elif kind in ("thinking", "redacted_thinking"):
+            n_think += 1
+        else:
+            n_other += 1
+    out_tok = getattr(getattr(msg, "usage", None), "output_tokens", None)
+    return {"stop_reason": stop_word(getattr(msg, "stop_reason", None)),
+            "output_tokens": out_tok if isinstance(out_tok, int) and not isinstance(out_tok, bool) else None,
+            "text_blocks": n_text, "thinking_blocks": n_think, "other_blocks": n_other, "text_len": text_len}
+
+
 def _note_cache_fallback(exc: BaseException) -> None:
     with _PROMPT_CACHE_LOCK:
         PROMPT_CACHE_FALLBACKS["count"] += 1
@@ -132,8 +164,13 @@ def _mono() -> float:       # 整轮时限用的钟; 检查脚本会换掉它
 
 
 def call_anthropic(prompt: str, model: str, *, system=None, max_tokens: int = 1500,
-                   max_attempts: int = 3) -> str:
+                   max_attempts: int = 3, meta: dict | None = None, thinking: dict | None = None) -> str:
     """One Anthropic call with exponential-backoff retry on transient errors.
+
+    ``meta``: 可选, 调用方给一个 dict, 成功拿到回包时填进它的形状 (reply_shape: 停止原因 / 输出 token / 各类块几个 /
+    text 长度; 不放任何文字)。开头先清空: 抛异常时它是空的。不传 = 和以前一样。
+    ``thinking``: 可选, 原样放进请求体的 thinking 字段 (走 extra_body, 不依赖 SDK 版本认不认这个参数)。不传 = 请求和以前
+    一个字节不差。馆员只在设了 LIBRARIAN_THINKING 时才传 (core.thinking_param)。
 
     时限 (AU-F09, 上面四个常数; 都按「没有新字节」算, 见常数下面那段): 整轮最多 REQUEST_BUDGET_S; 每次调用的限时 = 调用点自己的上限和整轮剩下的时间里
     小的那个; 重试只在整轮还放得下一次完整尝试时才做 (配了备用站: 主站限时 + MIN_CALL_S; 没配: MIN_CALL_S)。
@@ -155,6 +192,8 @@ def call_anthropic(prompt: str, model: str, *, system=None, max_tokens: int = 15
     """
     import anthropic  # lazy import
 
+    if meta is not None:
+        meta.clear()
     deadline = _mono() + REQUEST_BUDGET_S
 
     def _left() -> float:
@@ -216,8 +255,12 @@ def call_anthropic(prompt: str, model: str, *, system=None, max_tokens: int = 15
                 }
                 if sys_val is not None:   # str 或带 cache_control 的 block 列表 → prompt caching
                     create_kwargs["system"] = sys_val
+                if thinking is not None:  # 不传就没有这个键: 请求体和以前一样
+                    create_kwargs["extra_body"] = {"thinking": thinking}
                 msg = _create(create_kwargs)
                 _record_usage(msg)
+                if meta is not None:
+                    meta.update(reply_shape(msg))
                 return "".join(
                     b.text for b in msg.content if getattr(b, "type", None) == "text"
                 )
@@ -251,7 +294,11 @@ def call_anthropic(prompt: str, model: str, *, system=None, max_tokens: int = 15
         # 会 400/被通道吞)—— 这正是"同一通道 worker(纯 system)能跑、librarian(带缓存块)
         # 失败"的差异点。注:余额不足/鉴权/模型不存在这类错误,纯 system 也会同样失败 → 仍会
         # 抛出,不会被本降级掩盖(只损失缓存省钱,不改变内容/结果)。
-        if isinstance(system, list) and _left() >= attempt_needs:
+        # 12-01: 带了 thinking 又被回 400 → 算 thinking 的账, 不走这里: 去掉缓存块重发那一发还带着 thinking (等于在请求里
+        # 重试一次), 还会把 prompt_cache_fallbacks 记到 prompt caching 头上。原样抛, 馆员那头闩住 thinking; 下一个请求不带它、
+        # 照旧带缓存块, 真是缓存块的问题那一次会照常走这里。
+        thinking_400 = thinking is not None and getattr(exc, "status_code", None) == 400
+        if isinstance(system, list) and _left() >= attempt_needs and not thinking_400:
             _note_cache_fallback(exc)
             logger.warning(
                 "带 cache_control 的馆员调用失败(%s: %s),去掉缓存块用纯 system 重试一次"
