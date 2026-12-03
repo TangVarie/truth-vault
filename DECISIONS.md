@@ -9863,8 +9863,9 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 - **I-36 判出来的（`confirmed`，进 `cover_confirmed_projects`）**：BJS_phase1（判出来 60 篇里 `first` 55，Wilson 下界 0.819）、BJS_phase2（36 篇全是 `first`，抽完了，0.904）、SPX_phase1（60 篇里 55，0.819）、TUGE_phase1（60 篇里 56，0.841）、XIWU_phase2（专门截图列，33 篇全是 `first`，0.896）。a、b 两道关都过了。
 - **I-36 判不了的（`cannot_judge`，照旧 `cover_unconfirmed`）**：ANSHEN_phase1 在中间（`in_between`，下界 0.558）；HATHERINE_phase1 在中间（0.799，差一点到 0.80）；OKMAN_phase1 判出来太少（`too_few_decided`，8 篇）；RIO_phase1 在中间（0.409）；TXQ_phase1 在中间（22 篇，0.43）；WTG_phase1 判出来太少（16 篇）；XIWU_phase1 在中间（39 篇，0.645）。NRT_phase2、NRT_phase3、NUC_phase1 范围里没有多图帖，不在 I-36 里；它们的单图帖不受影响。
 - **I-37**：RIO_phase1、TXQ_phase1 判 `own_image`，从 `excluded_projects` 拿掉。RIO 比过 100 篇，「发布页里露出来」75 篇，下界 0.657；TXQ 比过 74 篇，露出来 59 篇，下界 0.692；两个项目 `self_copy` 都是 0。WTG_phase1 判不了（在中间，100 篇里露出来 59 篇，下界 0.492），照旧不做。RIO、TXQ 的多图帖 I-36 判不了，照旧 `cover_unconfirmed`，单图帖放开。
-- **名单改了之后放开多少**：卡在 `cover_unconfirmed` 的 89 篇（11-30 数的）里，TUGE 36、BJS_phase2 9、SPX 5，一共 50 篇，下一晚首图步骤同步完名单就往外给，不用重问；HATHERINE 37、ANSHEN 1、OKMAN 1 照旧卡着。BJS_phase1、XIWU_phase2 没有卡着的帖。RIO 12 篇、TXQ 1 篇经验卡背后的帖进首图步骤，一次约 0.2 元，在每晚约 0.97 元的上限里。
-- **怎么落地（工程定，D-194、D-195）**：照 docs/36 第 3 节第 8 条，名单改 `prompts/first_image_questions_v0_3.yaml` 的 `cover_confirmed_projects` / `excluded_projects`，`scripts/check_first_image_pass.py` 第 10 节的 sha256 钉子一起改。它和本地备着的「首图放回两道」（`img_text_kind`、`img_text_has_number` 放回往外给的那几道）同一个 PR：两样都改写手看得到的封面那一句。D-194 拿掉了「隔 ≥ 3 天」，日子由工程排：G-24 PR-2（最早 12-04）、TangVarie/truth-vault#334 和 TangVarie/autowriter#187（约 12-07～12-08）都落地之后再合，免得写手看得见的改动挤在同一周。本条第 8 条、docs/36 第 3 节第 8 条和第 6 节写的「约 12-16～12-18、满 3 天」作废，日子以 OPEN-ITEMS 第 0 节为准。记这条补记的 PR 只改台账，不动那份 yaml。owner 否了哪个项目，那个项目就不进名单。
+- **名单改了之后放开多少**（12-03 只读重数，docs/36 第 8 节那条：`v_first_image_features` 里 `cover_unconfirmed`、`status = 'answered'`、图没换、`bank_version = 'fi-v0.3'`）：今天卡着 95 篇，TUGE 41、HATHERINE 38、BJS_phase2 9、SPX 5、ANSHEN 1、OKMAN 1；比 11-30 多的 6 篇是 12-01 那一晚首图步骤加的。名单改了之后放开 55 篇（TUGE 41、BJS_phase2 9、SPX 5），下一晚首图步骤同步完名单就往外给，不用重问；照旧卡着 40 篇（HATHERINE 38、ANSHEN 1、OKMAN 1）。这是 12-03 的数：之后每晚还会多，图换过的会掉出去，合的那天再数一次。BJS_phase1、XIWU_phase2 没有卡着的帖。RIO 12 篇、TXQ 1 篇经验卡背后的帖进首图步骤，一次约 0.2 元，在每晚约 0.97 元的上限里。
+  - 只留作记录：11-30 数的是 89 篇（TUGE 36、HATHERINE 37，别的一样），按那个数放开 50 篇。12-03 先告诉 owner 的是「放开 50 篇」，当天重数之后改成 55 篇，又告诉了一次。
+- **怎么落地（工程定，D-194、D-195）**：照 docs/36 第 3 节第 8 条，名单改 `prompts/first_image_questions_v0_3.yaml` 的 `cover_confirmed_projects` / `excluded_projects`，`scripts/check_first_image_pass.py` 第 10 节的 sha256 钉子一起改。它和本地备着的「首图放回两道」（`img_text_kind`、`img_text_has_number` 放回往外给的那几道）同一个 PR：两样都改写手看得到的封面那一句。D-194 拿掉了「隔 ≥ 3 天」，日子由工程排：G-24 PR-2（最早 12-04）、TangVarie/truth-vault#334 和 TangVarie/autowriter#187（约 12-07～12-08）都落地之后再合，免得写手看得见的改动挤在同一周。本条第 8 条、D-162「12-01 补」的「下一步」、docs/36 第 3 节第 8 条和第 6 节写的「约 12-16～12-18、满 3 天」作废，日子以 OPEN-ITEMS 第 0 节为准（OPEN-ITEMS 的 I-38、CURRENT_STATE 首图第三趟那两行加了「12-03 改」）。记这条补记的 PR 只改台账，不动那份 yaml。owner 否了哪个项目，那个项目就不进名单。
 
 ## D-188 · W-62 ②③ 写作台那个 PR 怎么做：北京日单号给、双号不给经验卡和已验证规律，评论工具的读者数也跟着；每批记下给了什么、连版本；读者数按项目算、只放进 `next_step` 一句（W-62 ②③，2026-11-30，工程；③ owner 11-28 同意，③ 也按单双号是工程定的，owner 可以否决）
 
@@ -10114,6 +10115,18 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 
 **怎么撤**：`LIBRARIAN_CATEGORY_TIERS=0`（只关分层，只借结构照旧）或者 revert TangVarie/truth-vault#334；两样都算 W-62 的部署日（D-188「12-01 补」第 4 条）。0 元，不改库。
 
+**12-03 补（TangVarie/truth-vault#333 合了；Rejected 那条和 OPEN-ITEMS 第 0 节说的「合并时另记」记在这里）**
+
+- **合了**：12-03 11:13:32 UTC squash 合了（`fb71167a1b80`），和 TangVarie/truth-vault#346 同一次部署：librarian、worker、onboarder 11:14:39–11:14:49 UTC `SUCCESS`（OPEN-ITEMS 第 0 节「12-03（周四）当天的合并」那一行）。只改馆员选卡，写手看不到，几乎不花钱。
+- **生产里变了什么**：
+  - 选卡降级分了类：日志那一行带类别（`parse_empty` / `parse_prose` / `max_tokens` / `refusal` / `other`）和回包的形状（停止原因、输出 token 数、文字 / 思考 / 别的块各几段、文字长度），不记回包原文，只有 `other` 打调用栈；`/health` 的 `select.degraded` 按类计数，另有 `thinking_dropped`，只有整数。
+  - 回包整段不是 JSON 时，从里面取带 `selected` 的 JSON 对象：恰好一个、列表不空才认；先写草稿再写一个没写完的终稿、或者只有空列表的，照旧降级、不进缓存。整段是 JSON 的照旧原样解析，`{"selected": []}` 照旧算没配上。
+  - `LIBRARIAN_MAX_TOKENS` 1000 → 3000（思考也算在里面；按实际产出计费）。
+  - `LIBRARIAN_THINKING` 不设时请求和以前一样；设了认得的值才带思考，一次 HTTP 400 就在这个进程里关掉，不在同一个请求里重试。
+- **为什么 11:13 UTC 合，不是原排的 15:00 UTC 之后**：第 0 节 12-03～12-04 那一行原排「12-03～12-05 某个 TV 晚上 15:00 UTC 之后」。这一件写手看不到、不占 D-184 的链（同一行）；TV 的合并时段照交接文档第 3 节核的是 features-sync：合的时候没有在跑的 Actions，当天定时那一趟还没起跑，11:13 UTC 也不在 12:47–16:47 UTC 里。顺序是工程照 D-195 第 1 条自己排的。「不和 PR-2 同一晚」照旧。
+- **D 号**：原说合并时另记一个 D 号，不另起了，就记在这条补记里：还没合的 G-24 PR-2 已经用了 D-197，免得撞号（工程定）。
+- **还欠着**：第二天（12-04）早上的馆员只读，看降级分成了哪几类、停止原因怎么分布（第 0 节 12-03～12-04 那一行）；PR-2 那天排在它之后。12-12 之前定 `LIBRARIAN_THINKING` 开不开（D-188「12-01 补」第 5 条）照旧。
+
 ## D-192 · Jev 从 1.13.0 换到 1.14.0 之前，先在 D-112 那 40 条上复核一次，过了才切（2026-12-01，工程；owner 12-01「Jev升级成最新的模型呀」，三个方案里选了「先验证再切」，随后「能不能直接帮我做了啊，连接mcp啥的」）
 
 来源：owner 12-01 要把 Jev 升到最新版。给了三个方案（先验证再切 / 草案题库先切、`comment_reader_v0.6` 暂留 / 全部直接切），owner 选了「先验证再切」，随后让 Claude 代办登记、合并、跑评测。**本条在任何 `jev-1.14.0` 调用之前写定**，下面的判据不因结果调整。
@@ -10211,8 +10224,8 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 - **PR**：写作台 TangVarie/autowriter#193（草稿，叠在 aw#187 上，aw#187 合了再改指默认分支）；三省六部 TangVarie/sanshengliubu#57（草稿，Codex 对 head `6114ef6` 没有意见）。原来分两步的写作台 PR-A、PR-B 并成 aw#193 一个：卡进简报靠开关 `DESKCORE_CONTEXT_CARD`，默认关，合了是暗的（关着时简报和以前逐字节一样；新建项目时问一次有没有资料，贴了回「还在试运行」）。
 - **上线顺序**：aw#193 合 → owner 跑 024（0 元）→ ssll#57 合（`CONTEXT_JOBS` 不起）→ 两个项目影子试做（≤ 3 元；钱和两家模型 owner 12-01 已同意）→ `DESKCORE_CONTEXT_CARD=1`，目标约 12-10～12-12（原来约 12-19～12-21）。提前是因为写手要的「项目开始时的基本认知」交给了背景卡（W-73），D-194 也拿掉了 3 天间隔。给馆员的那一行品类词（`DESKCORE_CONTEXT_LIBRARIAN`）照旧默认关，W-62 给的卡不变。
 - **024 多一列 `hints`**（JSONB，只能是对象）：写作台只按品牌表写品类线索（`basis` 是 `brand`）；命中的外部品类都换得出 TV 品类词、而且只有一个词才写，换出两个词就不写；没有线索时不冲掉已有的。TV 项目映射那一档由三省六部自己读，排在品牌表前面；写作台不写那一档。
-- **三省六部有一份写作台校验代码的逐字节副本**（`context_card/desk_contract/context.py`，抄的是写作台 `deskcore/context.py`）：卡落成 ready 之前，用写作台自己的校验带着这一行的资料再核一遍，写作台不收的卡在那边就记 `invalid_card`。写作台的测试钉着这个文件的 sha256，改了先在写作台红，提醒去那边重新拷。第 2 步要告诉 owner 的就是这一件，合 ssll#57 之前要说到。
-- **回包大小（工程定，owner 可以否决）**：带了精简版的卡，少数长的 `open_project` 回包还是会过 DSH 那道 8192 字。定的是：照旧总带精简版，现在不加「不带卡」那一档。理由：红线和事实是这个项目自己的，比中间那几张借来的经验卡要紧；那几个回包不带卡也已经过线了；砍借来的卡会改 W-62 量的东西（给出去的卡），12-14 之前不动。开关打开之后拿生产里的回包大小再看。aw `docs/deskcore.md` §3.47（二）照这个写。
+- **三省六部有一份写作台校验代码的逐字节副本**（`context_card/desk_contract/context.py`，抄的是写作台 `deskcore/context.py`）：卡落成 ready 之前，用写作台自己的校验带着这一行的资料再核一遍，写作台不收的卡在那边就记 `invalid_card`。写作台的测试钉着这个文件的 sha256，改了先在写作台红，提醒去那边重新拷。原第 2 步是「024 跑过之后开 PR，开之前先告诉 owner 这一件」；实际 ssll#57 12-02 就以草稿开了，024 还没跑，owner 也还没听说这份逐字节副本。告诉 owner 因此挪到合 ssll#57 之前（合照旧排在 024 跑过之后）；12-03 写进工程当天给 owner 的汇报。
+- **回包大小（工程定，owner 可以否决）**：带了精简版的卡，长的 `open_project` 回包还是会过 DSH 那道 8192 字：近 30 天 DSH 的 `open_project` 回包 17 次里 10 次不带卡就已经超过 8192（aw#193 分支上 `docs/deskcore.md` §3.47（二）记的数）；带了卡多几次过线没数过。定的是：照旧总带精简版，现在不加「不带卡」那一档。理由：红线和事实是这个项目自己的，比中间那几张借来的经验卡要紧；那几个回包不带卡也已经过线了；砍借来的卡会改 W-62 量的东西（给出去的卡），12-14 之前不动。开关打开之后拿生产里的回包大小再看。aw `docs/deskcore.md` §3.47（二）照这个写。
 - **三省六部的数字闸**（Codex 第一轮提的，改过几版，最后只管符号）：卡上紧挨着数字的符号（比较号、±、% ‰ ° 度前面的负号、% ‰ ‱）要和原文对得上，`<1%` 改不成 `>1%`；用文字说的方向不归代码管，留给门下审。
 
 ## D-194 · 12-02 团队会议定的几件事和 owner 给工程的三条原则：文案都从写作台开始、写作台把稿子直接写进飞书并带稿件 ID、投流一人执行并细记、评论区优先于投流；D-184 的「隔 ≥ 3 天」不再是硬约束（2026-12-02，owner 定 + 工程；工程判的几处 owner 可以否决）
