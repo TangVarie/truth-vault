@@ -24,6 +24,10 @@
      brand_first_position 的篇; 丢了几篇打在判定行前一行, 判定行还是最后一行; code:v1 那一份不筛。假库上跑 main():
      只有 v2 的篇 / v1 只在别的 sha 或别的 run_tag 下有的篇不进 v2 的分母。改坏 (不筛 / 筛了也不传 / 不钉 sha /
      不钉 run_tag) → §5b 红 (11-27 逐个改过)。
+  §5c features-sync.yml (bash 真跑, D-179「批准层切 v4 之前夜跑也要写 code:v2」, D-197): 模型跑那一步之后另有一步给新帖写
+     code:v2 (模型那步红了也跑、缺 secret 不跑); 计数带 --code-only --extractor code:v2, 请求体只有 project / limit 100 /
+     code_only / code_extractor / dry_run; worker 没回显 / 200 了待写不降 / ok=false / 4xx·500 → 红; 409 等了再试,
+     一直 409 / 502 / 请求没回来只告警; on_demand 定时跑不数也不发; 一个项目一晚最多 10 批; dry_run 只探一批。
   §6 worker: _CODE_EXTRACTORS 与 fb.CODE_EXTRACTORS 逐字相同; 端点 (要 fastapi): 拼 --code-extractor 并回显,
      不带 code_only / 副题库 / 闭集外 → 400 不起子进程; 不带这个键时参数和响应和以前一样。
 挡不住什么: 生产上 v2 抽得对不对 (撤回条件要等回填之后按 measure_g24_withdrawal.py 量); 闸二重读本身。
@@ -40,6 +44,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -581,6 +586,115 @@ def check_measure_v1_parity() -> None:
           "丢了几篇打在判定行前, 判定行还是最后一行; code:v1 那一份不筛")
 
 
+# ── §5c features-sync 夜跑写新帖的 code:v2 (D-179「批准层切 v4 之前」, D-197) ─────────────────────────
+
+_FS_FAKE = r"""
+curl() {
+  local out="" body=""
+  while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; -d) body="$2"; shift 2;; *) shift;; esac; done
+  printf '%s\n' "$body" >> "$FAKE_DIR/bodies.jsonl"
+  local n resp code
+  n=$(wc -l < "$FAKE_DIR/bodies.jsonl")
+  resp="$FAKE_DIR/resp_$n.json"; [ -f "$resp" ] || resp="$FAKE_DIR/resp.json"
+  code=$(jq -r '._http // 200' "$resp")
+  [ "$code" = "dead" ] && return 28
+  cp "$resp" "$out"
+  printf '%s' "$code"
+}
+sleep() { echo "sleep $*" >> "$FAKE_DIR/sleeps.txt"; }
+python() {
+  case "$1" in
+    skip_on_cron.py) grep -qx "$2" "$FAKE_DIR/ondemand.txt" && return 0; return 1 ;;
+    count_unannotated_features.py)
+      echo "$*" >> "$FAKE_DIR/count_args.txt"
+      local n; n=$(wc -l < "$FAKE_DIR/count_args.txt")
+      sed -n "${n}p" "$FAKE_DIR/counts.txt" | grep . || echo 0 ;;
+    *) command python "$@" ;;
+  esac
+}
+"""
+
+
+def _fs_v2_step() -> dict:
+    import yaml
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "features-sync.yml").read_text(encoding="utf-8"))
+    steps = wf["jobs"]["features"]["steps"]
+    ids = [st.get("id") for st in steps]
+    assert "features_sync_code_v2" in ids, "features-sync.yml 要有一步给新帖写 code:v2 (D-179 / D-197)"
+    i = ids.index("features_sync_code_v2")
+    assert i > ids.index("features_sync"), "code:v2 那一步排在模型跑后面 (同一个 worker 脚本锁, 一个跑完再一个)"
+    st = steps[i]
+    cond = st.get("if", "")
+    assert ("!cancelled()" in cond and "steps.check.outcome == 'success'" in cond
+            and "steps.check.outputs.skip != 'true'" in cond), \
+        f"模型那一步红了也照跑、缺 secret 的那一步没过就不跑: {cond}"
+    assert st.get("working-directory") == "scripts", st
+    return st
+
+
+def _fs_run(st: dict, *, counts: list, resp: dict, per_call: Optional[dict] = None, ondemand: tuple = (),
+            dry: bool = False, project: str = "NUC_phase1") -> tuple[int, str, list, list, int]:
+    import re
+    script = re.sub(r"\$\{\{.*?\}\}", "true" if dry else "false", st["run"])
+    with tempfile.TemporaryDirectory() as td:
+        Path(td, "counts.txt").write_text("".join(f"{c}\n" for c in counts), encoding="utf-8")
+        Path(td, "resp.json").write_text(json.dumps(resp), encoding="utf-8")
+        for k, v in (per_call or {}).items():
+            Path(td, f"resp_{k}.json").write_text(json.dumps(v), encoding="utf-8")
+        Path(td, "ondemand.txt").write_text("".join(f"{p}\n" for p in ondemand), encoding="utf-8")
+        r = _bash(_FS_FAKE + script.replace("/tmp/", td + "/"),
+                  {"FAKE_DIR": td, "WORKER_URL": "http://w.invalid", "WORKER_API_KEY": "k", "PROJECT_FILTER": project,
+                   "TV_SCHEDULED_RUN": "true"})
+        p, c, s = Path(td, "bodies.jsonl"), Path(td, "count_args.txt"), Path(td, "sleeps.txt")
+        bodies = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
+        cargs = c.read_text(encoding="utf-8").splitlines() if c.exists() else []
+        sleeps = len(s.read_text(encoding="utf-8").splitlines()) if s.exists() else 0
+        return r.returncode, r.stdout + r.stderr, bodies, cargs, sleeps
+
+
+def check_features_sync_v2() -> None:
+    st = _fs_v2_step()
+    ok = {"ok": True, "code_extractor": "code:v2", "stdout_tail": "x · Done: {\"ok\": 3}"}
+    # 正常: 先数 (--code-only --extractor code:v2), 一批写完, 数到 0 停; 请求体只有这五个键 (不带 model / done_by / bank)
+    rc, out, bodies, cargs, _ = _fs_run(st, counts=[3, 0], resp=ok)
+    assert rc == 0 and len(bodies) == 1, (rc, out[-600:], bodies)
+    assert bodies[0] == {"project": "NUC_phase1", "limit": 100, "code_only": True, "code_extractor": "code:v2",
+                         "dry_run": False}, bodies
+    assert cargs and all(a == "count_unannotated_features.py NUC_phase1 --code-only --extractor code:v2" for a in cargs), cargs
+    assert "1 个项目写了 1 批" in out, out[-400:]
+    # 没有待写的 / on_demand 项目定时跑 → 一个请求都不发 (on_demand 连数都不数, 同模型那一步的闸)
+    rc, out, bodies, cargs, _ = _fs_run(st, counts=[0], resp=ok)
+    assert rc == 0 and not bodies and len(cargs) == 1, (rc, out[-400:], bodies)
+    rc, out, bodies, cargs, _ = _fs_run(st, counts=[3], resp=ok, ondemand=("NUC_phase1",))
+    assert rc == 0 and not bodies and not cargs, (rc, out[-400:], bodies, cargs)
+    # 红: worker 没回显 code_extractor (旧版 worker 按 code:v1 跑) / 200 了待写不降 / ok=false / 4xx·500
+    rc, out, bodies, _, _ = _fs_run(st, counts=[3, 0], resp={"ok": True, "stdout_tail": "Done: {}"})
+    assert rc == 1 and "没回显 code_extractor=code:v2" in out and len(bodies) == 1, (rc, out[-400:])
+    rc, out, bodies, _, _ = _fs_run(st, counts=[3, 3], resp=ok)
+    assert rc == 1 and "没降" in out and len(bodies) == 1, (rc, out[-400:], bodies)
+    rc, out, bodies, _, _ = _fs_run(st, counts=[3, 0], resp={"ok": False, "code_extractor": "code:v2", "stderr_tail": "boom"})
+    assert rc == 1 and "没成" in out, (rc, out[-400:])
+    for http in (400, 401, 500):
+        rc, out, bodies, _, _ = _fs_run(st, counts=[3, 0], resp={"_http": http, "detail": "x"})
+        assert rc == 1 and f"HTTP {http}" in out and "::error::" in out and len(bodies) == 1, (http, rc, out[-400:])
+    # 瞬时: 409 等一会儿再试 (等到了照写), 一直 409 / 502 / 请求没回来 → 只告警, 下一晚接着写
+    rc, out, bodies, _, sleeps = _fs_run(st, counts=[3, 3, 0], resp=ok, per_call={1: {"_http": 409}})
+    assert rc == 0 and len(bodies) == 2 and sleeps == 1, (rc, out[-400:], bodies, sleeps)
+    rc, out, bodies, _, sleeps = _fs_run(st, counts=[3] * 20, resp={"_http": 409})
+    assert rc == 0 and len(bodies) == 6 and sleeps == 5 and "::warning::" in out and "::error::" not in out, (rc, len(bodies), sleeps)
+    for bad in ({"_http": 502}, {"_http": "dead"}):
+        rc, out, bodies, _, _ = _fs_run(st, counts=[3, 0], resp=bad)
+        assert rc == 0 and len(bodies) == 1 and "::warning::" in out and "::error::" not in out, (bad, rc, out[-400:])
+    # 一晚上限 10 批 (1,000 篇), 多的下一晚接着写; dry_run 只探一批 (不写库, 待写不会降)
+    rc, out, bodies, _, _ = _fs_run(st, counts=list(range(2000, 0, -100)), resp=ok)
+    assert rc == 0 and len(bodies) == 10, (rc, len(bodies), out[-300:])
+    rc, out, bodies, _, _ = _fs_run(st, counts=[3, 3], resp=ok, dry=True)
+    assert rc == 0 and len(bodies) == 1 and bodies[0]["dry_run"] is True, (rc, out[-400:], bodies)
+    print("  ✓ §5c features-sync: 模型跑之后另跑一步新帖的 code:v2 (模型那步红了也跑); 计数带 --extractor code:v2, 请求体只有 "
+          "project / limit / code_only / code_extractor / dry_run; 没回显 / 待写不降 / ok=false / 4xx·500 红; 409 等、502 / 断开只告警; "
+          "on_demand 不跑; 一晚最多 10 批; dry_run 只探一批")
+
+
 # ── §6 worker ────────────────────────────────────────────────────────────────
 
 def check_worker() -> None:
@@ -634,6 +748,7 @@ def main() -> int:
     check_pass()
     check_workflow()
     check_measure_v1_parity()
+    check_features_sync_v2()
     check_worker()
     print("✓ G-24 code:v2 守卫全过")
     return 0

@@ -301,3 +301,79 @@ jobs:
             echo "Investigate: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             exit 1
           fi
+
+      # ── G-24 · 新帖的 code:v2 (D-179「批准层切 v4 之前, 夜跑也要给新帖写 code:v2 的行」; D-197) ─────────────────
+      # 批准层 v4 让馆员按 code:v2 的答案给卡算「品牌别硬插」的命中; 上面那一步的模型跑只顺带写 code:v1 (配 code:v2 会被
+      # worker 拒: 一篇两套)。这里给同一批项目另跑一遍只有代码题的 code:v2: 不调模型、¥0、一篇毫秒级, 只插新键
+      # (extractor=code:v2), 不碰 code:v1 的行、不写 note_features。和 backfill-features 的 code_extractor=code:v2 同一套:
+      # 计数带 --code-only --extractor code:v2, 请求体带 code_only + code_extractor, 每个 200 都要 worker 回显 code_extractor
+      # (旧版 worker 会吞掉这个键、按 code:v1 跑, 计数永远不降)。
+      # 和上面那一步分开跑: 模型那一步红了 (中转站挂了) 这一步照跑, 两件事不相干; 这一步红只说明新帖的 code:v2 没写上。
+      # 409 (worker 同一个脚本同一时刻只跑一个, 比如 backfill 在跑) 等一会儿再试, 等不到 / 502 / 超时只告警, 下一晚接着写 (幂等)。
+      # 写不进去 (200 了待写不降)、worker 没回显、首批就 4xx/500 → 红。守卫: check_code_extractor_v2.py §5c (bash 真跑)、
+      # check_desk_delivery.py §8 (批准层读的代码抽取器夜跑要写)。
+      - name: "G-24 · 新帖的 code:v2 代码题 (不调模型, ¥0; D-179 / D-197)"
+        id: features_sync_code_v2
+        if: ${{ !cancelled() && steps.check.outcome == 'success' && steps.check.outputs.skip != 'true' }}
+        working-directory: scripts
+        run: |
+          V2_BATCH=100        # 每请求篇数, 同 backfill-features code_only 的上限
+          V2_REQ_MAX=10       # 每个项目每晚最多 10 批 (1,000 篇); 平时一天新帖几十篇, 多出来的下一晚接着写
+          V2_WAIT_SEC=60
+          V2_WAIT_MAX=5
+          V2_DRY=false
+          [ "${{ github.event.inputs.dry_run }}" = "true" ] && V2_DRY=true
+          v2_fail=0; v2_ok=0; v2_projects=0
+          for f in ../mappings/*.yaml; do
+            p=$(basename "$f" .yaml)
+            [ "$p" = "_template" ] && continue
+            [ -n "$PROJECT_FILTER" ] && [ "$p" != "$PROJECT_FILTER" ] && continue
+            # on_demand 闸 (D-047): 和上面那一步同一道, code:v1 也是这么写的; on_demand 项目补跑走 backfill-features。
+            rc=0; python skip_on_cron.py "$p" || rc=$?
+            [ "$rc" = "0" ] && continue
+            sent=0; waits=0; prev=""
+            while [ "$sent" -lt "$V2_REQ_MAX" ]; do
+              rem=$(python count_unannotated_features.py "$p" --code-only --extractor code:v2 2>/dev/null) || rem="?"
+              case "$rem" in ''|*[!0-9]*) echo "::warning::code:v2 $p 待写篇数查不了 (收到 '$rem'), 这一晚跳过, 下一晚接着写"; break;; esac
+              [ "$rem" = "0" ] && break
+              if [ -n "$prev" ] && [ "$rem" -ge "$prev" ]; then
+                echo "::error::code:v2 $p 上一批 200 了, 待写还是 $rem 篇 (没降) —— 写不进去, 查 Railway worker 日志"
+                v2_fail=$((v2_fail + 1)); break
+              fi
+              if v2_code=$(curl -sS -w '%{http_code}' -o /tmp/feat_v2.json --max-time 300 \
+                -X POST "${WORKER_URL%/}/annotate-features" \
+                -H "X-Worker-Key: $WORKER_API_KEY" -H 'content-type: application/json' \
+                -d "{\"project\":\"$p\",\"limit\":${V2_BATCH},\"code_only\":true,\"code_extractor\":\"code:v2\",\"dry_run\":$V2_DRY}"); then
+                :
+              else
+                echo "::warning::code:v2 $p 请求没回来 (超时 / 断开), 下一晚接着写"; break
+              fi
+              if [ "$v2_code" = "409" ] && [ "$waits" -lt "$V2_WAIT_MAX" ]; then
+                waits=$((waits + 1)); echo "  ⏳ code:v2 $p 409: worker 锁被占着, 等 ${V2_WAIT_SEC}s 再试 ($waits/$V2_WAIT_MAX)"
+                sleep "$V2_WAIT_SEC"; continue
+              fi
+              case "$v2_code" in
+                200) ;;
+                409|502|503|504) echo "::warning::code:v2 $p HTTP $v2_code (瞬时), 下一晚接着写"; break;;
+                *) echo "::error::code:v2 $p HTTP $v2_code —— 配置 / 鉴权 / worker 拒了请求, 查 Railway worker 日志"
+                   jq -r '.detail // .stderr_tail // ""' /tmp/feat_v2.json 2>/dev/null | tail -4 || true
+                   v2_fail=$((v2_fail + 1)); break;;
+              esac
+              v2_echo=$(jq -r '.code_extractor // empty' /tmp/feat_v2.json 2>/dev/null || true)
+              if [ "$v2_echo" != "code:v2" ]; then
+                echo "::error::code:v2 $p: worker 没回显 code_extractor=code:v2 (收到 '${v2_echo:-空}') —— 旧版 worker 会按 code:v1 跑, 停"
+                v2_fail=$((v2_fail + 1)); break
+              fi
+              if [ "$(jq -r '.ok // false' /tmp/feat_v2.json 2>/dev/null || echo false)" != "true" ]; then
+                echo "::error::code:v2 $p 这一批没成 (ok=false, 代码题不调模型, 不是瞬时)"
+                jq -r '.stderr_tail // ""' /tmp/feat_v2.json 2>/dev/null | tail -6 || true
+                v2_fail=$((v2_fail + 1)); break
+              fi
+              echo "  code:v2 $p 待写 $rem 篇 · 这一批 HTTP 200 · $(jq -r '.stdout_tail // ""' /tmp/feat_v2.json 2>/dev/null | grep -o 'Done:.*' | tail -1)"
+              sent=$((sent + 1)); v2_ok=$((v2_ok + 1)); prev=$rem; waits=0
+              if [ "$V2_DRY" = "true" ]; then break; fi     # dry_run 不写库, 待写不会降, 一个项目探一批就够
+            done
+            if [ "$sent" -gt 0 ]; then v2_projects=$((v2_projects + 1)); fi
+          done
+          echo "  code:v2 本轮: $v2_projects 个项目写了 $v2_ok 批, 红 $v2_fail 个"
+          [ "$v2_fail" = "0" ] || { echo "::error::code:v2 有 $v2_fail 个项目没写上 (见上); 批准层 v4 的「品牌别硬插」在这些项目的新卡上标不上命中"; exit 1; }

@@ -1,0 +1,447 @@
+{
+ "n_notes": 3462,
+ "n_pos": 298,
+ "auc": {
+  "tag": 0.630691566464618,
+  "q": 0.5978860094472397,
+  "both": 0.6273888057995297
+ },
+ "gain": -0.003302760665088278,
+ "eligible": {
+  "HATHERINE_phase1": 11.0,
+  "HXZ_FB": 14.0,
+  "NRT_phase2": 42.0,
+  "NRT_phase3": 41.0,
+  "NUC_phase1": 84.0,
+  "OKMAN_phase1": 18.0,
+  "RIO_phase1": 12.0,
+  "SPX_phase1": 33.0,
+  "TUGE_phase1": 13.0,
+  "XIWU_phase1": 8.0,
+  "XIWU_phase2": 10.0
+ },
+ "boot": {
+  "n": 1000,
+  "ci_low": -0.036494119443657325,
+  "ci_high": 0.02917892114617382
+ },
+ "bottom": {
+  "tag": {
+   "bottom_n": 644,
+   "bottom_rate": 0.015505091094308835,
+   "rest_n": 2681,
+   "rest_rate": 0.060183478469806574
+  },
+  "q": {
+   "bottom_n": 650,
+   "bottom_rate": 0.020946109732975393,
+   "rest_n": 2675,
+   "rest_rate": 0.058837694591699595
+  },
+  "both": {
+   "bottom_n": 645,
+   "bottom_rate": 0.01453718229744524,
+   "rest_n": 2680,
+   "rest_rate": 0.060469507316929454
+  }
+ },
+ "bottom_projects": [
+  "ANSHEN_phase1",
+  "BJS_phase1",
+  "BJS_phase2",
+  "HATHERINE_phase1",
+  "HXZ_FB",
+  "LNKT_phase1",
+  "NRT_phase2",
+  "NRT_phase3",
+  "NUC_phase1",
+  "OKMAN_phase1",
+  "RIO_phase1",
+  "SPX_phase1",
+  "WTG_phase1",
+  "XIWU_phase1",
+  "XIWU_phase2"
+ ],
+ "bottom_excluded": {
+  "HXZ_QD": "配对样本缺负例",
+  "TUGE_phase1": "爆款集锦",
+  "TXQ_phase1": "配对样本缺负例"
+ },
+ "perm": {
+  "tag": [
+   0.4923834546686445,
+   0.4867446125780292,
+   0.5326064928437323,
+   0.5093550992856642,
+   0.495412558840407,
+   0.49780919845100313,
+   0.48139498969113015,
+   0.4853978771928079,
+   0.45778224997255607,
+   0.5439742929907363,
+   0.5208438628644244,
+   0.4747690986543952,
+   0.506829371109567,
+   0.4919196968218977,
+   0.5015462522332512,
+   0.4983920472172857,
+   0.5581309395917543,
+   0.49529496448950167,
+   0.4902430218490792,
+   0.4862004518419335
+  ],
+  "q": [
+   0.46524458483420894,
+   0.5363570489303412,
+   0.5367422064640252,
+   0.519504277087351,
+   0.4969912643240375,
+   0.5132912208811363,
+   0.5346779147947466,
+   0.5278531978792128,
+   0.5315244351433861,
+   0.4923169897505507,
+   0.4849260421016821,
+   0.47112041776086455,
+   0.484499566252765,
+   0.5096016447347457,
+   0.488777516047754,
+   0.48272739618517196,
+   0.5142068893420548,
+   0.5053961761519928,
+   0.49296221773117627,
+   0.5081646418208668
+  ],
+  "both": [
+   0.4667956745790986,
+   0.5140337136301997,
+   0.5445805364567134,
+   0.5269071027723463,
+   0.4862055235513659,
+   0.5070698279952482,
+   0.5179467759632147,
+   0.5241416510613776,
+   0.5028482232993312,
+   0.5068242663549073,
+   0.5027375680465386,
+   0.45893175623268223,
+   0.48604273092821215,
+   0.5123172318872937,
+   0.4883636255384273,
+   0.49623892216649085,
+   0.5479402015882369,
+   0.504934781214416,
+   0.48197835072038986,
+   0.5033749775945147
+  ]
+ },
+ "perm_mean": 0.5040106720790503,
+ "perm_max": 0.5479402015882369,
+ "criteria": {
+  "auc_gain": false,
+  "boot_ci": false,
+  "bottom20": true,
+  "permutation": true
+ },
+ "enter_l2": false,
+ "per_project": {
+  "tag": {
+   "HATHERINE_phase1": {
+    "auc": 0.5869755244755245,
+    "weight": 11.0
+   },
+   "HXZ_FB": {
+    "auc": 0.6048387096774194,
+    "weight": 14.0
+   },
+   "NRT_phase2": {
+    "auc": 0.7429214929214929,
+    "weight": 42.0
+   },
+   "NRT_phase3": {
+    "auc": 0.5977827050997783,
+    "weight": 41.0
+   },
+   "NUC_phase1": {
+    "auc": 0.5976512226512226,
+    "weight": 84.0
+   },
+   "OKMAN_phase1": {
+    "auc": 0.724025974025974,
+    "weight": 18.0
+   },
+   "RIO_phase1": {
+    "auc": 0.48131229235880396,
+    "weight": 12.0
+   },
+   "SPX_phase1": {
+    "auc": 0.6751457666091812,
+    "weight": 33.0
+   },
+   "TUGE_phase1": {
+    "auc": 0.5305555555555556,
+    "weight": 13.0
+   },
+   "XIWU_phase1": {
+    "auc": 0.5379464285714286,
+    "weight": 8.0
+   },
+   "XIWU_phase2": {
+    "auc": 0.725,
+    "weight": 10.0
+   }
+  },
+  "q": {
+   "HATHERINE_phase1": {
+    "auc": 0.5745192307692307,
+    "weight": 11.0
+   },
+   "HXZ_FB": {
+    "auc": 0.5380184331797235,
+    "weight": 14.0
+   },
+   "NRT_phase2": {
+    "auc": 0.6777134277134277,
+    "weight": 42.0
+   },
+   "NRT_phase3": {
+    "auc": 0.5621951219512196,
+    "weight": 41.0
+   },
+   "NUC_phase1": {
+    "auc": 0.506971256971257,
+    "weight": 84.0
+   },
+   "OKMAN_phase1": {
+    "auc": 0.5503246753246753,
+    "weight": 18.0
+   },
+   "RIO_phase1": {
+    "auc": 0.5627076411960132,
+    "weight": 12.0
+   },
+   "SPX_phase1": {
+    "auc": 0.7755194218608853,
+    "weight": 33.0
+   },
+   "TUGE_phase1": {
+    "auc": 0.6725694444444444,
+    "weight": 13.0
+   },
+   "XIWU_phase1": {
+    "auc": 0.8125,
+    "weight": 8.0
+   },
+   "XIWU_phase2": {
+    "auc": 0.555,
+    "weight": 10.0
+   }
+  },
+  "both": {
+   "HATHERINE_phase1": {
+    "auc": 0.5841346153846154,
+    "weight": 11.0
+   },
+   "HXZ_FB": {
+    "auc": 0.5794930875576036,
+    "weight": 14.0
+   },
+   "NRT_phase2": {
+    "auc": 0.7355212355212355,
+    "weight": 42.0
+   },
+   "NRT_phase3": {
+    "auc": 0.5807095343680709,
+    "weight": 41.0
+   },
+   "NUC_phase1": {
+    "auc": 0.5394144144144144,
+    "weight": 84.0
+   },
+   "OKMAN_phase1": {
+    "auc": 0.6691919191919192,
+    "weight": 18.0
+   },
+   "RIO_phase1": {
+    "auc": 0.5246400885935769,
+    "weight": 12.0
+   },
+   "SPX_phase1": {
+    "auc": 0.7607579863677425,
+    "weight": 33.0
+   },
+   "TUGE_phase1": {
+    "auc": 0.7381944444444445,
+    "weight": 13.0
+   },
+   "XIWU_phase1": {
+    "auc": 0.6763392857142857,
+    "weight": 8.0
+   },
+   "XIWU_phase2": {
+    "auc": 0.642962962962963,
+    "weight": 10.0
+   }
+  }
+ },
+ "meta": {
+  "n_answers": 158905,
+  "excluded_questions": [
+   "divisive_claim",
+   "has_body_sensation",
+   "has_specific_place",
+   "has_specific_time",
+   "invites_sharing",
+   "negative_outcome_happened",
+   "opening_type",
+   "product_role"
+  ],
+  "dropped_partial_extractors": 1760,
+  "sampling": {
+   "ANSHEN_phase1": {
+    "census_neg": 189,
+    "census_pos": 3,
+    "eval_neg": 35,
+    "eval_pos": 3
+   },
+   "BJS_phase1": {
+    "census_neg": 167,
+    "census_pos": 2,
+    "eval_neg": 28,
+    "eval_pos": 2
+   },
+   "BJS_phase2": {
+    "census_neg": 213,
+    "census_pos": 2,
+    "eval_neg": 213,
+    "eval_pos": 2
+   },
+   "HATHERINE_phase1": {
+    "census_neg": 364,
+    "census_pos": 11,
+    "eval_neg": 208,
+    "eval_pos": 11
+   },
+   "HXZ_FB": {
+    "census_neg": 132,
+    "census_pos": 14,
+    "eval_neg": 62,
+    "eval_pos": 14
+   },
+   "HXZ_QD": {
+    "census_neg": 140,
+    "census_pos": 4,
+    "eval_neg": 0,
+    "eval_pos": 4
+   },
+   "LNKT_phase1": {
+    "census_neg": 289,
+    "census_pos": 1,
+    "eval_neg": 140,
+    "eval_pos": 1
+   },
+   "NRT_phase2": {
+    "census_neg": 350,
+    "census_pos": 42,
+    "eval_neg": 111,
+    "eval_pos": 42
+   },
+   "NRT_phase3": {
+    "census_neg": 505,
+    "census_pos": 41,
+    "eval_neg": 110,
+    "eval_pos": 41
+   },
+   "NUC_phase1": {
+    "census_neg": 491,
+    "census_pos": 84,
+    "eval_neg": 111,
+    "eval_pos": 84
+   },
+   "OKMAN_phase1": {
+    "census_neg": 154,
+    "census_pos": 18,
+    "eval_neg": 154,
+    "eval_pos": 18
+   },
+   "RIO_phase1": {
+    "census_neg": 442,
+    "census_pos": 12,
+    "eval_neg": 301,
+    "eval_pos": 12
+   },
+   "SPX_phase1": {
+    "census_neg": 738,
+    "census_pos": 33,
+    "eval_neg": 738,
+    "eval_pos": 33
+   },
+   "TUGE_phase1": {
+    "census_neg": 171,
+    "census_pos": 13,
+    "eval_neg": 120,
+    "eval_pos": 12
+   },
+   "TXQ_phase1": {
+    "census_neg": 116,
+    "census_pos": 2,
+    "eval_neg": 0,
+    "eval_pos": 1
+   },
+   "WTG_phase1": {
+    "census_neg": 681,
+    "census_pos": 0,
+    "eval_neg": 507,
+    "eval_pos": 0
+   },
+   "XIWU_phase1": {
+    "census_neg": 217,
+    "census_pos": 8,
+    "eval_neg": 56,
+    "eval_pos": 8
+   },
+   "XIWU_phase2": {
+    "census_neg": 270,
+    "census_pos": 10,
+    "eval_neg": 270,
+    "eval_pos": 10
+   }
+  },
+  "unrepresented": [
+   {
+    "project_id": "HXZ_QD",
+    "label": "趴",
+    "census": 140
+   },
+   {
+    "project_id": "TXQ_phase1",
+    "label": "趴",
+    "census": 116
+   }
+  ],
+  "census_pos": {
+   "ANSHEN_phase1": 3,
+   "BJS_phase1": 2,
+   "BJS_phase2": 2,
+   "HATHERINE_phase1": 11,
+   "HXZ_FB": 14,
+   "HXZ_QD": 4,
+   "LNKT_phase1": 1,
+   "NRT_phase2": 42,
+   "NRT_phase3": 41,
+   "NUC_phase1": 84,
+   "OKMAN_phase1": 18,
+   "RIO_phase1": 12,
+   "SPX_phase1": 33,
+   "TUGE_phase1": 13,
+   "TXQ_phase1": 2,
+   "WTG_phase1": 0,
+   "XIWU_phase1": 8,
+   "XIWU_phase2": 10
+  },
+  "code_v2_parity": {
+   "pairs": 9966,
+   "notes": 906
+  }
+ }
+}

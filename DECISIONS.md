@@ -9509,6 +9509,30 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 
 **12-01 补（工程）：两跑没做成，挪到 12-02，条件一字不改。** 12-01 那天的 daily-sync（定时 02:17 UTC）一直没起跑：12:30、13:31、14:32、15:34、16:35、17:37、18:39 UTC 看了七次 Actions，最近一次定时起的还是 11-30 11:31 UTC 那一趟；12-01 的 features-sync 也没起跑，TV 没有在跑或排队的。两跑要排在当天 daily-sync 跑完之后、features-sync 起跑之前（OPEN-ITEMS 第 0 节），这天做不了。照排好的不手动派 daily-sync：夜跑各步的上限是按趟算的，手动多派一趟就多一趟的量；工作台快照也只跟当天定时起的夜跑拍（D-185）。12-02 照原样做：先补一次 code:v2 回填，再对照跑 + v2 跑，都不写库；判法、核对、撤回条件的量法都不改。PR-2 和 D-184 那条「写手看得见的改动之间隔 ≥ 3 天」的链跟着往后挪至少一天。
 
+**12-03 补（工程；两跑做了，过了，PR-2 本地备好，见 D-197）**：都是 write=false，库里 `feature_validation` 最新一轮还是 gate2-20261010，写手那边什么都没变。
+
+- **窗口**：12-02 那一格的 daily-sync 晚了约 22 小时，12-03 00:25 UTC 才由定时起跑（run 47003094893），00:41 跑完，按起跑的日子算 12-03 当天那一趟。当天的 features-sync 还没起跑（最近一趟是 12-01 那一格）。每一步之前看过 Actions，没有在跑或排队的。TangVarie/truth-vault#345（一个项目的映射）02:16 UTC 才合，在 daily-sync 之后，两跑读到的是同一份标签。
+- **两跑之前补的 code:v2 回填**：backfill-features 只派了「有 code:v1、没 code:v2」的三个项目（BJS_phase2 2 篇、HATHERINE_phase1 11 篇、TUGE_phase1 3 篇），`code_only=true`、`code_extractor=code:v2`、batch 100，0 元，worker 都回显了 `code_extractor`，remaining 0。回读（sha ba0f570c）：有 code:v1 的 6,595 篇都有 code:v2（「有 v1 没 v2」0 篇）。
+- **对照跑** `gate2-20261203-codev1ctl`（run 47087629330，抽取器 code:v1 + llm:claude-sonnet-5-5）：validated 12、no_signal 23、reversed 1、confounded 0、unreliable 18、insufficient 1；rows_sha256 `98ee5f4f9612…`；占位题 3 道都 no_signal（q 0.74 / 0.15 / 0.61）。
+- **v2 跑** `gate2-20261203-codev2`（run 47088673485，抽取器 code:v2 + llm:claude-sonnet-5-5）：validated 12、no_signal 22、reversed 1、confounded 0、unreliable 18、insufficient 2；rows_sha256 `086992b15cab…`；占位题 3 道都 no_signal（q 0.765 / 0.160 / 0.653）。
+- **同一份快照**：两份报告头上分析集都是 5,929 篇（正例 300）、大项目同样 4 个，账号先验三档都是无记录 2,826 · 低于基线 1,775 · 不低于 1,328。
+- **「11-27 补」那两条核对**：① 覆盖：v2 跑报告里每道代码题「有 v1 没 v2」0 个、0 篇；② 旧答案：两边都有的 6,595 篇里，答案本该一样的 5 题答案不一样的 body_question_marks 35（0.53%）、brand_in_title 25（0.38%）、emoji_bucket 25（0.38%）、title_has_digit 8（0.12%）、title_len_bucket 38（0.58%），每题都 ≤ 1%，两跑这几行的支持数差都由它解释（报告逐行列着）。
+- **撤回条件**（`measure_g24_withdrawal.py`，在 v2 那一跑里先量的）：code:v1 的后20% 223 篇里品牌只在标签里 177 篇（79.4%）；code:v2 的后20% 47 篇（没有 v1 的 17 篇照「11-27 补」筛掉了）里 0 篇（0.0%）。≤ 10%，**过**。
+- **品牌那几行**（v2 跑 / 对照跑）：前20% validated，OR 0.26 / 0.26；中间 validated，0.38 / 0.36；进标题 validated，0.30 / 0.35。三行两跑里都是方向为负的 validated。未出现 validated，4.17 / 4.04。后20%：对照跑 no_signal（支持 177 篇），v2 跑 insufficient（支持 40 篇），v2 要修的就是这一行。
+- **其余 6 道代码题（17 行）**：对照跑和 v2 跑之间没有一行翻状态，所以不按题映射，PR-2 整体换 code:v2。模型题那些行两跑一样。
+- **对照跑和 10-12 也不一样的（标签变了，不算 v2 的账，单列）**：body_len_bucket <100 no_signal → validated；body_question_marks 0 no_signal → validated；emoji_bucket 0 validated → no_signal；title_is_question 是 no_signal → validated。品牌那三行和 10-12 一样。这几行怎么处理记在 D-197。
+- **组合那一步**（`gate2_combo.py`，v2 那一轮）：进不进 L2 照旧「不进」。
+- **判**：第 5 条「怎么定」三样都满足（撤回条件过；三行在 v2 跑里仍是方向为负的 validated；两跑都没有占位题报警），其余 6 题没翻：**过**。照第 6 条备 PR-2，批准层 v4 另记 D-197。v2 跑的报告、rows.json、组合报告和对照跑的报告、rows.json 放进了 `data-analysis/`，批准层 v4 先指着 `gate2-20261203-codev2` 当占位。
+
+**PR-2 那天怎么做**：12-03 这两跑当不了写库的那一轮。夜跑一晚标签就变，写的那天摘要对不上就写不进去（第 4 条），所以那天照第 4 条重做一遍：
+
+1. 等当天的 features-sync 跑完（近来 21:40～23:15 UTC），先看 Actions，没有在跑或排队的。从这一步到合完，不跑 features-sync、飞书同步，也不手动派 daily-sync。
+2. 先补一次 code:v2 回填（backfill-features，只派有 v1 没 v2 的项目），回读每个项目「有 v1 没 v2」都是 0。
+3. 重做两跑：对照 `gate2-<那天>-codev1ctl`、v2 `gate2-<那天>-codev2`，都 write=false。核对照本条和「11-27 补」：快照一样、覆盖 0、旧答案每题 ≤ 1%、撤回条件、占位题。
+4. 结论和 12-03 一样（第 5 条三样都满足、其余 6 题不翻）时，PR-2 里 `prompts/desk_delivery_v1.json` 的 `gate2_run` 换成那天 v2 跑的 run_tag，只改这一行。那天 v2 跑的报告、`.rows.json`、组合报告放进 `data-analysis/`（文件名带 run_tag，12-03 那几份留着当记录）。再跑 `scripts/check_desk_delivery.py`：validated 的集合变了，或者下发那三条证据里的 OR、区间、大项目数变了，§1 会点名，照报错改那几处，再照 D-116 过一遍。suppressed 理由里写的 12-03 的数 CI 不核，变了顺手改。结论变了：不写、不合，另记一个 D。
+5. 写手收工后、同一个窗口里：gate2-run 带 `write=true` + `reviewed_rows_sha`（那天 v2 报告末尾 rows_sha256 的前 12 位）写 v2 那一轮，紧接着合 PR-2，北京早上写手上班（约 01:00 UTC）之前做完。写完到馆员部署好之间那几分钟，馆员对不上会整份不下发（fail-closed），这是预期的。合之前先告诉 owner。不和 TangVarie/truth-vault#333 同一晚。
+6. 合了之后：当晚的 features-sync 第一次跑新加的 code:v2 那一步。第二天早上看三样：那一步绿没绿、每个项目写了几批；馆员 `/health` 规律照常下发（不是 fail-closed）；「品牌别硬插」标上命中的卡有几张。
+
 ## D-180 · 书架排序的账号项换成收缩后的账号先验（G-06，`notes_v1_34`，2026-11-25，工程；owner 跑 SQL 才生效）
 
 **来源**：docs/28 §7.1 第 3 条、D-065 续 #7（拍板「换」，放 P4）；D-097 #4、docs/14（审计 C-01：账号项几乎不动排序，`personal_bao_rate` 分母含风控 / 删除、分子含数值推断）。
@@ -10270,3 +10294,67 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 - 「结尾问读者」撤不撤：交给另一会话 G-24 PR-2 重过全部规律时一起判，带建议问 owner（照 D-127 的先例）。
 
 **怎么撤**：owner 一句话就改；这一条只改台账，没有代码要 revert。
+
+## D-197 · 批准层 v4：指向 code:v2 那一轮闸二，代码抽取器整体换 code:v2，按那一轮重过一遍，「品牌别硬插」打开例子，夜跑给新帖写 code:v2（G-24 PR-2，2026-12-03，工程；按 D-179 写好的判据判，合并前告诉 owner，D-136）
+
+来源：D-179 第 5、6 条和「12-03 补」（两跑过了）；D-116 第 3 条（新一轮的结论不自动沿用）；D-136 ④（批准层 v4 另记一个 D）；D-196「没定」最后一条（「结尾问读者」放进 PR-2 一起判）。数都是 12-03 那两跑的（write=false）。PR-2 那天两跑要重做，run_tag 和行会换成那天的，判法不变（D-179「12-03 补」末尾）。本条编号如与别的会话本地未推的条目相撞，后合并的一方顺延。
+
+### 定了什么
+
+1. **批准层升 version 4**（`prompts/desk_delivery_v1.json`）：`gate2_run` 指向 v2 那一轮，现在先填 12-03 的 `gate2-20261203-codev2` 占位，PR-2 那天换成重做的那一轮，只改这一行。`extractors.code` 整体换成 code:v2，llm 不变。不按题映射：两跑里其余 6 道代码题 17 行没有一行翻状态（D-179 第 5 条）。
+2. **按那一轮的行照 D-116 重过一遍**（validated 12 行，每行要么下发、要么压着）：
+   - **下发的三条不变**，证据换成那一轮的数：「结尾问读者」OR 1.94（1.46–2.58），4 个大项目 3 个同向；「真实求助」OR 1.96（1.47–2.61），4 个大项目全部同向；「品牌别硬插」进标题 0.30、开头就出现 0.26、正文中段才出现 0.38。
+   - **原来压着的四条照旧**：品牌未出现、表情 1-3、功效承诺、正文 ≥ 2 个问号。表情 1-3 原来写的是「同上」，指的是表情 0 那一条，现在那条拿掉了，理由补全。
+   - **新压着三条**。三条都是这一轮新变成 validated 的，对照跑里也是，所以变的是标签，不是 code:v2：
+     - 正文不到 100 字（`body_len_bucket <100`）：OR 1.63（1.09–2.44），q 0.070。方向没预设，有支持的大项目 3 个、2 个同向，没控制过帖型。D-179 第 5 条本来就说这一题新变成 validated 的先压着。
+     - 正文一个问号都没有（`body_question_marks 0`）：OR 0.42（0.31–0.57）。方向没预设，是 ≥ 2 个问号那一行的另一面，D-127 查过问号没有独立作用。
+     - 标题写成问句（`title_is_question 是`）：OR 1.39（1.04–1.86），q 0.086（对照跑 0.092），4 个大项目 3 个同向。预注册方向是 +、题库有原话，但没有哪条 D 批过下发。它和问号、「结尾问读者」是同一族写法，照 D-127 应该先控制那两条再看。
+   - **拿掉表情 0**（`emoji_bucket 0`）：这一轮是 no_signal（q 0.140），CI 不许压着不是 validated 的取值。
+   - `turning_point 是` 还是 reversed，不在 validated 里，不动。
+3. **「品牌别硬插」打开例子**（`examples: true`，删掉 `examples_off_why`）：D-179 第 5、6 条三样都满足：撤回条件 0.0%；前20%、中间、进标题三行仍是方向为负的 validated；两跑都没有占位题报警。馆员按 code:v2 的答案给卡标命中。判法照 v3 的 `none_of` / `requires` / `skip_if`：源笔记品牌第一次出现在「后20%」、也没进标题的卡算例子，「未出现」的卡跳过。code:v2 下「后20%」很少（分析集里支持 40 篇），书架上标得上的卡不多，这是要的结果：v1 下这一档八成是标签残渣。写手第一次看得见变化就在这里：馆员重新给这条标命中、偏着借这些卡，`library_version` 变，旧缓存失效。
+4. **馆员钉抽取器**：`librarian/patterns.py` 本来就按批准层 `extractors` 的两个值取答案（`.in_("extractor", …)`），代码不用改；librarian 里没有写死 code:v1 的地方。CI 钉住（`check_desk_delivery.py` §8）：
+   - 假库真按 eq / in_ 筛，取答案的抽取器就是批准层那两个；
+   - v1、v2 答案不一样的几篇按 v2 算命中；
+   - sha、run_tag、subject_type、抽取器不对的行不算；
+   - 把同一份批准层换回 code:v1，命中就不一样（证明测的是钉子）。
+5. **夜跑给新帖写 code:v2**（D-179「代价与后续」头一条）：`features-sync.yml` 在模型那一步之后加一步「G-24 · 新帖的 code:v2 代码题」。
+   - 同一批项目，同一道 on_demand 闸。只跑代码题，不调模型，0 元，和 backfill-features 的 `code_extractor=code:v2` 是同一套：计数带 `--code-only --extractor code:v2`，请求带 `code_only` + `code_extractor`，每个 200 都要 worker 回显 `code_extractor`。
+   - 每个项目每晚最多 10 批 × 100 篇。
+   - 409 等 60 秒再试，最多 5 次。等不到、502～504、超时只告警，下一晚接着写（幂等）。
+   - 写不进去（200 了待写不降）、没回显、`ok=false`、别的 4xx / 500，这一步红。
+   - 模型那一步红了，这一步照跑。
+   - on_demand 项目和 code:v1 一样夜跑不写，补跑走 backfill-features。
+   - 守卫：`check_code_extractor_v2.py` §5c 用 bash 真跑这一步（正常、0 篇、on_demand、没回显、待写不降、`ok=false`、400 / 401 / 500、409 后成、409 一直占着、502、断开、10 批上限、dry run）；`check_desk_delivery.py` §8 管的是：批准层的代码抽取器不是 code:v1 时，`features-sync.yml` 必须写它。
+6. **CI 守卫**（`check_desk_delivery.py` 8 节，原来 7 节）：
+   - §1：
+     - 下发那几条证据里写的 OR、95% 区间、「N 个大项目 M 个同向」、「约 X 倍」都要和那一轮的行对得上；
+     - 那一轮的报告和 rows.json 在仓库里：报告头上的抽取器 = `extractors`，sha 前缀对得上，报告末尾的 rows_sha256 = rows.json 重算的摘要（写库那次 `reviewed_rows_sha` 核的就是它）；
+     - examples 打开了，就不许留 `examples_off_why`。
+   - §2：真批准层给卡标命中；examples=false 的判法（D-134）拿一份关掉的副本照样测。
+   - §3：新压着的取值翻了状态，下发不受影响；下发那几行翻了，整份不下发。
+   - §8：见第 4 条。
+7. **工作台不动**：`workbench_v1.sql` 和它的夹具照旧钉 code:v1（D-184、D-179「11-28 改」），12-21 回头核之后再换，换要重跑那份 SQL，先问 owner。影子期里写作台的「品牌别硬插」例子按 code:v2，工作台块 2 按 code:v1，两边口径不一样，这里记下。
+8. **「结尾问读者」照旧下发，撤不撤 owner 定**（D-196）。v2 那一轮里它仍是 validated：OR 1.94（1.46–2.58），q 0.000，4 个大项目 3 个同向，支持 1,184 篇；对照跑一样。说它没有独立贡献的是 12-01 诊断报告和 11-25 归因体检（`data-analysis/hit-attribution-2026-11-25.md`），用的是联合模型；同一份体检里「真实求助」对爆也不独立，只对曝光独立。D-127 撤「正文抛问题」用的是另一种查法：控制另两条之后逐条看还剩不剩。工程建议先不撤：照 D-127 先只读查一次（控制「真实求助」、产品角色、问号之后看「结尾问读者」还剩不剩，「真实求助」反过来也查），带数问 owner。owner 说撤，就另记 D、升 version 5。
+
+### Why
+
+- D-179 预注册的判据过了，照它做，不另判。
+- 整体换、不按题映射：其余 6 题没翻，按题映射只多一份复杂度。4 题 v1、v2 的答案本来就一样（旧答案除外）；会不一样的只有 body_len_bucket、hashtag_bucket，这两题都不下发。
+- 新 validated 先压着：D-116 第 3 条。三条都是标签变了带出来的，不是 code:v2 的作用；两条贴着 q 0.10 的线；问号那一族 D-127 有过教训。
+- 夜跑写 code:v2 单独一步：模型那一步不动（worker 拒一篇配两套抽取器）；code:v2 写不进去不连累模型那一步；和回填走同一条路，worker 不用改。
+- 占位 run_tag：两跑要在当天 features-sync 跑完之后、写库之前紧挨着重做，标签一晚就变，摘要对不上就写不进去。所以 PR 里的 run_tag 只能先占位，换的只有一行，CI 会点名哪几个数要跟着改。
+
+### 没定
+
+- 「结尾问读者」撤不撤：owner 定（第 8 条）。
+- 标题写成问句、正文不到 100 字、正文一个问号都没有，三条下不下发：owner 看过再定，要下发另记 D。
+- 12-03 的几份占位文件，PR-2 换成那天的之后留不留：工程建议留作记录（数在 D-179「12-03 补」），CI 只读批准层指着的那一份。
+- 工作台换 code:v2：12-21 回头核之后，先问 owner。
+- Jev 重新 vendor `tv_feature_bank.py`（批 4 ④）：在 PR-2 之后。
+
+**怎么撤**：
+- **只关例子**：`brand_placement` 的 `examples` 改回 false，补回 `examples_off_why`，升 version。§2 本来就拿关掉的副本测着。
+- **整份撤**：直接 revert PR-2 不行。写库之后库里最新一轮是 v2 那一轮，批准层回到 v3（gate2-20261010），馆员对不上会整份不下发（`latest_gate2_run` 按 `decided_at` 取最新）。要整份回 code:v1，就另跑一轮 code:v1 的闸二写库（新 run_tag），批准层指向它，照 D-116 再过一遍。
+- **夜跑那一步**：删掉就行，写过的 code:v2 行留着（只插新键，不读就没影响）。
+
+三样都是 0 元。
