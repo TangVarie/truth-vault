@@ -5138,7 +5138,7 @@ jobs:
                   defs.append((f, textwrap.dedent(m.group(0))))
           files = {f for f, _ in defs}
           # D-100 之后 daily-sync 的 essence / curate 直连中转站, 不再经 worker, 也就没有这份分类器;
-          # 只剩 features-sync 一份。以后哪一步再接 worker, 就把它的文件加回下面的 want。
+          # 只剩 features-sync 的 (模型那一步、D-197 的 code:v2 那一步各一份)。以后哪一步再接 worker, 就把它的文件加回下面的 want。
           assert len(defs) >= 1, (
               f"只找到 {len(defs)} 份 worker_fail_kind() —— 期望 features-sync 一份。"
               f"少了就是特征层那步不再做失败分类了, 或正则失配, 两种都不能放过。(找到的文件: {sorted(files)})"

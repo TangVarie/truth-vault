@@ -18,7 +18,7 @@ check_desk_delivery.py —— P4 已验证规律下发 (D-116; prompts/desk_deli
   §6 端到端 (打桩): 不带 explore 的老消费方不下发; 规律臂: 规律进 system、选中的卡带 validated_hits、响应带 patterns;
      探索臂什么都不带且缓存键不同;
      命中查询挂了照样选卡 (fail-open), 但这次结果不写缓存; 新策展还没抽特征的卡在 shortlist 里也不写缓存
-     (老卡没答案照写)
+     (老卡没答案照写); 新卡只有一个抽取器的答案 (只有 llm / 只有 code:v2, 夜跑分两步写) 也不写, 两个都答了才写
   §7 HTTP 响应带 patterns 键; primary 答案重抽 (backfill-features reannotate) 之后清掉带规律的馆员缓存
   §8 抽取器钉死 (G-24, D-197): 馆员取答案只认批准层 extractors 那两个 (假库真按 eq / in_ 筛): code:v1 是标签残渣「后20%」、
      code:v2 是「未出现」的篇不标「品牌别硬插」; 把批准层换回 code:v1, 同一批卡的命中就变 (反证: 钉的是批准层, 不是写死的)。
@@ -264,7 +264,7 @@ def s6_end_to_end() -> None:
     core.fetch_candidates = lambda sb, **kw: [dict(CARD), dict(CARD, source_note_id="n2", rank_score=0.5)]
     core.get_cache = lambda sb, key: None
     core.put_cache = lambda sb, key, brief, lib_v, sel, **kw: writes.append((key, sel))
-    P.fetch_answers = lambda sb, ids, d: {"n1": {"ending_asks_reader": "是"}}
+    P.fetch_answers = lambda sb, ids, d, **kw: {"n1": {"ending_asks_reader": "是"}}
 
     def llm(prompt, model, *, system=None, **kw):
         seen["system"] = "\n".join(b["text"] for b in system)
@@ -310,16 +310,32 @@ def s6_end_to_end() -> None:
     core.fetch_candidates = lambda sb, **kw: [dict(CARD), dict(CARD, source_note_id="n9")]
     core.librarian_select_full({"consumer": "t", "project_id": "p6", "explore": False})
     assert len(writes) == n_writes + 1, "老卡没答案是永远没有, 照写缓存"
+    # 两个抽取器是夜跑两步分开写的 (模型那一步 llm、下一步 code:v2, D-197): 新卡只答了一半 (只有 llm / 只有 code:v2)
+    # 也不写缓存, 两个都答了才写。走真的 fetch_answers (假库 _NFA, 见 §8), 看它报上来的抽取器
+    sha, xs = D["bank_sha256"], D["extractors"]
+
+    def ans(x, q, a):
+        return {"subject_id": "n9", "question_id": q, "answer": a, "extractor": x, "subject_type": "note",
+                "run_tag": "primary", "bank_sha256": sha}
+    llm_row, code_row = ans(xs["llm"], "ending_asks_reader", "是"), ans(xs["code"], "brand_first_position", "后20%")
+    core.fetch_candidates = lambda sb, **kw: [dict(CARD), dict(CARD, source_note_id="n9", curated_at=fresh)]
+    for i, (rows, cacheable) in enumerate((([llm_row], False), ([code_row], False), ([llm_row, code_row], True))):
+        P.fetch_answers = lambda sb, ids, d, _r=rows, **kw: FETCH_ANSWERS(_NFA(_r), ids, d, **kw)
+        n_writes = len(writes)
+        core.librarian_select_full({"consumer": "t", "project_id": f"p7{i}", "explore": False})
+        assert (len(writes) == n_writes + 1) is cacheable, \
+            f"新卡的答案只有 {[r['extractor'] for r in rows]}: 两个抽取器都答了才写缓存 (D-197 夜跑分两步写)"
+    P.fetch_answers = lambda sb, ids, d, **kw: {"n1": {"ending_asks_reader": "是"}}
     core.fetch_candidates = shelf
 
-    def boom(sb, ids, d):
+    def boom(sb, ids, d, **kw):
         raise RuntimeError("db down")
     P.fetch_answers = boom
     n_writes = len(writes)
     res = core.librarian_select_full({"consumer": "t", "project_id": "p2", "explore": False})
     assert res["status"] == "ok" and res["selected"][0]["validated_hits"] == [] and res["patterns"]
     assert len(writes) == n_writes, "命中没查成的选择不许写缓存, 否则库恢复了也一直命中它 (codex review on #195)"
-    print("  §6 端到端: 老消费方不下发; 规律臂: 规律进 system、卡带命中、响应带 patterns; 探索臂全不带且另缓存; dry-run 带命中; 空书架照给规律; 下发前对库; 新卡没答完 / 命中查询挂了照样选、不写缓存 ✓")
+    print("  §6 端到端: 老消费方不下发; 规律臂: 规律进 system、卡带命中、响应带 patterns; 探索臂全不带且另缓存; dry-run 带命中; 空书架照给规律; 下发前对库; 新卡没答完 (两个抽取器缺一个也算) / 命中查询挂了照样选、不写缓存 ✓")
 
 
 class _Cache:

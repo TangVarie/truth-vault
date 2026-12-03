@@ -26,8 +26,9 @@
      不钉 run_tag) → §5b 红 (11-27 逐个改过)。
   §5c features-sync.yml (bash 真跑, D-179「批准层切 v4 之前夜跑也要写 code:v2」, D-197): 模型跑那一步之后另有一步给新帖写
      code:v2 (模型那步红了也跑、缺 secret 不跑); 计数带 --code-only --extractor code:v2, 请求体只有 project / limit 100 /
-     code_only / code_extractor / dry_run; worker 没回显 / 200 了待写不降 / ok=false / 4xx·500 → 红; 409 等了再试,
-     一直 409 / 502 / 请求没回来只告警; on_demand 定时跑不数也不发; 一个项目一晚最多 10 批; dry_run 只探一批。
+     code_only / code_extractor / dry_run; worker 没回显 / ok=false / 有待写却 Done ok=0 (或读不出) / 4xx·500 /
+     curl 连不上 (rc 6 / 7) → 红; Done ok>0 而待写没降或变多 (同时入了新帖) 只告警、接着写; 409 等了再试,
+     一直 409 / 502 / curl 超时 (rc 28) 只告警; on_demand 定时跑不数也不发; 一个项目一晚最多 10 批; dry_run 只探一批。
   §6 worker: _CODE_EXTRACTORS 与 fb.CODE_EXTRACTORS 逐字相同; 端点 (要 fastapi): 拼 --code-extractor 并回显,
      不带 code_only / 副题库 / 闭集外 → 400 不起子进程; 不带这个键时参数和响应和以前一样。
 挡不住什么: 生产上 v2 抽得对不对 (撤回条件要等回填之后按 measure_g24_withdrawal.py 量); 闸二重读本身。
@@ -597,7 +598,7 @@ curl() {
   n=$(wc -l < "$FAKE_DIR/bodies.jsonl")
   resp="$FAKE_DIR/resp_$n.json"; [ -f "$resp" ] || resp="$FAKE_DIR/resp.json"
   code=$(jq -r '._http // 200' "$resp")
-  [ "$code" = "dead" ] && return 28
+  case "$code" in dead) return 28;; rc*) return "${code#rc}";; esac   # 请求没回来: curl 的退出码 (rc6 = DNS 挂)
   cp "$resp" "$out"
   printf '%s' "$code"
 }
@@ -667,11 +668,18 @@ def check_features_sync_v2() -> None:
     assert rc == 0 and not bodies and len(cargs) == 1, (rc, out[-400:], bodies)
     rc, out, bodies, cargs, _ = _fs_run(st, counts=[3], resp=ok, ondemand=("NUC_phase1",))
     assert rc == 0 and not bodies and not cargs, (rc, out[-400:], bodies, cargs)
-    # 红: worker 没回显 code_extractor (旧版 worker 按 code:v1 跑) / 200 了待写不降 / ok=false / 4xx·500
+    # 红: worker 没回显 code_extractor (旧版 worker 按 code:v1 跑) / 有待写、200 了 Done ok=0 或读不出 / ok=false / 4xx·500
     rc, out, bodies, _, _ = _fs_run(st, counts=[3, 0], resp={"ok": True, "stdout_tail": "Done: {}"})
     assert rc == 1 and "没回显 code_extractor=code:v2" in out and len(bodies) == 1, (rc, out[-400:])
-    rc, out, bodies, _, _ = _fs_run(st, counts=[3, 3], resp=ok)
-    assert rc == 1 and "没降" in out and len(bodies) == 1, (rc, out[-400:], bodies)
+    for tail in ("x · Done: {\"ok\": 0}", "x · Done: {}", "no done line"):
+        rc, out, bodies, _, _ = _fs_run(st, counts=[3, 3], resp={"ok": True, "code_extractor": "code:v2", "stdout_tail": tail})
+        assert rc == 1 and "一篇没写上" in out and len(bodies) == 1, (tail, rc, out[-400:], bodies)
+    # 写没写上看 worker 的 Done ok, 不看待写降没降: Done ok>0 而待写没降 / 变多 (同时有 daily-sync 入了新帖) 只告警、接着写
+    # (12-03 PR-2 复审改: 原来「200 了待写不降」直接红)
+    for counts in ([3, 3, 0], [3, 5, 0]):
+        rc, out, bodies, _, _ = _fs_run(st, counts=counts, resp=ok)
+        assert rc == 0 and len(bodies) == 2 and "::warning::" in out and "同时入了新帖" in out and "::error::" not in out, \
+            (counts, rc, out[-400:], bodies)
     rc, out, bodies, _, _ = _fs_run(st, counts=[3, 0], resp={"ok": False, "code_extractor": "code:v2", "stderr_tail": "boom"})
     assert rc == 1 and "没成" in out, (rc, out[-400:])
     for http in (400, 401, 500):
@@ -682,17 +690,21 @@ def check_features_sync_v2() -> None:
     assert rc == 0 and len(bodies) == 2 and sleeps == 1, (rc, out[-400:], bodies, sleeps)
     rc, out, bodies, _, sleeps = _fs_run(st, counts=[3] * 20, resp={"_http": 409})
     assert rc == 0 and len(bodies) == 6 and sleeps == 5 and "::warning::" in out and "::error::" not in out, (rc, len(bodies), sleeps)
-    for bad in ({"_http": 502}, {"_http": "dead"}):
+    for bad in ({"_http": 502}, {"_http": "dead"}, {"_http": "rc28"}):
         rc, out, bodies, _, _ = _fs_run(st, counts=[3, 0], resp=bad)
         assert rc == 0 and len(bodies) == 1 and "::warning::" in out and "::error::" not in out, (bad, rc, out[-400:])
+    # 失败分类同模型那一步的 worker_fail_kind: curl 别的错 (6 = DNS 挂、7 = 连不上, 多半是 URL 配坏) 是系统性的 → 红
+    for curl_rc in (6, 7):
+        rc, out, bodies, _, _ = _fs_run(st, counts=[3, 0], resp={"_http": f"rc{curl_rc}"})
+        assert rc == 1 and len(bodies) == 1 and f"curl_rc={curl_rc}" in out and "::error::" in out, (curl_rc, rc, out[-400:])
     # 一晚上限 10 批 (1,000 篇), 多的下一晚接着写; dry_run 只探一批 (不写库, 待写不会降)
     rc, out, bodies, _, _ = _fs_run(st, counts=list(range(2000, 0, -100)), resp=ok)
     assert rc == 0 and len(bodies) == 10, (rc, len(bodies), out[-300:])
     rc, out, bodies, _, _ = _fs_run(st, counts=[3, 3], resp=ok, dry=True)
     assert rc == 0 and len(bodies) == 1 and bodies[0]["dry_run"] is True, (rc, out[-400:], bodies)
     print("  ✓ §5c features-sync: 模型跑之后另跑一步新帖的 code:v2 (模型那步红了也跑); 计数带 --extractor code:v2, 请求体只有 "
-          "project / limit / code_only / code_extractor / dry_run; 没回显 / 待写不降 / ok=false / 4xx·500 红; 409 等、502 / 断开只告警; "
-          "on_demand 不跑; 一晚最多 10 批; dry_run 只探一批")
+          "project / limit / code_only / code_extractor / dry_run; 没回显 / ok=false / Done ok=0 / 4xx·500 / curl rc 6·7 红; "
+          "Done ok>0 待写没降只告警; 409 等、502 / curl rc 28 只告警; on_demand 不跑; 一晚最多 10 批; dry_run 只探一批")
 
 
 # ── §6 worker ────────────────────────────────────────────────────────────────

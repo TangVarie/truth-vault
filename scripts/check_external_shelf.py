@@ -561,7 +561,7 @@ def s6_end_to_end() -> None:
     stored: list = []
     core.put_cache = lambda s, key, brief, lib_v, sel, **kw: keys.append(key) or stored.append(sel)
     asked: list = []
-    P.fetch_answers = lambda s, ids, d: asked.append(list(ids)) or {}
+    P.fetch_answers = lambda s, ids, d, **kw: asked.append(list(ids)) or {}
     pick: list = [E[0], E[1], "n1", E[2]]
 
     def llm(prompt, model, *, system=None, **kw):
