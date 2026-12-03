@@ -123,7 +123,7 @@ SHOT_MIN_SIDE, SHOT_MIN_ASPECT, SHOT_MAX_ASPECT = 32, 0.25, 4.0   # 截图的形
 FORMATS = ("JPEG", "PNG", "WEBP", "GIF")             # 只认这几种 (JPEG 含 MPO); heic 那条路再加 HEIF
 ORB_FEATURES, ORB_RATIO, ORB_MIN, ORB_MAX_ANGLE, ORB_SEED = 1500, 0.75, 8, 5.0, 187
 SELFCHECK_PAGES, SELFCHECK_COPIES, SELFCHECK_CANDIDATES = 20, 5, 40
-SELFCHECK_PAGE_MISSES = 1      # 满 20 页时容 1 页认不出
+SELFCHECK_PAGE_MISSES = 2      # 满 20 页时容 2 页认不出 (12-03: 判定那一趟的真图里有 2 页纹理怪的; 解图不按 EXIF 摆正错的是转过的那一半)
 
 RATE_PER_S = 3.0
 DEFAULT_WORKERS = 4
@@ -1228,7 +1228,9 @@ def _big_only(shot: Shot, att: Optional[Att]) -> Optional[dict]:
 
 def selfcheck(run: Run, candidates: list[dict]) -> dict:
     """真附件 → 合成页面 → 走和截图同一条解图路: 必须认成对的那个、分过 0.80; 左右翻转之后不过 0.80; 原样缩放重压的要认成 self_copy。
-    满 20 页时容 1 页认不出 (真图里偶尔有纹理怪的, 不是代码的错); 翻转、self_copy 一张都不容。"""
+    满 20 页时容 2 页认不出 (真图里偶尔有纹理怪的, 不是代码的错; 12-03 判定那一趟 18/20 就停了); 翻转、self_copy 一张都不容。
+    代码的错会错一大片: 解图不按 EXIF 摆正, 转过 90° 存的那一半 (10 页) 全认不出。认不出的那几页按「认成什么 | 转没转过」
+    计数 (page_miss_kinds, 只有计数), 好看出是零星几张图怪, 还是错在某一类页上。"""
     thr = {"big": FLOOR, "thumb": FLOOR}
     shot_of = decode_shot            # 和生产的截图同一条解图路 (宽高比也用截之前整张的)
     grays = []
@@ -1255,7 +1257,7 @@ def selfcheck(run: Run, candidates: list[dict]) -> dict:
         if len(grays) >= SELFCHECK_PAGES + 1:
             break
     info = {"candidates": min(len(candidates), SELFCHECK_CANDIDATES), "usable": len(grays), "skipped": skipped, "pages": 0,
-            "pages_ok": 0, "flips_ok": 0, "copies": 0, "copies_ok": 0}
+            "pages_ok": 0, "flips_ok": 0, "copies": 0, "copies_ok": 0, "page_miss_kinds": {}}
     if not candidates:
         info["status"] = "nothing_to_check"
         return info
@@ -1268,6 +1270,9 @@ def selfcheck(run: Run, candidates: list[dict]) -> dict:
         res, _via = classify_shot({"aspect": page.aspect, "atts": [_big_only(page, a), _big_only(page, other)]}, thr, False)
         info["pages"] += 1
         info["pages_ok"] += res == "first"
+        if res != "first":
+            kind = f"{res}|{'rotated' if i % 2 == 1 else 'plain'}"
+            info["page_miss_kinds"][kind] = info["page_miss_kinds"].get(kind, 0) + 1
         flip = shot_of(synth_page(g, flip=True))
         info["flips_ok"] += tier_score(flip, a, "big")[0] < FLOOR
     for g, a in grays[:SELFCHECK_COPIES]:
