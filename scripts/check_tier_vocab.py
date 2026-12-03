@@ -19,6 +19,7 @@
      绊线要看得见; 单独 ['疑似限流'] 合并前是 风控, 现在是空档, 都不看; 声明了的途鸽走铺评工单, 不报。
      评论数 80 (≥50, 数值推断): ['链接失效'] 是 删除、不推回 爆, 绊线不看 (合并前是数值推断的 爆、绊线看);
      ['观察中'] 未知 → 数值推断成 爆, 绊线照看; HATHERINE ['疑似限流'] 合并前是 风控、不看, 现在空档 → 数值推断成 爆, 绊线看。
+  §8 途鸽运营标「爆贴预备」(I-46, 2026-12-03) → 未知, 不再落到「爆贴」判成 爆: 同格有别的标由它定档, 只有它自己时评论数说了算。
 
 反证 (改坏之后必须变红):
   ① 拿掉 SPX 的 观察中 规则                → §1 红
@@ -27,6 +28,7 @@
   ④ preflight 把没命中的标放进 blocking     → §4 退出码那条红
   ⑤ 绊线只认 爆 (漏了 大爆), 或把 删除 / 未知 也当正例 → §7 红
   ⑥ 绊线跳过数值推断的 爆 (tier_source='数值推断'), 或数值推断把 删除 也推回 爆 → §7 评论数 80 那几条红
+  ⑦ 拿掉途鸽的「爆贴预备」规则             → §8 红 (本文件 §8 末尾实跑这条反证)
 
 跑法: cd scripts && python check_tier_vocab.py
 """
@@ -231,6 +233,26 @@ def check_tripwire_tiers() -> None:
           "评论数 80: 删除不推回爆、不报, 未知和 HATHERINE 疑似限流数值推断成爆、照报) ✓")
 
 
+# ── §8 途鸽运营标「爆贴预备」不是爆 (I-46) ─────────────────────────────────
+def check_prep_label() -> None:
+    cases = [(["爆贴预备"], "未知"), (["爆贴预备", "无水花"], "趴"),    # 第二个是 11 月那篇的形状
+             (["爆贴预备", "评估中"], "评估中"), (["爆贴预备", "爆贴"], "爆"), (["爆贴预备", "大爆"], "大爆")]
+    for status, want in cases:
+        got = tier_of("TUGE_phase1", status)
+        assert got == want, f"§8 TUGE {status} → {got}, 应为 {want}"
+    m = c.load_mapping("TUGE_phase1")
+    for cc, want, src in ((30, "未知", "状态字段"), (80, "爆", "数值推断"), (120, "大爆", "数值推断")):
+        note, _, _ = engine.transform_row(m, "r8", {"笔记内容": "正文", "流量状态": ["爆贴预备"], "实时数据.评论数": cc})
+        assert (note.get("tier"), note.get("tier_source")) == (want, src), \
+            f"§8 ['爆贴预备'] 评论数 {cc} → {note.get('tier')} / {note.get('tier_source')}, 应为 {want} / {src}"
+        assert "tier_unmapped" not in (note.get("data_quality_flags") or {}), "§8 爆贴预备 有规则, 不该打 tier_unmapped"
+    # 反证: 拿掉这条规则, 就落回「爆贴」判成 爆
+    rules = [r for r in m["tier_extraction"]["rules"] if "爆贴预备" not in (r.get("match_contains") or [])]
+    assert c.extract_tier(["爆贴预备"], rules) == "爆", "§8 反证没变红"
+    print(f"  §8 途鸽「爆贴预备」: {len(cases)} 个形状不判成 爆; 只有它自己时评论数 30 / 80 / 120 → 未知 / 爆 / 大爆; "
+          "拿掉规则就判成 爆 (反证) ✓")
+
+
 def main() -> int:
     check_observing()
     check_dead_link()
@@ -239,7 +261,8 @@ def main() -> int:
     check_threshold()
     check_wiring()
     check_tripwire_tiers()
-    print("\ncheck_tier_vocab: 7 节全过")
+    check_prep_label()
+    print("\ncheck_tier_vocab: 8 节全过")
     return 0
 
 

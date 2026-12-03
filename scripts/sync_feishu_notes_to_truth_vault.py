@@ -415,6 +415,12 @@ _LINEAGE_RAW_EXTRA_COLS = (
     "_exported_at",
 )
 _LINEAGE_COLS = tuple(_LINEAGE_FK_COLS) + _LINEAGE_RAW_EXTRA_COLS
+# 这两格的值写进 UUID 列之前先认一下 (2026-12-02): 写作台开始把稿件 ID 直接写进飞书表, 这一格谁都改得到。
+# 认法和库的 UUID 输入一致 (32 位十六进制, 每 4 位后可带一个连字符, 可整体套一层花括号): 今天进得了库的
+# 写法一个都不新挡, 进不了的不再往库里送。认不出的原值收在 raw_extra 的这个键下 (按飞书列名)。
+_UUID_HEX = r"(?:[0-9a-fA-F]{4}-?){7}[0-9a-fA-F]{4}"
+_UUID_RE = re.compile(rf"(?:{_UUID_HEX}|\{{{_UUID_HEX}\}})")
+_LINEAGE_INVALID_KEY = "_lineage_id_invalid"
 
 # 判"空占位行"用: 一条缺 raw_content 的行, 若【没有任何 note-like 实质信号】(账号/链接/曝光/
 # 阅读/互动/tier), 就不是真笔记, 而是飞书多维表格的占位行或评论碎片行(只有 父记录链接 / 随贴评论 /
@@ -1893,11 +1899,16 @@ def transform_row(
     # ── R-031: autowriter 回灌 lineage 列 → FK 列 + raw_extra ──
     # 两个 UUID 列提升进 notes 的跨 schema FK 列 (UUID 字符串直接写; 用 _direction_key 把飞书
     # 富文本 list[dict{text}] / 单选 dict 展平成纯串, 同其它 cell 的处理)。其余 4 列留 raw_extra。
+    # 格有值但不是 UUID (被人改坏了): 和空格一样【不带这个键】—— 库里的值留着; 写 None 会把写作台回填的
+    # 冲掉。原值收进 raw_extra._lineage_id_invalid, main 按项目出一行告警, 这一行其余内容照常入库。
+    # 以前是原样送进 UUID 列, 库把整行拒掉, 正文和指标跟着进不来。
     for feishu_col, fk_col in _LINEAGE_FK_COLS.items():
         if feishu_col in raw_fields:
             uuid_val = _direction_key(raw_fields[feishu_col]).strip()
-            if uuid_val:
+            if uuid_val and _UUID_RE.fullmatch(uuid_val):
                 note[fk_col] = uuid_val
+            elif uuid_val:
+                note.setdefault("raw_extra", {}).setdefault(_LINEAGE_INVALID_KEY, {})[feishu_col] = raw_fields[feishu_col]
     for feishu_col in _LINEAGE_RAW_EXTRA_COLS:
         if feishu_col in raw_fields and raw_fields[feishu_col] not in (None, "", []):
             note.setdefault("raw_extra", {})[feishu_col] = raw_fields[feishu_col]
@@ -2947,6 +2958,8 @@ def main() -> int:
              # D-091: 未来发布时间夹掉 / 状态格清空写回默认 / 状态值没映上 / 整批翻转被挡
              "publish_time_future": 0, "tier_cleared": 0, "tier_unmapped": 0,
              "tier_flip_blocked": 0, "tier_flip_guard_skipped": 0,
+             # 12-02: 稿件 ID 格有值但不是 UUID、没写进那两列的行数 (只告警)
+             "lineage_id_invalid": 0,
              # I-01 第 1 部分: 这一晚新升 爆 / 大爆 但评论数不到 50 / 100 的篇 (只告警)
              "tier_threshold_mismatch": 0,
              # I-17: 方向格清空送 None 的篇 / content_format 换回 essence 的 / 推不出 essence 的 /
@@ -3090,6 +3103,7 @@ def main() -> int:
         return dict((row or {}).get("data_quality_flags") or {})
 
     body_kept_ids: list[str] = []
+    lineage_invalid_ids: list[str] = []
     for item in all_items:
         if args.limit and stats["total"] >= args.limit:
             truncated_by_limit = True
@@ -3211,6 +3225,9 @@ def main() -> int:
                 stats["publish_time_future"] += 1
             if dq.get("tier_unmapped"):
                 stats["tier_unmapped"] += 1
+            if (note.get("raw_extra") or {}).get(_LINEAGE_INVALID_KEY):
+                stats["lineage_id_invalid"] += 1
+                lineage_invalid_ids.append(feishu_record_id)
             pending_notes.append(note)
             if metric:
                 pending_metrics.append(metric)
@@ -3331,6 +3348,14 @@ def main() -> int:
     if stats["publish_time_future"]:
         logger.warning("【未来发布时间】%d 篇 publish_time 在 24 小时之后, 已置空(原值在 raw_extra._publish_time_raw)。",
                        stats["publish_time_future"])
+    if lineage_invalid_ids:
+        # 行照常入库、退出码不变, 所以打成注解才看得见(同下面「飞书正文被清空」); 带 record_id 好去飞书找行, 不带格里的原值。
+        msg = (f"{mapping['project_id']}: {len(lineage_invalid_ids)} 行的 {' / '.join(_LINEAGE_FK_COLS)} 格有值但不是 UUID, "
+               f"没写进 notes 的稿件 ID 列(当作空, 库里的值不动), 原值在 raw_extra.{_LINEAGE_INVALID_KEY}; 这些行其余内容"
+               f"照常入库。去飞书把这一格改回写作台写的值, 或清空: {lineage_invalid_ids[:10]}")
+        logger.warning("【稿件 ID 格不是 UUID】%s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=稿件 ID 格不是 UUID ({mapping['project_id']})::{msg}", flush=True)
 
     # ── 整批 tier 翻转闸 (审计 A-06, D-091) ──────────────────────────────────────
     # 08-18 OKMAN 一晚 285 篇升爆(82.4%), 第二天改回, 285 条处方药参照在三省六部躺了 50 天(D-086)。

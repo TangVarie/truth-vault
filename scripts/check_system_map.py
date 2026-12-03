@@ -8,6 +8,10 @@ check_system_map.py
   G2  ci.yml 里的内联 heredoc 块数只许降不许升(棘轮)
   G3  每盏打哨兵行的夜跑灯必须在登记册里(docs/29-lights-registry.md)
   G4  features-sync 的每请求篇数与它注释里那句实测记录必须对得上
+  G5  投流三列不得映进指标列
+  G6  ci.yml 的字节数不得超过上限(体积棘轮)
+  G7  每个 scripts/check_*.py 都得有一个 workflow 步骤用 python 跑它(不跑的要登记理由)
+  G8  三个 Railway 服务的路径过滤(watchPatterns)先全包含、只排除运行时不读的路径
 
 ⚠️ **这三条各自挡得住什么、挡不住什么，写在下面每一节里。一个说不清自己边界的
 守卫，用的人会高估它。**
@@ -26,6 +30,8 @@ check_system_map.py
 from __future__ import annotations
 
 import argparse
+import ast
+import json
 import re
 import sys
 from pathlib import Path
@@ -42,7 +48,7 @@ FEATURES_WF = ROOT / ".github" / "workflows" / "features-sync.yml"
 # ⚠️ 这个数【只许往下调】。要加新守卫就写成 scripts/ 里的脚本, ci.yml 里只留调用
 #    —— 那样不增加 heredoc 块数, 这条闸不会挡你。
 # 2026-09-24 (D-085): 78 → 76, 评论解析单测与特征层编排自检两块挪进 scripts/check_*.py。
-CI_HEREDOC_CAP = 68   # 2026-11-25 S-09: README Step 0 清单检查挪进 scripts/check_schema_deploy_list.py: 69 → 68; 2026-11-14 audit: SQL text invariants extracted;  2026-10-08 D-090 退饱和灯: 75 → 74; 2026-10-19 看门狗自检挪进 scripts/check_sync_watchdog.py: 74 → 72; 2026-10-29 D-132 发帖对账灯自检全进 --selftest: 72 → 71
+CI_HEREDOC_CAP = 66   # 2026-12-01 给 G6 腾地方 (D-075): TV-01 / D-056 两块逐字挪进 scripts/check_eval_provenance.py、check_core_fields_absent.py: 68 → 66; 2026-11-25 S-09: README Step 0 清单检查挪进 scripts/check_schema_deploy_list.py: 69 → 68; 2026-11-14 audit: SQL text invariants extracted;  2026-10-08 D-090 退饱和灯: 75 → 74; 2026-10-19 看门狗自检挪进 scripts/check_sync_watchdog.py: 74 → 72; 2026-10-29 D-132 发帖对账灯自检全进 --selftest: 72 → 71
 HEREDOC = "<<'PY'"
 
 
@@ -339,12 +345,412 @@ def check_ci_size(verbose: bool = True) -> list[str]:
     return []
 
 
+# ══════════════════════════════════════════════════════════════════════
+# G7 · 每个 scripts/check_*.py 都得真有一步在跑它
+# ══════════════════════════════════════════════════════════════════════
+#
+# G6 逼着守卫从 ci.yml 往 scripts/ 搬(2026-12-01 又整块搬了 TV-01 / D-056 两块)。搬完以后最安静的
+# 坏法是「文件还在、调用那一行没了」: 守卫从 CI 里消失, CI 照样绿, G2 / G6 反而因为块少了、字节少了更好过。
+# 这条钉的是: 每个 scripts/check_*.py 至少被某个 .github/workflows/*.yml 的某一步【用 python 当脚本跑】。
+# 只进 py_compile 清单那种「只编译」不算。不在 CI 跑的写进 NOT_RUN 并写明理由;
+# NOT_RUN 里的文件没了, 或者其实已经有步骤在跑, 也红(登记过期)。
+# 理由是「由另一个 check 脚本用子进程跑」的, 再登记进 RUN_BY: 那个脚本自己得有步骤在跑, 源码里还得真有
+#   一个 subprocess.…(…) 调用、参数里写着这个文件名 —— 那几行被删了也红, 不会悄悄少跑一个守卫。
+#
+# 怎么算「跑」(_g7_scripts_run): 把 run: 按 bash 的规矩切词(_g7_words: 单双引号、反斜杠转义、词首的 # 注释;
+#   只有没加引号、没转义的 ( ) ; < > | & 才是操作符), 接上续行和跨行引号, 跳过 heredoc 正文
+#   (那是喂给解释器的 stdin, 不是 shell 命令), 再按操作符切成一条条命令。
+#   命令词是 python / python3 / 任何 …/python(比如 "$RUNNER_TEMP/cm/bin/python"), 前面可以有
+#   VAR=… / if / ! / time / exec / env; 跳过开关后第一个参数是 check_x.py、scripts/check_x.py、
+#   ./check_x.py 或 ../scripts/check_x.py。开关只跳白名单里【不会让 python 提前退出、也不改跑什么】的:
+#   -u -B -E -I -O -P -s -S -q -v -b -d -i -R(可连写, 如 -uB)和 -W x / -X x(参数可连写, 如 -Xutf8);
+#   别的开关(-V -h --version -c -m -x …)一律当没跑。
+#   算: python check_x.py / python3 check_x.py --selftest / python scripts/check_x.py /
+#       "$RUNNER_TEMP/…/python" check_x.py / cd scripts && python check_x.py
+#   不算: echo python check_x.py / echo ';' python check_x.py / true  # ; python check_x.py /
+#         test -f scripts/check_x.py / python -V check_x.py / python -m py_compile scripts/check_x.py /
+#         python - <<'PY' 正文里出现的 python check_x.py
+# 反证每次都跑(_g7_selftest, CI 只调一行): 上面每种写法按预期算 / 不算; 把真 workflow 里某个只被一行
+#   调用跑的 check_*.py 改成 echo skipped、或者只留在注释里 → 红; NOT_RUN 里登记一个不存在的文件 → 红;
+#   一个已经在跑的写进 NOT_RUN → 红; RUN_BY 的带跑脚本不跑了、或者源码里只剩注释 / print 里的文件名 → 红。
+#
+# 挡【不】住(下面这些会【误绿】):
+#   · 死代码。它只认「这条命令是 python 跑 check_x.py」, 不推 shell 的控制流: false && python check_x.py、
+#     exit 0; python check_x.py、if false; then python check_x.py; fi、定义了却没人调的 shell 函数
+#     f() { python check_x.py; } —— 这些都算跑了。2026-12-01 的 17 个 workflow 里没有这种写法, review 时看一眼。
+#   · 它不是 bash: $(…) / $((…)) 收尾的 ) 后面紧跟的词会被当成命令词(echo $(date) python check_x.py 算跑了)。
+#   · 被调用了但那一步 if: false / continue-on-error, 或者整个 workflow 根本不触发 —— 它只看「有没有一步在跑」。
+#   · 脚本本身空跑。那是各自反证的事。RUN_BY 只看「有这么一个子进程调用」, 不看它是不是在死代码里。
+# 不会静默的(会红, 用不着它挡): 跑在错的 working-directory —— can't open file。
+# 认不出来的(会【误红】): 用变量($PY check_x.py)、python -m、bash -c "…"、`…`、"$(python check_x.py)"
+#   之类间接跑的。遇到了就改 _g7_scripts_run 的认法(加一条反证), 或者写进 NOT_RUN 并写明理由。
+NOT_RUN = {
+    "check_flywheel_health.py": "手动跑的只读体检(连生产库, docs/12、scripts/README.md), 不是 CI 守卫",
+    "check_relay_failover.py": "由 check_prompt_cache_fallback.py §8 用子进程跑(ci.yml 只调后者)",
+}
+RUN_BY = {"check_relay_failover.py": "check_prompt_cache_fallback.py"}   # 被带着跑的 → 带它跑的那个
+_G7_PY = re.compile(r"python(?:3(?:\.\d+)?)?")
+_G7_ARG = re.compile(r"(?:\./|\./scripts/|\.\./scripts/|scripts/)?(check_[^/\s]+\.py)")
+_G7_FLAG = re.compile(r"-[bBdEiIOPqRsSuv]+")
+_G7_FLAG_ARG = re.compile(r"-[bBdEiIOPqRsSuv]*[WX](.*)")      # 组 1 空 = 参数是下一个词
+_G7_PREFIX = {"if", "then", "elif", "else", "do", "while", "until", "!", "{", "time", "exec", "env"}
+_G7_OPS = "();<>|&"
+
+
+def _g7_words(text: str) -> list[tuple[str, bool]]:
+    """按 bash 的规矩切词 → [(词, 是不是操作符)]。只有没加引号、没转义的 ( ) ; < > | & 才是操作符
+    (echo ';' 里那个分号只是 echo 的参数); # 只在词首才开注释(a#b 是一个词)。引号没闭合 → ValueError。"""
+    out: list[tuple[str, bool]] = []
+    word: list[str] | None = None                                # None = 当前不在词里
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in " \t\r\n" or c in _G7_OPS:
+            if word is not None:
+                out.append(("".join(word), False))
+                word = None
+            j = i + 1
+            if c in _G7_OPS:
+                while j < n and text[j] in _G7_OPS:
+                    j += 1
+                out.append((text[i:j], True))
+            i = j
+        elif c == "#" and word is None:                          # 注释: 到行尾
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif c == "\\" and text[i + 1:i + 2] == "\n":            # 续行
+            i += 2
+        else:
+            if word is None:
+                word = []
+            if c in "'\"":
+                j = i + 1
+                while j < n and text[j] != c:
+                    j += 2 if c == '"' and text[j] == "\\" else 1
+                if j >= n:
+                    raise ValueError("引号没闭合")
+                word.append(text[i + 1:j])
+                i = j + 1
+            elif c == "\\":                                      # 转义: 下一个字符原样进词
+                word.append(text[i + 1:i + 2])
+                i += 2
+            else:
+                word.append(c)
+                i += 1
+    if word is not None:
+        out.append(("".join(word), False))
+    return out
+
+
+def _g7_scripts_run(run: str) -> set[str]:
+    """一段 run: 里被 python 当脚本跑的 check_*.py。认不出来的写法一律算没跑(误红);
+    但它不推 shell 的控制流, 死代码里的调用照样算跑了(误绿), 见 G7 头注释「挡【不】住」。"""
+    lines, out, i = run.split("\n"), set(), 0
+    while i < len(lines):
+        chunk = lines[i]
+        i += 1
+        while True:
+            if chunk.rstrip().endswith("\\") and i < len(lines):      # 续行
+                chunk = chunk.rstrip()[:-1] + " " + lines[i]
+                i += 1
+                continue
+            try:
+                words = _g7_words(chunk)
+                break
+            except ValueError:                                         # 引号跨行: 接上下一行再切
+                if i >= len(lines):
+                    words = []
+                    break
+                chunk += "\n" + lines[i]
+                i += 1
+        at_cmd, k, tags = True, 0, []
+        while k < len(words):
+            w, is_op = words[k]
+            k += 1
+            if is_op:
+                if "<" in w or ">" in w:                               # 重定向: 连同后面那个词一起跳过
+                    if w == "<<" and k < len(words):
+                        tags.append(words[k][0].lstrip("-"))
+                    k += 1
+                else:
+                    at_cmd = True
+                continue
+            if not at_cmd:
+                continue
+            if w in _G7_PREFIX or re.match(r"[A-Za-z_][A-Za-z0-9_]*=", w):
+                continue
+            at_cmd = False
+            if not _G7_PY.fullmatch(w.rsplit("/", 1)[-1]):
+                continue
+            j = k
+            while j < len(words) and not words[j][1]:
+                fa = _G7_FLAG_ARG.fullmatch(words[j][0])
+                if _G7_FLAG.fullmatch(words[j][0]):
+                    j += 1
+                elif fa:
+                    j += 1 if fa.group(1) else 2
+                else:
+                    break
+            m = _G7_ARG.fullmatch(words[j][0]) if j < len(words) and not words[j][1] else None
+            if m:
+                out.add(m.group(1))
+        for tag in tags:                                               # heredoc 正文不是 shell
+            while i < len(lines) and lines[i].strip() != tag:
+                i += 1
+            i += 1
+    return out
+
+
+def _g7_subprocess_names(src: str) -> set[str]:
+    """源码里每个 subprocess.…(…) 调用的参数里出现过的字符串常量(路径怎么拼都行, 注释 / print 里的不算)。"""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(src)):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess"):
+            names |= {c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+    return names
+
+
+def _g7_problems(per_run: list[set[str]], have: set[str], not_run: dict[str, str]) -> list[str]:
+    called = set().union(*per_run)
+    problems = [f"scripts/{n} 没有任何 workflow 步骤用 python 跑它(只进 py_compile 清单不算)。"
+                "要么接进 ci.yml(一行调用), 要么写进 check_system_map.py 的 NOT_RUN 并写明理由。"
+                for n in sorted(have - called - set(not_run))]
+    problems += [f"NOT_RUN 里的 {n} 已经不在 scripts/ 了, 把它从 NOT_RUN 删掉。"
+                 for n in sorted(set(not_run) - have)]
+    problems += [f"NOT_RUN 里的 {n} 其实已经有步骤在跑, 把它从 NOT_RUN 删掉(登记过期)。"
+                 for n in sorted(set(not_run) & have & called)]
+    return problems
+
+
+def _g7_run_by_problems(called: set[str], have: set[str], run_by: dict[str, str], src_of) -> list[str]:
+    problems = []
+    for n, runner in sorted(run_by.items()):
+        if n not in have:
+            continue                                                   # 文件没了: NOT_RUN 那条会报
+        if runner not in have or runner not in called:
+            problems.append(f"RUN_BY 说 {n} 由 {runner} 带着跑, 可是 {runner} 自己没有 workflow 步骤在跑。"
+                            f"给 {n} 自己接一步 CI, 或者改 RUN_BY / NOT_RUN。")
+        elif n not in _g7_subprocess_names(src_of(runner)):
+            problems.append(f"RUN_BY 说 {n} 由 {runner} 用子进程跑, 可是 {runner} 里找不到参数写着 {n} 的 "
+                            f"subprocess.…(…) 调用。把调用加回去, 或者给 {n} 自己接一步 CI。")
+    return problems
+
+
+_G7_COUNTS = [
+    "python check_x.py",
+    "python3 check_x.py --selftest",
+    "python scripts/check_x.py",
+    '"$RUNNER_TEMP/cm/bin/python" check_x.py   # 只装进这个 venv',
+    "cd scripts && python check_x.py",
+    "set -e\npython -u check_x.py | tee out.txt",
+    "python - <<'PY'\nprint(1)\nPY\npython check_x.py",
+    "OUT=$(python -X utf8 check_x.py 2>&1) || exit 1",
+    "python -uB -Wdefault check_x.py",
+    "echo ${#X} a#b; python check_x.py",
+]
+_G7_IGNORES = [
+    "echo skipped",
+    "true  # python check_x.py",
+    "true  # ; python check_x.py",
+    "# a && python check_x.py",
+    "# python check_x.py",
+    "echo python check_x.py",
+    "echo ';' python check_x.py",
+    r"echo \; python check_x.py",
+    'echo "run: python check_x.py"',
+    "test -f scripts/check_x.py",
+    "cat scripts/check_x.py",
+    "python -V check_x.py",
+    "python -h check_x.py",
+    "python --version check_x.py",
+    "python -m py_compile \\\n  scripts/check_x.py",
+    "python - <<'PY'\npython check_x.py\nPY",
+    'echo "a\npython check_x.py\n"',
+    "python worker/check_x.py",
+]
+_G7_SUBPROC_YES = 'import subprocess, sys\nsubprocess.run([sys.executable, str(HERE / "check_x.py")], cwd=str(HERE))\n'
+_G7_SUBPROC_NO = ['import subprocess\n# subprocess.run(["check_x.py"])\nprint("check_x.py")\n',
+                  'import subprocess\nsubprocess.run(["true"])\nNEXT = "check_x.py"\n']
+
+
+def _g7_selftest(runs: list[str], per_run: list[set[str]], have: set[str]) -> list[str]:
+    bad = [f"G7 反证: 这种写法应该算跑了 check_x.py, 却没认出来: {s!r}"
+           for s in _G7_COUNTS if _g7_scripts_run(s) != {"check_x.py"}]
+    bad += [f"G7 反证: 这种写法不该算跑了 check_x.py, 却算了: {s!r}"
+            for s in _G7_IGNORES if "check_x.py" in _g7_scripts_run(s)]
+    # 在真 workflow 上动手: 挑一个只被一行调用跑、只跑这一处的 check_*.py
+    called_by: dict[str, list[int]] = {}
+    for idx, names in enumerate(per_run):
+        for n in names:
+            called_by.setdefault(n, []).append(idx)
+    victim = next(((idx, n) for idx, (r, names) in enumerate(zip(runs, per_run))
+                   if "\n" not in r.strip() and len(names) == 1
+                   for n in names if called_by[n] == [idx] and n in have and n not in NOT_RUN), None)
+    if victim is None:
+        return bad + ["G7 反证插不进去: 找不到一个只被一行调用跑的 scripts/check_*.py"]
+    idx, n = victim
+    for label, new_run in (("改成 echo skipped", "echo skipped"),
+                           ("只留在注释里", f"true  # python {n}")):
+        mutated = per_run[:idx] + [_g7_scripts_run(new_run)] + per_run[idx + 1:]
+        if not any(f"scripts/{n} " in p for p in _g7_problems(mutated, have, NOT_RUN)):
+            bad.append(f"G7 反证没红: 把跑 {n} 的那一行{label}之后, G7 还是绿的")
+    gone = "check_g7_selftest_gone.py"                                # 造一条, NOT_RUN 哪天清空了也照样测
+    if not any(f"NOT_RUN 里的 {gone} 已经不在" in p for p in _g7_problems(per_run, have, {**NOT_RUN, gone: "反证"})):
+        bad.append("G7 反证没红: NOT_RUN 里登记了一个 scripts/ 里没有的文件, G7 还是绿的")
+    if not any(f"NOT_RUN 里的 {n} 其实已经有步骤在跑" in p
+               for p in _g7_problems(per_run, have, {**NOT_RUN, n: "反证"})):
+        bad.append(f"G7 反证没红: 把正在跑的 {n} 写进 NOT_RUN 之后, G7 还是绿的")
+    # RUN_BY: 全用造的, 不靠真文件
+    rb, both = {"check_x.py": "check_r.py"}, {"check_x.py", "check_r.py"}
+    if _g7_run_by_problems({"check_r.py"}, both, rb, lambda _: _G7_SUBPROC_YES):
+        bad.append(f"G7 反证: 这种子进程调用应该算带着跑了 check_x.py, 却没认出来: {_G7_SUBPROC_YES!r}")
+    if not _g7_run_by_problems(set(), both, rb, lambda _: _G7_SUBPROC_YES):
+        bad.append("G7 反证没红: RUN_BY 的带跑脚本自己没步骤在跑, G7 还是绿的")
+    bad += [f"G7 反证没红: 带跑脚本里只有这样的 check_x.py, G7 还是绿的: {s!r}"
+            for s in _G7_SUBPROC_NO if not _g7_run_by_problems({"check_r.py"}, both, rb, lambda _, s=s: s)]
+    return bad
+
+
+def check_guards_invoked(verbose: bool = True) -> list[str]:
+    runs: list[str] = []
+    for f in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
+        wf = yaml.load(f.read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
+        for job in (wf.get("jobs") or {}).values():
+            for st in (job or {}).get("steps") or []:
+                if isinstance(st, dict) and isinstance(st.get("run"), str):
+                    runs.append(st["run"])
+    per_run = [_g7_scripts_run(r) for r in runs]
+    have = {p.name for p in (ROOT / "scripts").glob("check_*.py")}
+    called = set().union(*per_run)
+    problems = _g7_problems(per_run, have, NOT_RUN)
+    problems += _g7_run_by_problems(called, have, RUN_BY,
+                                    lambda name: (ROOT / "scripts" / name).read_text(encoding="utf-8"))
+    bad = _g7_selftest(runs, per_run, have)
+    if verbose:
+        n_cases = len(_G7_COUNTS) + len(_G7_IGNORES) + 4 + 2 + len(_G7_SUBPROC_NO)
+        print(f"  G7 {len(have)} 个 check_*.py, {len(have & called)} 个有步骤在跑, "
+              f"{len(NOT_RUN)} 个登记为不在 CI 跑(其中 {len(RUN_BY)} 个由别的脚本带着跑); 反证 {n_cases} 条"
+              + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
+    return problems + bad
+
+
+# ══════════════════════════════════════════════════════════════════════
+# G8 · Railway 路径过滤(watchPatterns)不许把服务运行时要用的路径排除掉
+# ══════════════════════════════════════════════════════════════════════
+#
+# 2026-12-02 (S-24, D-195): 本仓三个 Railway 服务各读一份配置(librarian 读仓库根 railway.json, worker 读
+# worker/railway.json, onboarder 读 onboarder/railway.json)。以前三份都没有 watchPatterns, main 上任何合并
+# (只改 DECISIONS.md 的也算)都让三个服务重新部署; features-sync 最长 240 分钟一直占着 worker, 合并会把它半路打断。
+# 现在三份都写成「第一条 ** 全包含, 后面逐条排除运行时不读的路径」。排除少了只是回到以前(每次都部署);
+# 排除多了才是事故: 代码改了却不部署, 线上一直跑旧版, /health 又不报提交号, 没有任何症状。这条钉的是后一种:
+#   · 三份配置都有 build.watchPatterns, 第一条是 **, 后面每一条都是否定(! 开头);
+#   · 每条否定只许 !/名字 和 !/名字/** 两种(白名单, WATCH_NEG_STEM): 从仓库根写起, 名字的每一段只由字母、数字、
+#     点、下划线、连字符组成, 且不是 . 或 ..。!**/*.md、!/*.md、!README.md 这类写法会把 prompts/ 和各服务目录下的
+#     同名文件一起排除; 反斜杠、花括号、@( ) 这类写法在有的匹配器里能拼出 prompts 却躲过下面那条名字检查
+#     (2026-12-02 复审: !/pro\mpts 在 git 下就是 /prompts), 所以按白名单拦, 不按「不带通配符」拦;
+#   · 否定里不出现运行时要用的名字(WATCH_RUNTIME)。
+# 反证每次都跑(_g8_selftest): 上面每种改坏各造一份, 都得红; 一份好的得绿。
+#
+# 挡【不】住:
+#   · Railway 实际怎么解释这些模式。它的匹配器不开源, CI 里试不了。2026-12-02 本地拿 git、node-ignore、pathspec、
+#     minimatch、picomatch 把仓库里每个文件过了一遍: ** 在每一种里都全包含(/** 在「模式不处理开头的斜杠」的实现里
+#     一个文件都匹配不上, 所以不用它); 目录只写 !/x/** 时 git 和 node-ignore 不认(目录本身还算命中),
+#     只写 !/x 时逐个文件匹配的实现不认, 所以每个目录两条都写。上线后照 OPEN-ITEMS S-24 的三步核。
+#   · 哪天服务开始读被排除的路径(docs/、data-analysis/、dashboard/、.github/、仓库根的 .md): 这条不看代码。
+#     给三个服务或 worker 跑的脚本加读文件的代码时, 这几处不能读; 要读就先把那条排除删掉。
+#   · 新加一个运行时目录、又有人把它排除: 不在 WATCH_RUNTIME 里的名字它不认识, 加目录时把名字补进来。
+#   · 排除少了(文档改动照旧触发部署)不红; 每个目录是不是两条都写了也不查(少一条最多是排除不生效)。
+RAILWAY_CONFIGS = ("railway.json", "worker/railway.json", "onboarder/railway.json")
+WATCH_ALL = "**"
+WATCH_NEG_STEM = re.compile(r"/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
+WATCH_RUNTIME = ("prompts", "scripts", "mappings", "schemas", "librarian", "worker", "onboarder",
+                 "requirements", "railway.json", "service_auth", "relay_failover")
+
+
+def _g8_problems(name: str, patterns) -> list[str]:
+    """一份配置的 watchPatterns 哪里不对; [] = 没问题。"""
+    if not isinstance(patterns, list) or not patterns or not all(isinstance(p, str) for p in patterns):
+        return [f"{name}: build.watchPatterns 不在了, 或者不是非空的字符串数组。没有它, 纯文档的合并也会让这个服务"
+                "重新部署(features-sync 在跑的时候会被半路打断)。"]
+    problems = []
+    if patterns[0] != WATCH_ALL:
+        problems.append(f"{name}: watchPatterns 第一条是 {patterns[0]!r}, 应为 {WATCH_ALL!r}(全包含)。"
+                        "否定只对前面已经包含进来的文件起作用; 第一条不是全包含, 没列到的代码改了就不部署。")
+    for p in patterns[1:]:
+        body = p[1:]
+        stem = body[:-3] if body.endswith("/**") else body
+        if not p.startswith("!"):
+            problems.append(f"{name}: watchPatterns 里的 {p!r} 不是否定。只许「第一条 {WATCH_ALL} + 后面全是 ! 开头的排除」, "
+                            "别的写法这条守卫判不了它会不会漏掉代码。")
+        elif not WATCH_NEG_STEM.fullmatch(stem) or any(seg in (".", "..") for seg in stem.split("/")):
+            problems.append(f"{name}: 排除 {p!r} 没有从仓库根写起, 或者带了通配符、反斜杠、括号这类字符。只许 !/名字 和 "
+                            "!/名字/** 两种, 名字的每一段只由字母、数字、点、下划线、连字符组成, 且不是 . 或 ..: "
+                            "别的写法会连 prompts/ 和各服务目录下的文件一起排除掉, 或者这条守卫判不了它排除了什么。")
+        hit = [w for w in WATCH_RUNTIME if w in p.lower()]
+        if hit:
+            problems.append(f"{name}: 排除 {p!r} 碰到了服务运行时要用的 {' / '.join(hit)}。"
+                            "这些路径改了必须重新部署, 不能排除。")
+    return problems
+
+
+_G8_GOOD = ["**", "!/README.md", "!/OPEN-ITEMS.md", "!/CURRENT_STATE.md", "!/docs", "!/docs/**",
+            "!/data-analysis", "!/data-analysis/**", "!/.github", "!/.github/**"]
+_G8_BAD = [
+    None, [], ["**", 3],                                     # 没有 / 空 / 不是字符串
+    ["/docs/**"], ["librarian/**", "worker/**"], ["/**", "!/docs"], ["!/docs", "**"],     # 第一条不是 **
+    ["**", "docs/**"],                                       # 第二条不是否定
+    ["**", "!**/*.md"], ["**", "!/*.md"], ["**", "!*.md"],   # 通配的排除: prompts/*.md 也没了
+    ["**", "!README.md"], ["**", "!docs/**"], ["**", "!essence_annotator.md"],            # 没从根写起
+    ["**", "!/**"], ["**", "!**"], ["**", "!/"], ["**", "!/docs/*"],                      # 全排除 / 半截通配
+    ["**", "!/prompts"], ["**", "!/prompts/**"], ["**", "!/prompts/flywheel_librarian.md"],
+    ["**", "!/scripts/**"], ["**", "!/scripts/README.md"], ["**", "!/mappings"], ["**", "!/schemas/**"],
+    ["**", "!/librarian"], ["**", "!/librarian/README.md"], ["**", "!/worker/**"], ["**", "!/onboarder"],
+    ["**", "!/requirements.txt"], ["**", "!/railway.json"], ["**", "!/service_auth.py"],
+    ["**", "!/relay_failover.py"], ["**", "!/docs", "!/docs/**", "!/Prompts/**"],
+    # 不在白名单里的字符(2026-12-02 复审): 名字检查认不出, 匹配器却可能当成 /prompts
+    ["**", "!/pro\\mpts"], ["**", "!/pro\\mpts/**"], ["**", "!/{p,x}rompt{s,}"], ["**", "!/@(prompt)s"],
+    ["**", "!/."], ["**", "!/.."], ["**", "!/docs/.."], ["**", "!//"], ["**", "!/docs/"],   # 不是一个名字
+]
+
+
+def _g8_selftest() -> list[str]:
+    bad = [f"G8 反证没红: 这样的 watchPatterns 应该判红, 却过了: {pats!r}"
+           for pats in _G8_BAD if not _g8_problems("selftest", pats)]
+    if _g8_problems("selftest", _G8_GOOD):
+        bad.append(f"G8 反证: 这样的 watchPatterns 应该过, 却判红了: {_G8_GOOD!r}")
+    return bad
+
+
+def check_watch_patterns(verbose: bool = True) -> list[str]:
+    problems: list[str] = []
+    counts = []
+    for name in RAILWAY_CONFIGS:
+        f = ROOT / name
+        try:
+            cfg = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            problems.append(f"{name} 读不出来({type(exc).__name__}) —— 三个 Railway 服务各读一份配置, 少一份这条就守不到它")
+            continue
+        build = cfg.get("build") if isinstance(cfg, dict) else None
+        pats = build.get("watchPatterns") if isinstance(build, dict) else None
+        problems += _g8_problems(name, pats)
+        counts.append(len(pats) - 1 if isinstance(pats, list) and pats else 0)
+    bad = _g8_selftest()
+    if verbose:
+        print(f"  G8 {len(RAILWAY_CONFIGS)} 份 Railway 配置, 第一条全包含, 排除各 {' / '.join(map(str, counts))} 条; "
+              f"反证 {len(_G8_BAD) + 1} 条" + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
+    return problems + bad
+
+
 CHECKS = {"g1": ("数据流向图", check_map),
           "g2": ("ci.yml 内联棘轮", check_ci_ratchet),
           "g3": ("灯登记册", check_lights),
           "g4": ("features 批大小与实测记录", check_features_batch),
           "g5": ("投流三列不得映指标列", check_promo_not_metric),
-          "g6": ("ci.yml 体积棘轮", check_ci_size)}
+          "g6": ("ci.yml 体积棘轮", check_ci_size),
+          "g7": ("每个 check_*.py 都有步骤在跑", check_guards_invoked),
+          "g8": ("Railway 路径过滤不排除运行时路径", check_watch_patterns)}
 
 
 
