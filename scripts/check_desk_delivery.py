@@ -319,7 +319,10 @@ def s6_end_to_end() -> None:
                 "run_tag": "primary", "bank_sha256": sha}
     llm_row, code_row = ans(xs["llm"], "ending_asks_reader", "是"), ans(xs["code"], "brand_first_position", "后20%")
     core.fetch_candidates = lambda sb, **kw: [dict(CARD), dict(CARD, source_note_id="n9", curated_at=fresh)]
-    for i, (rows, cacheable) in enumerate((([llm_row], False), ([code_row], False), ([llm_row, code_row], True))):
+    # code:v2 那一步跑过、只写了 NULL (比如没有品牌词表) 也算写过: 不然这张卡 48 小时都不进缓存
+    code_null = ans(xs["code"], "brand_first_position", None)
+    for i, (rows, cacheable) in enumerate((([llm_row], False), ([code_row], False), ([llm_row, code_row], True),
+                                           ([llm_row, code_null], True))):
         P.fetch_answers = lambda sb, ids, d, _r=rows, **kw: FETCH_ANSWERS(_NFA(_r), ids, d, **kw)
         n_writes = len(writes)
         core.librarian_select_full({"consumer": "t", "project_id": f"p7{i}", "explore": False})
@@ -429,18 +432,20 @@ def s7_http() -> None:
 
 
 class _NFA:
-    """note_feature_answers 的假库: fetch_answers 用到的 eq / in_ 真的筛、range 真的切页, 记下 in_ 收到的抽取器。"""
+    """note_feature_answers 的假库: fetch_answers 用到的 eq / in_ 真的筛、range 真的切页, 记下 in_ 收到的抽取器;
+    select 列了哪几列就只回哪几列 (少取 extractor 这一列, 缓存守卫在生产上会永远算没答完, 这里要红)。"""
     def __init__(self, rows):
-        self.rows, self.extractor_args = rows, []
+        self.rows, self.extractor_args, self._cols = rows, [], None
 
     def schema(self, s):
         return self
 
     def table(self, t):
-        self._f, self._r = [], (0, 10 ** 9)
+        self._f, self._r, self._cols = [], (0, 10 ** 9), None
         return self
 
-    def select(self, *a):
+    def select(self, cols="*", *a):
+        self._cols = None if cols.strip() == "*" else [c.strip() for c in cols.split(",")]
         return self
 
     def eq(self, col, val):
@@ -463,7 +468,10 @@ class _NFA:
     def execute(self):
         hit = sorted((r for r in self.rows if all(r.get(c) in vs for c, vs in self._f)),
                      key=lambda r: (r["subject_id"], r["question_id"], r["extractor"]))
-        return type("R", (), {"data": hit[self._r[0]:self._r[1] + 1]})()
+        page = hit[self._r[0]:self._r[1] + 1]
+        if self._cols is not None:
+            page = [{c: r[c] for c in self._cols if c in r} for r in page]
+        return type("R", (), {"data": page})()
 
 
 def s8_extractor_pin() -> None:
