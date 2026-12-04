@@ -585,7 +585,7 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 | `DESKCORE_KEYS` / `DESKCORE_API_KEY` | — | — | — | — | 🔑 | — | — | — | — | ✓ 每个写手一把 |
 | `JUDGE_API_KEY` | — | — | — | — | ✓ (调用方 `judge_client`) | 🔑 | — | — | — | — |
 | `JUDGE_WRITER_API_KEYS` (Jev 发给写手机器的 key, 逗号分隔可多把; 只够 `/banks` 和 `/judge_draft`) | — | — | — | — | — | 🔑 | — | — | — | 10-09 起写手不拿 (写作台用管理钥匙转发); judge `/health` 3 把, 给跑 `judge.mcp_server` 的内部机器; 有没有人用看不出, 批 4 加按角色的请求计数, 两周后读 (S-21 ②, 11-29) |
-| `TYPESAFE_API_KEY` (Jev) | — | — | — | — | — | ✓ | ✓ external-corpus · backfill-comments · comment-gate-eval | — | — | ⚠️ `judge/mcp_server.py` 带到写手机器 (A-09, owner 决定) |
+| `TYPESAFE_API_KEY` (Jev) | — | — | — | — | — | ✓ | ✓ external-corpus · backfill-comments · comment-gate-eval | — | — | 10-09 起写手机器不带 (A-09); 内部机器设 `JUDGE_ALLOW_LOCAL_JEV=1` 跑 `judge/mcp_server.py` 的本地评论工具时仍要本机带 (`judge/mcp_server.py:37-39`); 12-28 读 S-21 ② 时一起定退不退 (OPEN-ITEMS S-21 12-04 补) |
 | `TIKHUB_API_KEY` | — | — | — | — | — | — | ✓ external-corpus · cover-pilot | ✓ refresh + Railway | — | — |
 | `SOCIALDATAX_API_KEY` (linkcheck 的第二个数据源) | — | — | — | — | — | — | — | ✓ refresh + Railway | — | — |
 | `RAILWAY_PROJECT_TOKEN` / `RAILWAY_API_TOKEN` (linkcheck 面板管自己的定时服务; 可选) | — | — | — | — | — | — | — | ✓ Railway 面板 | — | — |
