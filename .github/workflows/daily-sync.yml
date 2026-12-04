@@ -87,8 +87,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # S-26 / D-198: 先定这一趟要不要真跑 (判法在 scripts/nightly_gate.py)。手动点的照跑; 定时那一趟, 最近 26 小时 nightly
-  # 已经入库或还没跑完就不跑; nightly 那一趟, 最近 6 小时定时或 nightly 已经入库就不跑。读不到 GitHub 重试 3 次后照跑。
+  # S-26 / D-198: 先定这一趟要不要真跑 (判法在 scripts/nightly_gate.py)。手动点的照跑; 按格子认 (02:17 UTC 起的 24 小时,
+  # 看这一趟的创建时刻): 定时那一趟, 同一格的 nightly 已经入库或还没跑完就不跑; nightly 那一趟, 同一格的定时或 nightly
+  # 已经入库就不跑。读不到 GitHub 重试 3 次后照跑。
   # 只 checkout 那一个文件, 用 runner 自带的 python3, 不装依赖; 不跑时下面的 sync 是 skipped, 什么都不碰。
   gate:
     runs-on: ubuntu-latest

@@ -8,13 +8,16 @@ nightly 那一趟和定时那一趟跑的一模一样。GitHub 自己的定时�
 
 开关: Railway 变量 TV_NIGHTLY_DISPATCH_TOKEN (fine-grained 令牌, 只对 truth-vault、只给 Actions 读写)。
   没配: 不起线程, 什么都不变 (/health 的 nightly_timer 是 off)。
-  配了: 启动时读一次, 立刻从进程环境里删掉 (_run 起的脚本拿不到它, _run 自己也再删一遍); 日志和 /health 只有状态词,
-  不出令牌、不出请求头、不出报错正文。
-每一格怎么判 (只在格子里, 每 5 分钟一次):
-  · 读这个 workflow 最近 30 趟。从「这一格的起点」和「6 小时前」里早的那个算起, 有一趟定时或 nightly 还没跑完, 或者跑完了、
+  配了: 启动时读一次, 立刻从进程环境里删掉 (_run 起的脚本不继承它, _run 自己也再删一遍); 日志和 /health 只有状态词,
+  不出令牌、不出请求头、不出报错正文。删不掉的一份: 进程启动时的原始环境块 (/proc/<pid>/environ) 里还有它,
+  同一个用户的进程 (_run 起的脚本也是) 去读 /proc/<worker 的 pid>/environ 还读得到。这是留着的风险 (RISKS R-032)。
+每一格怎么判 (只在格子里, 每 5 分钟一次; 格子和闸同一个口径, scripts/nightly_gate.py 的 SLOT / slot_start):
+  · 读这个 workflow 最近 30 趟。这一格里 (创建在这一格的起点之后) 有一趟定时或 nightly 还没跑完, 或者跑完了、
     入库那一步跑了 → 不派。和 nightly 那一趟自己的闸同一个口径: 不会派出去一趟、被闸挡掉、再派一趟地转圈。
+    上一格晚到的定时那一趟 (创建在这一格的起点之前) 不算: 它是昨天那一格的。
   · 刚派过、30 分钟内还没在列表里看到那一趟 → 等。
   · 这一格已经有 3 趟 nightly (被同组新来的挤掉、在入库之前就红了) → 不再派 (gave_up), 等人看。
+  · 有一趟 (什么触发的都算) 排着队还没开跑 → 等 (waiting): 这时派, 同组新来的会把排着的那一趟挤掉 (比如人手动点的)。
   · 不然就派。派成了记在内存里; 重启之后照样靠读运行记录判, 不会因为重启多派。
   · 401 / 403 → token_rejected, 一小时内不再试; 别的错 → 下一个 5 分钟再试。
 守卫: scripts/check_nightly_timer.py (假的 GitHub, 不联网)。
@@ -35,7 +38,6 @@ from typing import Any, Callable, Optional
 
 TOKEN_ENV = "TV_NIGHTLY_DISPATCH_TOKEN"
 REPO = "TangVarie/truth-vault"
-SLOTS = (("daily-sync.yml", 2, 17), ("features-sync.yml", 12, 47))   # (workflow, 时, 分) UTC; 守卫核过和 cron 一致
 WINDOW = timedelta(hours=8)
 TICK_S = 300
 REJECTED_BACKOFF = timedelta(hours=1)
@@ -99,7 +101,7 @@ class NightlyTimer:
     def tick(self) -> None:
         now = self._now()
         self._done = {k for k in self._done if now - k[1] < timedelta(days=2)}
-        for wf, hh, mm in SLOTS:
+        for wf, (hh, mm) in self._ng.SLOT.items():           # 时刻在闸那边 (守卫核过和 cron 一致)
             start = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
             if not start <= now < start + WINDOW:
                 continue
@@ -117,19 +119,22 @@ class NightlyTimer:
             return "token_rejected"
         try:
             runs = ng.list_runs(self._api, wf)
-            hit = ng.cover(self._api, wf, runs, since=min(start, now - ng.NIGHTLY_LOOKBACK), kinds=("schedule", "nightly"))
+            since = start - ng.SLOT_MARGIN                   # 这一格: 和闸的 slot_start 同一个起点
+            hit = ng.cover(self._api, wf, runs, since=since, kinds=("schedule", "nightly"))
             if hit == "ingested":
                 self._done.add(key)
                 return "done"
             if hit == "active":
                 return "running"
             mine = [c for c in (ng.parse_ts(r.get("created_at")) for r in runs if ng.is_nightly(r))
-                    if c is not None and c >= start]
+                    if c is not None and c >= since]
             posted = self._posted.get(key, [])
             if posted and now - posted[-1] < SEEN_WAIT and not any(c >= posted[-1] - timedelta(minutes=2) for c in mine):
                 return "waiting"
             if max(len(mine), len(posted)) >= MAX_PER_SLOT:
                 return "gave_up"
+            if any(r.get("status") not in ("completed", "in_progress") for r in runs):
+                return "waiting"                             # 有一趟排着: 这时派会把它挤掉, 下一个 5 分钟再看
             status, _ = self._http("POST", f"actions/workflows/{wf}/dispatches",
                                    {"ref": "main", "inputs": {"nightly": "true"}})
             if status not in (200, 204):

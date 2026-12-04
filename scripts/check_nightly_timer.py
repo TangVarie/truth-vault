@@ -2,28 +2,37 @@
 """夜跑定时器和夜跑闸的守卫 (S-26, D-198)。全是假的 GitHub: 不联网, 不等 5 分钟。
 
   §1 闸 (scripts/nightly_gate.py): 手动点的照跑, 不读 GitHub; nightly 带了别的输入判红 (退出 1), 也不读 GitHub;
-     定时那一趟: 最近 26 小时 nightly 入了库或还没跑完就不跑, nightly 被挤掉、入库之前就红了、闸说不跑的, 照跑;
-     nightly 那一趟: 最近 6 小时定时或 nightly 入了库、或者比它早起还没跑完就不跑, 排在它后面的那一趟和它自己不算;
+     按格子认 (一格 = cron 时刻起的 24 小时, 早 2 分钟以内也算; 一趟算哪一格看它自己的创建时刻):
+     定时那一趟: 同一格的 nightly 入了库或还没跑完就不跑, 上一格的 nightly 不算 (定时准点、这一格没 nightly 时照跑兜底),
+     nightly 被挤掉、入库之前就红了、闸说不跑的, 照跑;
+     nightly 那一趟: 同一格的定时或 nightly 入了库、或者比它早起还没跑完就不跑, 上一格晚到的定时不算,
+     排在它后面的那一趟和它自己不算;
      读 GitHub 出错重试 3 次 (5 / 15 / 30 秒) 后照跑、打 ::warning, 不打报错正文; GITHUB_OUTPUT 只写一行 run=
   §2 定时器 (worker/nightly_timer.py): 没配令牌不起线程、env 不动、/health 是 off; 配了读一次就从 env 删掉,
      child_env 也去掉它, 日志只有状态词; 格子外一个请求都不发; 格子里没有就派一趟 (ref main、只带 nightly=true);
-     有一趟在跑或入了库就不派 (和闸同一个口径, 不转圈); 刚派过 30 分钟内等; 被挤掉 / 入库之前红了再派, 一格最多 3 趟
-     (重启之后按运行记录数); 别的错下一个 5 分钟再试; 401 / 403 一小时内不再试; 请求头里是令牌、报错里没有
+     这一格有一趟在跑或入了库就不派 (和闸同一个口径, 不转圈), 上一格晚到的定时不算; 有一趟排着 (手动点的也算) 就等,
+     不把它挤掉; 刚派过 30 分钟内等; 被挤掉 / 入库之前红了再派, 一格最多 3 趟 (重启之后按运行记录数);
+     别的错下一个 5 分钟再试; 401 / 403 一小时内不再试; 请求头里是令牌、报错里没有;
+     定时器 + 闸 + GitHub 的定时连着走 6 天: 定时晚 22 / 25 小时, 每一格都是 nightly 跑、晚到的定时不跑 (不会锁成
+     「定时器说 done、定时照旧晚」); 定时准点、哪天定时器没派, 那天定时照跑兜底
   §3 workflow 接线 (daily-sync.yml / features-sync.yml): nightly 输入、run-name 以 NIGHTLY_SUFFIX 结尾、最前面的
      gate job (5 分钟、只读、只 checkout 那一个文件、只用标准库)、干活的 job 跟着 gate、TV_SCHEDULED_RUN 带 nightly、
      每处按触发方式分支的 shell 都留着原来那句又 OR 上 TV_SCHEDULED_RUN; 入库那一步同名; 定时器的时刻和 cron 一致;
      第一步还是记开跑时刻, 用时灯还在聚合前一步; 把检查 secret、周一那两步的开头、聚合原样丢进 bash:
      nightly (手动触发 + TV_SCHEDULED_RUN=true) 和定时一样红、一样跳过、一样把 skipped 算失败, 别的手动点照旧
-  §4 worker: /health 有 nightly_timer (没起是 off); lifespan 调了 start(); _run 的子进程拿不到令牌
+  §4 worker: /health 有 nightly_timer (没起是 off); 真的 start() 走一遍 lifespan: 服务开着的时候定时器已经起了
+     (/health 是 on)、令牌已经不在进程环境里; _run 的子进程不继承令牌
 
 反证 (改坏之后必须变红):
   ① 闸: 定时那一趟不看 nightly / 看了手动点的 / 被挤掉的 nightly 也当入了库 / nightly 不排除自己 / 排在后面的也算 /
+     不按格子、按往回看几小时认 / 按现在而不是按创建时刻定哪一格 / 没有 2 分钟的钟差 /
      nightly 带别的输入照跑 / 读不到 GitHub 就不跑 / 不重试                                → §1
-  ② 定时器: 没令牌也起 / 不删 env / 格子外也读 / 派的不是 main 或多带了输入 / 在跑的也派 / 看不到 6 小时内入库的定时 /
-     不封顶 / 401 照样每 5 分钟试 / 日志打令牌                                              → §2
+  ② 定时器: 没令牌也起 / 不删 env / 格子外也读 / 派的不是 main 或多带了输入 / 在跑的也派 / 看不到这一格入库的定时 /
+     上一格晚到的定时也当这一格的 / 有一趟排着也派 / 不封顶 / 401 照样每 5 分钟试 / 日志打令牌   → §2
   ③ workflow: 去掉 gate 或 needs / 哪一处只认 schedule 不认 TV_SCHEDULED_RUN / run-name 改了后缀 / 入库那一步改名 /
      定时器和 cron 时刻对不上 / 开跑时刻不是第一步                                          → §3
-  ④ /health 少了 nightly_timer / _run 不去掉令牌 / lifespan 不调 start                        → §4
+  ④ /health 少了 nightly_timer / _run 不去掉令牌 / lifespan 不调 start / start 挪到 yield 后面 /
+     start 传进去的是 env 的拷贝                                                            → §4
 跑法 (在仓根或 scripts/ 下都行): python scripts/check_nightly_timer.py
 """
 from __future__ import annotations
@@ -144,8 +153,11 @@ def gate_main(argv, env, api=None):
         return rc, buf.getvalue(), out.read_text(encoding="utf-8").splitlines(), sleeps
 
 
+def T(d, hh, mm):
+    return datetime(2026, 12, d, hh, mm, tzinfo=UTC)
+
+
 def check_gate() -> None:
-    h = lambda n: NOW - timedelta(hours=n)  # noqa: E731
     # 手动点的: 照跑, 不读 GitHub
     for inputs in ({"project": "WTG", "nightly": False}, {}, {"nightly": "false"}):
         verdict, gh = decide("workflow_dispatch", [], inputs=inputs)
@@ -156,51 +168,66 @@ def check_gate() -> None:
         verdict, gh = decide("workflow_dispatch", [], inputs=dict(NIGHTLY_IN, **odd))
         assert verdict == "fail" and gh.calls == [], odd
     assert decide("workflow_dispatch", [], inputs=dict(NIGHTLY_IN, nightly="true", limit=""))[0] == "run", "缺省值照跑"
-    # 定时那一趟: 只看 26 小时内的 nightly
+    # 格子: 一格 = cron 时刻 (UTC) 起的 24 小时, 起点之前 2 分钟以内的也算; 按创建时刻认
+    assert ng.slot_start(DS, T(5, 2, 17)) == T(5, 2, 17) == ng.slot_start(DS, T(5, 23, 59)) == ng.slot_start(DS, T(6, 2, 14))
+    assert ng.slot_start(DS, T(5, 2, 15)) == T(5, 2, 17) and ng.slot_start(DS, T(5, 2, 14)) == T(4, 2, 17)
+    assert ng.slot_start(FS, T(5, 12, 0)) == T(4, 12, 47) and ng.slot_start(FS, T(5, 12, 47)) == T(5, 12, 47)
+    assert ng.slot_start(DS, T(5, 2, 20).astimezone(timezone(timedelta(hours=8)))) == T(5, 2, 17), "北京时间的时刻也按 UTC 认"
+    # 定时那一趟: 只认同一格里的 nightly (按它自己的创建时刻定哪一格)
+    n4, n5 = T(4, 2, 20), T(5, 2, 20)                             # 12-04、12-05 那一格的 nightly
     cases = [
-        ("nightly 20 小时前入了库", [mk(DS, h(20))], "skip"),
-        ("nightly 还在跑", [mk(DS, h(1), status="in_progress")], "skip"),
-        ("nightly 排着队", [mk(DS, h(1), status="queued")], "skip"),
-        ("nightly 25.9 小时前入了库", [mk(DS, h(25.9))], "skip"),
-        ("nightly 27 小时前入了库", [mk(DS, h(27))], "run"),
-        ("nightly 被挤掉", [mk(DS, h(20), conclusion="cancelled", jobs=NEVER_RAN)], "run"),
-        ("nightly 入库之前就红了", [mk(DS, h(20), conclusion="failure", jobs=red_early(DS))], "run"),
-        ("nightly 自己闸说不跑", [mk(DS, h(20), jobs=NO_OP)], "run"),
-        ("nightly 红了但入库跑了", [mk(DS, h(20), conclusion="failure")], "skip"),
-        ("手动点的入了库 (不算)", [mk(DS, h(2), kind="manual")], "run"),
-        ("别的定时入了库 (不归闸管)", [mk(DS, h(2), kind="schedule")], "run"),
-        ("什么都没有", [], "run"),
+        ("晚 22 小时 (落在下一格之前): 这一格的 nightly 入了库", T(5, 0, 17), [mk(DS, n4)], "skip"),
+        ("晚 22 小时: nightly 排着队", T(5, 0, 17), [mk(DS, n4, status="queued")], "skip"),
+        ("晚 22 小时: nightly 被挤掉", T(5, 0, 17), [mk(DS, n4, conclusion="cancelled", jobs=NEVER_RAN)], "run"),
+        ("晚 22 小时: nightly 入库之前就红了", T(5, 0, 17), [mk(DS, n4, conclusion="failure", jobs=red_early(DS))], "run"),
+        ("晚 22 小时: nightly 自己闸说不跑", T(5, 0, 17), [mk(DS, n4, jobs=NO_OP)], "run"),
+        ("晚 22 小时: nightly 红了但入库跑了", T(5, 0, 17), [mk(DS, n4, conclusion="failure")], "skip"),
+        ("晚 25 小时 (过了下一格): 新一格的 nightly 入了库", T(5, 3, 17), [mk(DS, n5)], "skip"),
+        ("晚 25 小时: 只有上一格的 nightly", T(5, 3, 17), [mk(DS, n4)], "run"),
+        ("准点: 只有上一格的 nightly (这一格令牌过期 / worker 停了)", T(5, 2, 57), [mk(DS, n4)], "run"),
+        ("准点: 这一格的 nightly 入了库", T(5, 2, 57), [mk(DS, n5)], "skip"),
+        ("准点: nightly 早 1 分钟 (钟差)", T(5, 2, 57), [mk(DS, T(5, 2, 16))], "skip"),
+        ("手动点的入了库 (不算)", T(5, 2, 57), [mk(DS, T(5, 2, 30), kind="manual")], "run"),
+        ("别的定时入了库 (不归闸管)", T(5, 2, 57), [mk(DS, T(5, 2, 30), kind="schedule")], "run"),
+        ("什么都没有", T(5, 2, 57), [], "run"),
     ]
-    for what, runs, want in cases:
-        verdict, _ = decide("schedule", runs, own=999)
+    for what, born, runs, want in cases:
+        verdict, _ = decide("schedule", runs + [mk(DS, born, kind="schedule", status="in_progress", rid=999)], own=999)
         assert verdict == want, ("定时", what, verdict)
-    own = mk(DS, NOW, status="in_progress", rid=900)
+    assert decide("schedule", [mk(DS, T(5, 2, 18))], own=999)[0] == "skip", "列表里没有自己: 按现在定哪一格"
+    assert decide("schedule", [mk(DS, n4)], own=999)[0] == "run"
+    own = mk(DS, n5, status="in_progress", rid=900)
     assert decide("schedule", [mk(DS, NOW, kind="schedule", status="in_progress", rid=900)], own=900)[0] == "run"
-    # nightly 那一趟: 看 6 小时内的定时和 nightly, 排除自己; 还没跑完的只认比它早起的
+    # nightly 那一趟: 只认同一格里的定时和 nightly, 排除自己; 还没跑完的只认比它早起的
     cases = [
-        ("定时 3 小时前入了库", [mk(DS, h(3), kind="schedule")], "skip"),
-        ("nightly 5 小时前入了库", [mk(DS, h(5))], "skip"),
-        ("定时 7 小时前入了库", [mk(DS, h(7), kind="schedule")], "run"),
-        ("定时闸说不跑", [mk(DS, h(1), kind="schedule", jobs=NO_OP)], "run"),
-        ("早起的定时还在跑", [mk(DS, h(1), kind="schedule", status="in_progress", rid=800)], "skip"),
-        ("早起的 nightly 排着队", [mk(DS, h(0.1), status="queued", rid=899)], "skip"),
+        ("上一格晚到的定时 (02:17 之前起) 入了库", [mk(DS, T(5, 0, 17), kind="schedule")], "run"),
+        ("这一格晚到的定时 (02:17 之后起) 入了库", [mk(DS, T(5, 2, 18), kind="schedule")], "skip"),
+        ("这一格的定时早 1 分钟起 (钟差)", [mk(DS, T(5, 2, 16), kind="schedule")], "skip"),
+        ("这一格早一趟 nightly 入了库", [mk(DS, T(5, 2, 18))], "skip"),
+        ("上一格的 nightly 入了库", [mk(DS, n4)], "run"),
+        ("定时闸说不跑", [mk(DS, T(5, 2, 18), kind="schedule", jobs=NO_OP)], "run"),
+        ("早起的定时还在跑", [mk(DS, T(5, 2, 18), kind="schedule", status="in_progress", rid=800)], "skip"),
+        ("早起的 nightly 排着队", [mk(DS, T(5, 2, 19), status="queued", rid=899)], "skip"),
         ("后起的定时排在它后面", [mk(DS, NOW, kind="schedule", status="pending", rid=901)], "run"),
-        ("手动点的 1 小时前入了库", [mk(DS, h(1), kind="manual")], "run"),
-        ("nightly 被挤掉", [mk(DS, h(1), conclusion="cancelled", jobs=NEVER_RAN)], "run"),
+        ("手动点的入了库", [mk(DS, T(5, 2, 19), kind="manual")], "run"),
+        ("nightly 被挤掉", [mk(DS, T(5, 2, 18), conclusion="cancelled", jobs=NEVER_RAN)], "run"),
     ]
     for what, runs, want in cases:
         verdict, _ = decide("workflow_dispatch", runs + [own], own=900)
         assert verdict == want, ("nightly", what, verdict)
     verdict, gh = decide("workflow_dispatch", [dict(own, status="completed", conclusion="success")], own=900)
     assert verdict == "run" and not any("/jobs" in c[1] for c in gh.calls), "自己那一趟不算"
-    # features-sync 认它自己的入库那一步
-    assert decide("schedule", [mk(FS, h(10))], wf=FS)[0] == "skip"
-    assert decide("schedule", [mk(FS, h(10), jobs=ingested(DS))], wf=FS)[0] == "run", "入库那一步按 workflow 认"
+    # features-sync 认它自己的格子 (12:47) 和入库那一步
+    fs_own = mk(FS, T(5, 13, 30), kind="schedule", status="in_progress", rid=999)
+    assert decide("schedule", [mk(FS, T(5, 12, 50)), fs_own], wf=FS, own=999)[0] == "skip"
+    assert decide("schedule", [mk(FS, T(5, 12, 40)), fs_own], wf=FS, own=999)[0] == "run", "按 features-sync 的格子认"
+    assert decide("schedule", [mk(FS, T(5, 12, 50), jobs=ingested(DS)), fs_own], wf=FS, own=999)[0] == "run", \
+        "入库那一步按 workflow 认"
 
     # main(): 写 GITHUB_OUTPUT、退出码、重试、fail-open
     env = {"GITHUB_EVENT_NAME": "schedule", "GATE_INPUTS": "{}", "GITHUB_RUN_ID": "999"}
     gh = FakeGH()
-    gh.runs[DS] = [mk(DS, h(20))]
+    gh.runs[DS] = [mk(DS, T(5, 2, 18))]
     rc, out, outs, sleeps = gate_main([DS], env, api=gh.api)
     assert rc == 0 and outs == ["run=false"] and "::notice" in out and sleeps == [], out
     gh.runs[DS] = []
@@ -224,7 +251,7 @@ def check_gate() -> None:
         if e:
             raise e
         return gh.api(path)
-    gh.runs[DS] = [mk(DS, h(2))]
+    gh.runs[DS] = [mk(DS, T(5, 2, 18))]
     rc, out, outs, sleeps = gate_main([DS], env, api=once)
     assert rc == 0 and outs == ["run=false"] and sleeps == [5] and "::warning" not in out, out
     # 没有令牌: 不等, 照跑; 手动点的照跑不打 warning; nightly 带了别的输入照样判红
@@ -246,8 +273,8 @@ def check_gate() -> None:
     mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     mods |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
     assert mods <= set(sys.stdlib_module_names), f"nightly_gate.py 只许用标准库: {sorted(mods - set(sys.stdlib_module_names))}"
-    print("  §1 闸: 手动照跑; nightly 带别的输入判红; 定时看 26 小时的 nightly, nightly 看 6 小时、排除自己和后起的;"
-          " 读不到重试 3 次后照跑 ✓")
+    print("  §1 闸: 手动照跑; nightly 带别的输入判红; 按格子认 (cron 时刻起 24 小时、按创建时刻): 定时只看同一格的 nightly,"
+          " nightly 只看同一格的定时和 nightly、排除自己和后起的; 读不到重试 3 次后照跑 ✓")
 
 
 # ── §2 定时器 ─────────────────────────────────────────────────────────────────
@@ -359,12 +386,21 @@ def _check_timer(logs) -> None:
     t2.tick()
     assert t2.status == f"{DS} done" and len(gh.calls) == n, "入了库这一格不再读"
 
-    # 和闸同一个口径: 6 小时内有定时入了库 / 还在跑 → 不派; 闸说不跑的、手动点的、昨天那一格的 nightly 不算
+    # 和闸同一个口径 (同一格): 这一格里有定时入了库 / 还在跑 → 不派; 上一格晚到的定时、闸说不跑的、手动点的、
+    # 昨天那一格的 nightly 不算; 有一趟排着 (什么触发的都算) → 等, 这时派会把它挤掉
     for what, runs, want in (
-            ("昨天那一格晚到的定时, 5 小时前入了库", [mk(DS, at(2, 20) - timedelta(hours=5), kind="schedule")], "done"),
-            ("晚到的定时还在跑", [mk(DS, at(1), kind="schedule", status="in_progress")], "running"),
-            ("定时 7 小时前入了库", [mk(DS, at(2, 20) - timedelta(hours=7), kind="schedule")], "dispatched"),
-            ("定时闸说不跑", [mk(DS, at(1), kind="schedule", jobs=NO_OP)], "dispatched"),
+            ("上一格晚到的定时 (02:17 之前起) 入了库", [mk(DS, at(0, 17), kind="schedule")], "dispatched"),
+            ("上一格晚到的定时 (02:17 之前起) 还在跑", [mk(DS, at(1), kind="schedule", status="in_progress")],
+             "dispatched"),
+            ("这一格晚到的定时 (02:17 之后起) 入了库", [mk(DS, at(2, 18), kind="schedule")], "done"),
+            ("这一格的定时早 1 分钟起 (钟差)", [mk(DS, at(2, 16), kind="schedule")], "done"),
+            ("这一格的定时还在跑", [mk(DS, at(2, 18), kind="schedule", status="in_progress")], "running"),
+            ("定时闸说不跑", [mk(DS, at(2, 18), kind="schedule", jobs=NO_OP)], "dispatched"),
+            ("手动点的在跑, 没有排着的", [mk(DS, at(2), kind="manual", status="in_progress")], "dispatched"),
+            ("手动点的在跑, 后面又排着一趟手动的", [mk(DS, at(2), kind="manual", status="in_progress"),
+                                              mk(DS, at(2, 10), kind="manual", status="pending")], "waiting"),
+            ("手动点的排着队等机器", [mk(DS, at(2, 10), kind="manual", status="queued")], "waiting"),
+            ("上一格晚到的定时排着", [mk(DS, at(1), kind="schedule", status="pending")], "waiting"),
             ("手动点的入了库", [mk(DS, at(1), kind="manual")], "dispatched"),
             ("昨天那一格的 nightly", [mk(DS, at(2, 18) - timedelta(days=1))], "dispatched"),
             ("这一格被挤掉了 3 趟 (重启之前派的)", [mk(DS, at(2, 18 + i), conclusion="cancelled", jobs=NEVER_RAN)
@@ -430,6 +466,15 @@ def _check_timer(logs) -> None:
     t.tick()
     assert t.status == f"{DS} error"
 
+    # 连着走几天 (定时器 + 闸 + GitHub 的定时一起): 定时晚 22 小时 (落在下一格之前) 或 25 小时 (过了下一格), 每一格都是
+    # nightly 跑, 晚到的定时不跑; 第一天上一格晚到的定时已经跑过, 这一格照样派 (多一趟, 只这一天)。定时准点、哪天定时器
+    # 没派 (令牌过期 / worker 停了), 那天定时照跑兜底, 别的天定时不跑。
+    one_each = [(d, "nightly") for d in range(1, 7)]
+    assert simulate(22) == [(30, "schedule")] + one_each, simulate(22)
+    assert simulate(25) == one_each, simulate(25)
+    assert simulate(0.5, off=(3,)) == [(1, "nightly"), (2, "nightly"), (3, "schedule")] + one_each[3:], \
+        simulate(0.5, off=(3,))
+
     # 真的那个客户端: 请求头带令牌, 报错只带状态码 (不带正文、不带令牌)
     seen: list = []
 
@@ -470,6 +515,38 @@ def _check_timer(logs) -> None:
     assert NT.REPO == "TangVarie/truth-vault" and NT.TICK_S == 300 and NT.WINDOW == timedelta(hours=8)
 
 
+def simulate(late_h, days=6, off=()):
+    """12-01 起连着走 days 天: 定时器每 5 分钟 tick 一次 (off 里那几号不 tick), GitHub 的定时每天晚 late_h 小时才起
+    (12-01 那一格之前那一趟也算上: 令牌刚配上时上一格晚到的定时已经跑过)。派出去的 nightly 和定时那一趟都过闸,
+    闸说跑就当它马上跑完、入了库。→ 真跑了的 [(哪一格的日子, schedule / nightly)]。"""
+    gh, t0 = FakeGH(), datetime(2026, 12, 1, tzinfo=UTC)
+    clock = [t0]
+    tm = timer(gh, clock)
+    events = [(t0 + timedelta(days=d, hours=2 + late_h, minutes=17), "schedule") for d in range(-1, days)]
+    events += [(t0 + timedelta(minutes=5 * i + 3), "tick") for i in range(days * 288)]
+    ran: list = []
+    for when, what in sorted(events):
+        if not t0 <= when < t0 + timedelta(days=days):
+            continue
+        clock[0] = when
+        if what == "tick":
+            if when.day in off:
+                continue
+            n = sum(DS in c[1] for c in gh.posts())
+            tm.tick()
+            if sum(DS in c[1] for c in gh.posts()) == n:
+                continue
+        kind = "nightly" if what == "tick" else "schedule"
+        run = mk(DS, when, kind=kind, status="in_progress")
+        gh.runs[DS].append(run)
+        verdict, _ = ng.decide("workflow_dispatch" if kind == "nightly" else "schedule",
+                               NIGHTLY_IN if kind == "nightly" else {}, DS, run["id"], when, gh.api)
+        run.update(status="completed", conclusion="success", _jobs=ingested(DS) if verdict == "run" else NO_OP)
+        if verdict == "run":
+            ran.append((ng.slot_start(DS, when).day, kind))
+    return ran
+
+
 # ── §3 workflow 接线 ──────────────────────────────────────────────────────────
 def render(script: str, event: str, outcome: str = "success") -> str:
     s = script.replace("${{ github.event_name }}", event)
@@ -489,6 +566,7 @@ def bash(script: str, env: dict, path_dir: str = "") -> tuple[int, str]:
 
 def check_workflows() -> None:
     import yaml
+    assert set(ng.SLOT) == set(ng.INGEST_STEP) and not hasattr(NT, "SLOTS"), "格子的时刻只在闸那边一份"
     for wf, job_name in ((DS, "sync"), (FS, "features")):
         raw = (WFS / wf).read_text(encoding="utf-8")
         y = yaml.safe_load(raw)
@@ -497,8 +575,8 @@ def check_workflows() -> None:
         m = re.fullmatch(r"\$\{\{ inputs\.nightly && '([^']+)' \|\| github\.workflow \}\}", y.get("run-name", ""))
         assert m and m.group(1).endswith(ng.NIGHTLY_SUFFIX) and not y["name"].endswith(ng.NIGHTLY_SUFFIX), \
             f"{wf}: run-name 在 nightly 时以「{ng.NIGHTLY_SUFFIX}」结尾, 别的照旧: {y.get('run-name')}"
-        hh, mm = next((h, mi) for w, h, mi in NT.SLOTS if w == wf)
-        assert y[True]["schedule"] == [{"cron": f"{mm} {hh} * * *"}], f"{wf}: 定时器的时刻和 cron 对不上"
+        hh, mm = ng.SLOT[wf]
+        assert y[True]["schedule"] == [{"cron": f"{mm} {hh} * * *"}], f"{wf}: 格子 (定时器和闸) 的时刻和 cron 对不上"
         jobs = y["jobs"]
         assert list(jobs)[0] == "gate" and len(jobs) == 2, f"{wf}: 最前面是 gate: {list(jobs)}"
         g = jobs["gate"]
@@ -604,6 +682,18 @@ def check_worker() -> None:
     finally:
         NT.start = real_start
     assert called == [1], "lifespan 要调 nightly_timer.start()"
+    # 真的 start() 走一遍 lifespan (只换掉客户端、不起线程): 服务开着的时候定时器已经起了、令牌已经不在进程环境里
+    # (start 挪到 yield 后面、传一份 env 的拷贝进去, 都在这里变红)
+    os.environ[NT.TOKEN_ENV] = TOKEN
+    try:
+        NT.start = lambda *a, **k: real_start(*a, **dict(k, http_factory=lambda t: FakeGH(), run_thread=False))
+        with TestClient(w.app) as c:
+            assert NT.TOKEN_ENV not in os.environ, "服务开着的时候令牌还在进程环境里"
+            assert c.get("/health").json()["nightly_timer"] == "on", "配了令牌, 服务开着的时候定时器要起来"
+    finally:
+        NT.start = real_start
+        os.environ.pop(NT.TOKEN_ENV, None)
+        NT._timer = None
     seen: list = []
     real_run = w.subprocess.run
     os.environ[NT.TOKEN_ENV] = TOKEN
@@ -613,8 +703,9 @@ def check_worker() -> None:
     finally:
         w.subprocess.run = real_run
         os.environ.pop(NT.TOKEN_ENV, None)
-    assert seen and NT.TOKEN_ENV not in seen[0]["env"] and "PATH" in seen[0]["env"], "_run 的子进程拿不到令牌"
-    print("  §4 worker: /health 有 nightly_timer (没起是 off); lifespan 调 start; _run 不带令牌 ✓")
+    assert seen and NT.TOKEN_ENV not in seen[0]["env"] and "PATH" in seen[0]["env"], "_run 的子进程不继承令牌"
+    print("  §4 worker: /health 有 nightly_timer (没起是 off); lifespan 里起定时器、服务开着时令牌已不在进程环境里;"
+          " _run 不带令牌 ✓")
 
 
 def main() -> int:

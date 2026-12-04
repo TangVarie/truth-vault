@@ -67,7 +67,7 @@ logger = logging.getLogger("tv-worker")
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    # 令牌读一次就从环境里删掉, 下面 _run 起的脚本拿不到它 (D-198)。
+    # 令牌读一次就从环境里删掉, 下面 _run 起的脚本不继承它 (D-198)。
     nightly_timer.start()
     yield
 

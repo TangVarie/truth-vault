@@ -10312,27 +10312,32 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 ### 定了什么
 
 1. **tv-worker 里加一个小定时器**（`worker/nightly_timer.py`）。Railway 变量 `TV_NIGHTLY_DISPATCH_TOKEN` 配了才起；没配不起线程，`/health` 的 `nightly_timer` 是 `off`。
-   - 时刻和 cron 一样：daily-sync 02:17 UTC，features-sync 12:47 UTC。到点之后 8 小时内都算这一格，每 5 分钟看一眼。
-   - 这一格里已经有一趟定时或 nightly 在跑，或者跑完了、入库那一步跑了，就不派。不然派一趟 `workflow_dispatch`：`ref` 是 main，只带 `nightly=true`。
+   - 时刻和 cron 一样：daily-sync 02:17 UTC，features-sync 12:47 UTC。到点之后 8 小时内派，每 5 分钟看一眼。
+   - 「一格」是 cron 时刻起的 24 小时；一趟算哪一格，看它的创建时刻（早 2 分钟以内也算，留给两边的钟差）。定时器和闸用同一个格子（`scripts/nightly_gate.py` 的 `slot_start`）。
+   - 这一格里已经有一趟定时或 nightly 在跑，或者跑完了、入库那一步跑了，就不派。上一格晚到的定时（创建在这一格的 cron 时刻之前）不算：要是算，定时晚 18–24 小时的时候它每天都落在这一格前面一点，定时器就永远不派，定时照旧晚。
+   - 有一趟排着队还没开跑（人手动点的也算），先等：这时派，同一个并发组里新来的会把排着的那一趟挤掉。
+   - 不然派一趟 `workflow_dispatch`：`ref` 是 main，只带 `nightly=true`。
    - 派的那一趟被挤掉、或者在入库之前就红了，再派；一格最多 3 趟，再多就停，等人看。重启之后照运行记录数，不会多派。
    - 401 / 403 一小时内不再试；别的错下一个 5 分钟再试。
-   - 令牌读一次就从进程环境里删掉，`_run` 起的脚本拿不到它。日志和 `/health` 只有状态词。
+   - 令牌读一次就从进程环境里删掉，`_run` 起的脚本不继承它。日志和 `/health` 只有状态词。
+   - 删不掉的一份：进程启动时的原始环境块里还有它，同一个用户的进程（`_run` 起的脚本也是）去读 `/proc/<worker 的 pid>/environ` 还读得到。试过把进程设成不可 dump：本机 root 跑的进程照样读得到，没用上。这是留着的风险，记在 RISKS R-032。
 2. **nightly 那一趟和定时那一趟一模一样。** 两个 workflow 加一个 `nightly` 输入，缺省不勾。勾了：`TV_SCHEDULED_RUN` 是 true；缺 secret 照样红（D-090）；周一那两步照样只在周一跑；收尾的聚合照样把 skipped 算失败。每处按触发方式分支的 shell 都留着原来那句，再 OR 上 `TV_SCHEDULED_RUN`。标题是「<名字> (nightly)」，闸、看门狗和工作台快照靠它认。
 3. **GitHub 的定时留着兜底，晚到时不重跑。** 两个 workflow 最前面加一个轻的 gate job：5 分钟，只读，只 checkout `scripts/nightly_gate.py`，用 runner 自带的 python3，不装依赖。
    - 手动点的：照跑，和以前一样。
-   - 定时那一趟：最近 26 小时有 nightly 还没跑完，或者入库那一步跑了，就不跑。干活的 job 是 skipped，整趟绿。
-   - nightly 那一趟：最近 6 小时有定时或 nightly 入库那一步跑了，或者比它早起、还没跑完，就不跑。排在它后面的那一趟不算，那一趟轮到时会看到它入了库。
+   - 定时那一趟：同一格里有 nightly 还没跑完，或者入库那一步跑了，就不跑。干活的 job 是 skipped，整趟绿。上一格的 nightly 不算：GitHub 的定时准点时，这一格的 nightly 没派成、没入库（令牌过期、worker 停了），定时照跑兜底。
+   - nightly 那一趟：同一格里有定时或 nightly 入库那一步跑了，或者比它早起、还没跑完，就不跑。上一格晚到的定时不算。排在它后面的那一趟不算，那一趟轮到时会看到它入了库。
+   - 代价：上一格晚到的定时真跑了（头一天；或者前一天定时器没派），这一格照样派 nightly，那天多跑一趟。
    - nightly 带了别的输入（项目、dry run、跳过 essence、放行开关、上限）：判红，什么都不跑。
    - 读 GitHub 出错：重试 3 次，还不行就照跑，打一行 warning。多跑一趟有每趟的上限兜着；不跑会丢一天。
 4. **改 D-179「12-01 补」一处。** 人手动补派 daily-sync 照旧不做，手动点照旧不勾 `nightly`。只有这个定时器可以派 nightly。它派的是替定时那一趟，不是多一趟：晚到的定时那一趟被闸挡掉，一天还是一趟的量。
-5. **改 D-185 一处。** 工作台快照认 nightly 那一趟，和定时那一趟一样。夜跑绿了也要看入库那一步跑没跑：闸说不跑的那一趟也是绿的（`scripts/workbench_snapshot.py`）。docs/35 第 4 节跟着改。
+5. **改 D-185 一处。** 工作台快照认 nightly 那一趟，和定时那一趟一样。夜跑绿了也要看入库那一步跑没跑：闸说不跑的那一趟也是绿的（`scripts/workbench_snapshot.py`）。读夜跑的运行记录出错，重试 3 次（5 / 15 / 30 秒，和闸一样）才算读不到：nightly 那一趟跑完时触发的那一趟，当天可能没有别的机会再拍。docs/35 第 4 节跟着改。
 6. **看门狗（D-073）。** daily-sync、features-sync 两个数定时和 nightly 两种，哪种跑成了都算；闸说不跑的那一趟不算。
 7. 守卫：新加 `scripts/check_nightly_timer.py`（假的 GitHub，不联网）；`check_workbench_snapshot.py`、`check_sync_watchdog.py` 跟着改。
 
 ### owner 要做的两步
 
 1. 在 GitHub 建一把 fine-grained 令牌：只对 truth-vault 一个库，权限只给 Actions 读写，别的都不给。设一个到期日，记下来。
-2. 在 Railway 的 tv-worker 上加变量 `TV_NIGHTLY_DISPATCH_TOKEN`，值是这把令牌。加完 tv-worker 会重新部署，正在跑的 features-sync 会被切断（D-195），最好挑一趟定时刚跑完的时候加。加完看 `/health` 的 `nightly_timer`：从 `off` 变成 `on`；到点之后是「daily-sync.yml dispatched」「daily-sync.yml done」这样的词。
+2. 在 Railway 的 tv-worker 上加变量 `TV_NIGHTLY_DISPATCH_TOKEN`，值是这把令牌。加完 tv-worker 会重新部署，正在跑的 features-sync 会被切断（D-195），最好挑一趟定时刚跑完的时候加。那一趟定时要是在当天 02:17 UTC 之前起的（晚不到 24 小时），当天 daily-sync 还会派一趟 nightly，多跑一趟，只这一天。加完看 `/health` 的 `nightly_timer`：从 `off` 变成 `on`；到点之后是「daily-sync.yml dispatched」「daily-sync.yml done」这样的词。
 
 ### 还留在 GitHub 定时上的
 
@@ -10341,7 +10346,7 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 ### Why
 
 - 外部按点派，起跑时刻由我们定；GitHub 的定时只当兜底。
-- 闸和定时器是同一个口径（6 小时内有一趟入了库就够了），不会派一趟、被闸挡掉、再派一趟地转圈。
+- 闸和定时器是同一个口径（同一格里有一趟入了库就够了），不会派一趟、被闸挡掉、再派一趟地转圈。按格子认，不按「往回看几小时」：往回看 6 小时会锁成「定时器说 done、定时照旧晚」；往回看 26 小时，定时准点时会把上一格的 nightly 当成今天的，那天没 nightly 就整天不跑。守卫里连着走 6 天核这两种。
 - 判法放在一个只用标准库的文件里，gate job、定时器、看门狗、工作台快照都用它，改一处就都改。
 - 没配令牌时一切照旧，合并本身不改夜跑的行为。
 

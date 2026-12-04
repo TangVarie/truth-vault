@@ -27,7 +27,8 @@
 「今天的夜跑跑完没有」看 Daily TV sync (NIGHTLY_FILE) 今天 (北京日期, 按运行的创建时刻) 定时那一趟和 nightly 那一趟: 跑完了、
   入库那一步 (NIGHTLY_SYNC_STEP) 跑完了 (success / failure) 才算, 什么结论都一样; 绿了、入库那一步没跑的是闸说不跑的那一趟
   (scripts/nightly_gate.py), 当它没有; 别的结论没跑到入库就当那天没跑 (NOT_SYNCED: 那一趟已经结束了, 兜底和手动打的那一行
-  照实说, 不说「还没跑完」)。
+  照实说, 不说「还没跑完」)。读夜跑的运行记录出错, 重试 3 次 (5 / 15 / 30 秒, 和夜跑的闸一样, D-198), 还不行才算读不到:
+  nightly 那一趟跑完时触发的那一趟, 当天可能没有别的机会再拍。
   「今天拍没拍」看这个 workflow 自己今天的运行记录: 拍成了的那一趟, 后面「拍好了」那一步会跑, 没拍成就跳过 (MARKER_STEP);
   只有夜跑跑完之后拍的才写 taken=true。都只读 GitHub 的运行记录 (GITHUB_TOKEN, actions: read), 不读库: workbench 不在
   PostgREST 上, 快照表谁都没有直接读的权限。
@@ -49,6 +50,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -372,7 +374,7 @@ def _quiet_logs() -> None:
 
 def main(argv: Optional[list[str]] = None, *, call: Callable[[], Any] = default_call,
          api: Optional[Callable[[str], Any]] = None, now: "Optional[datetime | Callable[[], datetime]]" = None,
-         env=None) -> int:
+         env=None, sleep: Callable[[float], None] = time.sleep) -> int:
     env = os.environ if env is None else env
     ap = argparse.ArgumentParser(description="工作台每天的快照 (一次 PostgREST 调用; 打出来的只有计数和状态词)")
     ap.add_argument("--event", default=env.get("GITHUB_EVENT_NAME") or "workflow_dispatch",
@@ -383,7 +385,7 @@ def main(argv: Optional[list[str]] = None, *, call: Callable[[], Any] = default_
     args = ap.parse_args(argv)
     _quiet_logs()
     force = args.force or (env.get("FORCE") or "").strip().lower() == "true"
-    status = _run(args.event, call=call, api=api, now=now, env=env, force=force)
+    status = _run(args.event, call=call, api=api, now=now, env=env, force=force, sleep=sleep)
     # 只写一次: workflow 里「拍好了」那一步看它。夜跑跑完之前勾 force 拍的 (taken_early) 不算, 兜底照常补
     _set_output(status == "taken", env)
     if status in ("taken", "taken_early") or status.startswith("skip_"):
@@ -392,7 +394,8 @@ def main(argv: Optional[list[str]] = None, *, call: Callable[[], Any] = default_
 
 
 def _run(event: str, *, call: Callable[[], Any], api: Optional[Callable[[str], Any]],
-         now: "Optional[datetime | Callable[[], datetime]]", env, force: bool = False) -> str:
+         now: "Optional[datetime | Callable[[], datetime]]", env, force: bool = False,
+         sleep: Callable[[float], None] = time.sleep) -> str:
     """拍或不拍, 打字; 回状态词。now: 测试用的钟 (一个时刻, 或者每次调都回当时时刻的函数)。"""
     if event not in EVENTS:
         say("工作台快照: 不认识的触发方式, 什么都没做")
@@ -414,8 +417,14 @@ def _run(event: str, *, call: Callable[[], Any], api: Optional[Callable[[str], A
 
     def nightly() -> Optional[bool | str]:
         get = github()
-        night.append(None if get is None else nightly_done_today(get, now_bj.date()))
-        return night[-1]
+        got = None if get is None else nightly_done_today(get, now_bj.date())
+        for pause in (NG.RETRY_SLEEPS if get is not None else ()):    # 读不到就重试 3 次, 和夜跑的闸一样 (D-198)
+            if got is not None:
+                break
+            sleep(pause)
+            got = nightly_done_today(get, now_bj.date())
+        night.append(got)
+        return got
 
     def seen_today() -> Optional[bool]:
         get = github()

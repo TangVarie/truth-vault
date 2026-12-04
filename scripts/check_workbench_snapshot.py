@@ -13,7 +13,7 @@ scripts/check_workbench_pg.sql。
      「今天的夜跑跑完没有」: 只认 Daily TV sync 今天 (北京日期) 定时起的那一趟或 nightly 那一趟 (D-198) status = completed,
      入库那一步 success / failure (什么结论都一样); 绿了、入库那一步没跑的 (闸说不跑) 当它没有; 别的结论没跑到入库就是
      NOT_SYNCED (今天还有没跑完的那一趟就是 False);
-     GitHub 的接口出错 → 查不到
+     GitHub 的接口出错 → 查不到; 读夜跑出错先重试 3 次 (5 / 15 / 30 秒), 中途读到了照常拍, 没有 token 不等
   §3 不会变红、只打计数和状态词: 缺 secret / 没装依赖 / SQL 没跑 / 8 秒上限 / 别的错, 都是一行、退出码 0 (--strict 才非 0);
      地址、钥匙、报错正文、回包里多出来的键一个字都不出; 拍成了才往 GITHUB_OUTPUT 写 taken=true, 而且只写一次;
      没拍成时不许许诺「兜底会再试一次」
@@ -31,7 +31,7 @@ scripts/check_workbench_pg.sql。
      照拍 / 手动不看夜跑 / force 管到了兜底 / 夜跑没跑完时 force 拍的也写 taken=true / 拍之前不再看一眼钟 → §1
   ② taken_today() 不排除自己这一趟 / 不看 conclusion / 按 UTC 日期算「今天」 / 一页读太少;
      nightly_done_today() 认了手动跑的夜跑 / 不认 nightly / 认了还在跑的 / 按 UTC 日期算 / 不看入库那一步 /
-     闸说不跑的那一趟当成跑完了或 NOT_SYNCED / 结束了没入库的不回 NOT_SYNCED         → §2
+     闸说不跑的那一趟当成跑完了或 NOT_SYNCED / 结束了没入库的不回 NOT_SYNCED / 读夜跑出错不重试  → §2
   ③ take() 把报错正文拼进短代码 / taken_lines() 原样打印回包 / 没拍成又写「会再试一次」 → §3
   ④ rpc 传了 p_day / 换了函数名                                              → §4
   ⑤ workflow 的 workflows 写成文件名 / 加 conclusion 过滤 (job 或哪一步的 if) / 停掉、挪走装依赖那一步 /
@@ -99,8 +99,12 @@ REPLY = {"day": "2026-11-28", "rule_version": "wb-v1", "projects": 5, "took_ms":
          "note_id": "CANARYNOTE01", "project_id": "CANARYPROJ_phase9", "account_id": "CANARYACCT"}
 
 
+SLEPT: list = []                                   # 最近一次 run_main 里「等」了几秒 (不真等)
+
+
 def run_main(argv, *, env, call=None, api=None, now=None):
-    """跑一次 main, 回 (退出码, 打出来的字, GITHUB_OUTPUT 里写的行)。"""
+    """跑一次 main, 回 (退出码, 打出来的字, GITHUB_OUTPUT 里写的行)。重试的等待记在 SLEPT 里, 不真等。"""
+    SLEPT.clear()
     with tempfile.TemporaryDirectory() as tmp:
         out_path = Path(tmp) / "out"
         out_path.write_text("", encoding="utf-8")
@@ -112,7 +116,7 @@ def run_main(argv, *, env, call=None, api=None, now=None):
             return (call or (lambda: REPLY))()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = W.main(argv, call=counted, api=api, now=now, env=e)
+            rc = W.main(argv, call=counted, api=api, now=now, env=e, sleep=SLEPT.append)
         return rc, buf.getvalue(), out_path.read_text(encoding="utf-8").splitlines(), len(calls)
 
 
@@ -522,6 +526,24 @@ def check_taken_today() -> None:
     for ev in ("schedule", "workflow_dispatch"):
         rc, out, outs, n = run_main(["--event", ev], env=dict(DB_ENV), now=bj(2026, 11, 28, 22, 53))
         assert rc == 0 and n == 0 and "读不到夜跑的运行记录" in out and outs == ["taken=false"], (ev, rc, out, outs)
+    # 读夜跑的运行记录出错: 重试 3 次 (5 / 15 / 30 秒, 和夜跑的闸一样) 才算读不到; 中途读到了照常拍 (D-198:
+    # nightly 那一趟跑完时触发的这一趟, 当天可能没有别的机会再拍)
+    nightly_env = dict(DB_ENV, **NIGHTLY_Q_ENV)
+    for fails, want_n, want_out in ((2, 1, ["taken=true"]), (4, 0, ["taken=false"])):
+        good, _ = fake_api(nightly=[nrun(utc(11, 28, 2, 18), event="nightly")])
+        left = [fails]
+
+        def flaky(path, good=good, left=left):
+            if path.startswith(f"actions/workflows/{W.NIGHTLY_FILE}/") and left[0] > 0:
+                left[0] -= 1
+                raise OSError("HTTP Error 502")
+            return good(path)
+        rc, out, outs, n = run_main(["--event", "workflow_run"], env=nightly_env, api=flaky, now=utc(11, 28, 12, 0))
+        assert rc == 0 and n == want_n and outs == want_out, (fails, out, outs)
+        assert SLEPT == list(W.NG.RETRY_SLEEPS)[:fails] == [5, 15, 30][:fails], (fails, SLEPT)
+        assert (fails < 4) != ("读不到夜跑的运行记录" in out), out
+    run_main(["--event", "schedule"], env=dict(DB_ENV), now=bj(2026, 11, 28, 22, 53))
+    assert SLEPT == [], "没有 token: 不用等, 重试也读不到"
     # 读得到夜跑、读不到本 workflow 的运行记录 → 照拍, 多一行「查不到」
     api, _ = fake_api(fail_on=W.WORKFLOW_FILE, nightly=[nrun(utc(11, 28, 10, 50))])
     rc, out, outs, n = run_main(["--event", "schedule"], env=dict(DB_ENV), api=api, now=bj(2026, 11, 28, 22, 53))

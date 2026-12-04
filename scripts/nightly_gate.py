@@ -7,8 +7,12 @@ daily-sync.yml / features-sync.yml 最前面那个轻 job (gate) 跑本脚本, �
   · 手动点的 (nightly 没勾): 照跑, 和以前一样。
   · nightly=true 又改了别的输入 (项目、dry run、跳过 essence、放行开关、上限……): 判红, 什么都不跑。
     nightly 那一趟要和定时那一趟一模一样 (D-179「12-01 补」: 夜跑各步的上限按趟算)。
-  · 定时那一趟: 最近 26 小时有一趟 nightly 还没跑完 (排着队、在跑), 或者跑完了而且入库那一步跑了, 就不跑。
-  · nightly 那一趟: 最近 6 小时有一趟定时或 nightly 入库那一步跑了, 或者比它早起、还没跑完, 就不跑。
+  · 按「格」算: 一格 = 这个 workflow 的 cron 时刻 (UTC, SLOT) 起的 24 小时; 一趟算哪一格, 看它的创建时刻。
+    晚到的定时那一趟落在下一格的 cron 时刻之前, 算它自己那一格; 过了, 就算新的一格。
+  · 定时那一趟: 同一格里有一趟 nightly 还没跑完 (排着队、在跑), 或者跑完了而且入库那一步跑了, 就不跑。
+    上一格的 nightly 不算: GitHub 的定时准点的时候, 这一格的 nightly 没派成、没入库, 它照跑兜底。
+  · nightly 那一趟: 同一格里有一趟定时或 nightly 入库那一步跑了, 或者比它早起、还没跑完, 就不跑。
+    上一格晚到的定时不算 (不然它每天落在 cron 时刻之前一点, nightly 就永远不派, 定时照旧晚)。
     排在它后面的那一趟不算: 同一个 concurrency 组里那一趟在等它, 轮到时会看到它入了库, 自己不跑。
   · 读 GitHub 出错: 重试 3 次, 还不行就照跑 (fail-open), 打一行 ::warning。没配令牌的时候根本没有 nightly,
     fail-closed 会把一整天丢掉; 多跑一趟有每趟的上限兜着。
@@ -41,8 +45,8 @@ INGEST_STEP = {
     "features-sync.yml": "内容特征层增量抽取 (docs/28 §5, D-070) via Railway worker",
 }
 STEP_DONE = ("success", "failure")             # 入库那一步这两种结论算跑了
-SCHEDULE_LOOKBACK = timedelta(hours=26)        # 定时那一趟往回看多久的 nightly (晚到的定时落在下一个 nightly 之前也认)
-NIGHTLY_LOOKBACK = timedelta(hours=6)          # nightly 那一趟往回看多久的定时 / nightly
+SLOT = {"daily-sync.yml": (2, 17), "features-sync.yml": (12, 47)}   # 每一格的起点 (UTC 时, 分) = cron 时刻; 定时器也用它
+SLOT_MARGIN = timedelta(minutes=2)             # 两边的钟差: 格子起点之前这么久以内起的, 也算这一格
 RETRY_SLEEPS = (5, 15, 30)                     # 读 GitHub 出错时重试 3 次, 每次等这么多秒
 DEFAULTS = ("", None, False, "false")          # 输入的缺省值: nightly=true 时别的输入只许是这些
 
@@ -101,9 +105,23 @@ def cover(api: Callable[[str], Any], wf: str, runs: list, *, since: datetime, ki
     return ""
 
 
+def slot_start(wf: str, when: datetime) -> datetime:
+    """when 落在哪一格: 那一格的起点 (UTC)。起点之前 SLOT_MARGIN 以内的也算这一格。"""
+    hh, mm = SLOT[wf]
+    when = when.astimezone(timezone.utc)
+    start = when.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    return start if when >= start - SLOT_MARGIN else start - timedelta(days=1)
+
+
 def odd_inputs(inputs: dict) -> list:
     """nightly=true 时改了的别的输入 (不是缺省值的)。"""
     return sorted(k for k, v in inputs.items() if k != "nightly" and v not in DEFAULTS)
+
+
+def _own_slot(wf: str, runs: list, own_id: Any, now: datetime) -> datetime:
+    """这一趟算哪一格: 按它自己的创建时刻 (在列表里找自己; 找不到就按现在)。排了很久才轮到的, 也还算它创建时那一格。"""
+    own = next((r for r in runs if str(r.get("id")) == str(own_id)), None)
+    return slot_start(wf, parse_ts((own or {}).get("created_at")) or now)
 
 
 def decide(event: str, inputs: dict, wf: str, own_id: Any, now: datetime,
@@ -117,18 +135,23 @@ def decide(event: str, inputs: dict, wf: str, own_id: Any, now: datetime,
         if odd:
             return "fail", ("nightly=true 只给 tv-worker 的定时器用, 要和定时那一趟一模一样, 不能同时改别的输入: "
                             + ", ".join(odd) + "。手动跑别勾 nightly")
-        hit = cover(api, wf, list_runs(api, wf), since=now - NIGHTLY_LOOKBACK, kinds=("schedule", "nightly"),
+        runs = list_runs(api, wf)
+        start = _own_slot(wf, runs, own_id, now)
+        hit = cover(api, wf, runs, since=start - SLOT_MARGIN, kinds=("schedule", "nightly"),
                     exclude_id=own_id, active_before=own_id)
         if hit:
-            return "skip", ("最近 6 小时已经有一趟定时或 nightly " + ("比这一趟早起、还没跑完" if hit == "active"
-                                                                   else "入库那一步跑了") + ", 这一趟不跑")
-        return "run", "nightly: 最近 6 小时没有别的一趟入库, 照跑"
+            return "skip", (f"这一格 ({start:%m-%d %H:%M} UTC 起) 已经有一趟定时或 nightly "
+                            + ("比这一趟早起、还没跑完" if hit == "active" else "入库那一步跑了") + ", 这一趟不跑")
+        return "run", f"nightly: 这一格 ({start:%m-%d %H:%M} UTC 起) 没有别的一趟入库, 照跑"
     if event == "schedule":
-        hit = cover(api, wf, list_runs(api, wf), since=now - SCHEDULE_LOOKBACK, kinds=("nightly",), exclude_id=own_id)
+        runs = list_runs(api, wf)
+        start = _own_slot(wf, runs, own_id, now)
+        hit = cover(api, wf, runs, since=start - SLOT_MARGIN, kinds=("nightly",), exclude_id=own_id)
         if hit:
-            return "skip", ("最近 26 小时 tv-worker 派的 nightly " + ("还没跑完 (排着队或在跑)" if hit == "active"
-                                                                   else "入库那一步跑了") + ", 定时这一趟不跑 (兜底用不上)")
-        return "run", "定时: 最近 26 小时没有 nightly 入库, 照跑 (兜底)"
+            return "skip", (f"这一格 ({start:%m-%d %H:%M} UTC 起) tv-worker 派的 nightly "
+                            + ("还没跑完 (排着队或在跑)" if hit == "active" else "入库那一步跑了")
+                            + ", 定时这一趟不跑 (兜底用不上)")
+        return "run", f"定时: 这一格 ({start:%m-%d %H:%M} UTC 起) 没有 nightly 入库, 照跑 (兜底)"
     return "run", f"{event or '认不出的'} 触发, 照跑"
 
 
