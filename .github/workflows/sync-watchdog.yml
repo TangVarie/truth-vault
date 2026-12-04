@@ -12,6 +12,10 @@
 #
 # ⚠️ 本文件自己也会被 GitHub 的 60 天不活跃规则停掉 —— 它不是万无一失的兜底,
 #    是把"没人天天看 Actions"这件事的代价从"静默丢数据"降到"某天没收到邮件"。
+#
+# 2026-12-04 (S-26, D-198): daily-sync / features-sync 多了一种起法 —— tv-worker 按点派的 nightly 那一趟 (标题以
+#   「 (nightly)」结尾)。这两个看「定时那一趟」和「nightly 那一趟」两种, 哪种跑成了都算; 闸说不跑的那一趟 (整趟绿、入库
+#   那一步没跑) 不算, 当它没有。没有 nightly 的时候和以前一样。
 name: Sync watchdog (昨天的定时任务成了没有 · D-073)
 
 on:
@@ -47,6 +51,8 @@ jobs:
         run: |
           python - <<'PY'
           import datetime as dt, json, os, sys, urllib.request
+          sys.path.insert(0, "scripts")
+          import nightly_gate as ng   # D-198: nightly 那一趟怎么认、入库那一步跑没跑 (和闸同一个判法)
 
           # 要盯的几趟 —— 每条是 (workflow 文件名, 人话名字[, 窗口小时数[, 第一趟最晚该跑完的日子]])。
           # 不写窗口 = WINDOW_H。第四项只给稀疏的定时(季度): 不写的话"从来没跑过"永远只是一条说明,
@@ -70,6 +76,8 @@ jobs:
           # 只有这里点了名的才这样 (首图 docs/34、工作台快照 docs/35); 夜跑那几趟被停用照样红 (那是故障, 不是开关)。
           # 查不到状态 → 照旧按没跑判红。
           MAY_BE_OFF = {"first-image-sync.yml", "workbench-snapshot.yml"}
+          # 这两个也数 tv-worker 派的 nightly 那一趟 (S-26 / D-198); 闸说不跑的那一趟 (绿的、入库那一步没跑) 不算
+          WITH_NIGHTLY = {"daily-sync.yml", "features-sync.yml"}
           WINDOW_H = 26   # 24h 的窗口 + 2h 余量: cron 起跑时刻本来就会漂(D-064)
 
           repo, token = os.environ["REPO"], os.environ["GH_TOKEN"]
@@ -89,6 +97,15 @@ jobs:
               since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=window_h)
               try:
                   runs = api(f"actions/workflows/{wf}/runs?event=schedule&per_page=20")["workflow_runs"]
+                  if wf in WITH_NIGHTLY:
+                      runs = sorted(runs + [r for r in api(f"actions/workflows/{wf}/runs?event=workflow_dispatch&per_page=20")
+                                            ["workflow_runs"] if ng.is_nightly(r)],
+                                    key=lambda r: r["created_at"], reverse=True)
+                  recent = [r for r in runs
+                            if dt.datetime.fromisoformat(r["run_started_at"].replace("Z", "+00:00")) >= since]
+                  if wf in WITH_NIGHTLY:
+                      recent = [r for r in recent
+                                if not (r["conclusion"] == "success" and not ng.ingest_ran(api, wf, r["id"]))]
               except Exception as e:
                   # ⚠️ 这里【不能】只记一笔就过。404(workflow 还没进默认分支)是良性的, 其余
                   #    (403 改了权限 / 502 / 网络断)都意味着【这一趟根本没查成】—— 当成良性
@@ -109,8 +126,6 @@ jobs:
                   # 从来没跑过: 刚合并进来的新 workflow 就是这样, 还不能当故障
                   notes.append(f"· {human} ({wf}): 还没有过任何 schedule 跑(刚上线?), 本轮跳过")
                   continue
-              recent = [r for r in runs
-                        if dt.datetime.fromisoformat(r["run_started_at"].replace("Z", "+00:00")) >= since]
               if not recent:
                   if wf in MAY_BE_OFF:
                       try:

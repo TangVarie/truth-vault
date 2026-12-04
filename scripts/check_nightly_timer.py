@@ -1,0 +1,630 @@
+#!/usr/bin/env python3
+"""夜跑定时器和夜跑闸的守卫 (S-26, D-198)。全是假的 GitHub: 不联网, 不等 5 分钟。
+
+  §1 闸 (scripts/nightly_gate.py): 手动点的照跑, 不读 GitHub; nightly 带了别的输入判红 (退出 1), 也不读 GitHub;
+     定时那一趟: 最近 26 小时 nightly 入了库或还没跑完就不跑, nightly 被挤掉、入库之前就红了、闸说不跑的, 照跑;
+     nightly 那一趟: 最近 6 小时定时或 nightly 入了库、或者比它早起还没跑完就不跑, 排在它后面的那一趟和它自己不算;
+     读 GitHub 出错重试 3 次 (5 / 15 / 30 秒) 后照跑、打 ::warning, 不打报错正文; GITHUB_OUTPUT 只写一行 run=
+  §2 定时器 (worker/nightly_timer.py): 没配令牌不起线程、env 不动、/health 是 off; 配了读一次就从 env 删掉,
+     child_env 也去掉它, 日志只有状态词; 格子外一个请求都不发; 格子里没有就派一趟 (ref main、只带 nightly=true);
+     有一趟在跑或入了库就不派 (和闸同一个口径, 不转圈); 刚派过 30 分钟内等; 被挤掉 / 入库之前红了再派, 一格最多 3 趟
+     (重启之后按运行记录数); 别的错下一个 5 分钟再试; 401 / 403 一小时内不再试; 请求头里是令牌、报错里没有
+  §3 workflow 接线 (daily-sync.yml / features-sync.yml): nightly 输入、run-name 以 NIGHTLY_SUFFIX 结尾、最前面的
+     gate job (5 分钟、只读、只 checkout 那一个文件、只用标准库)、干活的 job 跟着 gate、TV_SCHEDULED_RUN 带 nightly、
+     每处按触发方式分支的 shell 都留着原来那句又 OR 上 TV_SCHEDULED_RUN; 入库那一步同名; 定时器的时刻和 cron 一致;
+     第一步还是记开跑时刻, 用时灯还在聚合前一步; 把检查 secret、周一那两步的开头、聚合原样丢进 bash:
+     nightly (手动触发 + TV_SCHEDULED_RUN=true) 和定时一样红、一样跳过、一样把 skipped 算失败, 别的手动点照旧
+  §4 worker: /health 有 nightly_timer (没起是 off); lifespan 调了 start(); _run 的子进程拿不到令牌
+
+反证 (改坏之后必须变红):
+  ① 闸: 定时那一趟不看 nightly / 看了手动点的 / 被挤掉的 nightly 也当入了库 / nightly 不排除自己 / 排在后面的也算 /
+     nightly 带别的输入照跑 / 读不到 GitHub 就不跑 / 不重试                                → §1
+  ② 定时器: 没令牌也起 / 不删 env / 格子外也读 / 派的不是 main 或多带了输入 / 在跑的也派 / 看不到 6 小时内入库的定时 /
+     不封顶 / 401 照样每 5 分钟试 / 日志打令牌                                              → §2
+  ③ workflow: 去掉 gate 或 needs / 哪一处只认 schedule 不认 TV_SCHEDULED_RUN / run-name 改了后缀 / 入库那一步改名 /
+     定时器和 cron 时刻对不上 / 开跑时刻不是第一步                                          → §3
+  ④ /health 少了 nightly_timer / _run 不去掉令牌 / lifespan 不调 start                        → §4
+跑法 (在仓根或 scripts/ 下都行): python scripts/check_nightly_timer.py
+"""
+from __future__ import annotations
+
+import ast
+import contextlib
+import io
+import itertools
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.error
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT))
+
+import nightly_gate as ng  # noqa: E402
+from worker import nightly_timer as NT  # noqa: E402
+
+UTC = timezone.utc
+WFS = ROOT / ".github" / "workflows"
+TOKEN = "test-token"
+NAMES = {"daily-sync.yml": "Daily TV sync", "features-sync.yml": "Features sync"}
+_ids = itertools.count(500)
+
+
+def iso(t: datetime) -> str:
+    return t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def ingested(wf):
+    return [{"steps": [{"name": "Set up job", "conclusion": "success"}, {"name": ng.INGEST_STEP[wf], "conclusion": "success"}]}]
+
+
+NEVER_RAN = [{"steps": []}]                                     # 排队时就被挤掉: 一步都没有
+NO_OP = [{"name": "gate", "steps": [{"name": "这一趟要不要真跑 (S-26 / D-198)", "conclusion": "success"}]},
+         {"name": "sync", "conclusion": "skipped", "steps": []}]  # 闸说不跑: 整趟绿, 入库那一步没有
+
+
+def red_early(wf):
+    return [{"steps": [{"name": "Install deps (from lockfile for reproducibility)", "conclusion": "failure"},
+                       {"name": ng.INGEST_STEP[wf], "conclusion": "skipped"}]}]
+
+
+def mk(wf, created, kind="nightly", status="completed", conclusion="success", jobs=None, rid=None):
+    """一趟运行记录。kind: nightly (tv-worker 派的) / schedule / manual (手动点的)。jobs 不给 = 入库那一步跑了。"""
+    event = "schedule" if kind == "schedule" else "workflow_dispatch"
+    title = NAMES[wf] + (ng.NIGHTLY_SUFFIX if kind == "nightly" else "")
+    return {"id": rid if rid is not None else next(_ids), "event": event, "display_title": title,
+            "created_at": iso(created), "status": status, "conclusion": conclusion if status == "completed" else None,
+            "_jobs": ingested(wf) if jobs is None else jobs}
+
+
+class FakeGH:
+    """假的 GitHub: (method, path, body) → (状态码, JSON)。记下每一次调用。"""
+
+    def __init__(self):
+        self.runs = {wf: [] for wf in ng.INGEST_STEP}
+        self.calls: list = []
+        self.post = (204, None)
+        self.get_error = None
+
+    def __call__(self, method, path, body=None):
+        self.calls.append((method, path, body))
+        if method == "POST":
+            if isinstance(self.post, Exception):
+                raise self.post
+            return self.post
+        assert method == "GET", method
+        if self.get_error is not None:
+            raise self.get_error
+        m = re.fullmatch(r"actions/workflows/([\w.-]+)/runs\?per_page=30", path)
+        if m:
+            return 200, {"workflow_runs": sorted(self.runs[m.group(1)], key=lambda r: -r["id"])}
+        m = re.fullmatch(r"actions/runs/(\d+)/jobs\?per_page=10", path)
+        assert m, f"只许读运行列表和某一趟的 job: {path}"
+        return 200, {"jobs": next(r["_jobs"] for rs in self.runs.values() for r in rs if str(r["id"]) == m.group(1))}
+
+    def api(self, path):
+        return self("GET", path)[1]
+
+    def posts(self):
+        return [c for c in self.calls if c[0] == "POST"]
+
+
+# ── §1 闸 ─────────────────────────────────────────────────────────────────────
+NOW = datetime(2026, 12, 5, 2, 20, tzinfo=UTC)
+DS, FS = "daily-sync.yml", "features-sync.yml"
+NIGHTLY_IN = {"project": "", "dry_run": False, "skip_essence": False, "allow_mass_tier_flip": False,
+              "allow_bulk_ssll_push": False, "nightly": True}
+
+
+def decide(event, runs, *, wf=DS, inputs=None, own=None):
+    gh = FakeGH()
+    gh.runs[wf] = list(runs)
+    got = ng.decide(event, inputs if inputs is not None else ({} if event == "schedule" else NIGHTLY_IN), wf,
+                    "" if own is None else own, NOW, gh.api)
+    return got[0], gh
+
+
+def gate_main(argv, env, api=None):
+    sleeps: list = []
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "out"
+        out.write_text("", encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = ng.main(argv, api=api, now=NOW, env=dict(env, GITHUB_OUTPUT=str(out)), sleep=sleeps.append)
+        return rc, buf.getvalue(), out.read_text(encoding="utf-8").splitlines(), sleeps
+
+
+def check_gate() -> None:
+    h = lambda n: NOW - timedelta(hours=n)  # noqa: E731
+    # 手动点的: 照跑, 不读 GitHub
+    for inputs in ({"project": "WTG", "nightly": False}, {}, {"nightly": "false"}):
+        verdict, gh = decide("workflow_dispatch", [], inputs=inputs)
+        assert verdict == "run" and gh.calls == [], inputs
+    # nightly 带了别的输入: 判红, 不读 GitHub
+    for odd in ({"project": "WTG"}, {"dry_run": True}, {"skip_essence": "true"}, {"allow_bulk_ssll_push": True},
+                {"limit": "50"}):
+        verdict, gh = decide("workflow_dispatch", [], inputs=dict(NIGHTLY_IN, **odd))
+        assert verdict == "fail" and gh.calls == [], odd
+    assert decide("workflow_dispatch", [], inputs=dict(NIGHTLY_IN, nightly="true", limit=""))[0] == "run", "缺省值照跑"
+    # 定时那一趟: 只看 26 小时内的 nightly
+    cases = [
+        ("nightly 20 小时前入了库", [mk(DS, h(20))], "skip"),
+        ("nightly 还在跑", [mk(DS, h(1), status="in_progress")], "skip"),
+        ("nightly 排着队", [mk(DS, h(1), status="queued")], "skip"),
+        ("nightly 25.9 小时前入了库", [mk(DS, h(25.9))], "skip"),
+        ("nightly 27 小时前入了库", [mk(DS, h(27))], "run"),
+        ("nightly 被挤掉", [mk(DS, h(20), conclusion="cancelled", jobs=NEVER_RAN)], "run"),
+        ("nightly 入库之前就红了", [mk(DS, h(20), conclusion="failure", jobs=red_early(DS))], "run"),
+        ("nightly 自己闸说不跑", [mk(DS, h(20), jobs=NO_OP)], "run"),
+        ("nightly 红了但入库跑了", [mk(DS, h(20), conclusion="failure")], "skip"),
+        ("手动点的入了库 (不算)", [mk(DS, h(2), kind="manual")], "run"),
+        ("别的定时入了库 (不归闸管)", [mk(DS, h(2), kind="schedule")], "run"),
+        ("什么都没有", [], "run"),
+    ]
+    for what, runs, want in cases:
+        verdict, _ = decide("schedule", runs, own=999)
+        assert verdict == want, ("定时", what, verdict)
+    own = mk(DS, NOW, status="in_progress", rid=900)
+    assert decide("schedule", [mk(DS, NOW, kind="schedule", status="in_progress", rid=900)], own=900)[0] == "run"
+    # nightly 那一趟: 看 6 小时内的定时和 nightly, 排除自己; 还没跑完的只认比它早起的
+    cases = [
+        ("定时 3 小时前入了库", [mk(DS, h(3), kind="schedule")], "skip"),
+        ("nightly 5 小时前入了库", [mk(DS, h(5))], "skip"),
+        ("定时 7 小时前入了库", [mk(DS, h(7), kind="schedule")], "run"),
+        ("定时闸说不跑", [mk(DS, h(1), kind="schedule", jobs=NO_OP)], "run"),
+        ("早起的定时还在跑", [mk(DS, h(1), kind="schedule", status="in_progress", rid=800)], "skip"),
+        ("早起的 nightly 排着队", [mk(DS, h(0.1), status="queued", rid=899)], "skip"),
+        ("后起的定时排在它后面", [mk(DS, NOW, kind="schedule", status="pending", rid=901)], "run"),
+        ("手动点的 1 小时前入了库", [mk(DS, h(1), kind="manual")], "run"),
+        ("nightly 被挤掉", [mk(DS, h(1), conclusion="cancelled", jobs=NEVER_RAN)], "run"),
+    ]
+    for what, runs, want in cases:
+        verdict, _ = decide("workflow_dispatch", runs + [own], own=900)
+        assert verdict == want, ("nightly", what, verdict)
+    verdict, gh = decide("workflow_dispatch", [dict(own, status="completed", conclusion="success")], own=900)
+    assert verdict == "run" and not any("/jobs" in c[1] for c in gh.calls), "自己那一趟不算"
+    # features-sync 认它自己的入库那一步
+    assert decide("schedule", [mk(FS, h(10))], wf=FS)[0] == "skip"
+    assert decide("schedule", [mk(FS, h(10), jobs=ingested(DS))], wf=FS)[0] == "run", "入库那一步按 workflow 认"
+
+    # main(): 写 GITHUB_OUTPUT、退出码、重试、fail-open
+    env = {"GITHUB_EVENT_NAME": "schedule", "GATE_INPUTS": "{}", "GITHUB_RUN_ID": "999"}
+    gh = FakeGH()
+    gh.runs[DS] = [mk(DS, h(20))]
+    rc, out, outs, sleeps = gate_main([DS], env, api=gh.api)
+    assert rc == 0 and outs == ["run=false"] and "::notice" in out and sleeps == [], out
+    gh.runs[DS] = []
+    rc, out, outs, _ = gate_main([DS], env, api=gh.api)
+    assert rc == 0 and outs == ["run=true"] and "::" not in out, out
+    rc, out, outs, _ = gate_main([DS], dict(env, GITHUB_EVENT_NAME="workflow_dispatch",
+                                            GATE_INPUTS=json.dumps(dict(NIGHTLY_IN, dry_run=True))), api=gh.api)
+    assert rc == 1 and outs == ["run=false"] and "::error" in out and "dry_run" in out, out
+    calls: list = []
+
+    def broken(path):
+        calls.append(path)
+        raise RuntimeError(f"HTTP Error 502 {TOKEN} body")
+    rc, out, outs, sleeps = gate_main([DS], env, api=broken)
+    assert rc == 0 and outs == ["run=true"] and sleeps == list(ng.RETRY_SLEEPS) == [5, 15, 30] and len(calls) == 4, out
+    assert "::warning" in out and "RuntimeError" in out and TOKEN not in out and "502" not in out, out
+    flaky = iter([RuntimeError("x")])
+
+    def once(path):
+        e = next(flaky, None)
+        if e:
+            raise e
+        return gh.api(path)
+    gh.runs[DS] = [mk(DS, h(2))]
+    rc, out, outs, sleeps = gate_main([DS], env, api=once)
+    assert rc == 0 and outs == ["run=false"] and sleeps == [5] and "::warning" not in out, out
+    # 没有令牌: 不等, 照跑; 手动点的照跑不打 warning; nightly 带了别的输入照样判红
+    rc, out, outs, sleeps = gate_main([DS], env)
+    assert rc == 0 and outs == ["run=true"] and sleeps == [] and "::warning" in out, out
+    rc, out, outs, _ = gate_main([FS], dict(env, GITHUB_EVENT_NAME="workflow_dispatch", GATE_INPUTS="null"))
+    assert rc == 0 and outs == ["run=true"] and "::warning" not in out, out
+    rc, out, outs, _ = gate_main([FS], dict(env, GITHUB_EVENT_NAME="workflow_dispatch",
+                                            GATE_INPUTS='{"nightly": true, "limit": "9"}'))
+    assert rc == 1 and outs == ["run=false"], out
+    with contextlib.redirect_stderr(io.StringIO()):
+        try:
+            ng.main(["first-image-sync.yml"], api=gh.api, env={})
+            raise AssertionError("认不出的 workflow 该退出")
+        except SystemExit as e:
+            assert e.code == 2
+    # 只用标准库 (gate 那个 job 不装依赖)
+    tree = ast.parse((HERE / "nightly_gate.py").read_text(encoding="utf-8"))
+    mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    mods |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+    assert mods <= set(sys.stdlib_module_names), f"nightly_gate.py 只许用标准库: {sorted(mods - set(sys.stdlib_module_names))}"
+    print("  §1 闸: 手动照跑; nightly 带别的输入判红; 定时看 26 小时的 nightly, nightly 看 6 小时、排除自己和后起的;"
+          " 读不到重试 3 次后照跑 ✓")
+
+
+# ── §2 定时器 ─────────────────────────────────────────────────────────────────
+class Logs(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.lines: list = []
+
+    def emit(self, record):
+        self.lines.append(record.getMessage())
+
+
+def timer(gh, clock):
+    return NT.NightlyTimer(gh, gate=ng, now=lambda: clock[0])
+
+
+def check_timer() -> None:
+    logs = Logs()
+    log = logging.getLogger("tv-worker.nightly")
+    log.addHandler(logs)
+    log.setLevel(logging.DEBUG)
+    try:
+        _check_timer(logs)
+    finally:
+        log.removeHandler(logs)
+        NT._timer = None
+    for line in logs.lines:
+        assert TOKEN not in line and "Bearer" not in line, line
+        assert re.fullmatch(r"nightly timer: (on|could not start|[\w-]+\.yml \w+)", line), f"日志只有状态词: {line}"
+    print("  §2 定时器: 没令牌不起; 令牌读一次就删; 格子外不发请求; 没有就派 (main、只带 nightly); 在跑 / 入库不派;"
+          " 被挤掉再派、一格最多 3 趟; 401 一小时不试; 日志只有状态词 ✓")
+
+
+def _check_timer(logs) -> None:
+    day = datetime(2026, 12, 5, tzinfo=UTC)
+    at = lambda hh, mm=0: day.replace(hour=hh, minute=mm)  # noqa: E731
+    # 没配令牌: 不起, env 一个字都不动, 没有线程
+    NT._timer = None
+    for env in ({"A": "1"}, {"A": "1", NT.TOKEN_ENV: ""}, {"A": "1", NT.TOKEN_ENV: "   "}):
+        before = dict(env)
+        assert NT.start(env, http_factory=lambda t: (_ for _ in ()).throw(AssertionError("不该建客户端"))) is False
+        assert env == before and NT.status() == "off"
+    assert not any(t.name == "nightly-timer" for t in threading.enumerate())
+    # 配了: 读一次就删; 再起不起第二个
+    got: list = []
+    env = {"A": "1", NT.TOKEN_ENV: TOKEN}
+    assert NT.start(env, http_factory=lambda t: got.append(t) or FakeGH(), run_thread=False) is True
+    assert env == {"A": "1"} and got == [TOKEN] and NT.status() == "on"
+    again = {NT.TOKEN_ENV: TOKEN}
+    assert NT.start(again, http_factory=lambda t: FakeGH(), run_thread=False) is False and again == {NT.TOKEN_ENV: TOKEN}
+    NT._timer = None
+    env = {NT.TOKEN_ENV: TOKEN}
+    assert NT.start(env, http_factory=lambda t: (_ for _ in ()).throw(RuntimeError(t))) is False and env == {}
+    assert NT.status() == "off" and logs.lines[-1] == "nightly timer: could not start"
+    # 起线程: 守护线程, 名字 nightly-timer
+    NT._timer = None
+    quiet = FakeGH()
+    assert NT.start({NT.TOKEN_ENV: TOKEN}, http_factory=lambda t: quiet) is True
+    th = [t for t in threading.enumerate() if t.name == "nightly-timer"]
+    assert len(th) == 1 and th[0].daemon
+    NT._timer = None
+    assert NT.child_env({"A": "1", NT.TOKEN_ENV: TOKEN}) == {"A": "1"}
+    os.environ[NT.TOKEN_ENV] = TOKEN
+    try:
+        assert NT.TOKEN_ENV not in NT.child_env() and "PATH" in NT.child_env()
+    finally:
+        os.environ.pop(NT.TOKEN_ENV, None)
+
+    # 格子外: 一个请求都不发
+    gh, clock = FakeGH(), [at(1)]
+    t = timer(gh, clock)
+    for hh, mm in ((0, 0), (1, 0), (2, 16), (10, 17), (12, 46), (20, 47), (23, 59)):
+        clock[0] = at(hh, mm)
+        t.tick()
+    assert gh.calls == [] and t.status == "on", gh.calls
+    # 格子里没有就派一趟: ref main, 只带 nightly=true
+    clock[0] = at(2, 20)
+    t.tick()
+    assert gh.posts() == [("POST", f"actions/workflows/{DS}/dispatches", {"ref": "main", "inputs": {"nightly": "true"}})]
+    assert t.status == f"{DS} dispatched" and NT.status() == "off"
+    # 刚派过、列表里还没看到: 等
+    clock[0] = at(2, 25)
+    t.tick()
+    assert len(gh.posts()) == 1 and t.status == f"{DS} waiting"
+    # 看到了, 在跑: 不派
+    first = mk(DS, at(2, 21), status="in_progress")
+    gh.runs[DS].append(first)
+    clock[0] = at(2, 30)
+    t.tick()
+    assert len(gh.posts()) == 1 and t.status == f"{DS} running"
+    # 被挤掉 (一步没跑): 再派; 再被挤掉: 再派; 第三趟也没成: 不再派
+    first.update(status="completed", conclusion="cancelled", _jobs=NEVER_RAN)
+    for k, (hh, mm) in enumerate(((2, 45), (3, 30), (4, 30))):
+        clock[0] = at(hh, mm)
+        t.tick()
+        if k < 2:
+            assert len(gh.posts()) == k + 2 and t.status == f"{DS} dispatched", (k, t.status)
+            gh.runs[DS].append(mk(DS, at(hh, mm + 1), conclusion="failure", jobs=red_early(DS)))
+    assert len(gh.posts()) == 3 and t.status == f"{DS} gave_up", t.status
+    # 重启之后: 照运行记录数, 不多派
+    t2 = timer(gh, clock)
+    t2.tick()
+    assert len(gh.posts()) == 3 and t2.status == f"{DS} gave_up"
+    # 入了库: done, 这一格不再读
+    gh.runs[DS].append(mk(DS, at(4, 0)))
+    t2.tick()
+    n = len(gh.calls)
+    clock[0] = at(5, 0)
+    t2.tick()
+    assert t2.status == f"{DS} done" and len(gh.calls) == n, "入了库这一格不再读"
+
+    # 和闸同一个口径: 6 小时内有定时入了库 / 还在跑 → 不派; 闸说不跑的、手动点的、昨天那一格的 nightly 不算
+    for what, runs, want in (
+            ("昨天那一格晚到的定时, 5 小时前入了库", [mk(DS, at(2, 20) - timedelta(hours=5), kind="schedule")], "done"),
+            ("晚到的定时还在跑", [mk(DS, at(1), kind="schedule", status="in_progress")], "running"),
+            ("定时 7 小时前入了库", [mk(DS, at(2, 20) - timedelta(hours=7), kind="schedule")], "dispatched"),
+            ("定时闸说不跑", [mk(DS, at(1), kind="schedule", jobs=NO_OP)], "dispatched"),
+            ("手动点的入了库", [mk(DS, at(1), kind="manual")], "dispatched"),
+            ("昨天那一格的 nightly", [mk(DS, at(2, 18) - timedelta(days=1))], "dispatched"),
+            ("这一格被挤掉了 3 趟 (重启之前派的)", [mk(DS, at(2, 18 + i), conclusion="cancelled", jobs=NEVER_RAN)
+                                              for i in range(3)], "gave_up"),
+            ("这一格被挤掉了 1 趟", [mk(DS, at(2, 18), conclusion="cancelled", jobs=NEVER_RAN)], "dispatched")):
+        gh, clock = FakeGH(), [at(2, 20)]
+        gh.runs[DS] = runs
+        t = timer(gh, clock)
+        t.tick()
+        assert t.status == f"{DS} {want}", (what, t.status)
+        assert len(gh.posts()) == (want == "dispatched"), (what, gh.posts())
+    # features-sync 那一格
+    gh, clock = FakeGH(), [at(12, 50)]
+    timer(gh, clock).tick()
+    assert [c[1] for c in gh.posts()] == [f"actions/workflows/{FS}/dispatches"]
+    assert all(FS in c[1] or "/jobs" in c[1] for c in gh.calls)
+
+    # 出错: 别的错下一个 5 分钟再试; 401 / 403 一小时内不再试
+    gh, clock = FakeGH(), [at(2, 20)]
+    t = timer(gh, clock)
+    gh.post = NT.HttpError(500)
+    t.tick()
+    assert t.status == f"{DS} error"
+    gh.post = (204, None)
+    clock[0] = at(2, 25)
+    t.tick()
+    assert t.status == f"{DS} dispatched" and len(gh.posts()) == 2
+    for err in (OSError("down"), ValueError("bad json")):
+        gh, clock = FakeGH(), [at(2, 20)]
+        gh.get_error = err
+        t = timer(gh, clock)
+        t.tick()
+        assert t.status == f"{DS} error" and gh.posts() == []
+        gh.get_error = None
+        clock[0] = at(2, 25)
+        t.tick()
+        assert t.status == f"{DS} dispatched"
+    gh, clock = FakeGH(), [at(2, 20)]
+    t = timer(gh, clock)
+    gh.post = (200, None)
+    t.tick()
+    assert t.status == f"{DS} dispatched"
+    for where, status in (("GET", 401), ("POST", 403)):
+        gh, clock = FakeGH(), [at(2, 20)]
+        t = timer(gh, clock)
+        if where == "GET":
+            gh.get_error = NT.HttpError(status)
+        else:
+            gh.post = NT.HttpError(status)
+        t.tick()
+        assert t.status == f"{DS} token_rejected", (where, t.status)
+        gh.get_error, gh.post = None, (204, None)
+        n = len(gh.calls)
+        clock[0] = at(3, 15)
+        t.tick()
+        assert len(gh.calls) == n and t.status == f"{DS} token_rejected", "一小时内不再试"
+        clock[0] = at(3, 25)
+        t.tick()
+        assert t.status == f"{DS} dispatched", (where, t.status)
+    gh, clock = FakeGH(), [at(2, 20)]
+    t = timer(gh, clock)
+    gh.post = (422, None)
+    t.tick()
+    assert t.status == f"{DS} error"
+
+    # 真的那个客户端: 请求头带令牌, 报错只带状态码 (不带正文、不带令牌)
+    seen: list = []
+
+    class Resp:
+        status = 204
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b""
+    real = NT.urllib.request.urlopen
+    try:
+        NT.urllib.request.urlopen = lambda req, timeout=None: seen.append(req) or Resp()
+        call = NT.github_http(TOKEN)
+        assert call("POST", f"actions/workflows/{DS}/dispatches", {"ref": "main"}) == (204, None)
+        req = seen[0]
+        assert req.full_url == f"https://api.github.com/repos/{NT.REPO}/actions/workflows/{DS}/dispatches"
+        assert req.get_method() == "POST" and req.get_header("Authorization") == f"Bearer {TOKEN}"
+        assert json.loads(req.data) == {"ref": "main"}
+
+        def deny(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(f"{TOKEN} body".encode()))
+        NT.urllib.request.urlopen = deny
+        try:
+            call("GET", f"actions/workflows/{DS}/runs?per_page=30")
+            raise AssertionError("401 该抛 HttpError")
+        except NT.HttpError as e:
+            assert e.status == 401 and str(e) == "HTTP 401" and e.__suppress_context__, e
+    finally:
+        NT.urllib.request.urlopen = real
+    src = (ROOT / "worker" / "nightly_timer.py").read_text(encoding="utf-8")
+    for args in re.findall(r"logger\.\w+\((.*)\)", src):
+        assert "token" not in args.lower() and "exc" not in args, f"日志只打状态词: {args}"
+    assert NT.REPO == "TangVarie/truth-vault" and NT.TICK_S == 300 and NT.WINDOW == timedelta(hours=8)
+
+
+# ── §3 workflow 接线 ──────────────────────────────────────────────────────────
+def render(script: str, event: str, outcome: str = "success") -> str:
+    s = script.replace("${{ github.event_name }}", event)
+    s = re.sub(r"\$\{\{ steps\.\w+\.outcome \}\}", outcome, s)
+    assert "${{" not in re.sub(r"\$\{\{ github\.(repository|run_id) \}\}", "", s), "还有没替掉的表达式"
+    return re.sub(r"\$\{\{ github\.(repository|run_id) \}\}", "x", s)
+
+
+def bash(script: str, env: dict, path_dir: str = "") -> tuple[int, str]:
+    e = {k: v for k, v in os.environ.items() if not k.startswith(("SUPABASE", "ANTHROPIC", "FEISHU", "WORKER"))}
+    e.update(env)
+    if path_dir:
+        e["PATH"] = f"{path_dir}{os.pathsep}{e.get('PATH', '')}"
+    p = subprocess.run(["bash", "-e", "-c", script], env=e, capture_output=True, text=True, timeout=60)
+    return p.returncode, p.stdout + p.stderr
+
+
+def check_workflows() -> None:
+    import yaml
+    for wf, job_name in ((DS, "sync"), (FS, "features")):
+        raw = (WFS / wf).read_text(encoding="utf-8")
+        y = yaml.safe_load(raw)
+        nightly = y[True]["workflow_dispatch"]["inputs"]["nightly"]
+        assert nightly["type"] == "boolean" and nightly["default"] is False and "tv-worker" in nightly["description"]
+        m = re.fullmatch(r"\$\{\{ inputs\.nightly && '([^']+)' \|\| github\.workflow \}\}", y.get("run-name", ""))
+        assert m and m.group(1).endswith(ng.NIGHTLY_SUFFIX) and not y["name"].endswith(ng.NIGHTLY_SUFFIX), \
+            f"{wf}: run-name 在 nightly 时以「{ng.NIGHTLY_SUFFIX}」结尾, 别的照旧: {y.get('run-name')}"
+        hh, mm = next((h, mi) for w, h, mi in NT.SLOTS if w == wf)
+        assert y[True]["schedule"] == [{"cron": f"{mm} {hh} * * *"}], f"{wf}: 定时器的时刻和 cron 对不上"
+        jobs = y["jobs"]
+        assert list(jobs)[0] == "gate" and len(jobs) == 2, f"{wf}: 最前面是 gate: {list(jobs)}"
+        g = jobs["gate"]
+        assert g["runs-on"] == "ubuntu-latest" and g["timeout-minutes"] == 5, g
+        assert g["permissions"] == {"actions": "read", "contents": "read"}, g["permissions"]
+        assert g["outputs"] == {"run": "${{ steps.gate.outputs.run }}"}
+        co, st = g["steps"]
+        assert co["uses"] == "actions/checkout@v4" and co["with"] == {"sparse-checkout": "scripts/nightly_gate.py",
+                                                                      "sparse-checkout-cone-mode": False}, co
+        assert st["id"] == "gate" and st["run"].strip() == f"python3 scripts/nightly_gate.py {wf}", st
+        assert st["env"] == {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}", "GATE_INPUTS": "${{ toJSON(inputs) }}"}, st["env"]
+        assert set(st) == {"name", "id", "env", "run"}, sorted(st)
+        job = jobs[job_name]
+        assert job["needs"] == "gate" and job["if"] == "needs.gate.outputs.run == 'true'", (wf, job.get("needs"), job.get("if"))
+        assert job["env"]["TV_SCHEDULED_RUN"] == "${{ github.event_name == 'schedule' || inputs.nightly == true }}"
+        names = [s.get("name") for s in job["steps"]]
+        assert names.count(ng.INGEST_STEP[wf]) == 1, f"{wf}: 入库那一步 ({ng.INGEST_STEP[wf]!r}) 改名要一起改"
+        # 每处按触发方式分支的 shell: 原来那句留着, 又 OR 上 TV_SCHEDULED_RUN
+        branches = 0
+        for s in job["steps"]:
+            assert "event_name" not in str(s.get("if", "")), f"{wf}: {s.get('name')} 的 if 按触发方式分支"
+            for line in (s.get("run") or "").splitlines():
+                code = line.split(" #")[0].strip()
+                if code.startswith("#") or ("github.event_name" not in code and '"$sched"' not in code):
+                    continue
+                if code == 'sched="${{ github.event_name }}"':
+                    continue
+                branches += 1
+                assert ('[ "${{ github.event_name }}" = "schedule" ]' in code
+                        or '[ "${{ github.event_name }}" != "workflow_dispatch" ]' in code
+                        or '[ "$sched" = "schedule" ]' in code), f"{wf}: 原来那句不见了: {code}"
+                assert '[ "${TV_SCHEDULED_RUN:-}" = "true" ]' in code, f"{wf}: 只认触发方式, 没认 nightly: {code}"
+        assert branches == (6 if wf == DS else 1), f"{wf}: 按触发方式分支的地方 {branches} 处 (多了一处就要认 nightly)"
+        assert "workbench" not in raw.lower()
+    # 第一步还是记开跑时刻, 用时灯还在聚合前一步
+    steps = yaml.safe_load((WFS / DS).read_text(encoding="utf-8"))["jobs"]["sync"]["steps"]
+    assert "TV_JOB_STARTED_AT" in steps[0]["run"], "开跑时刻那一步必须是第一步"
+    assert steps[-1]["name"] == "Fail job on any sync failure (so GitHub notifies)" and "用时" in steps[-2]["name"]
+
+    # 原样丢进 bash: nightly 和定时一样
+    check = next(s["run"] for s in steps if s.get("id") == "check")
+    full = {"SUPABASE_URL": "u", "SUPABASE_SERVICE_ROLE_KEY": "k", "ANTHROPIC_API_KEY": "a", "ANTHROPIC_BASE_URL": "b",
+            "FEISHU_APP_ID": "i", "FEISHU_APP_SECRET": "s"}
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "out"
+        for drop, word in (("SUPABASE_URL", "SUPABASE_URL/KEY"), ("ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"),
+                           ("FEISHU_APP_ID", "FEISHU_APP_ID")):
+            env = {k: v for k, v in full.items() if k != drop}
+            for event, sched, red in (("workflow_dispatch", "true", True), ("schedule", "true", True),
+                                      ("workflow_dispatch", "false", False)):
+                out.write_text("", encoding="utf-8")
+                rc, text = bash(render(check, event), dict(env, TV_SCHEDULED_RUN=sched, GITHUB_OUTPUT=str(out)))
+                assert (rc == 1) == red and (f"::error::{word}" in text) == red, (drop, event, sched, rc, text)
+        rc, text = bash(render(check, "workflow_dispatch"), dict(full, TV_SCHEDULED_RUN="true", GITHUB_OUTPUT=str(out)))
+        assert rc == 0, text
+        fcheck = next(s["run"] for s in yaml.safe_load((WFS / FS).read_text(encoding="utf-8"))["jobs"]["features"]["steps"]
+                      if s.get("id") == "check")
+        for event, sched, red in (("workflow_dispatch", "true", True), ("schedule", "true", True),
+                                  ("workflow_dispatch", "false", False)):
+            out.write_text("", encoding="utf-8")
+            rc, text = bash(render(fcheck, event), {"TV_SCHEDULED_RUN": sched, "GITHUB_OUTPUT": str(out)})
+            assert (rc == 1) == red and ("skip=true" in out.read_text(encoding="utf-8")) != red, (event, sched, text)
+        # 周一那两步的开头: nightly 和定时一样只在周一跑, 别的手动点照跑
+        (Path(tmp) / "date").write_text('#!/bin/sh\necho "$FAKE_DOW"\n', encoding="utf-8")
+        (Path(tmp) / "date").chmod(0o755)
+        heads = [m.group(0) for s in steps for m in re.finditer(
+            r'if \[ "\$\(TZ=Asia/Shanghai date \+%u\)" != "1" \][^\n]*\n[^\n]*\n\s*fi', s.get("run") or "")]
+        assert len(heads) == 2, heads
+        for head in heads:
+            for dow, event, sched, runs in (("2", "workflow_dispatch", "true", False), ("2", "schedule", "true", False),
+                                            ("2", "workflow_dispatch", "false", True), ("1", "workflow_dispatch", "true", True),
+                                            ("1", "schedule", "true", True)):
+                rc, text = bash(render(head, event) + "\necho RAN", {"FAKE_DOW": dow, "TV_SCHEDULED_RUN": sched}, tmp)
+                assert rc == 0 and ("RAN" in text) == runs and ("跳过" in text) != runs, (dow, event, sched, text)
+    # 收尾的聚合: nightly 时 skipped 也算失败
+    agg = steps[-1]["run"]
+    for event, sched, outcome, red in (("workflow_dispatch", "true", "skipped", True), ("schedule", "true", "skipped", True),
+                                       ("workflow_dispatch", "false", "skipped", False),
+                                       ("workflow_dispatch", "true", "success", False)):
+        rc, text = bash(render(agg, event, outcome), {"TV_SCHEDULED_RUN": sched})
+        assert (rc == 1) == red and ("skipped-on-schedule" in text) == red, (event, sched, outcome, text)
+    print("  §3 workflow: nightly 输入、run-name、gate 在前、干活的 job 跟着它; 7 处按触发方式分支都认 nightly;"
+          " 丢进 bash: nightly 和定时一样红、一样只在周一跑、一样把 skipped 算失败 ✓")
+
+
+# ── §4 worker ─────────────────────────────────────────────────────────────────
+def check_worker() -> None:
+    from fastapi.testclient import TestClient
+    import worker.app as w
+    os.environ.pop(NT.TOKEN_ENV, None)
+    NT._timer = None
+    h = TestClient(w.app).get("/health").json()
+    assert h["ok"] is True and h["nightly_timer"] == "off", h.get("nightly_timer")
+    NT._timer = timer(FakeGH(), [datetime(2026, 12, 5, 1, tzinfo=UTC)])
+    assert TestClient(w.app).get("/health").json()["nightly_timer"] == "on"
+    NT._timer = None
+    called: list = []
+    real_start = NT.start
+    try:
+        NT.start = lambda *a, **k: called.append(1) or False
+        with TestClient(w.app) as c:
+            c.get("/health")
+    finally:
+        NT.start = real_start
+    assert called == [1], "lifespan 要调 nightly_timer.start()"
+    seen: list = []
+    real_run = w.subprocess.run
+    os.environ[NT.TOKEN_ENV] = TOKEN
+    try:
+        w.subprocess.run = lambda cmd, **kw: seen.append(kw) or subprocess.CompletedProcess(cmd, 0, "", "")
+        assert w._run("nightly_gate.py", [])["ok"] is True
+    finally:
+        w.subprocess.run = real_run
+        os.environ.pop(NT.TOKEN_ENV, None)
+    assert seen and NT.TOKEN_ENV not in seen[0]["env"] and "PATH" in seen[0]["env"], "_run 的子进程拿不到令牌"
+    print("  §4 worker: /health 有 nightly_timer (没起是 off); lifespan 调 start; _run 不带令牌 ✓")
+
+
+def main() -> int:
+    check_gate()
+    check_timer()
+    check_workflows()
+    check_worker()
+    print("\ncheck_nightly_timer: 4 节全过")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

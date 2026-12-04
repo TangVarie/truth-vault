@@ -9,11 +9,12 @@
 什么时候拍 (.github/workflows/workbench-snapshot.yml 把触发它的事件传进 --event)。总的一条: 只在今天 (北京日期) 定时的
   夜跑跑完之后、北京零点之前拍。早了拍的是前一天的数, 快照记在今天, 满 7 / 14 天的那一笔也按前一天的数记下, 而那一笔
   记过就不再改 (ON CONFLICT DO NOTHING, 同一天重拍也改不了它)。
-  · workflow_run       夜跑同步 (Daily TV sync) 跑完了 (什么结论都起)。触发它的那一趟是定时起的 (NIGHTLY_EVENT = schedule)、
-                       而且是今天 (北京) 起的 (NIGHTLY_CREATED_AT), 才拍。手动跑的夜跑不拍 (可能只跑一个项目、可能 dry run);
-                       夜跑过了北京零点才跑完也不拍。夜跑的结论 (NIGHTLY_CONCLUSION) 是 success 就不查 GitHub (定时跑时入库
-                       那一步没跑, 聚合那一步会把夜跑判红); 别的结论 (failure: 可能在入库之前就红了, 比如定时跑缺 secret、
-                       装依赖失败; cancelled: 超时、被人取消、排队时被同组的新一趟挤掉) 和兜底一样查「今天的夜跑跑完没有」。
+  · workflow_run       夜跑同步 (Daily TV sync) 跑完了 (什么结论都起)。触发它的那一趟是定时起的 (NIGHTLY_EVENT = schedule)
+                       或者是 tv-worker 派的 nightly 那一趟 (手动触发、标题 NIGHTLY_TITLE 以「 (nightly)」结尾, D-198)、
+                       而且是今天 (北京) 起的 (NIGHTLY_CREATED_AT), 才拍。别的手动跑的夜跑不拍 (可能只跑一个项目、可能 dry run);
+                       夜跑过了北京零点才跑完也不拍。什么结论都和兜底一样查「今天的夜跑跑完没有」: 绿了也查 (D-198 起,
+                       nightly 已经入了库, 晚到的定时那一趟闸说不跑, 整趟绿、入库那一步没跑); failure 可能在入库之前就红了
+                       (比如定时跑缺 secret、装依赖失败); cancelled: 超时、被人取消、排队时被同组的新一趟挤掉。
   · schedule           兜底定时 (一天三趟; GitHub 的定时实测晚 4 到 11 小时才起跑, 排的时刻不是起跑的时刻): 今天定时的夜跑
                        跑完了、今天还没拍好, 才拍。夜跑还没跑完 (过了零点起跑的, 看到的是新的一天, 也是还没跑完)、
                        读不到夜跑的运行记录、今天已经拍好了, 都不动。读不到「今天拍没拍」就照拍: 同一天重拍只是替换。
@@ -23,9 +24,10 @@
                        入库那一步却没跑完的那天, 今天不会再有定时的夜跑, 没有谁来替换它。
   三支都一样: 拍之前再看一眼钟, 离北京零点不到 MIDNIGHT_MARGIN 就不拍 (函数按库里的钟定哪一天, 调晚了会把这一天夜跑的数
   记到第二天)。
-「今天的夜跑跑完没有」看 Daily TV sync (NIGHTLY_FILE) 今天 (北京日期, 按运行的创建时刻) 定时那一趟: 跑完了、结论是 success
-  就算; 别的结论 (failure、cancelled 等) 要它入库那一步 (NIGHTLY_SYNC_STEP) 跑完了 (success / failure) 才算, 没跑到就当那天
-  没跑 (NOT_SYNCED: 那一趟已经结束了, 兜底和手动打的那一行照实说, 不说「还没跑完」)。
+「今天的夜跑跑完没有」看 Daily TV sync (NIGHTLY_FILE) 今天 (北京日期, 按运行的创建时刻) 定时那一趟和 nightly 那一趟: 跑完了、
+  入库那一步 (NIGHTLY_SYNC_STEP) 跑完了 (success / failure) 才算, 什么结论都一样; 绿了、入库那一步没跑的是闸说不跑的那一趟
+  (scripts/nightly_gate.py), 当它没有; 别的结论没跑到入库就当那天没跑 (NOT_SYNCED: 那一趟已经结束了, 兜底和手动打的那一行
+  照实说, 不说「还没跑完」)。
   「今天拍没拍」看这个 workflow 自己今天的运行记录: 拍成了的那一趟, 后面「拍好了」那一步会跑, 没拍成就跳过 (MARKER_STEP);
   只有夜跑跑完之后拍的才写 taken=true。都只读 GitHub 的运行记录 (GITHUB_TOKEN, actions: read), 不读库: workbench 不在
   PostgREST 上, 快照表谁都没有直接读的权限。
@@ -55,13 +57,13 @@ from typing import Any, Callable, Optional
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import nightly_gate as NG  # noqa: E402 — D-198: nightly 那一趟怎么认、入库那一步跑没跑 (和夜跑的闸同一个判法)
+
 FUNCTION = "workbench_take_snapshot"          # truth_vault 里的那个函数; EXECUTE 只给 service_role
 WORKFLOW_FILE = "workbench-snapshot.yml"
 NIGHTLY_FILE = "daily-sync.yml"               # 夜跑同步 (Daily TV sync); 兜底和手动那一趟看它今天定时那一趟跑完没有
-NIGHTLY_OK = "success"                        # 夜跑只有这个结论不用再查: 定时跑时入库那一步 skipped 也会被聚合那一步判红
-NIGHTLY_SYNC_STEP = "feishu → TV (per project from mappings/)"   # 夜跑的入库那一步 (daily-sync.yml, 守卫钉着同名)
-STEP_DONE = ("success", "failure")            # 入库那一步这两种结论算跑完。夜跑别的结论 (failure: 可能在入库之前就红了;
-                                              #   cancelled: 超时、被人取消、排队时被挤掉) 都看它
+NIGHTLY_OK = "success"                        # 绿了、入库那一步没跑 = 闸说不跑的那一趟 (D-198), 当它没有
+NIGHTLY_SYNC_STEP = NG.INGEST_STEP[NIGHTLY_FILE]   # 夜跑的入库那一步 (daily-sync.yml, 守卫钉着同名)
 NOT_SYNCED = "not_synced"                     # nightly_done_today(): 今天定时的夜跑已经结束了, 入库那一步没跑完
 MARKER_STEP = "拍好了"                         # workflow 里拍成了才跑的那一步; 兜底那一趟靠它认今天拍没拍
 BJ = timezone(timedelta(hours=8))             # 北京时间, 没有夏令时
@@ -94,24 +96,26 @@ def say(msg: str) -> None:
 
 def decide(event: str, now_bj: datetime, *, nightly: Callable[[], Optional[bool | str]],
            taken: Callable[[], Optional[bool]], upstream_event: str = "", upstream_created: Optional[datetime] = None,
-           upstream_conclusion: str = "", force: bool = False) -> tuple[str, Optional[bool]]:
+           upstream_conclusion: str = "", force: bool = False, upstream_title: str = "") -> tuple[str, Optional[bool]]:
     """→ (动作, 查到的「今天拍没拍」: True / False / None = 查不到或没查)。
     动作: take / take_early / skip_taken / skip_not_nightly / skip_stale / skip_not_synced / skip_wait / skip_unknown。
     take_early: 手动勾了 force, 而今天定时的夜跑还没入库 (没跑完、结束了却没入库、或读不到): 照拍, 但不算「今天拍过」。
     nightly(): 今天 (北京) 定时的夜跑入库了没有 (nightly_done_today: True / False = 还没跑完 / NOT_SYNCED = 结束了、入库
-    那一步没跑完 / None = 读不到); taken(): 今天拍好了没有。只有兜底那一趟才查 taken。"""
+    那一步没跑完 / None = 读不到); taken(): 今天拍好了没有。只有兜底那一趟才查 taken。
+    upstream_conclusion 不再用来省掉查询 (D-198): 绿了也可能是闸说不跑的那一趟, 入库那一步没跑; 那时今天的夜跑还在后面
+    (还没跑完), 不是「结束了没入库」。"""
     today = now_bj.date()
     if event == "workflow_run":
-        if upstream_event != "schedule":
+        if upstream_event != "schedule" and not NG.is_nightly({"event": upstream_event, "display_title": upstream_title}):
             return "skip_not_nightly", None
         if upstream_created is None or upstream_created.astimezone(BJ).date() != today:
             return "skip_stale", None
-        if upstream_conclusion == NIGHTLY_OK:
-            return "take", None
-        done = nightly()            # 红了 (可能在入库之前)、被取消了 (超时也是 cancelled): 入库那一步跑完了才算跑完
+        done = nightly()            # 什么结论都看入库那一步: 绿了也可能是闸说不跑的那一趟, 红了可能在入库之前
         if done is None:
             return "skip_unknown", None
-        return ("take" if done is True else "skip_not_synced"), None
+        if done is True:
+            return "take", None
+        return ("skip_wait" if upstream_conclusion == NIGHTLY_OK and done is False else "skip_not_synced"), None
     done = nightly()
     if event == "workflow_dispatch" and force:
         return ("take" if done is True else "take_early"), None
@@ -159,21 +163,19 @@ def taken_today(api: Callable[[str], Any], today_bj: date, own_run_id: str) -> O
 
 def _sync_step_ran(api: Callable[[str], Any], run_id: Any) -> bool:
     """夜跑那一趟的入库那一步 (NIGHTLY_SYNC_STEP) 跑完了没有 (success / failure)。排队时就被取消的一步都没有;
-    在它之前就红了 (缺 secret、装依赖失败) 它是 skipped。"""
-    jobs = api(f"actions/runs/{int(run_id)}/jobs?per_page=10").get("jobs") or []
-    return any(step.get("name") == NIGHTLY_SYNC_STEP and step.get("conclusion") in STEP_DONE
-               for job in jobs for step in (job.get("steps") or []))
+    在它之前就红了 (缺 secret、装依赖失败) 它是 skipped; 闸说不跑的那一趟 job 是 skipped, 也没有。判法在 nightly_gate。"""
+    return NG.ingest_ran(api, NIGHTLY_FILE, run_id)
 
 
 def nightly_done_today(api: Callable[[str], Any], today_bj: date) -> Optional[bool | str]:
-    """今天 (北京日期, 按运行的创建时刻) 起的那一趟定时夜跑跑完、入库了没有。手动跑的夜跑不算。
-    → True: 跑完了, 结论是 success, 或者别的结论 (failure、cancelled 等) 但入库那一步跑完了;
+    """今天 (北京日期, 按运行的创建时刻) 起的定时夜跑或 nightly 那一趟 (D-198) 跑完、入库了没有。别的手动跑的夜跑不算。
+    → True: 跑完了, 入库那一步跑完了 (什么结论都一样); 绿了、入库那一步没跑的是闸说不跑的那一趟, 当它没有;
       NOT_SYNCED: 结束了, 入库那一步没跑完, 今天也没有还没跑完的; False: 还没跑完、还没起跑; None: 查不到。"""
     try:
-        runs = api(f"actions/workflows/{NIGHTLY_FILE}/runs?event=schedule&per_page=10").get("workflow_runs") or []
+        runs = api(f"actions/workflows/{NIGHTLY_FILE}/runs?per_page=20").get("workflow_runs") or []
         ended = running = False
         for run in runs:
-            if run.get("event") != "schedule":
+            if run.get("event") != "schedule" and not NG.is_nightly(run):
                 continue
             created = _parse_ts(run.get("created_at"))
             if created is None or created.astimezone(BJ).date() != today_bj:
@@ -181,8 +183,10 @@ def nightly_done_today(api: Callable[[str], Any], today_bj: date) -> Optional[bo
             if run.get("status") != "completed":
                 running = True
                 continue
-            if run.get("conclusion") == NIGHTLY_OK or _sync_step_ran(api, run["id"]):
+            if _sync_step_ran(api, run["id"]):
                 return True
+            if run.get("conclusion") == NIGHTLY_OK:
+                continue            # 闸说不跑的那一趟: 不是「结束了没入库」, 今天的夜跑可能还在后面
             ended = True
         return NOT_SYNCED if ended and not running else False
     except Exception:  # noqa: BLE001 — 查不到就是查不到, 由调用方不拍
@@ -420,7 +424,8 @@ def _run(event: str, *, call: Callable[[], Any], api: Optional[Callable[[str], A
     upstream_created = _parse_ts(env.get("NIGHTLY_CREATED_AT"))
     action, seen = decide(event, now_bj, nightly=nightly, taken=seen_today,
                           upstream_event=(env.get("NIGHTLY_EVENT") or "").strip(), upstream_created=upstream_created,
-                          upstream_conclusion=(env.get("NIGHTLY_CONCLUSION") or "").strip(), force=forced)
+                          upstream_conclusion=(env.get("NIGHTLY_CONCLUSION") or "").strip(), force=forced,
+                          upstream_title=(env.get("NIGHTLY_TITLE") or "").strip())
     missing = [n for n in REQUIRED_ENV if not (env.get(n) or "").strip()]
     if action in ("take", "take_early") and not missing:
         # 上面读 GitHub 要几秒到一分钟; 函数按调用那一刻库里的钟定哪一天。再看一眼钟, 离北京零点太近就不拍

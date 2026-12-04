@@ -8,7 +8,7 @@
   POST /annotate-features body={project, limit?, dry_run?, reannotate?, run_tag?, single?, code_only?, model?, note_ids?, done_by?, bank?, code_extractor?}
                           bank (D-128) 只收 feature_bank.BANKS 的键 (primary / reader); 响应永远回显 bank
   POST /curate            body={project?, limit?, dry_run?, recurate?: "stale"|"all"}
-  GET  /health            → {ok, service, auth{ok,required,mode}, config{...}, running[]}
+  GET  /health            → {ok, service, auth{ok,required,mode}, config{...}, running[], relay{...}, nightly_timer}
 
 并发: 每个脚本同一时刻只跑一个(_script_lock)。抢不到锁 → **409** + detail 说明,
      调用方当【幂等瞬时失败】处理、下轮再来(见 _script_lock docstring)。
@@ -34,6 +34,8 @@
         ANTHROPIC_BASE_URL_BACKUP + ANTHROPIC_API_KEY_BACKUP(可选,备用中转站,两个都配才启用, D-148)/
         RELAY_FORCE(可选,backup / primary / 空=自动)。子进程继承这些 env; 运行手册见
         docs/12-daily-sync-troubleshooting.md「备用中转站 (D-148)」。
+        TV_NIGHTLY_DISPATCH_TOKEN(可选, S-26 / D-198: 配了才起按点派夜跑的定时器, 见 worker/nightly_timer.py;
+        读一次就从环境里删掉, 子进程不继承)。
 """
 
 from __future__ import annotations
@@ -44,7 +46,7 @@ import re
 import subprocess
 import sys
 import threading
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -56,11 +58,21 @@ from fastapi.concurrency import run_in_threadpool
 import service_auth
 # 仓库根的备用中转站 (D-148) 共享核心, 同 service_auth 只用标准库。worker 自己不调模型 (子进程调), 这里只为 /health 回显模式。
 import relay_failover
+# S-26 / D-198: 按点派夜跑的小定时器。只有配了 TV_NIGHTLY_DISPATCH_TOKEN 才起, 没配什么都不变。
+from worker import nightly_timer
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("tv-worker")
 
-app = FastAPI(title="Truth Vault Worker", version="1")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    # 令牌读一次就从环境里删掉, 下面 _run 起的脚本拿不到它 (D-198)。
+    nightly_timer.start()
+    yield
+
+
+app = FastAPI(title="Truth Vault Worker", version="1", lifespan=_lifespan)
 
 # repo 根 = worker/ 的上一级;scripts/ 在它下面。
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -143,7 +155,7 @@ def _run(script: str, args: list[str]) -> dict:
         with _script_lock(script):
             proc = subprocess.run(
                 cmd, cwd=str(_REPO_ROOT), capture_output=True, text=True,
-                timeout=_RUN_TIMEOUT_S,
+                timeout=_RUN_TIMEOUT_S, env=nightly_timer.child_env(),   # 不带派夜跑的令牌 (D-198)
             )
     except subprocess.TimeoutExpired as exc:
         logger.warning("timeout after %ss: %s %s", _RUN_TIMEOUT_S, script, args)
@@ -277,6 +289,8 @@ def health() -> dict:
         "running": _running_scripts(),
         # D-148: 模式 / 是否配了备用站 / RELAY_FORCE / 熔断。调用都在子进程里, 计数见各脚本的 Done 行, 这里不带。
         "relay": _relay_health(False),
+        # S-26 / D-198: off = 没配令牌 / on = 刚起 / 「<workflow> <状态词>」= 最近一次的结果。只有状态词。
+        "nightly_timer": nightly_timer.status(),
     }
 
 

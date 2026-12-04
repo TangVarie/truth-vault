@@ -31,6 +31,16 @@ name: Daily TV sync
 #   - 老版本用 "|| warning" 吞错误, 表面上 workflow 永远成功, cron 静默漂移.
 #     新版用 continue-on-error: true + 最后 "Fail job on any sync failure"
 #     step 聚合, 保证失败可见.
+#
+# 2026-12-04 (S-26, D-198): GitHub 的定时晚到 20–26 小时、还在越来越晚。tv-worker 里的定时器 (worker/nightly_timer.py)
+#   按点 (02:17 UTC) 派一趟 workflow_dispatch, 只带 nightly=true。这一趟和定时那一趟一模一样: TV_SCHEDULED_RUN=true,
+#   缺 secret 判红 (D-090), 周一那两步照样只在周一跑, 收尾的聚合照定时的口径。下面的 cron 留着兜底: 最前面的 gate job
+#   (scripts/nightly_gate.py) 看到 nightly 已经入了库, 晚到的定时那一趟就不跑 (job 是 skipped, 整趟绿)。
+#   没配令牌时没有 nightly, 一切照旧。手动点别勾 nightly (带了别的输入, gate 直接判红)。
+
+# nightly 那一趟的标题是「Daily TV sync (nightly)」, 别的照旧是 workflow 的名字; gate、看门狗和工作台那一边靠它认
+# (scripts/nightly_gate.py 的 NIGHTLY_SUFFIX, 守卫 scripts/check_nightly_timer.py 钉着)。
+run-name: ${{ inputs.nightly && 'Daily TV sync (nightly)' || github.workflow }}
 
 on:
   workflow_dispatch:
@@ -55,6 +65,10 @@ on:
         description: "放行通道 1 的大批首推闸 (I-06 / D-130)。默认一晚要往三生六部新插超过 30 篇, 通道 1 这一步一篇不推、列名单 (日志 + 步骤摘要) 并红 (映射事故: 飞书记录换号、整批误标)。看过名单确认该推之后, 勾上它再跑一次。不放行 on_demand 项目。"
         type: boolean
         default: false
+      nightly:
+        description: "只给 tv-worker 的夜跑定时器用 (S-26 / D-198), 手动别勾: 勾了就按定时那一趟跑, 带了别的输入直接判红"
+        type: boolean
+        default: false
   schedule:
     # 02:17 UTC = 10:17 北京时间. 飞书表通常这之前已经填好昨日数据.
     # 非整点分钟是故意的 (GitHub 文档: 整点是 schedule 高负载时段, 会排队几小时)。
@@ -73,7 +87,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # S-26 / D-198: 先定这一趟要不要真跑 (判法在 scripts/nightly_gate.py)。手动点的照跑; 定时那一趟, 最近 26 小时 nightly
+  # 已经入库或还没跑完就不跑; nightly 那一趟, 最近 6 小时定时或 nightly 已经入库就不跑。读不到 GitHub 重试 3 次后照跑。
+  # 只 checkout 那一个文件, 用 runner 自带的 python3, 不装依赖; 不跑时下面的 sync 是 skipped, 什么都不碰。
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read      # 只读本 workflow 的运行记录
+      contents: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/nightly_gate.py
+          sparse-checkout-cone-mode: false
+      - name: 这一趟要不要真跑 (S-26 / D-198)
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATE_INPUTS: ${{ toJSON(inputs) }}
+        run: python3 scripts/nightly_gate.py daily-sync.yml
+
   sync:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     # 2026-09-20 (D-073) 240min。原来是 120min, 注释写着"实测 15-38min(近 30 次 run), 120 ≈ 3x
     # 观测上限" —— 那句在 9 月已经彻底过时了, 而没人回头量过。真实测(近 20 次 schedule 跑):
@@ -114,7 +153,9 @@ jobs:
       # schedule(夜间 cron)触发时为 'true' → feishu sync 跳过 sync_interval=on_demand 的【未启用】
       # 项目(新接的表填了坐标但还没 preflight 验证, 不该被 cron 自动灌; codex PR#67 review)。
       # 显式 Run workflow(workflow_dispatch)→ 'false' → 照常跑(包括 on_demand)。
-      TV_SCHEDULED_RUN: ${{ github.event_name == 'schedule' }}
+      # tv-worker 派的 nightly 那一趟 (S-26 / D-198) 也是 'true': 它替的就是定时那一趟。下面几处按触发方式分支的 shell
+      # 也都读它 (缺 secret 判红、周一那两步、收尾的聚合), 所以 nightly 和定时走的是同一条路。
+      TV_SCHEDULED_RUN: ${{ github.event_name == 'schedule' || inputs.nightly == true }}
     steps:
       # ⚠️ 必须是【第一步】: 原来它排在 checkout + setup-python + pip install 之后,
       #    用时灯的分子就系统性地少算了装环境那一段(codex-代班 review on #144)。
@@ -139,7 +180,8 @@ jobs:
             # 定时跑缺 secret 必须红(D-090): 六个阻塞步全跳过时 aggregate 把 skipped 当合法、
             # 看门狗只看 conclusion=success —— 一把 secret 被删 / 过期, 夜跑会【永远静默绿】,
             # 没有任何灯会亮。手动 / push 触发保留优雅跳过(本地分支、fork 上没 secret 是正常的)。
-            if [ "${{ github.event_name }}" = "schedule" ]; then
+            # nightly 那一趟 (TV_SCHEDULED_RUN=true, D-198) 和定时一样红。
+            if [ "${{ github.event_name }}" = "schedule" ] || [ "${TV_SCHEDULED_RUN:-}" = "true" ]; then
               echo "::error::SUPABASE_URL/KEY not configured on a scheduled run — nothing would sync and the watchdog would still see green. Fix repo secrets."
               exit 1
             fi
@@ -151,7 +193,7 @@ jobs:
           # essence 与 curate 两步都是 `env.ANTHROPIC_API_KEY != ''` 才跑, 定时跑少了会静默跳过、整轮照绿 ——
           # 和上面 SUPABASE 那条是同一种"永远静默绿"。手动触发仍允许只同步不跑 LLM。
           # (措辞里别出现「斜杠 + curate」这个子串: ci.yml 的 D-047 守卫按它找策展那一步, 会先撞到这里。)
-          if [ "${{ github.event_name }}" = "schedule" ] && { [ -z "$ANTHROPIC_API_KEY" ] || [ -z "$ANTHROPIC_BASE_URL" ]; }; then
+          if { [ "${{ github.event_name }}" = "schedule" ] || [ "${TV_SCHEDULED_RUN:-}" = "true" ]; } && { [ -z "$ANTHROPIC_API_KEY" ] || [ -z "$ANTHROPIC_BASE_URL" ]; }; then
             echo "::error::ANTHROPIC_API_KEY/ANTHROPIC_BASE_URL not configured on a scheduled run — essence and curate would be skipped silently. Fix repo secrets."
             exit 1
           fi
@@ -159,7 +201,7 @@ jobs:
           # `env.FEISHU_APP_ID != ''` 才跑, 定时跑少了 APP_ID 会被判 skipped, 聚合以前把 skipped 当合法、看门狗只看
           # conclusion=success —— 一整晚没有新笔记进来, 下游的灯读到的是"空"而不是红。少的是 APP_SECRET 时入库那步会跑、
           # 脚本自己报错, 这里一起拦, 省得等它连飞书才红。手动触发照旧优雅跳过。
-          if [ "${{ github.event_name }}" = "schedule" ] && { [ -z "$FEISHU_APP_ID" ] || [ -z "$FEISHU_APP_SECRET" ]; }; then
+          if { [ "${{ github.event_name }}" = "schedule" ] || [ "${TV_SCHEDULED_RUN:-}" = "true" ]; } && { [ -z "$FEISHU_APP_ID" ] || [ -z "$FEISHU_APP_SECRET" ]; }; then
             echo "::error::FEISHU_APP_ID/FEISHU_APP_SECRET not configured on a scheduled run — the Feishu ingest would be skipped and nothing new would come in. Fix repo secrets."
             exit 1
           fi
@@ -561,7 +603,7 @@ jobs:
           # D-117 ③ (J-14 ①): 闸二只在我们自己的帖子上验过, 下发给写作台的规律 (prompts/desk_delivery_v1.json) 拿外部帖
           # 再核一遍方向; 两侧各 ≥30 篇才判, 方向相反 rc=1。顺带报外部参考书架每个品类达标几张。外部语料周更,
           # 每周一 (北京) 跑一次就够 —— 天天报同一盏黄灯等于没有灯 (D-053)。手动触发时照跑。只读; 崩了靠哨兵行判 (docs/29)。
-          if [ "$(TZ=Asia/Shanghai date +%u)" != "1" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+          if [ "$(TZ=Asia/Shanghai date +%u)" != "1" ] && { [ "${{ github.event_name }}" != "workflow_dispatch" ] || [ "${TV_SCHEDULED_RUN:-}" = "true" ]; }; then
             echo "不是周一, 跳过"; exit 0
           fi
           set +e
@@ -603,7 +645,7 @@ jobs:
           # (tv-sync 没对账 / 漏了项目)脚本自己打 ::warning, 修在 autowriter 仓(tv-sync)。11-26 起读数旁边
           # 多报一行写作台判过的评论(D-182, 只报, 读不到只打一句)。advisory 不拖红。按周看的数, 每周一(北京)跑一次 ——
           # 天天报同一盏灯等于没有灯(D-053); 手动触发时照跑。只读; 崩了靠哨兵行判(docs/29)。
-          if [ "$(TZ=Asia/Shanghai date +%u)" != "1" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+          if [ "$(TZ=Asia/Shanghai date +%u)" != "1" ] && { [ "${{ github.event_name }}" != "workflow_dispatch" ] || [ "${TV_SCHEDULED_RUN:-}" = "true" ]; }; then
             echo "不是周一, 跳过"; exit 0
           fi
           set +e
@@ -697,7 +739,8 @@ jobs:
           #    真正防这件事的是上面那个 timeout-minutes: 240 和把特征层拆去 features-sync.yml。
           # 定时跑时 skipped 也算失败 (外部审计 11-02 F01): 下面六步在定时跑里没有合法的跳过 —— skip_essence 只有手动
           # 触发才有, 缺 secret 已经在检查那一步红了。还能让它们 skipped 的只剩"某个条件悄悄不成立"(比如入库那步的
-          # FEISHU_APP_ID 条件), 那正是整晚静默绿的样子。手动 / dispatch 触发的 skipped 照旧算合法跳过。
+          # FEISHU_APP_ID 条件), 那正是整晚静默绿的样子。手动 / dispatch 触发的 skipped 照旧算合法跳过;
+          # tv-worker 派的 nightly 那一趟 (TV_SCHEDULED_RUN=true, D-198) 按定时算。
           sched="${{ github.event_name }}"
           failed_steps=""
           for kv in "feishu_sync:${{ steps.feishu_sync.outcome }}" \
@@ -711,7 +754,7 @@ jobs:
               failure)   failed_steps="$failed_steps $name" ;;
               cancelled) failed_steps="$failed_steps $name(cancelled)" ;;
               skipped)
-                if [ "$sched" = "schedule" ]; then failed_steps="$failed_steps $name(skipped-on-schedule)"; fi ;;
+                if [ "$sched" = "schedule" ] || [ "${TV_SCHEDULED_RUN:-}" = "true" ]; then failed_steps="$failed_steps $name(skipped-on-schedule)"; fi ;;
             esac
           done
           if [ -n "$failed_steps" ]; then
