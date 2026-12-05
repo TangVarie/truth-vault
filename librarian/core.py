@@ -16,6 +16,10 @@ librarian_select(brief) 的流程:
        → 外部卡保底 (书架有能补的卡、模型一张没挑就补一张, D-138) → 写缓存。
        LLM 出错 → 返回 []  (绝不阻塞写稿; 飞轮是增强项)。
 
+品类分层和只借结构 (D-191, owner 12-01; librarian/tiers.py): 新项目先借同品类 (公司别的客户) 的卡打底, 本品牌的卡多了底子退场
+(预筛里同品类的名额 q = max(0, 12 - 本品牌卡数), q = 0 时预筛和以前一字不差); 回给消费方的不是本品牌的内部卡不带原文、
+名字遮掉、原句切掉 (回包时按书架现算, 在投流那一句之前)。开关 LIBRARIAN_CATEGORY_TIERS 只管分层 (默认开), 只借结构不设开关。
+
 library_version 说明: 用 (候选数, max(curated_at), 每张卡的内容摘要) 而非每行 updated_at ——
     * 新爆款进/出候选集 → 候选数 / 卡摘要变 → 失效；
     * 重策展 → 策展 pass 每次 upsert 都把 curated_at 置 NOW() → max(curated_at) 变 → 失效；
@@ -37,6 +41,7 @@ from typing import Any, NamedTuple, Optional
 
 from . import external as X
 from . import patterns as P
+from . import tiers as T
 from .clients import call_anthropic, get_supabase, iso_now, parse_json
 
 logger = logging.getLogger("flywheel_librarian")
@@ -88,6 +93,15 @@ why_relevant / borrow_what 各【不超过 30 字】: 写给写手的可操作�
    "why_relevant": "<为什么对这次写作有用, ≤30 字>",
    "borrow_what": "<借它哪个部位: 钩子/结构/评论区设计/某手法, ≤30 字>"}
 ]}"""
+# D-191 (owner 12-01): 品类分层开着时任务说明多三句 (插在「输出严格 JSON」前面), 讲卡头那一格的关系标签和只借结构;
+# 关着就是上面这段, 一字不差 (回滚时 prompt 和部署前一样)。不提投流 (D-151 第 13 条: 选卡模型看不到那件事)。
+TIERS_INSTR = (
+    "卡头第二格是这张卡和这次写作的项目的关系: 「本品牌」是这个项目自己的帖, 「同品类」「别的品类」「别的客户」是公司别的客户的帖。"
+    "别的客户的帖只借结构和可迁移的手法: why_relevant / borrow_what 里不写任何品牌名、产品名, 也不照抄卡上或摘要里的原句。"
+    "卡上的「某品牌」「某产品」「…」是遮掉的名字和删掉的原句, 不用去猜, 也不要补回来。"
+)
+_TIERS_ANCHOR = "\n\n输出严格 JSON(无 markdown 包装):"
+ROLE_TASK_INSTR_TIERS = ROLE_TASK_INSTR.replace(_TIERS_ANCHOR, "\n" + TIERS_INSTR + _TIERS_ANCHOR, 1)
 
 # 项目级、稳定字段(进【缓存】的 system 块; 同项目跨请求复用)。
 _PROJECT_FIELDS = (
@@ -696,7 +710,7 @@ def _card_digest(card: dict) -> str:
 
 def library_version(cards: list[dict], gate2_run: Optional[str] = None, *,
                     delivery: Optional[str] = None, explore: bool = False,
-                    external: Optional[str] = None) -> str:
+                    external: Optional[str] = None, tiers: Optional[str] = None) -> str:
     """f(候选数, max(curated_at), 月份桶, 每张候选卡的摘要[, gate2_run]) —— 见模块 docstring。
 
     ── 2026-09-20 D-070 (docs/28 §7.1 第 2 条) ──────────────────────────────
@@ -746,6 +760,10 @@ def library_version(cards: list[dict], gate2_run: Optional[str] = None, *,
     # D-117: 外部参考书架换了一批 (Jev 周更) 缓存要失效; 没有外部卡时版本串不变。
     if external:
         out += f":ext{external}"
+    # D-191: 品类分层开着 → :ct{TIERS_REV}.{src}.{q}.{sha6} (T.suffix): 映射 / 认品类的来源 / 名额 / 品类变了缓存键就换;
+    # 关着不带 (版本串和部署前一字不差)。词表不进 (不冻结, 回包时现遮)。
+    if tiers:
+        out += f":{tiers}"
     return out
 
 
@@ -792,7 +810,14 @@ def _rank_key(c: dict):
 
 
 def shortlist(cards: list[dict], brief: dict, *, cap: int = SHORTLIST_CAP,
-              keep: int = SHORTLIST_GLOBAL_KEEP) -> list[dict]:
+              keep: int = SHORTLIST_GLOBAL_KEEP, tiers: Optional["T.Ctx"] = None) -> list[dict]:
+    """预筛入口。``tiers`` (librarian_select 传 T.context 算的) 开着、认出了品类、同品类还有名额 (q > 0) → 分层预筛
+    (T.shortlist_tiered, D-191); 别的情况 (包括不传) → _shortlist_legacy, 和 D-191 之前一个字节都不差。"""
+    return T.shortlist_tiered(cards, brief, tiers, cap=cap, keep=keep, legacy=_shortlist_legacy)
+
+
+def _shortlist_legacy(cards: list[dict], brief: dict, *, cap: int = SHORTLIST_CAP,
+                      keep: int = SHORTLIST_GLOBAL_KEEP) -> list[dict]:
     """从整架卡里挑 ≤cap 张给 LLM (D-088)。
 
     · 贴题分高的先 (同品牌 +3 · 同品类 +2 · 人群词 +1), 同分按 rank_score;
@@ -909,7 +934,11 @@ def _render_fields(brief: dict, fields) -> str:
     return "\n".join(lines)
 
 
-def _render_cards(cards: list[dict]) -> str:
+def _render_cards(cards: list[dict], tiers: Optional["T.Ctx"] = None) -> str:
+    """候选卡那一段。``tiers`` 开着 (D-191): 内部卡卡头第二格写关系 (本品牌 / 同品类 / 别的品类 / 别的客户) 不写品牌;
+    不是本品牌的卡四个字段 (没策展的卡: 情绪杠杆 / 人群两格) 切原句、遮名字, 摘要照给但遮名字。不传 / 关着 → 和以前一字不差。
+    外部卡两种都不变。"""
+    on = tiers is not None and tiers.on
     blocks = []
     for c in cards:
         if X.is_external(c):   # D-117: 外部参考卡没有品牌、没策展, 卡头写明只借结构; D-138: 带起量速度、结构
@@ -933,25 +962,35 @@ def _render_cards(cards: list[dict]) -> str:
             blocks.append(f"[{c.get('source_note_id')}] 外部参考|{c.get('category')}｜{pib}别家同品类最近涨得快的帖, "
                           f"只借结构不抄内容, 别提它的品牌\n  {speed}{shape}\n  摘要: {excerpt}")
             continue
-        head = f"[{c.get('source_note_id')}] {c.get('tier')}|{c.get('brand')}|{c.get('category')}"
+        rel = T.relation(c, tiers) if on else T.REL_OWN
+        own = rel == T.REL_OWN
+        raw = c.get("raw_excerpt")
+        f = (lambda k: c.get(k)) if own else (lambda k: T.transform(c.get(k), raw, tiers.lex))   # noqa: E731
+        who = T.label(c, tiers) if on else c.get("brand")
+        head = f"[{c.get('source_note_id')}] {c.get('tier')}|{who}|{c.get('category')}"
         if c.get("synthetic"):
             # 伪爆贴(指标造假): 凭人工内容判断进库(参考 tier), 提醒 LLM 别把指标当真,
             # 只借内容层面的钩子/结构/手法。
             head += "｜⚠️指标未验证(伪爆贴, 凭内容判断借鉴)"
         if c.get("is_curated"):
             body = (
-                f"  钩子: {c.get('hook_type')}\n"
-                f"  结构: {c.get('structure')}\n"
-                f"  为何有效: {c.get('why_it_worked')}\n"
-                f"  可借手法: {c.get('transferable_tactic')}"
+                f"  钩子: {f('hook_type')}\n"
+                f"  结构: {f('structure')}\n"
+                f"  为何有效: {f('why_it_worked')}\n"
+                f"  可借手法: {f('transferable_tactic')}"
             )
         else:  # 未策展: essence + 摘要兜底
             aud = c.get("target_audience")
             aud = ", ".join(aud) if isinstance(aud, list) else (aud or "?")
-            body = f"  (未策展) 情绪杠杆: {c.get('emotional_lever') or '?'} · 人群: {aud}"
+            lever = c.get('emotional_lever') or '?'
+            if not own:   # D-191: 别的客户的卡这两格也切原句、遮名字 (关着 own 恒为真, 和以前一字不差)
+                lever, aud = T.transform(lever, raw, tiers.lex), T.transform(aud, raw, tiers.lex)
+            body = f"  (未策展) 情绪杠杆: {lever} · 人群: {aud}"
         if c.get("validated_hits"):
             body += "\n  命中已验证规律: " + " · ".join(c["validated_hits"])
         excerpt = (c.get("raw_excerpt") or "").strip().replace("\n", " ")[:200]
+        if not own and excerpt and tiers.lex:   # 馆员挑卡要看题材 (申诉 / 找工作), 摘要照给; 名字遮掉, 批注里不许带 (clean_note)
+            excerpt = X.apply_mask(excerpt, list(tiers.lex), None)
         blocks.append(f"{head}\n{body}\n  摘要: {excerpt}")
     return "\n\n".join(blocks)
 
@@ -974,15 +1013,21 @@ _CONTACT_RE = re.compile(
     r"加v|加微|加vx|加wx|微信同号", re.I)
 
 
-def clean_note(text) -> str:
-    """模型写的一句批注 → 去首尾空白, 带网址 / 联系方式的整句丢成空串, 其余截到 NOTE_CAP 字。"""
+def clean_note(text, *, lex: Optional[tuple] = None, excerpt: Optional[str] = None) -> str:
+    """模型写的一句批注 → 去首尾空白, 带网址 / 联系方式的整句丢成空串, 其余截到 NOTE_CAP 字。
+    D-191: 带别的客户的品牌 / 产品名 (``lex``, 这次的词表, 本品牌的词不在里面) 的整句丢; 和别的客户的原文 (``excerpt``: 一段字,
+    或者 T.hay 并好的几段; _enrich 给的是这次给馆员看的那一摞里所有别的客户的内部卡的原文) 有逐字相同的 ≥10 字的整句丢。
+    两样都不传 = 和以前一样。"""
     t = str(text or "").strip()
     if _CONTACT_RE.search(t):
+        return ""
+    if (lex or excerpt) and not T.note_verdict(t, lex, excerpt):
         return ""
     return t[:NOTE_CAP]
 
 
-def build_system_blocks(brief: dict, cards: list[dict], delivery: Optional[dict] = None) -> list[dict]:
+def build_system_blocks(brief: dict, cards: list[dict], delivery: Optional[dict] = None,
+                        tiers: Optional["T.Ctx"] = None) -> list[dict]:
     """两个带 cache_control 的 system 块(prompt caching):
       block1 = ROLE_TASK + 候选卡 (同 library_version 内、同项目内稳定 —— cards 是 shortlist() 按项目级字段挑的)
       block2 = 项目 prompt 包      (同项目内稳定)
@@ -990,12 +1035,13 @@ def build_system_blocks(brief: dict, cards: list[dict], delivery: Optional[dict]
     rules = f"{P.render_block(delivery)}\n\n" if delivery else ""   # 规律全局稳定, 放在卡前面 (缓存前缀越稳越靠前)
     note = X.prompt_note(cards) if any(X.is_external(c) for c in cards) else ""
     ext_note = f"{note}\n\n" if note else ""
+    role = ROLE_TASK_INSTR_TIERS if tiers is not None and tiers.on else ROLE_TASK_INSTR   # D-191: 关着一字不差
     cards_text = (
-        f"{ROLE_TASK_INSTR}\n\n"
+        f"{role}\n\n"
         f"{rules}"
         f"{ext_note}"
         f"═══ 候选经验卡 (按 rank_score 排序, 共 {len(cards)} 张) ═══\n"
-        f"{_render_cards(cards)}"
+        f"{_render_cards(cards, tiers)}"
     )
     project_text = "═══ 项目背景 ═══\n" + (_render_fields(brief, _PROJECT_FIELDS) or "(无)")
     return [
@@ -1012,21 +1058,29 @@ def build_user_message(brief: dict) -> str:
     )
 
 
-def build_prompt(brief: dict, cards: list[dict], delivery: Optional[dict] = None) -> str:
+def build_prompt(brief: dict, cards: list[dict], delivery: Optional[dict] = None,
+                 tiers: Optional["T.Ctx"] = None) -> str:
     """dry-run 展示用: 把缓存块 + user message 拼成可读串(实际调用走分块 system)。"""
-    sys_text = "\n\n".join(b["text"] for b in build_system_blocks(brief, cards, delivery))
+    sys_text = "\n\n".join(b["text"] for b in build_system_blocks(brief, cards, delivery, tiers))
     return f"{sys_text}\n\n──────── [user message] ────────\n{build_user_message(brief)}"
 
 
-def _enrich(card: dict, why_relevant, borrow_what) -> dict:
+def _enrich(card: dict, why_relevant, borrow_what, tiers: Optional["T.Ctx"] = None) -> dict:
     """选中的一张卡 → 回给消费方的那一行: 两句批注 + 卡内容 (消费方拼 prompt 直接可用)。
     摘录截到 X.EXCERPT_CAP (600) 字: 内部卡视图本来就截在 600, 外部卡是标题 + 整篇正文 (最长 1,300 多字)。
-    投流那一句不在这里加: 这一行会进缓存, 那一句回包时现加 (_label_paid)。"""
+    投流那一句不在这里加: 这一行会进缓存, 那一句回包时现加 (_label_paid)。
+    D-191 (``tiers`` 给了): 多 rel / category / provenance / structure_only 四个键; 不是本品牌的内部卡进缓存之前就只借结构
+    (excerpt 拿掉、切原句、遮名字; 回包时 T.structure_only 按书架再算一遍, 不信这一行写的 rel)。两句批注不管挂在哪张卡上
+    (本品牌的、别的客户的、外部的) 都和这一摞里每张别的客户的卡的原文比 (tiers.foreign, T.with_shown 填; 评审 12-01)。"""
     excerpt = card.get("raw_excerpt")
+    rel = None if tiers is None or X.is_external(card) else T.relation(card, tiers)
+    raw = excerpt if rel in (T.REL_SAME, T.REL_OTHER) else None
+    lex = tiers.lex if tiers is not None else None
+    against = T.hay(raw, tiers.foreign) if tiers is not None else None
     row = {
         "source_note_id": card.get("source_note_id"),
-        "why_relevant": clean_note(why_relevant),
-        "borrow_what": clean_note(borrow_what),
+        "why_relevant": clean_note(why_relevant, lex=lex, excerpt=against),
+        "borrow_what": clean_note(borrow_what, lex=lex, excerpt=against),
         "tier": card.get("tier"),
         "synthetic": bool(card.get("synthetic")),  # 指标未验证(伪爆贴); 消费方可据此降权/标注
         "hook_type": card.get("hook_type"),
@@ -1041,6 +1095,10 @@ def _enrich(card: dict, why_relevant, borrow_what) -> dict:
         row.update(posted_days_ago=card.get("posted_days_ago"), age_at_scrape_days=card.get("age_at_scrape_days"),
                    comments_per_day=card.get("comments_per_day"), fq=dict(card.get("fq") or {}),
                    product_in_body=card.get("product_in_body"))
+    if tiers is not None:
+        row.update(T.annotate(card, tiers))
+        if rel in (T.REL_SAME, T.REL_OTHER):
+            T.strip_row(row, raw, tiers.lex)
     return row
 
 
@@ -1049,7 +1107,7 @@ FORCED_WHY = "同品类别家最近涨得快的帖, 换个写法的参照"
 FORCED_BORROW = "只借开头和结构的路数, 不抄内容"
 
 
-def _ensure_external(selected: list[dict], cards: list[dict]) -> list[dict]:
+def _ensure_external(selected: list[dict], cards: list[dict], tiers: Optional["T.Ctx"] = None) -> list[dict]:
     """书架上有能补的外部卡、模型选的里面却不到 X.min_external_for() 张 (配置 1) → 补日均评论最高的那张 (同速按书架顺序),
     标 ``forced: true`` (进缓存的 selected[] 里也带着, 周检数得出补了几次)。
     · 不到 5 张就加在末尾, 一张内部卡都不顶; 满 5 张才顶掉 rank_score 最低的那张内部卡 (同分顶靠后的);
@@ -1072,7 +1130,7 @@ def _ensure_external(selected: list[dict], cards: list[dict]) -> list[dict]:
             if not internal:
                 break
             del out[min(internal, key=lambda i: (rank.get(out[i].get("source_note_id"), 0.0), -i))]
-        out.append(dict(_enrich(card, FORCED_WHY, FORCED_BORROW), forced=True))
+        out.append(dict(_enrich(card, FORCED_WHY, FORCED_BORROW, tiers), forced=True))
     return out
 
 
@@ -1199,7 +1257,7 @@ def _shape_text(shape: dict) -> str:
 
 
 def _select_via_llm(brief: dict, cards: list[dict], model: str, delivery: Optional[dict] = None,
-                    shape: Optional[dict] = None) -> list[dict]:
+                    tiers: Optional["T.Ctx"] = None, shape: Optional[dict] = None) -> list[dict]:
     """调 LLM 选取 → 解析 → 校验 id 在候选内 → 富集卡内容。失败抛异常给上层降级。
     用带 cache_control 的 system 块(候选卡 + 项目包)+ delta user message → prompt caching。
     ``shape``: 调用方给的 dict, 填回包形状 (clients.reply_shape + lead), 降级那行日志用; 不放回包文字。"""
@@ -1208,7 +1266,7 @@ def _select_via_llm(brief: dict, cards: list[dict], model: str, delivery: Option
     try:
         raw = call_anthropic(
             build_user_message(brief), model,
-            system=build_system_blocks(brief, cards, delivery),
+            system=build_system_blocks(brief, cards, delivery, tiers),
             max_tokens=LIBRARIAN_MAX_TOKENS,   # D-088: 输出封顶, 冷路径的耗时大头就是这几百 token
             meta=shape,
             **({"thinking": think} if think is not None else {}),
@@ -1247,7 +1305,7 @@ def _select_via_llm(brief: dict, cards: list[dict], model: str, delivery: Option
             if ext_left <= 0:
                 continue
             ext_left -= 1
-        out.append(_enrich(card, item.get("why_relevant"), item.get("borrow_what")))
+        out.append(_enrich(card, item.get("why_relevant"), item.get("borrow_what"), tiers))
     # 模型挑了东西, 但【一条都不在候选里】= 契约失败(编 id / 认错候选集), 不是
     # "库里没有相关卡"(codex review P2)。不抛的话它会被当成 no_match:
     #   ① 状态是 no_match, 恰好把 TV-06 要暴露的故障又藏回去;
@@ -1414,6 +1472,7 @@ def librarian_select(brief: dict, *, model: Optional[str] = None,
     """
     model = model or os.environ.get("FLYWHEEL_LIBRARIAN_MODEL", "claude-sonnet-5-5")
     sb = get_supabase()
+    T.kick(sb)   # D-191: 品类分层那两张小表 (TV 项目、写作台映射) 先在后台读起来, 认品类之前最多等几秒 (T.snapshot)
 
     # 分臂 (docs/28 §7.4): 只有显式带了 explore 的消费方 (写作台, 按批次 15% 抽探索臂并记进批次元数据) 才参与;
     # explore=false → 规律臂, true → 探索臂。不带这个键的老消费方 (通道 1 / 旧版写作台) 不下发规律、缓存键也不变 ——
@@ -1438,11 +1497,16 @@ def librarian_select(brief: dict, *, model: Optional[str] = None,
     # 这摞卡要求至少挑几张 (X.min_external_for: 品类挪进 / 挪出 min_external_categories 就变) 也进版本串,
     # 否则改了配置, 已缓存的选择 (补过 / 没补过外部卡) 还会一直被命中。
     ext = X.shelf_for(sb, brief) if isinstance(arm, bool) else []
+    # D-191: 认品类、数本品牌的卡、算同品类名额和这次的词表 (按筛过的书架; 绝不抛)。分层开着才进版本串、才改预筛和 prompt;
+    # 只借结构 (回包前那一步) 开关关着也照做。
+    tctx = T.context(sb, brief, cards, project_text=_project_text(brief), count=not dry_run)
     lib_v = library_version(cards, gate2_run=g2, explore=explore,
                             delivery=P.delivery_digest(delivery) if delivery else None,
-                            external=f"{X.digest(ext)}m{X.min_external_for(ext)}" if ext else None)
+                            external=f"{X.digest(ext)}m{X.min_external_for(ext)}" if ext else None,
+                            tiers=T.suffix(tctx))
     key = cache_key(brief, lib_v)
-    shown = shortlist(cards, brief) + ext
+    shown = shortlist(cards, brief, tiers=tctx) + ext
+    tctx = T.with_shown(tctx, shown)   # D-191 评审: 批注和这一摞里每张别的客户的卡的原文比, 不只是批注挂的那张
 
     if dry_run:
         if delivery:   # 诊断要看到生产冷路径真发出去的 prompt, 包括卡面的命中标记 (只读; codex review on #195)
@@ -1455,7 +1519,8 @@ def librarian_select(brief: dict, *, model: Optional[str] = None,
             "cache_key": key,
             "patterns": len(P.public_patterns(delivery)),
             "external": len(ext),
-            "prompt": build_prompt(brief, shown, delivery),
+            "tiers": {"on": tctx.on, "src": tctx.src, "q": tctx.q, "n_own": tctx.n_own},
+            "prompt": build_prompt(brief, shown, delivery, tctx),
         }
 
     # AU-F09: 同一个 cache_key 已经有一次在选 → 等它 (不查缓存、不调模型)。登记在查缓存之前: 领头那次写完缓存才摘登记,
@@ -1474,9 +1539,10 @@ def librarian_select(brief: dict, *, model: Optional[str] = None,
         # D-151 第 13 条: 出处帖投过流的卡回包前写明。那两路读数到点了就先在后台读起来 (和下面选卡的模型调用同时跑),
         # 选完再取 (_paid_boosted, 最多等几秒)。选卡这一步看不到它: 候选、版本串、缓存键、prompt 都不因为它变。
         # 那一句在缓存写完之后加 (缓存行里没有它): 后到的、并到这一次上的请求拿到的也是标过的。
+        # D-191: 只借结构在投流那一句之前 (写作台 card_v 摘掉的是那一句前缀, 先遮后加那一句才对得上); 是不是本品牌按书架现算。
         _paid_kick(sb)
-        selected = _label_paid(_cached_or_select(sb, brief, key, lib_v, cards, shown, delivery, model, use_cache, st),
-                               _paid_boosted(sb))
+        chosen = _cached_or_select(sb, brief, key, lib_v, cards, shown, delivery, model, use_cache, st, tctx)
+        selected = _label_paid(T.structure_only(chosen, tctx), _paid_boosted(sb))
         outcome = (selected, st.get("status"))
         return selected
     finally:
@@ -1485,7 +1551,8 @@ def librarian_select(brief: dict, *, model: Optional[str] = None,
 
 
 def _cached_or_select(sb, brief: dict, key: str, lib_v: str, cards: list[dict], shown: list[dict],
-                      delivery: Optional[dict], model: str, use_cache: bool, _status_out: dict) -> list:
+                      delivery: Optional[dict], model: str, use_cache: bool, _status_out: dict,
+                      tiers: Optional["T.Ctx"] = None) -> list:
     """命中缓存 → 那一行; 没命中 → 调模型选、写缓存。每条返回路径都把 status 写进 _status_out (在飞合并靠它)。"""
     if use_cache:
         cached = get_cache(sb, key)
@@ -1507,7 +1574,7 @@ def _cached_or_select(sb, brief: dict, key: str, lib_v: str, cards: list[dict], 
     t0 = time.monotonic()
     shape: dict = {}
     try:
-        selected = _ensure_external(_select_via_llm(brief, shown, model, delivery, shape=shape), shown)
+        selected = _ensure_external(_select_via_llm(brief, shown, model, delivery, tiers, shape=shape), shown, tiers)
     except Exception as exc:
         # 降级: 绝不阻塞写稿。但必须记日志 —— 否则 schema 缺列 / 解析全错这类真 bug
         # 会被静默吞成 [],服务永远返回空、看不出问题(原审计标的"排障盲区")。
