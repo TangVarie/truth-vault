@@ -4,9 +4,13 @@ check_desk_delivery.py —— P4 已验证规律下发 (D-116; prompts/desk_deli
 
   §1 批准层与闸二产物 / 冻结题库一致: 每个取值 validated、版本对得上、方向对 (any_of 是 OR>1、none_of 是 OR<1)、
      新发现 (hypothesis ?) 必须 owner 批准、题库原话来源逐字一致、aw_instruction=never 的永不下发、
-     validated 的取值要么下发要么在 suppressed (不许静默漏掉)
+     validated 的取值要么下发要么在 suppressed (不许静默漏掉); examples 打开的不留 examples_off_why;
+     证据里的 OR / 95% 区间 / 「N 个大项目 M 个同向」/「约 X 倍」和那一轮的行对得上 (换一轮闸二, 写手看到的数跟着换);
+     那一轮的报告 (data-analysis/feature-gate2-<gate2_run>.md) 在仓库里: 抽取器 = 批准层的 extractors、sha 前缀对得上、
+     报告末尾的 rows_sha256 = 提交的 rows.json 重算的摘要 (D-197: 馆员按 extractors 取答案算命中, 必须是那一轮闸二的那一份)
   §2 命中: any_of 有就算; none_of 要 requires 都答过且一个都没有; 没答过不算「做到了」; skip_if 的卡不算
-     (没露品牌的卡不是「品牌别硬插」的例子 —— requires 题里被压着的取值必须进 skip_if, §1 核)
+     (没露品牌的卡不是「品牌别硬插」的例子 —— requires 题里被压着的取值必须进 skip_if, §1 核);
+     v4 (D-197) 起「品牌别硬插」examples 打开、真批准层给卡标命中; examples=false 的判法 (D-134) 拿关掉的副本照旧测
   §3 下发开关: 探索臂 / 没闸二结论 / 批准层是旧一轮 → 不下发; 库里那一轮的行变了 (同标签重跑: 不再 validated /
      方向反了 / 题库版本变了 / 行没了) 或查不了 → 不下发; 对库结果进程内缓存 10 分钟, 查不了只记 30 秒
   §4 缓存版本: 规律版本、探索臂各自进版本串; 两样都没有时与以前完全一样
@@ -14,15 +18,21 @@ check_desk_delivery.py —— P4 已验证规律下发 (D-116; prompts/desk_deli
   §6 端到端 (打桩): 不带 explore 的老消费方不下发; 规律臂: 规律进 system、选中的卡带 validated_hits、响应带 patterns;
      探索臂什么都不带且缓存键不同;
      命中查询挂了照样选卡 (fail-open), 但这次结果不写缓存; 新策展还没抽特征的卡在 shortlist 里也不写缓存
-     (老卡没答案照写)
+     (老卡没答案照写); 新卡只有一个抽取器的答案 (只有 llm / 只有 code:v2, 夜跑分两步写) 也不写, 两个都答了才写
   §7 HTTP 响应带 patterns 键; primary 答案重抽 (backfill-features reannotate) 之后清掉带规律的馆员缓存
+  §8 抽取器钉死 (G-24, D-197): 馆员取答案只认批准层 extractors 那两个 (假库真按 eq / in_ 筛): code:v1 是标签残渣「后20%」、
+     code:v2 是「未出现」的篇不标「品牌别硬插」; 把批准层换回 code:v1, 同一批卡的命中就变 (反证: 钉的是批准层, 不是写死的)。
+     代码抽取器不是 code:v1 时, 夜跑 features-sync 要另写这个抽取器的行 (D-179「批准层切 v4 之前夜跑也要写 code:v2」),
+     否则新帖只有 code:v1, 新卡永远标不上命中
 
 跑法: cd scripts && python check_desk_delivery.py
 """
 from __future__ import annotations
 
+import ast
 import json
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -33,6 +43,49 @@ from librarian import core, patterns as P  # noqa: E402
 import feature_bank as fb  # noqa: E402
 
 D = json.loads((ROOT / "prompts" / "desk_delivery_v1.json").read_text(encoding="utf-8"))
+FETCH_ANSWERS = P.fetch_answers     # §6 打桩会换掉 P.fetch_answers; §8 要测真的那个
+
+
+def _evidence_matches(p: dict, rows: list[dict]) -> None:
+    """证据是写手看得到的数 (馆员规律段、响应里的 patterns): 按 follow 里取值的顺序, 每个 OR 都要和那一轮的行一样
+    (两位小数, 报告同一个格式); 写了 95% 区间 / 「N 个大项目 M 个同向」/「约 X 倍」的也要对得上。换一轮闸二 (D-197:
+    PR-2 当天重做两跑、gate2_run 换成当天的 run_tag), 哪条证据的数过期了这里点名, 不会带着上一轮的数下发。"""
+    ev = p["evidence"]
+    want = [f"{r['mh_odds_ratio']:.2f}" for r in rows]
+    got = re.findall(r"OR (\d+\.\d+)", ev)
+    assert got == want, f"{p['id']}: 证据里的 OR {got} 和 {D['gate2_run']} 的行 {want} 对不上 (按 follow 的顺序)"
+    cis = re.findall(r"95% CI (\d+\.\d+)–(\d+\.\d+)", ev)
+    if cis:
+        want_ci = [(f"{r['ci_low']:.2f}", f"{r['ci_high']:.2f}") for r in rows]
+        assert cis == want_ci, f"{p['id']}: 证据里的 95% 区间 {cis} 和行 {want_ci} 对不上"
+    m = re.search(r"(\d+) 个大项目\s*(?:(全部)|(\d+) 个)同向", ev)
+    assert m or "大项目" not in ev, f"{p['id']}: 证据提了大项目, 但不是「N 个大项目 M 个同向 / 全部同向」的写法, 核不了"
+    if m:
+        assert len(rows) == 1, f"{p['id']}: 「N 个大项目 M 个同向」只给单个取值的规律写"
+        n, same = int(m.group(1)), (int(m.group(1)) if m.group(2) else int(m.group(3)))
+        r = rows[0]
+        assert (n, same) == (int(r["big_projects_n"]), int(r["big_projects_same_dir"])), \
+            f"{p['id']}: 证据写 {n} 个大项目 {same} 个同向, 行里是 {r['big_projects_n']} 个 {r['big_projects_same_dir']} 个"
+        assert m.group(2) is None or same == n
+    for x in re.findall(r"约 (\d+\.\d) 倍", ev):
+        assert len(rows) == 1 and x == f"{rows[0]['mh_odds_ratio']:.1f}", f"{p['id']}: 「约 {x} 倍」和 OR 对不上"
+
+
+def _report_matches(rows: list[dict]) -> str:
+    """gate2_run 那一轮的报告也提交了: 抽取器 = 批准层的 extractors (馆员按它取答案算命中), sha 前缀对得上, 报告末尾的
+    rows_sha256 = 提交的 rows.json 重算的摘要 (写库那次 reviewed_rows_sha 核的就是它; 两份文件是同一跑)。"""
+    import gate2_run as G
+    rep = (ROOT / "data-analysis" / f"feature-gate2-{D['gate2_run']}.md").read_text(encoding="utf-8")
+    assert rep.startswith(f"# 闸二 · 单个特征值 · {D['gate2_run']}\n"), f"报告标题不是 {D['gate2_run']}"
+    m = re.search(r"快照 `bank_sha256` 前缀 `([0-9a-f]{8,64})` · 抽取器 (\[[^\]\n]*\])", rep)
+    assert m, "报告头上找不到「快照 … 抽取器 [...]」那一行"
+    assert D["bank_sha256"].startswith(m.group(1)), f"报告的 sha 前缀 {m.group(1)} 和批准层对不上"
+    ex = set(ast.literal_eval(m.group(2)))
+    assert ex == set(D["extractors"].values()), \
+        f"批准层 extractors {sorted(D['extractors'].values())} ≠ {D['gate2_run']} 那一轮的抽取器 {sorted(ex)}: 馆员会按另一份答案算命中"
+    d = re.search(r"`rows_sha256` = `([0-9a-f]{64})`", rep)
+    assert d and d.group(1) == G.rows_digest(rows), "报告的 rows_sha256 和提交的 rows.json 重算的对不上: 两份文件不是同一跑"
+    return d.group(1)
 
 
 def s1_consistency() -> None:
@@ -48,6 +101,8 @@ def s1_consistency() -> None:
         assert p.get("examples", True) in (True, False), f"{p['id']}: examples 只能是 true / false"
         if p.get("examples") is False:
             assert str(p.get("examples_off_why") or "").strip(), f"{p['id']}: examples=false 要写 examples_off_why (D-134)"
+        else:
+            assert "examples_off_why" not in p, f"{p['id']}: examples 打开了, 关掉时的理由 examples_off_why 要删 (D-197)"
         assert bool(f.get("any_of")) != bool(f.get("none_of")), f"{p['id']}: any_of / none_of 二选一"
         assert set(f.get("requires") or []) <= {q for q, _ in f.get("none_of") or []}, f"{p['id']}: requires 只给 none_of 用"
         assert not f.get("skip_if") or f.get("none_of"), f"{p['id']}: skip_if 只给 none_of 用"
@@ -65,6 +120,7 @@ def s1_consistency() -> None:
                 assert "owner" in p["source"], f"{p['id']}: {q}={a} 是新发现, 下发要 owner 批准 (G-02)"
             assert str(qs[q].get("aw_instruction") or "").strip().lower() != "never", f"{q} 是 aw_instruction=never, 永不下发"
             used.add((q, a))
+        _evidence_matches(p, [by[v] for v, _ in vals])
         if p["source"] == "bank":
             (q, a), = [tuple(v) for v in f["any_of"]]
             assert p["instruction"] == qs[q]["aw_instruction"], f"{p['id']}: 说是题库原话, 但和题库不一致"
@@ -74,7 +130,10 @@ def s1_consistency() -> None:
     validated = {k for k, r in by.items() if r["status"] == "validated"}
     assert validated == used | sup, f"闸二 validated 但批准层没表态: {validated - used - sup}; 多出来的: {(used | sup) - validated}"
     assert ("efficacy_promise", "是") in sup
-    print(f"  §1 批准层 ↔ 闸二 {D['gate2_run']} ↔ 冻结题库: {len(D['patterns'])} 条下发、{len(sup)} 条压着, 全部表态 ✓")
+    digest = _report_matches([r for r in rows if r["gate2_run"] == D["gate2_run"]])
+    print(f"  §1 批准层 v{D['version']} ↔ 闸二 {D['gate2_run']} (rows_sha256 {digest[:12]}, 抽取器 "
+          f"{sorted(D['extractors'].values())}) ↔ 冻结题库: {len(D['patterns'])} 条下发、{len(sup)} 条压着, 全部表态; "
+          "证据的数和行一样 ✓")
 
 
 def s2_hits() -> None:
@@ -86,19 +145,20 @@ def s2_hits() -> None:
         "e": {"brand_first_position": "后20%", "brand_in_title": "是"},
         "f": {"brand_first_position": "后20%"},
     }
-    # none_of 的判法照旧要对: 拿一份把 examples 打开的批准层来测 (D-134 之前就是这样)
-    on = json.loads(json.dumps(D))
-    for p in on["patterns"]:
-        p.pop("examples", None)
-    h = P.card_hits(ans, on)
-    assert h == {"a": ["ending_asks_reader", "brand_placement"], "f": ["brand_placement"]}, h
-    # D-134: 「品牌别硬插」examples=false —— 指令照常下发 (规律段 / patterns 里还有它), 但一张卡都不标命中
-    h = P.card_hits(ans, D)
-    assert h == {"a": ["ending_asks_reader"]}, h
+    # v4 (D-197, G-24 PR-2): 撤回条件过了, 「品牌别硬插」examples 打开 —— 真批准层就按 none_of 给卡标命中
     bp = next(p for p in D["patterns"] if p["id"] == "brand_placement")
-    assert bp.get("examples") is False and bp["instruction"] in P.render_block(D), "examples=false 只关命中, 指令照给"
-    assert "brand_placement" in {p["id"] for p in P.public_patterns(D)}
-    print("  §2 命中: any_of / none_of / 没答过不算 / 没露品牌不算 / examples=false 只给指令不标卡 ✓")
+    assert bp.get("examples", True) is True, "D-179 第 5、6 条三样都满足, v4 起「品牌别硬插」要给卡标命中 (D-197)"
+    h = P.card_hits(ans, D)
+    assert h == {"a": ["ending_asks_reader", "brand_placement"], "f": ["brand_placement"]}, h
+    # D-134 的 examples=false 判法照旧要对 (以后哪条规律再关例子还靠它): 拿一份关掉的副本测 —— 指令照常下发
+    # (规律段 / patterns 里还有它), 但一张卡都不标命中
+    off = json.loads(json.dumps(D))
+    next(p for p in off["patterns"] if p["id"] == "brand_placement")["examples"] = False
+    h = P.card_hits(ans, off)
+    assert h == {"a": ["ending_asks_reader"]}, h
+    assert bp["instruction"] in P.render_block(off), "examples=false 只关命中, 指令照给"
+    assert "brand_placement" in {p["id"] for p in P.public_patterns(off)}
+    print("  §2 命中: any_of / none_of / 没答过不算 / 没露品牌不算; v4「品牌别硬插」标卡; examples=false 只给指令不标卡 ✓")
 
 
 class _FV:
@@ -143,7 +203,9 @@ def s3_switch() -> None:
     assert not P.matches_db(flip("asks_for_help", "是", bank_version="fq-v0.2"), D)
     assert not P.matches_db([r for r in rows if r["question_id"] != "asks_for_help"], D), "行没了"
     assert P.matches_db(flip("body_question_marks", ">=2", status="no_signal"), D), "压着不下发的取值变了不影响 (D-127)"
-    assert P.matches_db(flip("emoji_bucket", "0", status="no_signal"), D), "没下发的取值变了不影响"
+    assert P.matches_db(flip("body_len_bucket", "<100", status="no_signal"), D), "v4 新压着的取值变了不影响 (D-197)"
+    assert P.matches_db(flip("emoji_bucket", "1-3", status="no_signal"), D), "没下发的取值变了不影响"
+    assert not P.matches_db(flip("brand_first_position", "中间", status="insufficient"), D), "「别这么写」那条的取值不再 validated"
 
     P._verified.clear()
     sb = _FV(rows)
@@ -202,7 +264,7 @@ def s6_end_to_end() -> None:
     core.fetch_candidates = lambda sb, **kw: [dict(CARD), dict(CARD, source_note_id="n2", rank_score=0.5)]
     core.get_cache = lambda sb, key: None
     core.put_cache = lambda sb, key, brief, lib_v, sel, **kw: writes.append((key, sel))
-    P.fetch_answers = lambda sb, ids, d: {"n1": {"ending_asks_reader": "是"}}
+    P.fetch_answers = lambda sb, ids, d, **kw: {"n1": {"ending_asks_reader": "是"}}
 
     def llm(prompt, model, *, system=None, **kw):
         seen["system"] = "\n".join(b["text"] for b in system)
@@ -248,16 +310,35 @@ def s6_end_to_end() -> None:
     core.fetch_candidates = lambda sb, **kw: [dict(CARD), dict(CARD, source_note_id="n9")]
     core.librarian_select_full({"consumer": "t", "project_id": "p6", "explore": False})
     assert len(writes) == n_writes + 1, "老卡没答案是永远没有, 照写缓存"
+    # 两个抽取器是夜跑两步分开写的 (模型那一步 llm、下一步 code:v2, D-197): 新卡只答了一半 (只有 llm / 只有 code:v2)
+    # 也不写缓存, 两个都答了才写。走真的 fetch_answers (假库 _NFA, 见 §8), 看它报上来的抽取器
+    sha, xs = D["bank_sha256"], D["extractors"]
+
+    def ans(x, q, a):
+        return {"subject_id": "n9", "question_id": q, "answer": a, "extractor": x, "subject_type": "note",
+                "run_tag": "primary", "bank_sha256": sha}
+    llm_row, code_row = ans(xs["llm"], "ending_asks_reader", "是"), ans(xs["code"], "brand_first_position", "后20%")
+    core.fetch_candidates = lambda sb, **kw: [dict(CARD), dict(CARD, source_note_id="n9", curated_at=fresh)]
+    # code:v2 那一步跑过、只写了 NULL (比如没有品牌词表) 也算写过: 不然这张卡 48 小时都不进缓存
+    code_null = ans(xs["code"], "brand_first_position", None)
+    for i, (rows, cacheable) in enumerate((([llm_row], False), ([code_row], False), ([llm_row, code_row], True),
+                                           ([llm_row, code_null], True))):
+        P.fetch_answers = lambda sb, ids, d, _r=rows, **kw: FETCH_ANSWERS(_NFA(_r), ids, d, **kw)
+        n_writes = len(writes)
+        core.librarian_select_full({"consumer": "t", "project_id": f"p7{i}", "explore": False})
+        assert (len(writes) == n_writes + 1) is cacheable, \
+            f"新卡的答案只有 {[r['extractor'] for r in rows]}: 两个抽取器都答了才写缓存 (D-197 夜跑分两步写)"
+    P.fetch_answers = lambda sb, ids, d, **kw: {"n1": {"ending_asks_reader": "是"}}
     core.fetch_candidates = shelf
 
-    def boom(sb, ids, d):
+    def boom(sb, ids, d, **kw):
         raise RuntimeError("db down")
     P.fetch_answers = boom
     n_writes = len(writes)
     res = core.librarian_select_full({"consumer": "t", "project_id": "p2", "explore": False})
     assert res["status"] == "ok" and res["selected"][0]["validated_hits"] == [] and res["patterns"]
     assert len(writes) == n_writes, "命中没查成的选择不许写缓存, 否则库恢复了也一直命中它 (codex review on #195)"
-    print("  §6 端到端: 老消费方不下发; 规律臂: 规律进 system、卡带命中、响应带 patterns; 探索臂全不带且另缓存; dry-run 带命中; 空书架照给规律; 下发前对库; 新卡没答完 / 命中查询挂了照样选、不写缓存 ✓")
+    print("  §6 端到端: 老消费方不下发; 规律臂: 规律进 system、卡带命中、响应带 patterns; 探索臂全不带且另缓存; dry-run 带命中; 空书架照给规律; 下发前对库; 新卡没答完 (两个抽取器缺一个也算) / 命中查询挂了照样选、不写缓存 ✓")
 
 
 class _Cache:
@@ -350,6 +431,94 @@ def s7_http() -> None:
     print("  §7 HTTP 响应带 patterns; primary 答案重抽后作废带规律的馆员缓存 (selected 清空、行留着) ✓")
 
 
+class _NFA:
+    """note_feature_answers 的假库: fetch_answers 用到的 eq / in_ 真的筛、range 真的切页, 记下 in_ 收到的抽取器;
+    select 列了哪几列就只回哪几列 (少取 extractor 这一列, 缓存守卫在生产上会永远算没答完, 这里要红)。"""
+    def __init__(self, rows):
+        self.rows, self.extractor_args, self._cols = rows, [], None
+
+    def schema(self, s):
+        return self
+
+    def table(self, t):
+        self._f, self._r, self._cols = [], (0, 10 ** 9), None
+        return self
+
+    def select(self, cols="*", *a):
+        self._cols = None if cols.strip() == "*" else [c.strip() for c in cols.split(",")]
+        return self
+
+    def eq(self, col, val):
+        self._f.append((col, {val}))
+        return self
+
+    def in_(self, col, vals):
+        if col == "extractor":
+            self.extractor_args.append(list(vals))
+        self._f.append((col, set(vals)))
+        return self
+
+    def order(self, *a, **k):
+        return self
+
+    def range(self, a, b):
+        self._r = (a, b)
+        return self
+
+    def execute(self):
+        hit = sorted((r for r in self.rows if all(r.get(c) in vs for c, vs in self._f)),
+                     key=lambda r: (r["subject_id"], r["question_id"], r["extractor"]))
+        page = hit[self._r[0]:self._r[1] + 1]
+        if self._cols is not None:
+            page = [{c: r[c] for c in self._cols if c in r} for r in page]
+        return type("R", (), {"data": page})()
+
+
+def s8_extractor_pin() -> None:
+    import feature_bank as fb
+    sha, llm = D["bank_sha256"], D["extractors"]["llm"]
+
+    def row(nid, q, a, x, **kw):
+        return {"subject_id": nid, "question_id": q, "answer": a, "extractor": x, "subject_type": "note",
+                "run_tag": "primary", "bank_sha256": sha, **kw}
+    rows = []
+    # n1: v1 的「后20%」是连写标签的残渣, v2 去干净了是「未出现」(D-134 那 162 篇的样子) → 不是「品牌别硬插」的例子
+    # n2: 品牌真在正文最后 20%, v1 / v2 一样 → 例子;  n3: v1 被残渣拉长算成「中间」, v2 是「后20%」→ 只在 v2 下是例子
+    for nid, v1, v2 in (("n1", "后20%", "未出现"), ("n2", "后20%", "后20%"), ("n3", "中间", "后20%")):
+        rows += [row(nid, "brand_first_position", v1, "code:v1"), row(nid, "brand_first_position", v2, "code:v2"),
+                 row(nid, "brand_in_title", "否", "code:v1"), row(nid, "brand_in_title", "否", "code:v2")]
+    rows += [row("n1", "ending_asks_reader", "是", llm), row("n2", "asks_for_help", "是", llm),
+             # 不该被读到的: 别的 sha / 别的 run_tag / 外部帖 / 别的模型 —— 读到了 n4 就会出现
+             row("n4", "brand_first_position", "后20%", D["extractors"]["code"], bank_sha256="0" * 64),
+             row("n4", "brand_first_position", "后20%", D["extractors"]["code"], run_tag="gate2-x"),
+             row("n4", "brand_first_position", "后20%", D["extractors"]["code"], subject_type="external_note"),
+             row("n4", "ending_asks_reader", "是", "llm:some-other-model")]
+    sb = _NFA(rows)
+    ids = ["n1", "n2", "n3", "n4"]
+    got = P.card_hits(FETCH_ANSWERS(sb, ids, D), D)
+    assert sb.extractor_args and all(sorted(a) == sorted(D["extractors"].values()) for a in sb.extractor_args), \
+        f"馆员取答案要钉批准层的两个抽取器, 收到 {sb.extractor_args}"
+    want = {"n1": ["ending_asks_reader"], "n2": ["asks_for_help", "brand_placement"], "n3": ["brand_placement"]}
+    if D["extractors"]["code"] == fb.CODE_EXTRACTOR_V2:
+        assert got == want, f"按 code:v2 的答案算命中: {got}"
+    # 反证: 同一批卡、批准层换回 code:v1 → 命中跟着变 (残渣那篇标上、被拉长那篇不标)。钉的是批准层, 不是写死在馆员里的
+    v1 = json.loads(json.dumps(D))
+    v1["extractors"]["code"] = fb.CODE_EXTRACTOR
+    got_v1 = P.card_hits(FETCH_ANSWERS(_NFA(rows), ids, v1), v1)
+    assert got_v1 == {"n1": ["ending_asks_reader", "brand_placement"], "n2": ["asks_for_help", "brand_placement"]}, got_v1
+    assert got_v1 != got or D["extractors"]["code"] == fb.CODE_EXTRACTOR
+
+    # 夜跑: 批准层读的代码抽取器, 新帖每晚都要有它的行。code:v1 是模型跑顺带写的; 别的要 features-sync 另写一遍 (D-179)
+    code_x = D["extractors"]["code"]
+    assert code_x in fb.CODE_EXTRACTORS, code_x
+    wf = (ROOT / ".github" / "workflows" / "features-sync.yml").read_text(encoding="utf-8")
+    if code_x != fb.CODE_EXTRACTOR:
+        assert f'\\"code_extractor\\":\\"{code_x}\\"' in wf and f"--code-only --extractor {code_x}" in wf, \
+            f"批准层读 {code_x} 的答案, 夜跑 features-sync 却不写它: 新帖永远没有 {code_x} 的行, 新卡标不上命中 (D-179)"
+    print(f"  §8 抽取器钉死: 馆员只读 {sorted(D['extractors'].values())} 的答案 (残渣那篇不标、换回 code:v1 命中就变); "
+          f"夜跑 features-sync 写 {code_x} ✓")
+
+
 def main() -> int:
     s1_consistency()
     s2_hits()
@@ -358,7 +527,8 @@ def main() -> int:
     s5_prompt()
     s6_end_to_end()
     s7_http()
-    print("\ncheck_desk_delivery: 7 节全过")
+    s8_extractor_pin()
+    print("\ncheck_desk_delivery: 8 节全过")
     return 0
 
 
