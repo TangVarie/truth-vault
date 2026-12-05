@@ -159,9 +159,12 @@ def card_hits(answers: dict[str, dict[str, str]], d: dict) -> dict[str, list[str
     return out
 
 
-def fetch_answers(sb, note_ids: list[str], d: dict) -> dict[str, dict[str, str]]:
+def fetch_answers(sb, note_ids: list[str], d: dict,
+                  by_extractor: Optional[dict] = None) -> dict[str, dict[str, str]]:
     """note_feature_answers 里这些笔记、这些题、闸二那份快照 (primary × bank_sha × 两个抽取器) 的答案。
-    NULL 答案不算答过。"""
+    NULL 答案不算答过。``by_extractor`` 给了就顺带记下每篇有哪几个抽取器写过行 {note_id: {抽取器}} (NULL 答案的行也算写过:
+    那一步跑过这篇了, 比如没有品牌词表时 code:v2 写 NULL); 两个抽取器是夜跑两步分开写的 (模型那一步写 llm, 下一步写 code:v2,
+    D-197), 新帖可能只答了一半 (core._with_hits)。"""
     qids = question_ids(d)
     extractors = sorted(set((d.get("extractors") or {}).values()))
     out: dict[str, dict[str, str]] = {}
@@ -172,13 +175,15 @@ def fetch_answers(sb, note_ids: list[str], d: dict) -> dict[str, dict[str, str]]
         while True:
             rows = (
                 sb.schema("truth_vault").table("note_feature_answers")
-                .select("subject_id, question_id, answer")
+                .select("subject_id, question_id, answer, extractor")
                 .eq("subject_type", "note").eq("run_tag", "primary").eq("bank_sha256", d["bank_sha256"])
                 .in_("extractor", extractors).in_("question_id", qids).in_("subject_id", chunk)
                 .order("subject_id").order("question_id").order("extractor")
                 .range(start, start + _PAGE - 1).execute()
             ).data or []
             for r in rows:
+                if by_extractor is not None:
+                    by_extractor.setdefault(str(r["subject_id"]), set()).add(r["extractor"])
                 if r.get("answer") is not None:
                     out.setdefault(str(r["subject_id"]), {})[r["question_id"]] = str(r["answer"])
             if len(rows) < _PAGE:
