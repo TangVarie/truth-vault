@@ -112,3 +112,7 @@ curl -s -X POST localhost:8000/curate "${AUTH[@]}" -H 'content-type: application
 - `_script_lock` 是**本进程**的 `threading.Lock`：同一个脚本同一时刻只跑一个，抢不到锁 → 409。它挡不住"两个 worker 实例"——Railway 这个服务只配一个实例，别手滑开副本。
 - `worker/railway.json` 的 `restartPolicyType: ON_FAILURE` + `restartPolicyMaxRetries: 3`：进程连崩 3 次（OOM / 中转站把它拖死 / 启动即炸）之后 Railway **不再拉起**，服务就停在那里。那时 daily-sync / features-sync 的 curl 是连接级失败（curl_rc 6/7），退避三次仍失败 → 判 **systemic 红**。这是对的：它确实不是瞬时。
 - 修法：Railway → 这个服务 → Deployments → Redeploy（或推一次改到被监视路径的 commit：12-02 起 `worker/railway.json` 有 `watchPatterns`，按设计空提交和只改文档的提交不触发部署；线上还没核过，S-24 核过之前别靠这种提交拉起服务，合并时也照旧按会触发对待）。先看最后一次崩溃日志，别只是拉起来等它再崩三次。`/health` 回不来 ≠ 脚本在跑：`running[]` 空 + 连不上 = 服务停了。
+
+## 按点派夜跑（S-26，D-198）
+
+`TV_NIGHTLY_DISPATCH_TOKEN`（可选）。配了，worker 起一个后台线程（`worker/nightly_timer.py`），每 5 分钟看一眼，到点（daily-sync 02:17、features-sync 12:47 UTC，到点之后 8 小时内）经 GitHub 的接口派一趟 `workflow_dispatch`，只带 `nightly=true`；这一格（cron 时刻起的 24 小时，按创建时刻认，和闸 `scripts/nightly_gate.py` 同一个格子）已经有一趟在跑或入了库就不派，有一趟排着队就等（不把它挤掉），一格最多 3 趟。没配：不起线程，什么都不变。令牌是 fine-grained 的，只对 truth-vault、只给 Actions 读写；启动时读一次就从进程环境里删掉，`_run` 起的脚本不继承它；进程启动时的原始环境块删不掉，同一个用户的进程读 `/proc/<pid>/environ` 还读得到（RISKS R-032）。`/health` 的 `nightly_timer`：`off` 是没配，`on` 是刚起，别的是「<workflow> <状态词>」（`dispatched` / `waiting` / `running` / `done` / `gave_up` / `error` / `token_rejected`），不出令牌。加这个变量会重新部署 worker，正在跑的 features-sync 会被切断，挑一趟刚跑完的时候加。判法和守卫见 D-198、`scripts/check_nightly_timer.py`。

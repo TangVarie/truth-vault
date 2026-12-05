@@ -15,7 +15,14 @@
 # 全库回填 (闸二前一次性灌满) 仍走 backfill-features.yml (手动触发)。
 #
 # ⚠️ GitHub 定时任务只从【默认分支】的 workflow 文件触发 —— 本文件合并进 main 后 cron 才开始跑。
+#
+# 2026-12-04 (S-26, D-198): GitHub 的定时晚到 20–26 小时、还在越来越晚。tv-worker 里的定时器 (worker/nightly_timer.py)
+# 按点 (12:47 UTC) 派一趟 workflow_dispatch, 只带 nightly=true; 这一趟和定时那一趟一模一样 (TV_SCHEDULED_RUN=true,
+# 缺 secret 判红)。下面的 cron 留着兜底: 最前面的 gate job (scripts/nightly_gate.py) 看到 nightly 已经入了库, 晚到的
+# 定时那一趟就不跑。没配令牌时没有 nightly, 一切照旧。手动点别勾 nightly。
 name: Features sync (content feature layer · docs/28 D-070)
+# nightly 那一趟的标题是「Features sync (nightly)」, 别的照旧是 workflow 的名字 (scripts/nightly_gate.py 的 NIGHTLY_SUFFIX)。
+run-name: ${{ inputs.nightly && 'Features sync (nightly)' || github.workflow }}
 
 on:
   workflow_dispatch:
@@ -32,6 +39,10 @@ on:
         description: "覆盖每项目每轮上限 (默认取 repo variable FEATURE_LIMIT, 再默认 24; D-089). 留空 = 用默认"
         type: string
         default: ""
+      nightly:
+        description: "只给 tv-worker 的夜跑定时器用 (S-26 / D-198), 手动别勾: 勾了就按定时那一趟跑, 带了别的输入直接判红"
+        type: boolean
+        default: false
   schedule:
     # 12:47 UTC = 20:47 北京时间 —— 故意挑在【一天的另一头】, 不是把它挪到夜跑后面几十分钟。
     # 理由: GitHub 的 cron 实际起跑时间会漂 (9-20 那趟 02:17 的排程 07:43 才起跑), 所以"排在
@@ -48,7 +59,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # S-26 / D-198: 先定这一趟要不要真跑 (判法在 scripts/nightly_gate.py, 和 daily-sync 同一个)。手动点的照跑; 按格子认
+  # (12:47 UTC 起的 24 小时): 定时那一趟, 同一格的 nightly 已经入库或还没跑完就不跑; nightly 那一趟, 同一格的定时或
+  # nightly 已经入库就不跑。
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read      # 只读本 workflow 的运行记录
+      contents: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/nightly_gate.py
+          sparse-checkout-cone-mode: false
+      - name: 这一趟要不要真跑 (S-26 / D-198)
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATE_INPUTS: ${{ toJSON(inputs) }}
+        run: python3 scripts/nightly_gate.py features-sync.yml
+
   features:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     # 观测: 90 篇 / 35min (FEATURE_LIMIT=12 × 在跑项目)。180min ≈ 5x 观测上限 —— 留出把
     # FEATURE_LIMIT 调大的余地, 同时兜住 worker 挂死 (GitHub 默认 360min 会白烧 6h runner)。
@@ -74,7 +110,8 @@ jobs:
       PROJECT_FILTER: ${{ github.event.inputs.project }}
       # schedule 触发时为 'true' → 跳过 sync_interval=on_demand 的【未启用】项目 (D-047,
       # 与入库 / essence / 策展 同一道闸)。显式 Run workflow → 'false' → 照常跑。
-      TV_SCHEDULED_RUN: ${{ github.event_name == 'schedule' }}
+      # tv-worker 派的 nightly 那一趟 (S-26 / D-198) 也是 'true', 下面检查 secret 那一步也读它。
+      TV_SCHEDULED_RUN: ${{ github.event_name == 'schedule' || inputs.nightly == true }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -92,12 +129,12 @@ jobs:
         id: check
         run: |
           # 定时跑缺 secret 必须红(D-090): 跳过 = 零抽取 + conclusion=success, 看门狗照样绿。
-          # 手动 / push 触发保留优雅跳过。
+          # 手动 / push 触发保留优雅跳过。nightly 那一趟 (TV_SCHEDULED_RUN=true, D-198) 和定时一样红。
           missing=""
           { [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; } && missing="$missing SUPABASE_URL/KEY"
           [ -z "$WORKER_URL" ] && missing="$missing WORKER_URL"
           if [ -n "$missing" ]; then
-            if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ "${{ github.event_name }}" = "schedule" ] || [ "${TV_SCHEDULED_RUN:-}" = "true" ]; then
               echo "::error::missing on a scheduled run:$missing — feature extraction would silently do nothing. Fix repo secrets."
               exit 1
             fi
