@@ -589,7 +589,8 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 | `TIKHUB_API_KEY` | — | — | — | — | — | — | ✓ external-corpus · cover-pilot | ✓ refresh + Railway | — | — |
 | `SOCIALDATAX_API_KEY` (linkcheck 的第二个数据源) | — | — | — | — | — | — | — | ✓ refresh + Railway | — | — |
 | `RAILWAY_PROJECT_TOKEN` / `RAILWAY_API_TOKEN` (linkcheck 面板管自己的定时服务; 可选) | — | — | — | — | — | — | — | ✓ Railway 面板 | — | — |
-| `GITHUB_TOKEN` (自动) | ✓ sync-watchdog · workbench-snapshot (只读夜跑和本 workflow 的运行记录) · phrase-dryrun (写成 `github.token`, 只在下一行那把没配时给检出 aw 用) | — | — | — | — | — | — | — | — | — |
+| `GITHUB_TOKEN` (自动) | ✓ sync-watchdog · workbench-snapshot (只读夜跑和本 workflow 的运行记录) · daily-sync · features-sync (最前面的 gate job, 只读本 workflow 的运行记录, D-198) · phrase-dryrun (写成 `github.token`, 只在下一行那把没配时给检出 aw 用) | — | — | — | — | — | — | — | — | — |
+| `TV_NIGHTLY_DISPATCH_TOKEN` (**可选**, 12-04 加, S-26 / D-198; fine-grained, 只对 truth-vault、只给 Actions 读写; 配了 tv-worker 才按点派夜跑, 没配一切照旧) | — (不进 Actions) | ✓ Railway 变量 (启动时读一次就从进程环境里删掉, 子进程不继承; `/health` 只回状态词。**留着的风险**: 进程启动时的原始环境块删不掉, 同一个用户的进程 (含 `_run` 起的脚本) 读 `/proc/<worker 的 pid>/environ` 还读得到) | — | — | — | — | — | — | — | — |
 | `AW_READ_TOKEN` (**可选**, 12-02 加, 转私有的前置, OPEN-ITEMS S-25; 只读 (Contents: Read-only)、只对 autowriter 一个库; 没配时退回本仓自带的 `github.token`, aw 还公开就照旧拉得到; aw 转私有之前要配上) | ✓ phrase-dryrun (只在检出 aw 那一步的 `with.token`, 不留凭证, 后面的步骤拿不到; 守卫 `scripts/check_phrase_dryrun_workflow.py` §2 钉死写法) | — | — | — | — | — | — | — | — | — |
 
 - **轮换 SOP (照矩阵走, 一行一行勾)**: ① Supabase 控制台生成新 service_role → ② 按列更新 TV Actions 12 个
@@ -600,6 +601,8 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
   `/health` 验证 → ⑤ 作废旧钥匙 → ⑥ 当晚看 sync-watchdog (B-10 起缺 secret 会红, 换错也会红)。
   `AW_READ_TOKEN` 只有 TV 这一处 repo secret: 到期或要换时在 GitHub 新建一把同样只读、只对 autowriter 的, 换掉这一个 secret,
   下一次点 phrase-dryrun 看检出 aw 那一步绿 (配了但过期, 那一步会红、不会退回)。
+  `TV_NIGHTLY_DISPATCH_TOKEN` 只有 tv-worker 这一处 Railway 变量: 到期前新建一把同样权限的, 换掉变量 (会重新部署 worker,
+  挑 features-sync 没在跑的时候), 看 `/health` 的 `nightly_timer` 不是 `token_rejected` (D-198)。
 - **不在矩阵里的令牌**: 四库合并闸门 `scripts/codex_gate.py` 读 PR 用的是跑它的人本机环境里的 `GH_TOKEN` (没有就用 `GITHUB_TOKEN`),
   只读即可, 不是 Actions secret, 不进这张表; 没设就不带登录 (只读得到公开仓)。12-02 起才会带上 (S-25)。
 - **挡不住什么**: 矩阵是手抄的。TV 自己的 workflow 有 CI 守卫 `scripts/check_secret_matrix.py` (11-25 起): 用到的
