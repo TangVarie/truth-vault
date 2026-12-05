@@ -203,7 +203,7 @@ def s3_switch() -> None:
     assert not P.matches_db(flip("asks_for_help", "是", bank_version="fq-v0.2"), D)
     assert not P.matches_db([r for r in rows if r["question_id"] != "asks_for_help"], D), "行没了"
     assert P.matches_db(flip("body_question_marks", ">=2", status="no_signal"), D), "压着不下发的取值变了不影响 (D-127)"
-    assert P.matches_db(flip("title_is_question", "是", status="no_signal"), D), "v4 新压着的取值变了不影响 (D-197)"
+    assert P.matches_db(flip("body_len_bucket", "<100", status="no_signal"), D), "v4 新压着的取值变了不影响 (D-197)"
     assert P.matches_db(flip("emoji_bucket", "1-3", status="no_signal"), D), "没下发的取值变了不影响"
     assert not P.matches_db(flip("brand_first_position", "中间", status="insufficient"), D), "「别这么写」那条的取值不再 validated"
 
