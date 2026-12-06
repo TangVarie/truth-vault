@@ -1142,6 +1142,7 @@ def sec9_health() -> None:
     gate = sel.pop("return_gate", None)        # D-151: 回流闸的子块单独核 (下面), AU-F09 那几个键照旧只有数
     paid = sel.pop("paid_boost", None)         # D-151 第 13 条: 投流标注的子块也单独核
     gone = sel.pop("vanished", None)           # D-154: 出处帖已经删了的卡, 子块也单独核
+    tiers = sel.pop("tiers", None)             # D-191: 品类分层 + 只借结构, 子块也单独核
     degr = sel.pop("degraded", None)           # 12-01 降级分类: 子块单独核 (下面), 只有整数
     check(set(sel) == {"merged", "wait_timeouts", "primary_timeout_s", "call_timeout_s", "request_budget_s"}
           and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in sel.values())
@@ -1172,6 +1173,16 @@ def sec9_health() -> None:
           and (gone["read_age_s"], gone["read_ok"], gone["view"], gone["long_gone"], gone["in_grace"]) == (None,) * 5
           and (gone["read_errors"], gone["dropped"], gone["brands_kept"]) == (0, 0, 0),
           f"librarian: select.vanished (D-154) 只有布尔 / 整数 / None, 没读过库时不报数 ({gone})")
+    # 这个进程里没借过卡: TV 项目 / 映射那两张表一次都没读过; on 回显现在生效的开关 (代码默认开, LIBRARIAN_CATEGORY_TIERS=0 关)
+    flat = [v for v in (tiers or {}).values() if not isinstance(v, dict)] + \
+        [x for v in (tiers or {}).values() if isinstance(v, dict) for x in v.values()]
+    check(isinstance(tiers, dict)
+          and {"on", "rev", "read_ok", "read_errors", "tv_projects", "mapped_projects", "lexicon_terms", "lexicon_digest",
+               "alias_mismatch", "src", "lent"} <= set(tiers)
+          and all(v is None or isinstance(v, (bool, int)) for v in flat)
+          and tiers["on"] is LC.T.enabled() and tiers["read_ok"] is None and tiers["tv_projects"] is None
+          and tiers["lexicon_terms"] is None and tiers["read_errors"] == 0,
+          f"librarian: select.tiers (D-191) 只有布尔 / 整数 / None, 没读过库时不报数 ({tiers})")
     # 12-01 降级分类: 键是 total + 五个分类 + thinking_dropped, 值只有整数 (不带回包文字、不带 project_id); 这个进程里没降级过
     check(isinstance(degr, dict)
           and set(degr) == {"total", *LC.DEGRADED_CLASSES, "thinking_dropped"}

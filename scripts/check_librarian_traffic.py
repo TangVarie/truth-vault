@@ -47,6 +47,12 @@ LIBRARIAN_URL / LIBRARIAN_API_KEY 没配), TV 这边夜跑的飞轮状态只印 
     ② 数近 7 天新借给写作台的内部卡里出处帖投过流的占几成, 和 11-12 的基线 (165 张里 52 张) 并排印, 周检时看 ——
     owner 定的是照借, 这个数掉下去就是这些卡没在借了。只印不判 (同上: 不做比例启发式)。
     挡不住的: 馆员进程自己读不到 (它的钥匙 / 网络) 而夜跑读得到 —— 那要看馆员 /health 的 select.paid_boost (周检手看)。
+品类分层那一段 (D-191, 12-01 加; 同样不改判据和退出码, 只印):
+    近 7 天新写的写作台缓存行里, 带品类分层后缀 (library_version 末尾的 :ct{rev}.{src}.{q}.{sha6}) 的有几行、借出去的内部卡
+    按关系 (本品牌 / 同品类 / 别的品类, 缓存行里 _enrich 写的 rel) 各几张、同品类占几成; 每个项目一行 (项目只印 sha256 的
+    前 6 位, 不印 id): 借了几次、src/q、各关系几张。两种情况打 ::warning: ① 一个项目底子期 (q > 0)、认出了品类, 借了 3 次以上
+    一张同品类的卡都没借到 (看是不是这个品类里本来就没有别的客户的卡, 或者模型一直不挑); ② 带后缀的缓存行里不是本品牌的内部卡
+    还带着原文 (只借结构那一步漏了, D-191 第一条红线)。回包时馆员会按书架再算一遍关系、再拿掉一遍原文, 这里看的是进缓存的那份。
 ⚠️ 和登记册(docs/29)里其它哨兵灯同一个约定: 正常跑完末尾必打一行
 `LIBRARIAN_TRAFFIC_CHECK_DONE rc=<码>`; daily-sync.yml 靠有没有这一行判定崩溃,
 不靠退出码(Python 崩溃也是 1)。改这个约定要同步改那边的 grep。
@@ -54,7 +60,9 @@ LIBRARIAN_URL / LIBRARIAN_API_KEY 没配), TV 这边夜跑的飞轮状态只印 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -192,6 +200,91 @@ def report_paid(p: dict) -> bool:
     return bool(blind)
 
 
+# ── 品类分层 (D-191): 近 7 天借给写作台的卡里, 同品类的占几成; 不是本品牌的卡有没有带着原文进缓存 ─────────────────────
+# 和 librarian.tiers.SUFFIX_RE 是同一个式子 (check_librarian_shortlist.py §13 钉着两边一致); 这里不 import librarian。
+TIERS_SUFFIX = re.compile(r":ct(\d+)\.([a-z]+)\.(\d+)\.([0-9a-f]{6})$")
+TIERS_RELS = ("own", "same", "other")
+TIERS_MIN_BORROWS = 3          # 底子期的项目借满这么多次一张同品类的都没有, 才打 ::warning
+
+
+def _h6(project_id) -> str:
+    """项目只印 sha256 的前 6 位 (夜跑日志是公开仓库的 Actions 日志, 不印完整 id)。"""
+    return hashlib.sha256(str(project_id or "").encode("utf-8")).hexdigest()[:6]
+
+
+def gather_tiers(sb, since7_iso: str) -> dict:
+    """近 7 天新写的写作台缓存行 → 按项目 (6 位哈希) 数关系。读不到 → error 里记异常类型, 不抛。"""
+    out: dict = {"error": None, "rows": None, "ct_rows": 0, "rel": dict.fromkeys(TIERS_RELS, 0), "ext": 0, "norel": 0,
+                 "leaks": 0, "projects": {}}
+    try:
+        rows = (sb.schema("truth_vault").table("flywheel_librarian_cache")
+                .select("project_id, library_version, selected")
+                .gte("created_at", since7_iso)
+                .in_("consumer", list(_DESK_CONSUMERS))
+                .execute()).data or []
+    except Exception as exc:  # noqa: BLE001 — 只读只报, 不许带崩上面那盏灯
+        out["error"] = type(exc).__name__
+        return out
+    out["rows"] = len(rows)
+    for r in rows:
+        m = TIERS_SUFFIX.search(str((r or {}).get("library_version") or "")) if isinstance(r, dict) else None
+        if not m:
+            continue
+        out["ct_rows"] += 1
+        p = out["projects"].setdefault(_h6(r.get("project_id")), {"borrows": 0, "srcq": set(), "base": False,
+                                                                  **dict.fromkeys(TIERS_RELS, 0)})
+        p["borrows"] += 1
+        p["srcq"].add(f"{m.group(2)}/{m.group(3)}")
+        p["base"] = p["base"] or (int(m.group(3)) > 0 and m.group(2) != "none")
+        sel = r.get("selected")
+        for c in sel if isinstance(sel, list) else []:
+            if not isinstance(c, dict):
+                continue
+            if c.get("external") or str(c.get("source_note_id") or "").startswith("ext:"):
+                out["ext"] += 1
+                continue
+            rel = c.get("rel")
+            if rel not in TIERS_RELS:
+                out["norel"] += 1
+                continue
+            out["rel"][rel] += 1
+            p[rel] += 1
+            out["leaks"] += rel != "own" and bool(c.get("excerpt"))
+    return out
+
+
+def report_tiers(t: dict) -> int:
+    """把 gather_tiers() 的结果印出来。纯函数。返回打了几条 ::warning (不进退出码)。"""
+    gha = os.environ.get("GITHUB_ACTIONS") == "true"
+    if t.get("error"):
+        print(f"  品类分层 (D-191): 馆员缓存这次读不到 ({t['error']}), 没有数")
+        return 0
+    rel, inner = t["rel"], sum(t["rel"].values())
+    share = f"{rel['same'] / inner:.0%}" if inner else "没有借卡, 无从比"
+    print(f"  品类分层 (D-191) · 近 7 天写作台缓存行 {t['rows']} 行, 带分层后缀的 {t['ct_rows']} 行 · 借出去的内部卡: "
+          f"本品牌 {rel['own']} / 同品类 {rel['same']} / 别的品类 {rel['other']} (同品类占 {share}) · 外部 {t['ext']} · "
+          f"没写关系的 {t['norel']} · 不是本品牌却带着原文的 {t['leaks']} 张")
+    warned = 0
+    for h, p in sorted(t["projects"].items()):
+        print(f"    项目 {h} · 借 {p['borrows']} 次 · src/q {','.join(sorted(p['srcq']))} · "
+              f"本品牌 {p['own']} / 同品类 {p['same']} / 别的品类 {p['other']}")
+        if p["base"] and p["same"] == 0 and p["borrows"] >= TIERS_MIN_BORROWS:
+            msg = (f"项目 {h} 在底子期 (q > 0, 认出了品类), 近 7 天借了 {p['borrows']} 次, 一张同品类的卡都没借到: "
+                   "看这个品类里是不是本来就没有别的客户的卡, 或者模型一直没挑 (只印不判)")
+            print(f"  ⚠ {msg}")
+            warned += 1
+            if gha:
+                print(f"::warning title=品类分层: 底子期项目没借到同品类的卡::{msg}", flush=True)
+    if t["leaks"]:
+        msg = (f"近 7 天带分层后缀的缓存行里, 有 {t['leaks']} 张不是本品牌的内部卡带着原文 (只借结构那一步漏了, D-191)。"
+               "回包时馆员会再拿掉一遍, 但缓存里不该有: 看 librarian/core.py 的 _enrich 和 librarian/tiers.py 的 strip_row")
+        print(f"  ⚠ {msg}")
+        warned += 1
+        if gha:
+            print(f"::warning title=只借结构: 缓存里有别的客户的原文::{msg}", flush=True)
+    return warned
+
+
 def gather(sb, since_iso: str, since7_iso: str) -> dict:
     """读两边的计数。只 count, 不拉行。"""
     def _count(schema: str, table: str, col: str, since: str) -> int:
@@ -258,6 +351,11 @@ def main() -> int:
         report_paid(gather_paid(sb, since7))
     except Exception as exc:  # noqa: BLE001
         print(f"  ⚠ 投流标注那一段没跑完 ({type(exc).__name__}); 上面的判据不受影响")
+    # D-191: 品类分层那一段同样只读只报, 不改 rc
+    try:
+        report_tiers(gather_tiers(sb, since7))
+    except Exception as exc:  # noqa: BLE001
+        print(f"  ⚠ 品类分层那一段没跑完 ({type(exc).__name__}); 上面的判据不受影响")
     # ⚠️ 哨兵行: daily-sync.yml 靠它区分"跑完了"和"崩了"(那边是 `|| true` 调的)。
     print(f"LIBRARIAN_TRAFFIC_CHECK_DONE rc={rc}")
     return rc

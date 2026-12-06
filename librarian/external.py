@@ -129,6 +129,12 @@ def load_config(path: Path = CONFIG_PATH) -> Optional[dict]:
         forced = c.get("min_external_categories") or []
         if not isinstance(forced, list) or any(f not in c["categories"] for f in forced):
             raise ValueError("min_external_categories 要是 categories 里登记过的品类名")
+        # D-191: 外部品类 → TV 受控词表的品类词 (只做词表对齐, D-038 §6.1)。形状不对整份不用 (同上面几条);
+        # 值在不在受控词表里由馆员 tiers 那一步核 (不在 → 那一步当认不出, /health select.tiers.alias_bad 记数)。
+        alias = c.get("internal_category")
+        if alias is not None and (not isinstance(alias, dict) or any(k not in c["categories"] for k in alias)
+                                  or any(not isinstance(v, str) or not v.strip() for v in alias.values())):
+            raise ValueError("internal_category 的键要是 categories 里登记过的品类名, 值要是一个品类词 (字符串)")
     except Exception:  # noqa: BLE001
         logger.warning("外部参考书架配置读不了 (%s), 本次不给外部卡", path, exc_info=True)
         c = None
@@ -141,6 +147,18 @@ def categories_for(brief: dict, cfg: dict) -> list[str]:
     text = " ".join(str(brief.get(k) or "") for k in ("brand", "project_name")).lower()
     return [cat for cat, brands in cfg["categories"].items()
             if any(b and b.lower() in text for b in brands)]
+
+
+def internal_categories_for(brief: dict, cfg: dict) -> list:
+    """brief 对上的每个外部品类经 internal_category 换成的 TV 品类词 (换不出来的是 None), 顺序同 categories_for。
+    馆员 tiers 认品类的 ext 那一步用 (全部换得出来、只换出一个才算, D-191)。"""
+    alias = cfg.get("internal_category") or {}
+    return [alias.get(cat) for cat in categories_for(brief, cfg)]
+
+
+def registered_brands_for(brief: dict, cfg: dict) -> list[str]:
+    """brief 对上的外部品类里登记的全部品牌 (含它自己)。馆员 tiers 拿它给同品类的卡排先后 (细分品类先放), 不进挑卡的规则。"""
+    return [b for cat in categories_for(brief, cfg) for b in cfg["categories"][cat] if b]
 
 
 # 这次请求的品牌在不在书架上 (D-189, 2026-11-30)。写作台那边借卡回包里只有卡, 没有外部卡时模型分不出「这个项目没登记品类,
