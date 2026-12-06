@@ -9533,7 +9533,7 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 5. 写手收工后、同一个窗口里，按这个顺序：推换 `gate2_run` 的那个提交 → 等 CI 绿、Codex 审查闸过（`scripts/codex_gate.py` 回 PASS）→ 写库之前再看一次 Actions，daily-sync、features-sync 有在跑、排队或刚跑完的，等它跑完、回到第 3 步重做 → gate2-run 带 `write=true` + `reviewed_rows_sha`（那天 v2 报告末尾 rows_sha256 的前 12 位）写 v2 那一轮 → 合之前再看一次 Actions（同上）→ 马上合 PR-2，约 01:00 UTC（北京早上写手上班）之前做完。过了 01:00 UTC 还没写：不写、不合，整套挪到下一天。写库放在 CI 和 Codex 都过了之后，写了就不留「写了没合」的空档。写完到馆员部署好之间那几分钟，馆员对不上会整份不下发（fail-closed），这是预期的。合之前先告诉 owner。
 6. 合了之后：当晚的 features-sync 第一次跑新加的 code:v2 那一步。第二天早上看三样：那一步绿没绿、每个项目写了几批；馆员 `/health` 规律照常下发（不是 fail-closed）；「品牌别硬插」标上命中的卡有几张。
 
-**12-05 补（工程；PR-2 那天，两跑重做了，结论没变）**：两跑都是 write=false。写库那一趟和合并记在下一个台账 PR。
+**12-05 补（工程；PR-2 那天，两跑重做了，结论没变）**：两跑都是 write=false。写库那一趟和合并记在本段末尾。
 
 - **窗口**：12-04 那一格的 features-sync 21:13 UTC 才由定时起跑，在当天 20:50 UTC 最后一次看之后，PR-2 挪到 12-05。12-05 那一格：daily-sync 10:39 UTC 由定时起跑（run 47510493217），11:00 跑完，闸和干活的 job 都跑了；features-sync 20:56 UTC 才由定时起跑（run 47568264549），20:59 跑完，干活的 job 真跑了。nightly 那一趟还没有（D-198 的令牌没配）。每一步之前看过 Actions，没有在跑或排队的。
 - **两跑之前补的 code:v2 回填**：「有 v1 没 v2」的只有 HATHERINE_phase1 3 篇、TUGE_phase1 8 篇，别的项目都是 0。两个项目一起派了，worker 同一时刻只跑一个脚本：HATHERINE 那一趟探针回 409，什么都没写就停了，TUGE 那一趟跑完；HATHERINE 单独重派，跑完。`code_only=true`、`code_extractor=code:v2`、batch 100，0 元。回读（sha ba0f570c）：有 code:v1 的 6,612 篇都有 code:v2（「有 v1 没 v2」0 篇），两样都没有的 0 篇。
@@ -9547,6 +9547,8 @@ XIWU_phase2 那行「一轮 / 二轮维护」+「20条评论 / +20条评论」�
 - **和 12-03 比翻了的两行**（对照跑、v2 跑一起翻，是这两天标签变了，不算 v2 的账）：emoji_bucket 0 no_signal → validated（v2 跑 OR 1.46，q 0.087）；title_is_question 是 validated → no_signal（OR 1.36，q 0.112）。批准层怎么处理记在 D-197「12-05 补」。
 - **组合那一步**（`gate2_combo.py`，v2 那一轮）：进不进 L2 照旧「不进」。
 - **判**：第 5 条「怎么定」三样都满足，其余 6 题没翻：**过**，和 12-03 一样。批准层的 `gate2_run` 换成 `gate2-20261205-codev2`；那天 v2 跑的报告、rows.json、组合报告和对照跑的报告、rows.json 放进了 `data-analysis/`，12-03 那几份留着当记录。`check_desk_delivery.py` 8 节全过（§1：3 条下发、7 条压着，全部表态，证据的数和行一样）。
+- **写库和合并**（第 5 条）：CI 绿、Codex 对 `7712b01` 没有意见、`codex_gate` PASS 之后，21:28 UTC 再看一次 Actions，没有在跑或排队的；gate2-run `write=true` + `reviewed_rows_sha` f915afce7575 写了 v2 那一轮（run 47571362970，21:28–21:33 UTC，日志说写的就是摘要 f915afce7575… 那份）。回读 `gate2-20261205-codev2` 55 行：validated 12、no_signal 22、insufficient 2、reversed 1、unreliable 18。21:33 再看一次 Actions，同样没有；先告诉 owner，21:33:34 UTC 合了 TangVarie/truth-vault#347（squash `fd83ab05076b`）。三个服务 21:34 UTC 部署好。
+- **第二天早上**（12-06 10:00 UTC，第 6 条；只读，0 元）：① 馆员 `/health` 正常，degraded 全 0。库里最新一轮是 `gate2-20261205-codev2`，下发的 5 个取值在库里都是 validated，方向、题库版本都对得上，不会 fail-closed。部署之后到 10:00 没有一次 POST /librarian（12-06 是周日），「品牌别硬插」标上命中的卡还数不了。② 夜跑新加的 code:v2 那一步：12-06 那一格的 features-sync 还没起跑。这两样等写手第一次借卡、那一步第一次跑完再数，记进下一个台账 PR，不单开。
 
 ## D-180 · 书架排序的账号项换成收缩后的账号先验（G-06，`notes_v1_34`，2026-11-25，工程；owner 跑 SQL 才生效）
 
