@@ -260,12 +260,13 @@ def _selftest_gather(d: dict) -> None:
         "extractor": ex, "run_tag": tag, "bank_sha256": sha}
     notes = [{"note_id": f"x{i}", "title": "t", "body": "b", "comments": 60, "category": "鼻炎",
               "has_product": False, "ad_like": False} for i in range(3)]
-    rows = [ans("x0", "ending_asks_reader", "是"), ans("x1", "ending_asks_reader", "否"),
-            ans("x2", "ending_asks_reader", "是", tag="gate1-v2"),           # 别的 run_tag 不算
-            ans("x0", "asks_for_help", "是"), ans("x1", "asks_for_help", "否", ex="jev:1.14.0")]
+    rows = [ans("x0", "asks_for_help", "是"), ans("x1", "asks_for_help", "否"),
+            ans("x2", "asks_for_help", "是", tag="gate1-v2")]                # 别的 run_tag 不算
     _, answers, mixed = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d)
-    assert answers.get("x0", {}).get("ending_asks_reader") == "是" and "ending_asks_reader" not in answers.get("x2", {}), \
-        "只认 run_tag=external"
+    assert answers.get("x0", {}).get("asks_for_help") == "是" and "asks_for_help" not in answers.get("x2", {}) \
+        and not mixed, "只认 run_tag=external"
+    rows = [ans("x0", "asks_for_help", "是"), ans("x1", "asks_for_help", "否", ex="jev:1.14.0")]
+    _, answers, mixed = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d)
     assert mixed == frozenset({"asks_for_help"}) and "asks_for_help" not in answers.get("x0", {}), \
         "同一道题两个抽取器: 不混着用, 整题标出来不判"
 
@@ -278,14 +279,14 @@ def selftest() -> int:
         for i, (has, bao) in enumerate(spec):
             nid = f"n{i}"
             out.append({"note_id": nid, "comments": 60 if bao else 3})
-            ans[nid] = {"ending_asks_reader": "是" if has else "否"}
+            ans[nid] = {"asks_for_help": "是" if has else "否"}
         return out, ans
     n, a = notes([(1, 1)] * 20 + [(1, 0)] * 20 + [(0, 1)] * 10 + [(0, 0)] * 30)
     rc, lines = judge(pats, n, a)
-    assert rc == 0 and any("结尾问读者" in l and "✅" in l for l in lines), lines
+    assert rc == 0 and any("真实求助" in l and "✅" in l for l in lines), lines
     n, a = notes([(1, 1)] * 5 + [(1, 0)] * 35 + [(0, 1)] * 20 + [(0, 0)] * 20)
     rc, lines = judge(pats, n, a)
-    assert rc == 1 and any("🟡" in l and "结尾问读者" in l for l in lines), lines
+    assert rc == 1 and any("🟡" in l and "真实求助" in l for l in lines), lines
     n, a = notes([(1, 0)] * 10 + [(0, 1)] * 40)
     rc, lines = judge(pats, n, a)
     assert rc == 0 and any("样本不够" in l for l in lines), "一侧不到 30 篇不判"
@@ -301,12 +302,12 @@ def selftest() -> int:
             for _ in range(k):
                 nid = f"m{len(out)}"
                 out.append({"note_id": nid, "comments": comments, "category": cat})
-                ans[nid] = {"ending_asks_reader": "是" if has else "否"}
+                ans[nid] = {"asks_for_help": "是" if has else "否"}
         return out, ans
     # D-127: 中间段 (20–49) 不进表 —— 原来 ≥50 对 <50 时, 有的那侧多落在中间段就被算成「相反」(10-26 正文抛问题那次)
     n, a = notes2([(1, 60, "x", 15), (1, 3, "x", 15), (1, 30, "x", 30), (0, 60, "x", 30), (0, 3, "x", 30)])
     rc, lines = judge(pats, n, a)
-    assert rc == 0 and "中间 30 篇不算" in lines[0] and any("跨 1" in l and "结尾问读者" in l for l in lines), lines
+    assert rc == 0 and "中间 30 篇不算" in lines[0] and any("跨 1" in l and "真实求助" in l for l in lines), lines
     # 按品类分层: 合起来看是反的 (40% 对 54%), 每个品类里都是同向 —— 不亮「相反」
     n, a = notes2([(1, 60, "高", 8), (1, 3, "高", 2), (0, 60, "高", 60), (0, 3, "高", 30),
                    (1, 60, "低", 12), (1, 3, "低", 28), (0, 60, "低", 5), (0, 3, "低", 25)])
@@ -316,8 +317,8 @@ def selftest() -> int:
     n, a = notes2([(1, 60, "x", 13), (1, 3, "x", 17), (0, 60, "x", 15), (0, 3, "x", 15)])
     rc, lines = judge(pats, n, a)
     assert rc == 0 and any("跨 1" in l for l in lines), lines
-    rc, lines = judge(pats, n, a, frozenset({"ending_asks_reader"}))
-    assert rc == 2 and any("不止一个抽取器" in l and "结尾问读者" in l for l in lines), "抽取器混了不判"
+    rc, lines = judge(pats, n, a, frozenset({"asks_for_help"}))
+    assert rc == 2 and any("不止一个抽取器" in l and "真实求助" in l for l in lines), "抽取器混了不判"
     cfg = X.load_config()
     now = 1_790_000_000.0                               # 钉时间: 都是前一天抓的
 

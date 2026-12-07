@@ -138,7 +138,8 @@ def s1_consistency() -> None:
 
 def s2_hits() -> None:
     ans = {
-        "a": {"ending_asks_reader": "是", "brand_first_position": "后20%", "brand_in_title": "否"},
+        "a": {"asks_for_help": "是", "brand_first_position": "后20%", "brand_in_title": "否"},
+        "g": {"ending_asks_reader": "是"},                                # 结尾问读者 12-07 撤了, 不再算命中
         "b": {"body_question_marks": ">=2", "brand_first_position": "中间"},   # 正文抛问题 D-127 撤了, 不再算命中
         "c": {"brand_in_title": "否"},                                   # 位置没答过 → 品牌那条不算做到
         "d": {"asks_for_help": "否", "brand_first_position": "未出现"},   # 没露品牌 → 不是品牌位置的例子
@@ -149,13 +150,13 @@ def s2_hits() -> None:
     bp = next(p for p in D["patterns"] if p["id"] == "brand_placement")
     assert bp.get("examples", True) is True, "D-179 第 5、6 条三样都满足, v4 起「品牌别硬插」要给卡标命中 (D-197)"
     h = P.card_hits(ans, D)
-    assert h == {"a": ["ending_asks_reader", "brand_placement"], "f": ["brand_placement"]}, h
+    assert h == {"a": ["asks_for_help", "brand_placement"], "f": ["brand_placement"]}, h
     # D-134 的 examples=false 判法照旧要对 (以后哪条规律再关例子还靠它): 拿一份关掉的副本测 —— 指令照常下发
     # (规律段 / patterns 里还有它), 但一张卡都不标命中
     off = json.loads(json.dumps(D))
     next(p for p in off["patterns"] if p["id"] == "brand_placement")["examples"] = False
     h = P.card_hits(ans, off)
-    assert h == {"a": ["ending_asks_reader"]}, h
+    assert h == {"a": ["asks_for_help"]}, h
     assert bp["instruction"] in P.render_block(off), "examples=false 只关命中, 指令照给"
     assert "brand_placement" in {p["id"] for p in P.public_patterns(off)}
     print("  §2 命中: any_of / none_of / 没答过不算 / 没露品牌不算; v4「品牌别硬插」标卡; examples=false 只给指令不标卡 ✓")
@@ -198,7 +199,8 @@ def s3_switch() -> None:
                                   .read_text(encoding="utf-8")) if r["gate2_run"] == D["gate2_run"]]
     assert P.matches_db(rows, D), "批准时的那份结果本身要过"
     flip = lambda q, a, **kw: [dict(r, **kw) if (r["question_id"], r["answer"]) == (q, a) else r for r in rows]  # noqa: E731
-    assert not P.matches_db(flip("ending_asks_reader", "是", status="no_signal"), D), "同标签重跑后不再 validated"
+    assert not P.matches_db(flip("asks_for_help", "是", status="no_signal"), D), "同标签重跑后不再 validated"
+    assert P.matches_db(flip("ending_asks_reader", "是", status="no_signal"), D), "12-07 撤下的取值变了不影响"
     assert not P.matches_db(flip("brand_in_title", "是", mh_odds_ratio=1.4), D), "「别这么写」那条方向反了"
     assert not P.matches_db(flip("asks_for_help", "是", bank_version="fq-v0.2"), D)
     assert not P.matches_db([r for r in rows if r["question_id"] != "asks_for_help"], D), "行没了"
@@ -210,7 +212,7 @@ def s3_switch() -> None:
     P._verified.clear()
     sb = _FV(rows)
     assert P.active_delivery(D["gate2_run"], explore=False, sb=sb)["patterns"]
-    sb.rows = flip("ending_asks_reader", "是", status="reversed")
+    sb.rows = flip("asks_for_help", "是", status="reversed")
     assert P.active_delivery(D["gate2_run"], explore=False, sb=sb), "10 分钟内复用上一次的核对结果"
     assert sb.calls == 1
     assert not P.verified_against_db(sb, D, now=__import__("time").monotonic() + P.VERIFY_TTL_S + 1), "过期后重查"
@@ -247,11 +249,11 @@ CARD = {"source_note_id": "n1", "tier": "爆", "brand": "B", "category": "c", "r
 def s5_prompt() -> None:
     plain = core.build_system_blocks({}, [CARD])[0]["text"]
     assert "已验证规律" not in plain
-    blk = core.build_system_blocks({}, [dict(CARD, validated_hits=["结尾问读者"])], D)[0]["text"]
+    blk = core.build_system_blocks({}, [dict(CARD, validated_hits=["真实求助"])], D)[0]["text"]
     assert blk.startswith(core.ROLE_TASK_INSTR)
     assert blk.index("已验证规律") < blk.index("候选经验卡"), "规律段要在卡前面 (稳定前缀)"
     brand = next(p for p in D["patterns"] if p["id"] == "brand_placement")       # 按 id 取, 撤一条规律下标就变 (D-127)
-    assert "命中已验证规律: 结尾问读者" in blk and brand["instruction"] in blk
+    assert "命中已验证规律: 真实求助" in blk and brand["instruction"] in blk
     print("  §5 prompt: 规律段只在下发时出现、在卡前、卡面标命中 ✓")
 
 
@@ -264,11 +266,11 @@ def s6_end_to_end() -> None:
     core.fetch_candidates = lambda sb, **kw: [dict(CARD), dict(CARD, source_note_id="n2", rank_score=0.5)]
     core.get_cache = lambda sb, key: None
     core.put_cache = lambda sb, key, brief, lib_v, sel, **kw: writes.append((key, sel))
-    P.fetch_answers = lambda sb, ids, d, **kw: {"n1": {"ending_asks_reader": "是"}}
+    P.fetch_answers = lambda sb, ids, d, **kw: {"n1": {"asks_for_help": "是"}}
 
     def llm(prompt, model, *, system=None, **kw):
         seen["system"] = "\n".join(b["text"] for b in system)
-        return json.dumps({"selected": [{"source_note_id": "n1", "why_relevant": "r", "borrow_what": "结尾问读者"}]})
+        return json.dumps({"selected": [{"source_note_id": "n1", "why_relevant": "r", "borrow_what": "真实求助"}]})
     core.call_anthropic = llm
     res = core.librarian_select_full({"consumer": "t", "project_id": "p"})
     assert res["patterns"] == [] and "已验证规律" not in seen["system"] and res["selected"][0]["validated_hits"] == [], \
@@ -277,8 +279,8 @@ def s6_end_to_end() -> None:
 
     res = core.librarian_select_full({"consumer": "t", "project_id": "p", "explore": False})
     assert res["status"] == "ok" and [p["id"] for p in res["patterns"]] == [p["id"] for p in D["patterns"]]
-    assert res["selected"][0]["validated_hits"] == ["结尾问读者"]
-    assert "已验证规律" in seen["system"] and "命中已验证规律: 结尾问读者" in seen["system"]
+    assert res["selected"][0]["validated_hits"] == ["真实求助"]
+    assert "已验证规律" in seen["system"] and "命中已验证规律: 真实求助" in seen["system"]
     k_rules = writes[-1][0]
 
     res = core.librarian_select_full({"consumer": "t", "project_id": "p", "explore": True})
@@ -286,7 +288,7 @@ def s6_end_to_end() -> None:
     assert res["selected"][0]["validated_hits"] == [] and writes[-1][0] not in (k_rules, k_legacy), "探索臂要另一份缓存"
 
     dry = core.librarian_select({"consumer": "t", "project_id": "p3", "explore": False}, dry_run=True)
-    assert dry["patterns"] == len(D["patterns"]) and "命中已验证规律: 结尾问读者" in dry["prompt"], \
+    assert dry["patterns"] == len(D["patterns"]) and "命中已验证规律: 真实求助" in dry["prompt"], \
         "dry-run 要给出生产冷路径真发的 prompt, 包括命中标记 (codex review on #195)"
 
     shelf = core.fetch_candidates
@@ -317,7 +319,7 @@ def s6_end_to_end() -> None:
     def ans(x, q, a):
         return {"subject_id": "n9", "question_id": q, "answer": a, "extractor": x, "subject_type": "note",
                 "run_tag": "primary", "bank_sha256": sha}
-    llm_row, code_row = ans(xs["llm"], "ending_asks_reader", "是"), ans(xs["code"], "brand_first_position", "后20%")
+    llm_row, code_row = ans(xs["llm"], "asks_for_help", "是"), ans(xs["code"], "brand_first_position", "后20%")
     core.fetch_candidates = lambda sb, **kw: [dict(CARD), dict(CARD, source_note_id="n9", curated_at=fresh)]
     # code:v2 那一步跑过、只写了 NULL (比如没有品牌词表) 也算写过: 不然这张卡 48 小时都不进缓存
     code_null = ans(xs["code"], "brand_first_position", None)
@@ -328,7 +330,7 @@ def s6_end_to_end() -> None:
         core.librarian_select_full({"consumer": "t", "project_id": f"p7{i}", "explore": False})
         assert (len(writes) == n_writes + 1) is cacheable, \
             f"新卡的答案只有 {[r['extractor'] for r in rows]}: 两个抽取器都答了才写缓存 (D-197 夜跑分两步写)"
-    P.fetch_answers = lambda sb, ids, d, **kw: {"n1": {"ending_asks_reader": "是"}}
+    P.fetch_answers = lambda sb, ids, d, **kw: {"n1": {"asks_for_help": "是"}}
     core.fetch_candidates = shelf
 
     def boom(sb, ids, d, **kw):
@@ -487,25 +489,25 @@ def s8_extractor_pin() -> None:
     for nid, v1, v2 in (("n1", "后20%", "未出现"), ("n2", "后20%", "后20%"), ("n3", "中间", "后20%")):
         rows += [row(nid, "brand_first_position", v1, "code:v1"), row(nid, "brand_first_position", v2, "code:v2"),
                  row(nid, "brand_in_title", "否", "code:v1"), row(nid, "brand_in_title", "否", "code:v2")]
-    rows += [row("n1", "ending_asks_reader", "是", llm), row("n2", "asks_for_help", "是", llm),
+    rows += [row("n1", "asks_for_help", "是", llm), row("n2", "asks_for_help", "是", llm),
              # 不该被读到的: 别的 sha / 别的 run_tag / 外部帖 / 别的模型 —— 读到了 n4 就会出现
              row("n4", "brand_first_position", "后20%", D["extractors"]["code"], bank_sha256="0" * 64),
              row("n4", "brand_first_position", "后20%", D["extractors"]["code"], run_tag="gate2-x"),
              row("n4", "brand_first_position", "后20%", D["extractors"]["code"], subject_type="external_note"),
-             row("n4", "ending_asks_reader", "是", "llm:some-other-model")]
+             row("n4", "asks_for_help", "是", "llm:some-other-model")]
     sb = _NFA(rows)
     ids = ["n1", "n2", "n3", "n4"]
     got = P.card_hits(FETCH_ANSWERS(sb, ids, D), D)
     assert sb.extractor_args and all(sorted(a) == sorted(D["extractors"].values()) for a in sb.extractor_args), \
         f"馆员取答案要钉批准层的两个抽取器, 收到 {sb.extractor_args}"
-    want = {"n1": ["ending_asks_reader"], "n2": ["asks_for_help", "brand_placement"], "n3": ["brand_placement"]}
+    want = {"n1": ["asks_for_help"], "n2": ["asks_for_help", "brand_placement"], "n3": ["brand_placement"]}
     if D["extractors"]["code"] == fb.CODE_EXTRACTOR_V2:
         assert got == want, f"按 code:v2 的答案算命中: {got}"
     # 反证: 同一批卡、批准层换回 code:v1 → 命中跟着变 (残渣那篇标上、被拉长那篇不标)。钉的是批准层, 不是写死在馆员里的
     v1 = json.loads(json.dumps(D))
     v1["extractors"]["code"] = fb.CODE_EXTRACTOR
     got_v1 = P.card_hits(FETCH_ANSWERS(_NFA(rows), ids, v1), v1)
-    assert got_v1 == {"n1": ["ending_asks_reader", "brand_placement"], "n2": ["asks_for_help", "brand_placement"]}, got_v1
+    assert got_v1 == {"n1": ["asks_for_help", "brand_placement"], "n2": ["asks_for_help", "brand_placement"]}, got_v1
     assert got_v1 != got or D["extractors"]["code"] == fb.CODE_EXTRACTOR
 
     # 夜跑: 批准层读的代码抽取器, 新帖每晚都要有它的行。code:v1 是模型跑顺带写的; 别的要 features-sync 另写一遍 (D-179)
