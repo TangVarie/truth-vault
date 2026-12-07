@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import { comma } from "@/config/showcase";
 
 /**
- * 工作台自己的小组件 (docs/35 第 3.2、5 节)。全是服务端组件：没有 "use client"，行数据不进任何客户端脚本。
+ * 工作台自己的小组件 (docs/35 第 3.2、3.3、5 节)。全是服务端组件：没有 "use client"，行数据不进任何客户端脚本。
  * 折叠用原生 <details>/<summary>，不靠浏览器脚本。颜色和断点照 /console (app/console/page.tsx)。
+ * owner 看的名字 (v_labels) 只画成格子里的字和「原帖↗」链接：不放进 title=、data-*，也不进 localStorage。
  */
 
 export const BG = "#0A0A0B";
@@ -45,6 +46,9 @@ export const css = `
 .wb-today li:first-child{border-top:0}
 .wb-today .say{font-size:12.5px;color:#cfd3da;margin-top:2px;line-height:1.6}
 .wb .code-dim{font-family:${mono};font-size:11px;color:${MUTE};margin-left:6px}
+.wb .ext{color:${LAV};text-decoration:none;margin-left:6px;font-size:12px;white-space:nowrap}
+.wb .ext:hover{text-decoration:underline}
+.wb .wb-tag.clash{color:${CORAL};border-color:${CORAL};margin:0 0 0 6px}
 .wb h2{font-size:22px;font-weight:800;letter-spacing:-0.02em}
 .wb h3{font-size:16px;font-weight:800}
 .wb h4{font-size:13.5px;font-weight:700;margin-top:12px}
@@ -96,16 +100,67 @@ export function Block({ title, note, open, lead, children }: { title: string; no
   );
 }
 
-/** 账号格：有名字提示 (首字加 **) 就先写提示，码跟在后面是灰色小字；没有提示只写码。没有账号写「没有账号」。 */
-export function Who({ code, hint }: { code: string | null; hint?: string | null }) {
+/** 小红书链接白名单：和 v_labels 里的正则一字不差 (scripts/check_workbench.py §4 钉着)。页面上再过一遍，过不了只写字、不画链接。 */
+const XHS_LINK = /^https?:\/\/(xhslink\.(cn|com)|www\.xiaohongshu\.com)\/[A-Za-z0-9/_.-]+$/;
+
+/** v_labels 的一行原值。服务端建 Map，键是「kind:项目:码」；同一个键对上两个名字就是码撞了，两个都写。 */
+export type Lab = { label: string | null; link: string | null };
+export type Labels = Map<string, Lab[]>;
+export const labKey = (kind: "a" | "n", pid: string, code: string): string => `${kind}:${pid}:${code}`;
+export function labelsOf(rows: { kind: "a" | "n"; project_id: string; code: string; label: string | null; link: string | null }[]): Labels {
+  const m: Labels = new Map();
+  for (const r of rows) {
+    const k = labKey(r.kind, r.project_id, r.code);
+    m.set(k, [...(m.get(k) ?? []), { label: r.label, link: r.link }]);
+  }
+  return m;
+}
+/** 纯数字的账号写「编号 N」：写成「N 号」读起来像日期。前导 0 照留。 */
+const acctName = (s: string): string => (/^\d+$/.test(s) ? `编号 ${s}` : s);
+
+/**
+ * 账号格：有名字 (v_labels) 就写飞书「账号」那一列的原样；没有名字时，有名字提示 (首字加 **) 写提示，都没有只写码。
+ * 码跟在后面是灰色小字 (跟工程说哪个号时报码)。没有账号写「没有账号」。
+ */
+export function Who({ code, hint, names }: { code: string | null; hint?: string | null; names?: Lab[] }) {
   if (!code) return <>没有账号</>;
+  const known = (names ?? []).flatMap((x) => (x.label ? [acctName(x.label)] : []));
+  if (known.length > 0) {
+    return (
+      <span>
+        {known.join(" / ")}
+        {(names ?? []).length > 1 && <span className="wb-tag clash">码撞了</span>}
+        <span className="code-dim">{code}</span>
+      </span>
+    );
+  }
   if (!hint) return <span className="code">{code}</span>;
   return <span>{hint}<span className="code-dim">{code}</span></span>;
 }
 
-/** 帖子格：「MM-DD 发的帖」，码跟在后面是灰色小字。 */
-export function Post({ code, day }: { code: string; day: string | null }) {
-  return <span>{day ? `${day.slice(5)} 发的帖` : "不知道哪天发的帖"}<span className="code-dim">{code}</span></span>;
+/**
+ * 帖子格：有【标题】写「「标题」」，没有写「MM-DD 发的帖」；链接过了白名单再跟一个「原帖↗」(新窗口打开，不带来源)，
+ * 没有链接只写字。码跟在后面是灰色小字。
+ */
+export function Post({ code, day, names }: { code: string; day: string | null; names?: Lab[] }) {
+  const dated = day ? `${day.slice(5)} 发的帖` : "不知道哪天发的帖";
+  const list: Lab[] = names && names.length > 0 ? names : [{ label: null, link: null }];
+  return (
+    <span>
+      {list.map((x, i) => {
+        const href = x.link && XHS_LINK.test(x.link) ? x.link : null;
+        return (
+          <span key={i}>
+            {i > 0 ? " / " : ""}
+            {x.label ? `「${x.label}」` : dated}
+            {href && <a className="ext" href={href} target="_blank" rel="noreferrer noopener nofollow">原帖↗</a>}
+          </span>
+        );
+      })}
+      {list.length > 1 && <span className="wb-tag clash">码撞了</span>}
+      <span className="code-dim">{code}</span>
+    </span>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {

@@ -4,11 +4,13 @@ import postgres from "postgres";
 /**
  * 工作台取数 (W-63, D-169, docs/35 第 3 节)。只在服务端跑：上面那行 server-only，客户端组件一引用它构建就失败。
  *
- * - 身份：WORKBENCH_DATABASE_URL 里的 tv_workbench_ro (只读角色，只能读 workbench.v_* 九个打过码的视图)。
+ * - 身份：WORKBENCH_DATABASE_URL 里的 tv_workbench_ro (只读角色，只能读 workbench.v_* 十个视图)。
+ *   九个只出码；v_labels 是唯一出原值的 (账号原样、帖子【标题】行、过了白名单的小红书链接，docs/35 第 3.3 节)，
+ *   影子期只给 owner 看，收回是一句 REVOKE。读不到它 (没建 42P01 / 收回了 42501) 页面就只显示码。
  *   走 Supabase 连接池的事务模式，所以 prepare: false。不用 anon key、不用 service_role。
  * - 不复用 lib/dashboard-data.ts 的 getDashboardData()：它把出错吞成 0、乘 AMPLIFY，还被公开页共用。
  *   这里每个视图单独取，出错就记「取数失败」和一个短代码，页面照样画别的块。
- * - 日志只记视图名和错误码，不打行内容 (Vercel 的运行日志团队都看得到，而且会留存)。
+ * - 日志只记视图名和错误码，不打行内容、不打名字和链接 (Vercel 的运行日志团队都看得到，而且会留存)。
  * - 连接串解析失败时 postgres.js 同步抛 TypeError，错误对象的 input 里是整条连接串 (含密码)。所以建客户端包在 try 里，
  *   出错只回 bad_url，错误对象一个字都不记、不往上抛 (往上抛会被 Next 整个打进运行日志)。
  * - ssl: "require" = 走 TLS 加密，但不校验服务器证书 (postgres.js 的 require 就是这样)。要校验得配 Supabase 的 CA，v0 不做 (docs/35 第 3.2 节)。
@@ -24,6 +26,7 @@ export const WB_VIEWS = [
   "v_exposure_hints",
   "v_boost_curves",
   "v_shadow_check",
+  "v_labels",
 ] as const;
 export type WbView = (typeof WB_VIEWS)[number];
 
@@ -94,6 +97,8 @@ export type BoostRow = {
   reads_d7: number | null; reads_d7_status: string | null;
 };
 export type ShadowRow = { block: string; rule_version: string; grp: string; measure: string; n: number; n_yes: number; value: number | null };
+/** owner 看的名字：kind a = 账号 (label 是 account_id 原样)，n = 帖 (label 是【标题】那一行，link 是过了白名单的小红书链接)。 */
+export type LabelRow = { kind: "a" | "n"; project_id: string; code: string; label: string | null; link: string | null };
 
 export type WorkbenchData = {
   configured: boolean;
@@ -106,6 +111,7 @@ export type WorkbenchData = {
   exposure: Got<ExposureRow>;
   boost: Got<BoostRow>;
   shadow: Got<ShadowRow>;
+  labels: Got<LabelRow>;
 };
 
 type Sql = ReturnType<typeof postgres>;
@@ -155,9 +161,11 @@ function num(v: unknown): number | null {
 
 const DATE_COLS = new Set(["day", "first_day", "last_post_day", "last_post_here", "publish_day", "boost_date"]);
 const TS_COLS = new Set(["taken_at", "data_as_of"]);
+// kind / code / label / link 一定要在这里：不然纯数字账号会被转成数字 (丢前导 0)，中文名和链接变成 null
 const TEXT_COLS = new Set([
   "rule_version", "project_id", "platform", "account_code", "name_hint", "tier", "hint", "side", "scope", "w64",
   "note_code", "status", "hour_status", "event_code", "block", "grp", "measure",
+  "kind", "code", "label", "link",
 ]);
 
 function normalize(row: Record<string, unknown>): Record<string, unknown> {
@@ -200,7 +208,7 @@ export async function getWorkbenchData(): Promise<WorkbenchData> {
     const off = { ok: false as const, code: c.code };
     return {
       configured: c.code !== "no_url", status: off, accounts: off, contentCounts: off, contentNotes: off,
-      watch24: off, watch72: off, exposure: off, boost: off, shadow: off,
+      watch24: off, watch72: off, exposure: off, boost: off, shadow: off, labels: off,
     };
   }
   const sql = c.sql;
@@ -210,7 +218,7 @@ export async function getWorkbenchData(): Promise<WorkbenchData> {
     const same = { ok: false as const, code: status.code };
     return {
       configured: true, status, accounts: same, contentCounts: same, contentNotes: same,
-      watch24: same, watch72: same, exposure: same, boost: same, shadow: same,
+      watch24: same, watch72: same, exposure: same, boost: same, shadow: same, labels: same,
     };
   }
   return {
@@ -224,5 +232,6 @@ export async function getWorkbenchData(): Promise<WorkbenchData> {
     exposure: await read<ExposureRow>(sql, "v_exposure_hints", "project_id, publish_day desc, note_code"),
     boost: await read<BoostRow>(sql, "v_boost_curves", "project_id, boost_date desc, event_code"),
     shadow: await read<ShadowRow>(sql, "v_shadow_check", "block, rule_version, grp, measure"),
+    labels: await read<LabelRow>(sql, "v_labels", "project_id, kind, code"),
   };
 }

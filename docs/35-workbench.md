@@ -303,13 +303,14 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
   → owner 闸：cookie tv_wb（新）
   → 服务端用 WORKBENCH_DATABASE_URL 连 Supabase 连接池
     （事务模式，端口 6543，走 TLS），身份 tv_workbench_ro
-  → 只 SELECT workbench.v_* 几个打过码的视图
+  → 只 SELECT workbench.v_*：九个打过码的视图，
+    和 owner 看的名字 v_labels（12-07 起，3.3）
 ```
 
 **库里**
 
 - 新 schema `workbench`，属主 postgres。**不加进 Supabase 的 Exposed schemas**，PostgREST 碰不到。
-- 视图 `security_invoker = false`，属主 postgres，读快照表。只出打过码的列（3.3）。
+- 视图 `security_invoker = false`，属主 postgres，读快照表。九个只出打过码的列；`v_labels` 是唯一出原值的，另接 `truth_vault.notes`（3.3）。
 - 只读角色 `tv_workbench_ro`：
   - `LOGIN NOINHERIT NOBYPASSRLS NOCREATEDB NOCREATEROLE`，`CONNECTION LIMIT 5`。
   - 角色上设 `default_transaction_read_only = on`、`statement_timeout = 8s`、`search_path = workbench`。
@@ -317,7 +318,11 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
   - 不给 `truth_vault` 的 USAGE。`truth_vault` 有 13 个普通函数还是默认的 PUBLIC EXECUTE，谁有 USAGE 谁就能执行。
   - 不加进 `authenticator`。PostgREST 只能切到 anon、authenticated、service_role，伪造 JWT 也切不到它。
   - SQL 文件里建成没有密码。owner 自己设（第 4 节），密码只填进 Vercel。
-- 钥匙漏了会怎样：只漏几张打过码的视图，只读。
+- 钥匙漏了会怎样（12-07 起照实写）：只读。九个视图只有码；`v_labels` 会多漏最新一天快照里的原始账号名、【标题】行和小红书短链。按 12-06 那份快照数：约 251 个号（项目 × 号约 492 行）、141 个标题、141 条链接。能看到 Vercel Production 变量的人都拿得到这条连接串。压低的办法：
+  - 原值只走 `v_labels` 一个视图，只认最新一天的快照。
+  - 帖子只取「【标题】」那一行（≤24 字），不取正文；链接过白名单，别的一律是 NULL。
+  - 只读事务，8 秒超时。
+  - 一句 `REVOKE SELECT ON workbench.v_labels FROM tv_workbench_ro;` 就收回，九个视图和码不受影响。
 
 **看板里**
 
@@ -329,7 +334,8 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 - 页面 `dashboard/app/console/workbench/page.tsx`：Server Component，`dynamic = "force-dynamic"`，metadata 里 robots noindex、nofollow。先验团队会话，再验 owner 会话，过了才取数（照 `app/console/page.tsx` 第 63 行）。
 - 表格和曲线都在服务端画好：普通 `<table>`，加一个小 SVG 折线。行数据不传给任何 `"use client"` 组件。现有的 `Sparkline`、`GrowthCurve`、`EditorialCurve` 画的是造出来的线，不用。
 - 不引 `lib/public-board-adjustments.ts`（CI 的 TV-04 会挂），不用 `AMPLIFY`。不动 `app/layout.tsx`、`config/showcase.ts`、`/`、`/board`。工作台自己的组件放 `app/console/workbench/_components/`。
-- 出错只在页面写「取数失败」和一个短代码，不写数据库的原始报错。第一次配最可能碰到的几种各给一句人话：连接串读不了、密码不对（28P01）、用户名没写成 `tv_workbench_ro.<项目 ref>`（XX000）、连不上（超时 / 被拒 / 主机名找不到）、没有读权限（42501）。日志只记视图名和错误码，不打行内容：Vercel 运行日志团队都看得到，而且会留存。
+- `v_labels` 读不到（没建是 42P01，收回了是 42501）时，页面照第 1 步只画码，页头多一行灰字「账号名和标题还没接上（要重跑一次 schemas/workbench_v1.sql）」，别的块照常。
+- 出错只在页面写「取数失败」和一个短代码，不写数据库的原始报错。第一次配最可能碰到的几种各给一句人话：连接串读不了、密码不对（28P01）、用户名没写成 `tv_workbench_ro.<项目 ref>`（XX000）、连不上（超时 / 被拒 / 主机名找不到）、没有读权限（42501）。日志只记视图名和错误码，不打行内容，也不打名字和链接：Vercel 运行日志团队都看得到，而且会留存。
 - 不加 `/api` 接口，不加 Server Action。`proxy.ts` 只拦 `/console`，`/api/*` 不在闸里。
 
 **owner 闸**
@@ -362,9 +368,24 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 - 不用不加盐的 md5：`account_id` 1,631 个里 926 个含中文、看起来就是昵称本身，511 个是 7 位以内的纯数字，一猜就反推出来。
 - 8 位：1,631 个号撞码的机会很小。视图里还是数一下同一天同项目有没有撞，撞了页面标出来。
 - 影子期不换盐。换盐等于所有码一起变，前后就接不上了。
-- **名字提示**：`account_id` 的首字加固定的 `**`，不暴露长度。owner 要找这个号，用「项目 + 日期 + 首字」去飞书表里对。要不要显示全名，给运营看那一步 owner 定；全名也只在服务端渲染。
+- **名字提示**：`account_id` 的首字加固定的 `**`，不暴露长度。owner 要找这个号，用「项目 + 日期 + 首字」去飞书表里对。影子期只给 owner 时改成显示原名（下一段）；给运营看那一步 owner 再定；全名也只在服务端渲染。
 
-不出视图的列：
+**owner 看的名字（`v_labels`，12-07 起，W-63 第 2 步）**
+
+- 码照旧，不换盐。码只用来跟工程沟通：跟工程说哪个号、哪篇帖，报码。
+- 影子期只给 owner 时，`workbench.v_labels` 出三样原值：`account_id` 原样（飞书「账号」那一列）、帖子 `raw_content` 里「【标题】」那一行（最多 24 个字）、过了白名单的小红书链接（只认 `xhslink.cn`、`xhslink.com`、`www.xiaohongshu.com`，路径只有字母数字和 `/ _ . -`；别的，含 `javascript:`，一律 NULL）。范围只到最新一天的快照；每个（项目, 码）一行。
+- 九个视图照旧只出码，`name_hint` 列也照旧。`v_labels` 是唯一出原值的视图。
+- 标签实时接 `truth_vault.notes`，不是快照那一刻的：飞书里改了标题，页面跟着变；删了那一行，就退回显示码。只影响显示，规则和影子核对都不碰。
+- 页面在服务端建一个 Map，键是「kind:项目:码」：
+  - 账号格写原名，纯数字写「编号 N」（写成「N 号」读起来像日期，前导 0 照留），后面跟灰色小字的码。
+  - 帖子格写「「标题」 原帖↗」，后面跟灰色小字的码；没有标题写「MM-DD 发的帖」；没有链接只写字。链接新窗口打开，带 `rel="noreferrer noopener nofollow"`，不把 `/console` 的地址带给小红书；页面上再用同一条白名单正则过一遍。
+  - 同一个键对上两个名字时两个都写，标「码撞了」。
+  - 用到的地方：今天看这几条、块 1 的账号列、块 2 的近 14 天每篇、块 3a、3b、块 4 的帖子和账号格、块 5 每张卡的标题（事件码照旧是灰字）。
+- 名字只画成格子里的字和链接：不放进 `title=`、`data-*`、localStorage，不交给任何浏览器端组件。Next 在页面里内联的那份页面数据（`self.__next_f`）和 HTML 是同一份字，名字也在里面，和码一直在里面一样；它只在登录后的这一页上。
+- 收回只要一句 `REVOKE SELECT ON workbench.v_labels FROM tv_workbench_ro;`，下一次打开页面就退回只显示码。收回之后再整份重跑 `schemas/workbench_v1.sql` 会再授上（第 ⑧ 节先全收再授），要长期收回就把它从 GRANT 列表里拿掉。
+- 第 3 步给运营看之前重新定：要么 `REVOKE`，要么只在 owner 会话下画名字，再问 owner。
+
+不出视图的列（例外只有 `v_labels` 的三样：`account_id` 原样、【标题】行、过了白名单的链接）：
 
 | 来源 | 列 |
 |---|---|
@@ -373,7 +394,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 | `comments` | 整张表不进，块 3a 只给已知铺评的条数 |
 | `v_paid_boost_evidence` | `note_id`、`event_id`、`marker_raw`、`ops_effect_raw`、`ops_effect_value`、`screenshot_tokens_new_d7` |
 
-- 打过码的东西会出现在登录后的 HTML 里，这是有意的。`title=` 提示、`data-*` 属性也算在页面里，同样只放码。
+- 打过码的东西会出现在登录后的 HTML 里，这是有意的。`title=` 提示、`data-*` 属性也算在页面里，同样只放码。12-07 起 owner 看的名字（上一段）也在登录后的 HTML 里，只在格子里的字和链接上。
 - 不进浏览器的：连接串、任何 `sb_secret_`、盐、`DASHBOARD_PASSWORD`、`WORKBENCH_PASSWORD`、`AUTH_SECRET`，和上表的列。
 - 不用浏览器的 localStorage 存任何账号或单篇的东西。
 
@@ -384,7 +405,8 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
   - anon、authenticated 对 `workbench` 没有 USAGE。
   - `workbench` 里每张表、每个视图，`truth_vault.workbench_take_snapshot()`，对 PUBLIC、anon、authenticated 都没有权限。
   - `tv_workbench_ro` 不在 `authenticator` 里；没有 `truth_vault` 的 USAGE；读不到盐表、快照表。
-  - 每个视图的列名里没有 3.3 表里的列。
+  - 每个视图的列名里没有 3.3 表里的列。`v_labels` 的列正好是 `kind`、`project_id`、`code`、`label`、`link`；叫 `label`、`link` 的列只许在它里面。
+  - `v_labels` 的码和九个视图的码一一对上；标题只取【标题】那一行、正文不出现；`javascript:` 链接是 NULL；只认最新一天（夹具 I2 段，12-07）。
   - 用 anon 读一个工作台视图，报 42501。
   - 快照函数只有 service_role 能执行。在合成数据上跑一次，五块的行数和状态词对得上。
 - **看板**：
@@ -396,7 +418,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 
 ## 4. 要 owner 跑的 SQL（一份）
 
-`schemas/workbench_v1.sql`（11-25 v0 写好了，第 9 节）。在 Supabase SQL editor 整份跑一次，可以重跑。全是加法：一个 schema、四张表、一个函数、九个视图、一个角色；不改任何已有的东西。要在 v1.12（评论数）、v1.13（答案表）、v1.22（投流证据）、v1.25（同步记录）、v1.27（评论来源）之后跑，生产都已经跑过。
+`schemas/workbench_v1.sql`（11-25 v0 写好了，第 9 节）。在 Supabase SQL editor 整份跑一次，可以重跑。全是加法：一个 schema、四张表、一个函数、十个视图（九个只出码，12-07 加了 owner 看名字的 `v_labels`）、一个角色；不改任何已有的东西。要在 v1.12（评论数）、v1.13（答案表）、v1.22（投流证据）、v1.25（同步记录）、v1.27（评论来源）之后跑，生产都已经跑过。
 
 **建什么**
 
@@ -415,6 +437,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 | `workbench.v_exposure_hints` | 块 4 | 同上 |
 | `workbench.v_boost_curves` | 块 5 | 同上 |
 | `workbench.v_shadow_check` | 影子核对，只有计数 | 同上 |
+| `workbench.v_labels` | owner 看的名字（12-07，3.3）：码 → 账号原名、【标题】行、过了白名单的小红书链接。唯一出原值的视图 | 同上；收回用一句 `REVOKE` |
 | 角色 `tv_workbench_ro` | 看板读的身份（3.2） | 建成没有密码 |
 
 **授权的写法**照 v1.28：
@@ -484,7 +507,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
    - 点开一块：先是标题下那一句，再是表。说明段和 W-64 的依据收在块里的「口径和依据」，一个字不删。
    - 块 1：账号码和名字提示合成一列「账号」；「别的项目爆过」「降档」「码撞了」并进备注。二档里本项目还没发过帖的号另收一层，写明「同一个编号不一定是同一个人」（二档是按账号的字面和别的项目对上的，D-170）。
    - 块 2：计数表旁边那一列 W-64 的倍数挪进「口径和依据」；「近 14 天每篇」也收起来，收起那一行写几篇。
-   - 帖子格写「MM-DD 发的帖」，后面跟灰色小字的帖码；账号格有名字提示（首字加 `**`）就先写提示，后面跟灰色小字的账号码。别的块的账号只有在本项目块 1 列着时才带提示。跟工程说哪一篇、哪个号，报码。
+   - 帖子格写「MM-DD 发的帖」，后面跟灰色小字的帖码；账号格有名字提示（首字加 `**`）就先写提示，后面跟灰色小字的账号码。别的块的账号只有在本项目块 1 列着时才带提示。跟工程说哪一篇、哪个号，报码。12-07 起（W-63 第 2 步，3.3）读得到 `v_labels` 时，账号格换成原名、帖子格换成「「标题」 原帖↗」，码照旧跟在后面；读不到时照这一条画，页头多一行灰字。
 5. **一周以上没发帖的项目**排在最后，每个收成一行：「N 天没发帖（最近 MM-DD）」，和今天有没有要看的帖。点开和活跃项目一样。按最近一篇的北京日期到今天算，≥7 天。这只是显示上的门槛，不进规则。
 6. **影子核对**：页面最底下，默认收起。收起那一行写从哪天起几份快照、哪几块有数、多数组够不够 20 篇。点开是全部项目合在一起，每块一张小表，只有计数（第 2 节每块的「影子期怎么核」）。
 
@@ -591,6 +614,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
   - 拿团队会话的签名当 `tv_wb` → 不认。
   - 两道都过 → 五块和影子核对都画出来。
   - HTML 里没有原始的账号、帖子编号和链接。
+  - 12-07 人工核对（W-63 第 2 步，本机合成库）：HTML 里只有 v_labels 给的三样原值，没有 note_id、飞书记录号、正文全文。
   - `/console` 首页的「工作台」入口只在 owner 会话有效时出现。
   - 没配 `WORKBENCH_PASSWORD` → 工作台和收口令的路由都是 404；没配连接串 → 写「取数没配」；连不上 → 写「取数失败」和代码；SQL 没跑 → 写「还没建」。
 - `npm run typecheck`、`npm run build`、`npm run check:public` 都过。

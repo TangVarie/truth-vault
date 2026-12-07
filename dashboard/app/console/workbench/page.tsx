@@ -21,11 +21,17 @@ import {
   type WorkbenchData,
 } from "@/lib/workbench-data";
 import { consoleLabel } from "@/config/showcase";
-import { BG, BORD, CORAL, INKC, MUTE, SAGE, Block, BoostChart, Empty, Fold, Post, Table, Who, css, fmt, pct, sans } from "./_components/ui";
+import {
+  BG, BORD, CORAL, INKC, MUTE, SAGE, Block, BoostChart, Empty, Fold, Post, Table, Who, css, fmt, labKey, labelsOf, pct, sans,
+  type Labels,
+} from "./_components/ui";
 
 /**
  * /console/workbench = 工作台 (W-63, D-169, docs/35)。影子期只给 owner 看：团队闸 + owner 闸，第二道口令没配就是 404。
  * 只读：不写库、不存标记、不调模型；没有按钮、没有输入框 (除了 owner 口令)。数据是每天一份的快照, 读 workbench.v_* 九个打过码的视图。
+ * 账号名和帖子标题 (W-63 第 2 步, docs/35 第 3.3 节) 读 v_labels: 在服务端建一个 Map (键 kind:项目:码), 画进账号格和帖子格;
+ * 读不到 (没建 / 收回了) 就照第 1 步只画码, 页头多一行灰字。名字只画成格子里的字和链接: 不进 title=、data-*、localStorage,
+ * 不交给浏览器端组件 (Next 内联在页面里的那份页面数据和 HTML 是同一份字, 码也一直在里面)。
  * 样子 (docs/35 第 5 节)：每个项目先一张「今天看这几条」短卡 (只从块 3a 已经进清单的行里挑, 最多 5 行, 不是新规则),
  * 五块收在「展开五块」里, 每块收起时那一行写几行或为什么空。一周以上没发帖的项目收成一行放最后。这些只管显示, 不碰规则。
  */
@@ -103,6 +109,23 @@ function hintsOf(rows: AccountRow[]): Hints {
   return m;
 }
 const hintOf = (h: Hints, code: string | null) => (code ? h.get(code) : undefined);
+/** 一个项目里认名字用的：v_labels 的原值 (读不到是 null，退回只画码) 和块 1 的名字提示。 */
+type Names = { pid: string; labels: Labels | null; hints: Hints };
+const acctLabs = (nm: Names, code: string | null) => (code && nm.labels ? nm.labels.get(labKey("a", nm.pid, code)) : undefined);
+const noteLabs = (nm: Names, code: string) => (nm.labels ? nm.labels.get(labKey("n", nm.pid, code)) : undefined);
+const titled = (nm: Names, code: string) => (noteLabs(nm, code) ?? []).some((x) => x.label);
+function WhoIn({ nm, code, hint }: { nm: Names; code: string | null; hint?: string | null }) {
+  return <Who code={code} hint={hint ?? hintOf(nm.hints, code)} names={acctLabs(nm, code)} />;
+}
+function PostIn({ nm, code, day }: { nm: Names; code: string; day: string | null }) {
+  return <Post code={code} day={day} names={noteLabs(nm, code)} />;
+}
+/** v_labels 读不到时页头那一行灰字：没建 (42P01) 或收回了 (42501) 写「还没接上」，别的写取数失败和代码。 */
+const LABELS_MISSING = "账号名和标题还没接上（要重跑一次 schemas/workbench_v1.sql）";
+function labelsNote(d: WorkbenchData): string {
+  if (!d.status.ok || d.labels.ok) return "";
+  return isNotBuilt(d.labels.code) || d.labels.code === "42501" ? LABELS_MISSING : `账号名和标题${failText(d.labels)}`;
+}
 
 function navPill(): React.CSSProperties {
   return { border: "1.5px solid rgba(255,255,255,0.18)", borderRadius: 999, padding: "5px 14px", fontSize: 12.5, fontWeight: 600, color: "#fff", textDecoration: "none", background: "transparent", cursor: "pointer" };
@@ -144,7 +167,7 @@ function Unlock({ bad }: { bad: boolean }) {
 }
 
 // ── 块 1 ─────────────────────────────────────────────────────────────
-function Accounts({ st, got }: { st: StatusRow; got: Got<AccountRow> }) {
+function Accounts({ st, got, nm }: { st: StatusRow; got: Got<AccountRow>; nm: Names }) {
   const b = st.b1;
   const rows = rowsOf(got, st.project_id as string);
   const left = n0(b, "tier2_recent") - n0(b, "tier2_listed");
@@ -159,7 +182,7 @@ function Accounts({ st, got }: { st: StatusRow; got: Got<AccountRow> }) {
       head={["档", "账号", "本项目 发 / 定级 / 爆", "本项目最近一次发帖", "备注"]}
       rows={list.map((r) => [
         r.tier,
-        <Who key="a" code={r.account_code} hint={r.name_hint} />,
+        <WhoIn key="a" nm={nm} code={r.account_code} hint={r.name_hint} />,
         <span key="n" className="code">{`${r.posts_here} / ${r.graded_here} / ${r.hits_here}`}</span>,
         r.last_post_here ?? "本项目还没发过",
         [r.other_hit ? "别的项目也爆过" : "", r.downgrade ? "本项目发过，没爆过" : "", r.code_clash ? "码撞了" : ""].filter(Boolean).join("；") || "—",
@@ -191,7 +214,7 @@ function Accounts({ st, got }: { st: StatusRow; got: Got<AccountRow> }) {
 }
 
 // ── 块 2 ─────────────────────────────────────────────────────────────
-function Content({ st, counts, notes, hints }: { st: StatusRow; counts: Got<ContentCountRow>; notes: Got<ContentNoteRow>; hints: Hints }) {
+function Content({ st, counts, notes, nm }: { st: StatusRow; counts: Got<ContentCountRow>; notes: Got<ContentNoteRow>; nm: Names }) {
   const b = st.b2;
   const pid = st.project_id as string;
   const all = rowsOf(counts, pid);
@@ -230,8 +253,8 @@ function Content({ st, counts, notes, hints }: { st: StatusRow; counts: Got<Cont
           <Table
             head={["帖子", "账号", "发布日期", "加分写法", "减分写法（只看曝光）", "没标"]}
             rows={list.map((r) => [
-              <Post key="n" code={r.note_code} day={r.publish_day} />,
-              <Who key="a" code={r.account_code} hint={hintOf(hints, r.account_code)} />,
+              <PostIn key="n" nm={nm} code={r.note_code} day={r.publish_day} />,
+              <WhoIn key="a" nm={nm} code={r.account_code} />,
               r.publish_day,
               r.plus_hints.length ? r.plus_hints.map((h) => <span key={h} className="wb-tag">{h}</span>) : "—",
               r.minus_hints.length ? r.minus_hints.map((h) => <span key={h} className="wb-tag">{h}</span>) : "—",
@@ -265,7 +288,7 @@ function Content({ st, counts, notes, hints }: { st: StatusRow; counts: Got<Cont
 }
 
 // ── 块 3 ─────────────────────────────────────────────────────────────
-function Watch({ st, w24, w72, hints }: { st: StatusRow; w24: Got<Watch24Row>; w72: Got<Watch72Row>; hints: Hints }) {
+function Watch({ st, w24, w72, nm }: { st: StatusRow; w24: Got<Watch24Row>; w72: Got<Watch72Row>; nm: Names }) {
   const a = st.b3a, b = st.b3b;
   const pid = st.project_id as string;
   const listed = listedOf(w24, pid);
@@ -282,8 +305,8 @@ function Watch({ st, w24, w72, hints }: { st: StatusRow; w24: Got<Watch24Row>; w
         <Table
           head={["帖子", "账号", "发布日期", "24h 评论数", "在本项目的位置", "现在评论数", `现在过没过 ${LINE} 条`, "已知铺评条数（发出时间不明）"]}
           rows={listed.map((r) => [
-            <Post key="n" code={r.note_code} day={r.publish_day} />,
-            <Who key="a" code={r.account_code} hint={hintOf(hints, r.account_code)} />,
+            <PostIn key="n" nm={nm} code={r.note_code} day={r.publish_day} />,
+            <WhoIn key="a" nm={nm} code={r.account_code} />,
             r.publish_day,
             <span key="c" className="num">{fmt(r.comments_24h)}</span>,
             topPct(r.mid_rank),
@@ -299,8 +322,8 @@ function Watch({ st, w24, w72, hints }: { st: StatusRow; w24: Got<Watch24Row>; w
           head={["排名", "帖子", "账号", "发布日期", "第 4–5 天的曝光（快照标着 72h）", "阅读", "点击率", "快照在第几小时", "现在曝光（新帖还在涨）", "本项目曝光中位数"]}
           rows={ranked.map((r) => [
             r.rank_in_project,
-            <Post key="n" code={r.note_code} day={r.publish_day} />,
-            <Who key="a" code={r.account_code} hint={hintOf(hints, r.account_code)} />,
+            <PostIn key="n" nm={nm} code={r.note_code} day={r.publish_day} />,
+            <WhoIn key="a" nm={nm} code={r.account_code} />,
             r.publish_day,
             <span key="i" className="num">{fmt(r.impressions_72h)}</span>,
             <span key="r" className="num">{fmt(r.reads_72h)}</span>,
@@ -334,7 +357,7 @@ function Watch({ st, w24, w72, hints }: { st: StatusRow; w24: Got<Watch24Row>; w
 }
 
 // ── 块 4 ─────────────────────────────────────────────────────────────
-function Exposure({ st, got, hints }: { st: StatusRow; got: Got<ExposureRow>; hints: Hints }) {
+function Exposure({ st, got, nm }: { st: StatusRow; got: Got<ExposureRow>; nm: Names }) {
   const b = st.b4;
   const hit = hitOf(got, st.project_id as string);
   const which = (r: ExposureRow) => [r.evening ? "晚上发" : "", r.weekend ? "周末发" : "", r.same_acct_3d ? "同号 3 天内连发" : ""].filter(Boolean);
@@ -346,8 +369,8 @@ function Exposure({ st, got, hints }: { st: StatusRow; got: Got<ExposureRow>; hi
         <Table
           head={["帖子", "账号", "发布日期", "中了哪条", "几点发（北京）", "现在曝光 / 本项目中位数（新帖还在涨）"]}
           rows={hit.map((r) => [
-            <Post key="n" code={r.note_code} day={r.publish_day} />,
-            <Who key="a" code={r.account_code} hint={hintOf(hints, r.account_code)} />,
+            <PostIn key="n" nm={nm} code={r.note_code} day={r.publish_day} />,
+            <WhoIn key="a" nm={nm} code={r.account_code} />,
             r.publish_day,
             which(r).map((h) => <span key={h} className="wb-tag">{h}</span>),
             r.hour_bj == null ? (r.hour_status === "日期对不上" ? "日期对不上" : "不知道几点发") : `${r.hour_bj} 点`,
@@ -378,7 +401,7 @@ const BOOST_MISS: Record<string, string> = {
   "missing:no_rescreenshot": "投流后没换过截图，这个数没更新",
 };
 const missWhy = (s: string | null): string => (s && BOOST_MISS[s]) || "缺";
-function Boost({ st, got }: { st: StatusRow; got: Got<BoostRow> }) {
+function Boost({ st, got, nm }: { st: StatusRow; got: Got<BoostRow>; nm: Names }) {
   const rows = rowsOf(got, st.project_id as string);
   const miss = (label: string, v: number | null, s: string | null) => (v == null ? `${label}（${missWhy(s)}）` : "");
   const val = (v: number | null, s: string | null) => (v == null ? `缺（${missWhy(s)}）` : fmt(v));
@@ -396,7 +419,7 @@ function Boost({ st, got }: { st: StatusRow; got: Got<BoostRow> }) {
             ].filter(Boolean);
             return (
               <div key={r.event_code} className="wb-curve">
-                <div className="wb-mute" style={{ marginTop: 0 }}><Post code={r.note_code} day={r.publish_day} /> · 事件码<span className="code-dim">{r.event_code}</span> · 评论数</div>
+                <div className="wb-mute" style={{ marginTop: 0 }}><PostIn nm={nm} code={r.note_code} day={r.publish_day} /> · 事件码<span className="code-dim">{r.event_code}</span> · 评论数</div>
                 <BoostChart points={[
                   { label: "基线", at: -1, v: r.comments_base }, { label: "当天", at: 0, v: r.comments_d0 },
                   { label: "第 1 天", at: 1, v: r.comments_d1 }, { label: "第 3 天", at: 3, v: r.comments_d3 },
@@ -483,7 +506,7 @@ function Shadow({ got, st }: { got: Got<ShadowRow>; st: StatusRow | undefined })
 
 // ── 今天看这几条 ─────────────────────────────────────────────────────
 /** 只从块 3a 已经进清单的行里挑 (不是新规则)，按 24h 评论数从多到少，最多 TODAY_MAX 行。别的块只写个数。 */
-function Today({ st, d, hints }: { st: StatusRow; d: WorkbenchData; hints: Hints }) {
+function Today({ st, d, nm }: { st: StatusRow; d: WorkbenchData; nm: Names }) {
   const pid = st.project_id as string;
   const listed = [...listedOf(d.watch24, pid)].sort((x, y) => (y.comments_24h ?? -1) - (x.comments_24h ?? -1));
   const hit = hitOf(d.exposure, pid).length;
@@ -507,7 +530,10 @@ function Today({ st, d, hints }: { st: StatusRow; d: WorkbenchData; hints: Hints
         <ul>
           {listed.slice(0, TODAY_MAX).map((r) => (
             <li key={r.note_code}>
-              <div><Post code={r.note_code} day={r.publish_day} /> · <Who code={r.account_code} hint={hintOf(hints, r.account_code)} /></div>
+              <div>
+                <PostIn nm={nm} code={r.note_code} day={r.publish_day} /> · <WhoIn nm={nm} code={r.account_code} />
+                {titled(nm, r.note_code) ? ` · ${md(r.publish_day)} 发` : ""}
+              </div>
               <div className="say">{say(r)}</div>
             </li>
           ))}
@@ -519,25 +545,25 @@ function Today({ st, d, hints }: { st: StatusRow; d: WorkbenchData; hints: Hints
 }
 
 /** 一个项目的内容：先「今天看这几条」，再收起来的「展开五块」。 */
-function ProjectBody({ p, d }: { p: StatusRow; d: WorkbenchData }) {
+function ProjectBody({ p, d, labels }: { p: StatusRow; d: WorkbenchData; labels: Labels | null }) {
   const pid = p.project_id as string;
-  const hints = hintsOf(rowsOf(d.accounts, pid));
+  const nm: Names = { pid, labels, hints: hintsOf(rowsOf(d.accounts, pid)) };
   const five = [
     `一档 ${n0(p.b1, "tier1")} 个`, `二档列了 ${n0(p.b1, "tier2_listed")} 个`, `近 14 天 ${n0(p.b2, "notes_14d")} 篇`,
     `值得盯 ${n0(p.b3a, "listed")}+${n0(p.b3b, "candidates")}`, `曝光提示 ${n0(p.b4, "any_hint")}`, `投流 ${n0(p.b5, "events")}`,
   ].join(" · ");
   return (
     <>
-      <Today st={p} d={d} hints={hints} />
+      <Today st={p} d={d} nm={nm} />
       <Fold className="five" summary={<>展开五块 <span className="n">（{five}）</span></>}>
         <p className="wb-mute">
           数据截至 {p.data_as_of ? `${bjTime(p.data_as_of)}（最近一次跑完的同步）` : "不知道（没有跑完的同步记录）"}；本项目曝光中位数 {fmt(p.median_impressions)}。
         </p>
-        <Accounts st={p} got={d.accounts} />
-        <Content st={p} counts={d.contentCounts} notes={d.contentNotes} hints={hints} />
-        <Watch st={p} w24={d.watch24} w72={d.watch72} hints={hints} />
-        <Exposure st={p} got={d.exposure} hints={hints} />
-        <Boost st={p} got={d.boost} />
+        <Accounts st={p} got={d.accounts} nm={nm} />
+        <Content st={p} counts={d.contentCounts} notes={d.contentNotes} nm={nm} />
+        <Watch st={p} w24={d.watch24} w72={d.watch72} nm={nm} />
+        <Exposure st={p} got={d.exposure} nm={nm} />
+        <Boost st={p} got={d.boost} nm={nm} />
       </Fold>
     </>
   );
@@ -558,6 +584,9 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
   const run = d.status.ok ? d.status.rows[0] : undefined;
   const projects = d.status.ok ? d.status.rows.filter((r) => r.project_id) : [];
   const age = run ? daysBetween(run.day, today) : 0;
+  // 名字只在服务端用：v_labels 的行建成 Map，画进格子里的字和链接 (读不到是 null，照第 1 步只画码)
+  const labels = d.labels.ok ? labelsOf(d.labels.rows) : null;
+  const lnote = labelsNote(d);
 
   // 一周以上没发帖的项目收到最后 (按最近一篇的北京日期到今天算；只管显示, 不进规则)
   const idleOf = (p: StatusRow) => (p.last_post_day ? daysBetween(p.last_post_day, today) : null);
@@ -576,6 +605,7 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
           </span>
         </h2>
         {age > 0 && <p style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>快照是 {age} 天前的。</p>}
+        {lnote && <p style={{ fontSize: 12.5, color: "#565c66", marginTop: 4 }}>{lnote}</p>}
         <p style={{ fontSize: 13.5, fontWeight: 700, marginTop: 4, lineHeight: 1.6 }}>
           「爆」实际上是一条评论数线：最终评论 ≥{LINE} 条，里面有我们自己铺的评论。下面说的「过评论线」都这样读。
         </p>
@@ -600,7 +630,7 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
                     {" "}· 近 30 天 {p.posts_30d ?? 0} 篇 · 最近一篇 {md(p.last_post_day)}{n != null && n >= 3 ? `（${n} 天没发帖）` : ""}
                   </span>
                 </h2>
-                <ProjectBody p={p} d={d} />
+                <ProjectBody p={p} d={d} labels={labels} />
               </section>
             );
           })}
@@ -615,7 +645,7 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
                     <b>{pid}</b> {consoleLabel({ project_id: pid })}
                     <span className="n"> · {idleOf(p)} 天没发帖（最近 {md(p.last_post_day)}）· {k > 0 ? `今天看 ${Math.min(k, TODAY_MAX)} 条` : "今天没有要看的帖"}</span>
                   </>}>
-                    <ProjectBody p={p} d={d} />
+                    <ProjectBody p={p} d={d} labels={labels} />
                   </Fold>
                 );
               })}

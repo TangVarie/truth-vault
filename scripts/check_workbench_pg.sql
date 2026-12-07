@@ -16,7 +16,8 @@
 -- 守的是:
 --   A 权限: anon / authenticated / service_role 没有 workbench 的 USAGE; 表、视图、函数对 PUBLIC / anon / authenticated 一个授权都没有;
 --     函数只有 service_role 能执行; tv_workbench_ro 能登录、不是超级用户、NOINHERIT、不在任何角色里 (含 authenticator)、
---     没有 truth_vault 的 USAGE、只读视图读不到表; 九个视图的列名里没有原始列; anon 读视图报 42501
+--     没有 truth_vault 的 USAGE、只读视图读不到表; 正好能读十个视图; 视图的列名里没有原始列; anon 读视图报 42501;
+--     v_labels (唯一出原值的视图) 的列正好是 kind / project_id / code / label / link, 叫 label、link 的列只许在它里面, anon 读它也报 42501
 --   B 块 1: 一档要 ≥7 天前的爆 (3 天前的爆不算); 二档只认同平台别的项目的爆 (抖音项目的爆不算); 二档 90 天没发帖不列;
 --     降档 = 有 ≥7 天前已定级的帖、一篇没爆; 二档同时降档的那一行带降档标; 新号 / 没账号的帖数
 --   C 块 2: 每题取最新一次有效的 primary 答案 (老答案、retest、无效答案都不算); 没标两边都不算, 单独数;
@@ -33,6 +34,11 @@
 --     第一份快照之前就发了的帖不分组; 同一天重跑不重复记; 90 天前的快照被删; 「已定级为爆」只数爆 / 趴 (评估中是 NULL);
 --     满了之后晚 2 天以上才记的 (第 9 天以后) 单独一行「晚记」; 块 1 每一组几篇 (含没有账号那一组)、准时 / 晚记各几篇都逐行核
 --   I 打码: 读视图的人看到的码是 8 位十六进制, 名字提示是首字加 **, 任何视图的任何一行里都没有原始 account_id / note_id
+--     (九个只出码的视图; v_labels 不进这一段的扫描)
+--   I2 名字对照 v_labels (W-63 第 2 步), 以 tv_workbench_ro 读: (a) 它的每个码都在九个视图的 account_code / note_code 里,
+--     九个视图的每个码在它里面都正好一行 (防公式漂移); (b) ci_wb_t1 的 label 是它自己, 码等于 v_accounts 里它的账号码;
+--     (c) 【标题】那一行进 label, 正文哪里都不出现, 没有【标题】行的是 NULL; (d) javascript: 链接是 NULL, 白名单内的照出, 抖音链接 NULL;
+--     (e) 只在更早那天快照里出现的帖不进。改 notes 的两处放在 B–H 都核完之后 (v_labels 实时接 notes, 别的视图只读快照表)
 -- 反证 (改坏之后必须变红):
 --   函数里把 c_hit_lag_days 改成 0 → B 红 (3 天前爆的号进一档); other 那段去掉 platform 条件 → B 红 (抖音号进二档);
 --   fa 去掉 run_tag / invalid_reason 条件 → C 红 (ORDER BY 去掉 extracted_at DESC 这个夹具抓不到, 不算反证); fa 去掉抽取器那一条 → C 红 (t1_hit 的 code:v2 盖掉 v1);
@@ -41,6 +47,8 @@
 --   块 4 去掉 _undeclared 那四列 → F 红 (U1 没有笔记 ID); _undeclared 排到顶层前面 → F 红 (U2 成了 22 点);
 --   xid 去掉「平台是小红书」的条件 → F 红 (DY 用了继承来的小红书 ID, 成了 20 点); hour_status 去掉抖音那一支 → F 红;
 --   视图里加一列 i.account_id → A、I 红; GRANT SELECT ... TO anon → A 红; 去掉函数的 REVOKE ... FROM PUBLIC → A 红;
+--   v_labels 加一列 body → A 红; GRANT SELECT ON workbench.v_labels TO anon → A 红; v_labels 的帖不限最近一天 → I2 (a) 红;
+--   v_labels 去掉链接白名单 → I2 (d) 红; 标题改取整段 raw_content → I2 (c) 红; v_labels 的账号去掉 DISTINCT → I2 (a) 红 (同一个码好几行);
 --   wb_lab 去掉 nf.body_len = 0 的条件 → C 红 (空正文的「未出现」算成不提品牌); outcomes 的 hit 改回 tier IN (...) → H 红;
 --   v_shadow_check 不分晚记 → H 红; line_now 的 >= c_mid_rank 改成 >= c_p90 的百分位 → D 红;
 --   准时 / 晚记: days_since 少一天、多一天、一律按准时记 → H 红; 晚记的线改成第 8 天 / 第 10 天、块 1 不分晚记 → H 红 (准时那一行);
@@ -292,8 +300,8 @@ BEGIN
     IF bad IS NOT NULL THEN RAISE EXCEPTION 'A: workbench 里多出来的授权: %', bad; END IF;
     IF (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'workbench' AND c.relkind = 'v' AND c.relname LIKE 'v\_%'
-           AND has_table_privilege('tv_workbench_ro', c.oid, 'SELECT')) <> 9 THEN
-        RAISE EXCEPTION 'A: tv_workbench_ro 不是正好能读九个视图';
+           AND has_table_privilege('tv_workbench_ro', c.oid, 'SELECT')) <> 10 THEN
+        RAISE EXCEPTION 'A: tv_workbench_ro 不是正好能读十个视图 (九个只出码 + v_labels)';
     END IF;
     -- 函数: 只有属主和 service_role
     SELECT string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END, ', ')
@@ -336,6 +344,20 @@ BEGIN
                              'raw_content', 'hashtags', 'pinned_comment', 'compliance_notes', 'raw_extra', 'account_memo',
                              'marker_raw', 'ops_effect_raw', 'ops_effect_value', 'screenshot_tokens_new_d7', 'salt', 'content', 'data');
     IF bad IS NOT NULL THEN RAISE EXCEPTION 'A: 视图出了原始列: %', bad; END IF;
+    -- v_labels 是唯一出原值的视图: 列正好这五个; 叫 label / link 的列只许在它里面
+    SELECT string_agg(c.column_name, ',' ORDER BY c.column_name COLLATE "C")
+      INTO bad
+      FROM information_schema.columns c
+     WHERE c.table_schema = 'workbench' AND c.table_name = 'v_labels';
+    IF bad IS DISTINCT FROM 'code,kind,label,link,project_id' THEN
+        RAISE EXCEPTION 'A: v_labels 的列只许 kind, project_id, code, label, link, 实得 %', bad;
+    END IF;
+    SELECT string_agg(c.table_name || '.' || c.column_name, ', ')
+      INTO bad
+      FROM information_schema.columns c
+     WHERE c.table_schema = 'workbench' AND c.table_name LIKE 'v\_%' AND c.table_name <> 'v_labels'
+       AND c.column_name IN ('label', 'link');
+    IF bad IS NOT NULL THEN RAISE EXCEPTION 'A: 只有 v_labels 能出原值, 别的视图出了 label / link 列: %', bad; END IF;
 END $$;
 
 SET ROLE anon;
@@ -343,6 +365,12 @@ DO $$
 BEGIN
     PERFORM 1 FROM workbench.v_status;
     RAISE EXCEPTION 'A: anon 读到了 workbench.v_status';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
+END $$;
+DO $$
+BEGIN
+    PERFORM 1 FROM workbench.v_labels;
+    RAISE EXCEPTION 'A: anon 读到了 workbench.v_labels';
 EXCEPTION WHEN insufficient_privilege THEN NULL;
 END $$;
 RESET ROLE;
@@ -653,6 +681,98 @@ BEGIN
     END IF;
 END $$;
 
+-- ═══ I2 名字对照 v_labels (W-63 第 2 步) ═══════════════════════════════════
+-- 全是合成值。v_labels 实时接 truth_vault.notes, 所以拍完快照、B–H 核完之后再改两篇帖 (别的视图只读快照表, 不受影响):
+--   W1 写上【标题】和正文两行; E2 的链接改成 javascript:; E1 的链接照旧 (白名单内), D 项目的抖音帖链接不在白名单
+UPDATE truth_vault.notes SET raw_content = E'【标题】 合成标题甲\n【正文】合成正文' WHERE note_id = 'CI_WB_A_w1';
+UPDATE truth_vault.notes SET publish_url = 'javascript:alert(1)' WHERE note_id = 'CI_WB_A_e2';
+SET ROLE tv_workbench_ro;
+CREATE TEMP TABLE wb_seen_lab AS SELECT * FROM workbench.v_labels;
+CREATE TEMP TABLE wb_seen_codes AS
+          SELECT 'a'::text AS kind, project_id, account_code AS code FROM workbench.v_accounts
+UNION     SELECT 'a', project_id, account_code FROM workbench.v_content_notes WHERE account_code IS NOT NULL
+UNION     SELECT 'a', project_id, account_code FROM workbench.v_watch_24h WHERE account_code IS NOT NULL
+UNION     SELECT 'a', project_id, account_code FROM workbench.v_watch_72h WHERE account_code IS NOT NULL
+UNION     SELECT 'a', project_id, account_code FROM workbench.v_exposure_hints WHERE account_code IS NOT NULL
+UNION     SELECT 'n', project_id, note_code FROM workbench.v_content_notes
+UNION     SELECT 'n', project_id, note_code FROM workbench.v_watch_24h
+UNION     SELECT 'n', project_id, note_code FROM workbench.v_watch_72h
+UNION     SELECT 'n', project_id, note_code FROM workbench.v_exposure_hints
+UNION     SELECT 'n', project_id, note_code FROM workbench.v_boost_curves;
+CREATE TEMP TABLE wb_seen_t1 AS SELECT account_code FROM workbench.v_accounts WHERE project_id = 'CI_WB_A' AND tier = '一档';
+RESET ROLE;
+
+DO $$
+DECLARE
+    bad TEXT;
+BEGIN
+    -- (a) 两边的码一一对上, 每个 (kind, 项目, 码) 只有一行
+    IF NOT EXISTS (SELECT 1 FROM wb_seen_lab WHERE kind = 'a') OR NOT EXISTS (SELECT 1 FROM wb_seen_lab WHERE kind = 'n') THEN
+        RAISE EXCEPTION 'I2: v_labels 里账号或帖一行都没有 (夹具该让两种都有)';
+    END IF;
+    SELECT string_agg(x.kind || ':' || x.project_id || ':' || x.code, ', ') INTO bad FROM (
+        (SELECT kind, project_id, code FROM wb_seen_lab EXCEPT SELECT kind, project_id, code FROM wb_seen_codes)
+        UNION ALL
+        (SELECT kind, project_id, code FROM wb_seen_codes EXCEPT SELECT kind, project_id, code FROM wb_seen_lab)) x;
+    IF bad IS NOT NULL THEN RAISE EXCEPTION 'I2 (a): v_labels 的码和九个视图的码对不上: %', bad; END IF;
+    SELECT string_agg(kind || ':' || project_id || ':' || code, ', ') INTO bad FROM (
+        SELECT kind, project_id, code FROM wb_seen_lab GROUP BY kind, project_id, code HAVING count(*) > 1) x;
+    IF bad IS NOT NULL THEN RAISE EXCEPTION 'I2 (a): v_labels 里同一个码有好几行 (页面会当成码撞了): %', bad; END IF;
+    -- (b) 账号: label 是 account_id 原样, 码和 v_accounts 的一样; 账号没有链接
+    IF (SELECT count(*) FROM wb_seen_lab WHERE kind = 'a' AND project_id = 'CI_WB_A' AND label = 'ci_wb_t1') <> 1
+       OR (SELECT count(*) FROM wb_seen_t1) <> 1
+       OR (SELECT code FROM wb_seen_lab WHERE kind = 'a' AND project_id = 'CI_WB_A' AND label = 'ci_wb_t1')
+          IS DISTINCT FROM (SELECT account_code FROM wb_seen_t1) THEN
+        RAISE EXCEPTION 'I2 (b): ci_wb_t1 在 v_labels 里的 label / 码不对';
+    END IF;
+    IF EXISTS (SELECT 1 FROM wb_seen_lab WHERE kind = 'a' AND (label IS NULL OR link IS NOT NULL)) THEN
+        RAISE EXCEPTION 'I2 (b): 账号行要有 label、不带链接';
+    END IF;
+END $$;
+
+-- 夹具的帖 → 码 (查的人自己算, 读盐; 读视图的人碰不到盐)
+CREATE TEMP TABLE wb_i2_note AS
+    SELECT n.note_id, left(encode(sha256(s.salt || convert_to('n:' || n.note_id, 'UTF8')), 'hex'), 8) AS code
+    FROM truth_vault.notes n CROSS JOIN workbench.mask_salt s
+    WHERE n.project_id LIKE 'CI\_WB\_%';
+DO $$
+DECLARE
+    bad TEXT;
+BEGIN
+    -- (c) 只取【标题】那一行; 正文哪里都不出现; 没有【标题】行的帖 label 是 NULL
+    IF (SELECT l.label FROM wb_seen_lab l JOIN wb_i2_note c ON c.code = l.code
+         WHERE l.kind = 'n' AND l.project_id = 'CI_WB_A' AND c.note_id = 'CI_WB_A_w1') IS DISTINCT FROM '合成标题甲' THEN
+        RAISE EXCEPTION 'I2 (c): W1 的 label 该是「合成标题甲」';
+    END IF;
+    IF EXISTS (SELECT 1 FROM wb_seen_lab x WHERE to_jsonb(x)::text LIKE '%合成正文%' OR to_jsonb(x)::text LIKE '%【正文】%') THEN
+        RAISE EXCEPTION 'I2 (c): v_labels 里出现了正文';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM wb_seen_lab l JOIN wb_i2_note c ON c.code = l.code
+                    WHERE l.kind = 'n' AND c.note_id = 'CI_WB_A_e1' AND l.label IS NULL) THEN
+        RAISE EXCEPTION 'I2 (c): 没有【标题】行的帖 (E1) label 该是 NULL';
+    END IF;
+    -- (d) javascript: 链接是 NULL; 白名单内的照出 (E1); 抖音链接不在白名单 → NULL
+    SELECT string_agg(c.note_id || ':' || coalesce(l.link, '-'), ', ' ORDER BY c.note_id COLLATE "C") INTO bad
+      FROM wb_seen_lab l JOIN wb_i2_note c ON c.code = l.code
+     WHERE l.kind = 'n' AND c.note_id IN ('CI_WB_A_e1', 'CI_WB_A_e2', 'CI_WB_D_dy');
+    IF bad IS DISTINCT FROM (SELECT 'CI_WB_A_e1:' || publish_url || ', CI_WB_A_e2:-, CI_WB_D_dy:-' FROM truth_vault.notes WHERE note_id = 'CI_WB_A_e1')
+       OR bad NOT LIKE 'CI_WB_A_e1:https://www.xiaohongshu.com/explore/%' THEN
+        RAISE EXCEPTION 'I2 (d): 链接白名单不对, 实得 %', bad;
+    END IF;
+    -- (e) 只在更早那天 (11-15) 的快照里出现的帖不进 (比如 F10: 11-05 发, 11-25 已经出了近 14 天)
+    CREATE TEMP TABLE wb_i2_old AS
+        SELECT DISTINCT i.project_id, c.code, c.note_id
+        FROM workbench.snapshot_items i JOIN wb_i2_note c ON c.note_id = i.note_id
+        WHERE i.day = DATE '2026-11-15'
+          AND NOT EXISTS (SELECT 1 FROM workbench.snapshot_items j WHERE j.day = DATE '2026-11-25' AND j.note_id = i.note_id);
+    IF NOT EXISTS (SELECT 1 FROM wb_i2_old WHERE note_id = 'CI_WB_A_f10') THEN
+        RAISE EXCEPTION 'I2 (e): 夹具该有只在 11-15 快照里出现的帖 (F10)';
+    END IF;
+    SELECT string_agg(o.note_id, ', ' ORDER BY o.note_id COLLATE "C") INTO bad
+      FROM wb_i2_old o JOIN wb_seen_lab l ON l.kind = 'n' AND l.project_id = o.project_id AND l.code = o.code;
+    IF bad IS NOT NULL THEN RAISE EXCEPTION 'I2 (e): 只在更早那天快照里出现的帖进了 v_labels: %', bad; END IF;
+END $$;
+
 -- ═══ 收尾: ROLLBACK 带走夹具的一切 (帖、快照、audit_log), 别的步骤的帖拿回 publish_time ═══════
 ROLLBACK;
 DO $$
@@ -675,4 +795,4 @@ BEGIN
     END IF;
 END $$;
 DROP TABLE wb_foreign_before;
-\echo 'check_workbench_pg: 权限 / 五块 / 影子核对 / 打码 全过'
+\echo 'check_workbench_pg: 权限 / 五块 / 影子核对 / 打码 / 名字对照 全过'
