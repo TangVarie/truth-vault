@@ -188,6 +188,9 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #         note_id 和原值; 回填那一段同一个事务里关掉审计 / updated_at 触发器 (同 v1_23), 期间别的会话写 notes 要等 (读不受影响)。
 #         在代码合并、过了一晚 essence 之后跑; 避开 daily-sync、features-sync 和 14:00 UTC 写作台 tv-sync。不是同步的前置。
 #         可重跑 (第二遍 0 行变化; 夹具 check_audience_inferred_at_backfill_setup.sql / check_audience_inferred_at_backfill.sql); 跑完看 verify #117。
+#   - schemas/notes_v1_37_feishu_sources.sql → 新表的飞书坐标存库 (W-69): 表 truth_vault.feishu_sources, 一个项目一张飞书表一行;
+#         mapping 写 sync_config.coords: db 的项目从这里取, 老的 19 份不读它。RLS 开、service_role 只读、anon / authenticated 没有,
+#         文件末尾自己核。不是同步的前置 (没跑时 coords: db 的项目打一行、按没接入跳过)。可重跑。坐标由 owner 用本地 SQL 填, 不进仓库。
 #   - autowriter-migrations/001_create_autowriter_schema.sql → 把 autowriter 表从 public 迁到 autowriter schema
 #   - autowriter-migrations/002_add_external_source.sql     → items 加 (external_source, external_source_id) 列
 #         + per-user partial UNIQUE (user_id, external_source, external_source_id) WHERE external_source IS NOT NULL.

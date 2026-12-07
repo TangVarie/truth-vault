@@ -67,6 +67,13 @@ end_date: YYYY-MM-DD（可填预估）
 
 把飞书表的列名映射到标准 schema。
 
+> **飞书坐标不进仓库（12-07 加，W-69）**：
+> - 新表的 mapping 在 `sync_config` 里只写 `coords: db`，不写 `feishu_app_token` / `feishu_table_id`。
+> - 表的 app_token、table_id、view_id 放进库里的 `truth_vault.feishu_sources`，一张表一行。由 owner 用本地 SQL 文件跑，或者 owner 点头后工程跑。这份 SQL 不进任何仓库。
+> - 别把表链接填进「接表 agent」（`onboard-table.yml`）。它会把链接打进公开的 Actions 日志。
+> - 坐标还没进库时，同步和 preflight 都把这个项目当作还没接入：打一行，跳过。
+> - 老的 19 份 mapping 照旧把坐标写在 yaml 里，不搬。新的写了字面坐标，CI 会红（`scripts/check_mapping_coords.py`）。
+
 > **先看一眼是不是统一格式的表（11-28 加，OPEN-ITEMS I-01、W-43）**：要是这张表是按统一飞书表格式建的（第一张这样的表还没接过），接之前先做 I-01 第 2 部分（老表换格式之前先跑一遍 D4 的 dry-run），做完再往下映射。不是统一格式的表照下面的步骤走。
 
 **操作**:
@@ -203,7 +210,7 @@ compliance:
 
 ### Step 7 · 保存 + 数据预导入（5 分钟）
 
-生成完整 mapping.yaml，保存到 `mappings/<project_id>.yaml`（含 `sync_config` 飞书坐标）。
+生成完整 mapping.yaml，保存到 `mappings/<project_id>.yaml`（`sync_config` 写 `coords: db`，坐标在库里，见 Step 2）。
 
 **先跑只读体检**（不写库、不调 LLM，几秒出报告）：
 
@@ -211,7 +218,7 @@ compliance:
 FEISHU_APP_ID=… FEISHU_APP_SECRET=… python scripts/preflight_mapping.py <project_id>
 ```
 
-> 没有本地飞书凭据时:**Actions → `Preflight mapping` → Run workflow → 填项目全名**(用仓库现成的 FEISHU secrets 跑,报告在 job 日志里看;退出码 1=有阻断问题=workflow 红)。
+> 没有本地飞书凭据时:**Actions → `Preflight mapping` → Run workflow → 填项目全名**(用仓库现成的 FEISHU secrets 跑,报告在 job 日志里看;退出码 1=有阻断问题=workflow 红)。`coords: db` 的项目另用 Supabase 的 secret 只读那一张坐标表，不写库；日志里坐标只打后 4 位。
 
 preflight 复用真 `transform_row` 投影全表，一屏看清：
 - **未声明列** → D-055（2026-09-11）起不再整行隔离：行照常入库，值收在 `raw_extra._undeclared` 下。报告会点名"哪些列没声明、其中多少行有正文"，要用哪一列就声明进 mapping。（D-021 那时是整行 quarantine，NRT_2 因此丢过 482 行真内容。2026-11-25 改正这段。）
