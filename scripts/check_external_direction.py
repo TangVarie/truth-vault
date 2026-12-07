@@ -26,8 +26,9 @@ D-141 起书架分产品贴 (P: Jev 全文答 product_role 主角 / 解决方案
 同一个 X.fetch_roles 分族, 每个品类后面括号里报两族各几篇; product_role 读不了就照 D-140 不分族报, 并写明。
 
 灯 (docs/29 登记, advisory): 有一条规律在够样本、品类内区间整段 < 1 时 → rc=1, 提醒这条可能只在我们自己帖子上成立,
-该拿出来议 (改下发的是批准层, 修在 TV 仓 prompts/desk_delivery_v1.json + 新 D 号)。外部表空 / 某道题的外部答案不止一个
-抽取器 (Jev 换版没清旧答案) → rc=2, 判不了。
+该拿出来议 (改下发的是批准层, 修在 TV 仓 prompts/desk_delivery_v1.json + 新 D 号)。外部表空 → rc=2, 判不了。
+一道题的外部答案有不止一个抽取器 (Jev 换版, D-192: 老帖不重判, 新抓的帖用新版答) 时, 不混着算, 只用答了的帖最多的那个
+抽取器 (一样多取版本号大的), 报告里写明用了哪个、没用的各几篇; 照常判, 不因此 rc=2 (D-199 之后的切换, 12-07 改)。
 末行哨兵 EXTERNAL_DIRECTION_CHECK_DONE rc=<码>。
 
 用法:
@@ -64,9 +65,10 @@ def _outcome(comments) -> Optional[int]:
 
 
 def judge(patterns: list[dict], notes: list[dict], answers: dict[str, dict[str, str]],
-          mixed: frozenset = frozenset()) -> tuple[int, list[str]]:
+          split: Optional[dict[str, str]] = None) -> tuple[int, list[str]]:
     """纯函数。notes: [{note_id, comments, category}]; answers: {note_id: {question_id: answer}};
-    mixed: 外部答案不止一个抽取器的题 (不判)。返回 (rc, 报告行)。rc: 1 有规律方向相反 > 2 有判不了的 > 0。"""
+    split: {题: 说明} —— 外部答案不止一个抽取器、gather 只取了其中一个的题, 照常判, 报告里多写一行说明。
+    返回 (rc, 报告行)。rc: 1 有规律方向相反 > 2 有判不了的 > 0。"""
     outs = [_outcome(n.get("comments")) for n in notes]
     lines = [f"外部方向复核 · {len(notes)} 篇 · 同闸二口径: 爆 (评论 ≥{BAO_COMMENTS}) {outs.count(1)} 篇 对 "
              f"趴 (<{FLOP_COMMENTS}) {outs.count(0)} 篇, 中间 {outs.count(None)} 篇不算 · 按品类分层 · "
@@ -80,12 +82,8 @@ def judge(patterns: list[dict], notes: list[dict], answers: dict[str, dict[str, 
         if not f.get("any_of"):
             lines.append(f"  —  {p['label']}: 「别这么写」类规律, 外部帖不是我们的品牌, 不适用")
             continue
-        mixed_q = sorted({q for q, _ in f["any_of"]} & set(mixed))
-        if mixed_q:
-            lines.append(f"  ⚠️  {p['label']}: 外部答案里 {mixed_q} 不止一个抽取器, 混着算会张冠李戴, 不判 —— "
-                         "先定用哪一版 Jev 的答案")
-            rc = rc or 2
-            continue
+        for q in sorted({q for q, _ in f["any_of"]} & set(split or {})):
+            lines.append(f"  ℹ️  {p['label']}: {q} 的外部答案不止一个抽取器, 不混着算 —— {split[q]}")
         qs = {q for q, _ in f["any_of"]}
         tables: dict[str, list[int]] = {}                 # 品类 → [有·爆, 有·趴, 没有·爆, 没有·趴]
         unknown = 0
@@ -167,9 +165,17 @@ def _code_answers(notes: list[dict], qids: set[str]) -> dict[str, dict[str, str]
 
 
 EXTERNAL_RUN_TAG = "external"   # Jev 给外部帖答题写的 run_tag (10-16 实查: 全部是 external × jev:1.13.0)
+MAX_EXTRACTORS = 6              # 一道题最多列这么多个抽取器 (防翻页死循环; 现实是 1~2 个)
 
 
-def gather(sb, d: dict) -> tuple[list[dict], dict[str, dict[str, str]], frozenset]:
+def _version_key(extractor: str) -> tuple:
+    """「jev:1.14.0」→ (1, 14, 0)。按数字比, 1.9 < 1.14; 认不出的排最前。"""
+    tail = extractor.split(":", 1)[-1]
+    parts = tail.split(".")
+    return tuple(int(x) for x in parts) if all(x.isdigit() for x in parts) else (-1,)
+
+
+def gather(sb, d: dict) -> tuple[list[dict], dict[str, dict[str, str]], dict[str, str]]:
     from _common import fetch_all_pages
     notes = fetch_all_pages(sb.schema("truth_vault").table("external_notes")
                             .select("note_id, category, title, body, comments, has_product, ad_like, fetched_at"),
@@ -180,26 +186,38 @@ def gather(sb, d: dict) -> tuple[list[dict], dict[str, dict[str, str]], frozense
     code_q = {q["id"] for q in fb.load_bank().get("code_features") or []} & qids
     answers = _code_answers(notes, code_q)
     # ⚠️ fetch_all_pages 要求 order_by 那一列唯一 (重复的会被丢掉)。一篇有好几道题、Jev 换版后同一题还可能有
-    # 两个抽取器的答案, 所以按 (题, 抽取器) 一份一份取, subject_id 才唯一。一道题出现第二个抽取器就不判,
-    # 混着算会张冠李戴 (闸一吃过同样的亏, DECISIONS 闸一一致率那段)。
-    mixed: set = set()
+    # 两个抽取器的答案, 所以按 (题, 抽取器) 一份一份取, subject_id 才唯一。两个抽取器的答案不混着算, 会张冠李戴
+    # (闸一吃过同样的亏, DECISIONS 闸一一致率那段): 一道题只用一个抽取器, 选答了的帖最多的那个 (一样多取版本号大的)。
+    # 为什么不直接用最新的: Jev 换版不重判老帖 (D-192), 换版后头几周新版只答了新抓的少数几篇, 只用新版样本就不够了;
+    # 新版答的帖多过老版那天起自动换过去, 报告里写明用的是哪个。
+    split: dict[str, str] = {}
     for q in sorted(qids - code_q):
         def base():
             return (sb.schema("truth_vault").table("note_feature_answers")
                     .select("subject_id, extractor, answer")
                     .eq("subject_type", "external_note").eq("run_tag", EXTERNAL_RUN_TAG)
                     .eq("bank_sha256", d["bank_sha256"]).eq("question_id", q))
-        top = (base().order("extractor", desc=True).limit(1).execute()).data or []
-        if not top:
+        extractors: list[str] = []
+        while len(extractors) < MAX_EXTRACTORS:
+            query = base()
+            for e in extractors:
+                query = query.neq("extractor", e)
+            top = (query.order("extractor", desc=True).limit(1).execute()).data or []
+            if not top:
+                break
+            extractors.append(top[0]["extractor"])
+        got = {e: {r["subject_id"]: str(r["answer"])
+                   for r in fetch_all_pages(base().eq("extractor", e), order_by="subject_id")
+                   if r.get("answer") is not None} for e in extractors}
+        if not got:
             continue
-        extractor = top[0]["extractor"]
-        if (base().neq("extractor", extractor).limit(1).execute()).data:
-            mixed.add(q)
-            continue
-        for r in fetch_all_pages(base().eq("extractor", extractor), order_by="subject_id"):
-            if r.get("answer") is not None:
-                answers.setdefault(r["subject_id"], {})[q] = str(r["answer"])
-    return notes, answers, frozenset(mixed)
+        use = max(got, key=lambda e: (len(got[e]), _version_key(e)))
+        for sid, a in got[use].items():
+            answers.setdefault(sid, {})[q] = a
+        if len(got) > 1:
+            others = " · ".join(f"{e} {len(got[e])} 篇" for e in sorted(got, key=_version_key, reverse=True) if e != use)
+            split[q] = f"用 {use} 的 {len(got[use])} 篇, 没用 {others}"
+    return notes, answers, split
 
 
 class _FakeDB:
@@ -262,18 +280,36 @@ def _selftest_gather(d: dict) -> None:
               "has_product": False, "ad_like": False} for i in range(3)]
     rows = [ans("x0", "asks_for_help", "是"), ans("x1", "asks_for_help", "否"),
             ans("x2", "asks_for_help", "是", ex="jev:1.14.0", tag="gate1-v2")]   # 别的 run_tag 不算, 也不算第二个抽取器
-    _, answers, mixed = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d)
+    _, answers, split = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d)
     assert answers.get("x0", {}).get("asks_for_help") == "是" and "asks_for_help" not in answers.get("x2", {}) \
-        and not mixed, "只认 run_tag=external"
-    # 两道模型题 (测试用的一份批准层副本多挂一道撤下的题): 只有一道混了抽取器, 只跳过那一道, 另一道照取
+        and not split, "只认 run_tag=external"
+    # 同一道题两个抽取器 (Jev 换版, 老帖不重判): 不混着用, 只用答了的帖多的那个, 说明里写清楚
+    rows = [ans("x0", "asks_for_help", "是"), ans("x1", "asks_for_help", "否"),
+            ans("x0", "asks_for_help", "否", ex="jev:1.14.0"),
+            ans("x2", "asks_for_help", "否", ex="jev:1.14.0", tag="gate1-v2")]   # 别的 run_tag 不算
+    _, answers, split = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d)
+    assert {k: v["asks_for_help"] for k, v in answers.items() if "asks_for_help" in v} == {"x0": "是", "x1": "否"}, answers
+    assert split == {"asks_for_help": "用 jev:1.13.0 的 2 篇, 没用 jev:1.14.0 1 篇"}, split
+    # 新版答的帖多了就换过去, 老版那篇不补进来
+    rows = [ans("x0", "asks_for_help", "是"), ans("x1", "asks_for_help", "否", ex="jev:1.14.0"),
+            ans("x2", "asks_for_help", "是", ex="jev:1.14.0")]
+    _, answers, split = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d)
+    assert {k: v["asks_for_help"] for k, v in answers.items() if "asks_for_help" in v} == {"x1": "否", "x2": "是"}, answers
+    assert split == {"asks_for_help": "用 jev:1.14.0 的 2 篇, 没用 jev:1.13.0 1 篇"}, split
+    # 一样多取版本号大的, 按数字比 (1.14 > 1.9, 按字符串比会反过来)
+    rows = [ans("x0", "asks_for_help", "是", ex="jev:1.9.0"), ans("x1", "asks_for_help", "否", ex="jev:1.14.0")]
+    _, answers, split = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d)
+    assert {k: v["asks_for_help"] for k, v in answers.items() if "asks_for_help" in v} == {"x1": "否"}, answers
+    assert split["asks_for_help"].startswith("用 jev:1.14.0 的 1 篇"), split
+    # 两道模型题 (测试用的一份批准层副本多挂一道撤下的题): 只有一道有两个抽取器, 只那一道写说明, 另一道照取
     d2 = json.loads(json.dumps(d))
     d2["patterns"].append({"id": "t", "label": "t", "follow": {"any_of": [["ending_asks_reader", "是"]]}})
-    rows = [ans("x0", "ending_asks_reader", "是"), ans("x0", "asks_for_help", "是"),
+    rows = [ans("x0", "ending_asks_reader", "是"), ans("x0", "asks_for_help", "是"), ans("x2", "asks_for_help", "否"),
             ans("x1", "asks_for_help", "否", ex="jev:1.14.0")]
-    _, answers, mixed = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d2)
-    assert mixed == frozenset({"asks_for_help"}) and not any("asks_for_help" in v for v in answers.values()) \
-        and answers.get("x0", {}).get("ending_asks_reader") == "是", \
-        "同一道题两个抽取器: 不混着用, 整题标出来不判, 别的题照取"
+    _, answers, split = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d2)
+    assert set(split) == {"asks_for_help"} and answers.get("x0", {}).get("ending_asks_reader") == "是" \
+        and {k: v["asks_for_help"] for k, v in answers.items() if "asks_for_help" in v} == {"x0": "是", "x2": "否"}, \
+        "两个抽取器只影响那一道题, 别的题照取"
 
 
 def selftest() -> int:
@@ -322,8 +358,9 @@ def selftest() -> int:
     n, a = notes2([(1, 60, "x", 13), (1, 3, "x", 17), (0, 60, "x", 15), (0, 3, "x", 15)])
     rc, lines = judge(pats, n, a)
     assert rc == 0 and any("跨 1" in l for l in lines), lines
-    rc, lines = judge(pats, n, a, frozenset({"asks_for_help"}))
-    assert rc == 2 and any("不止一个抽取器" in l and "真实求助" in l for l in lines), "抽取器混了不判"
+    rc, lines = judge(pats, n, a, {"asks_for_help": "用 jev:1.13.0 的 60 篇, 没用 jev:1.14.0 3 篇"})
+    assert rc == 0 and any("不止一个抽取器" in l and "真实求助" in l and "jev:1.13.0" in l for l in lines) \
+        and any("跨 1" in l and "真实求助" in l for l in lines), "抽取器有两个: 写明用了哪个, 照常判"
     cfg = X.load_config()
     now = 1_790_000_000.0                               # 钉时间: 都是前一天抓的
 
@@ -360,9 +397,9 @@ def selftest() -> int:
     line = shelf_counts(fam, cfg, fans, now=now, roles=roles)[0]
     assert "戒烟 6 (产品贴 3 · 其他 3)" in line and "同一族" in line and "鼻炎 0 (产品贴 0 · 其他 0)" in line, line
     _selftest_gather(d)
-    print("  ✓ selftest: 同向 / 反向亮黄 / 持平不算反 / 中间段不进表 / 品类内比 / 不显著的反向不亮 / 抽取器混了不判 / "
+    print("  ✓ selftest: 同向 / 反向亮黄 / 持平不算反 / 中间段不进表 / 品类内比 / 不显著的反向不亮 / 两个抽取器写明用了哪个、照常判 / "
           "样本不够不判 / 品牌类不适用 / 表空 / 书架达标数 (带产品也算、功效题挡、遮挡行数、分族报两族各几篇) / 取答案只认 external、"
-          "抽取器混了标出来")
+          "两个抽取器只取答了的帖多的那个 (一样多按版本号)")
     return 0
 
 
@@ -375,8 +412,8 @@ def main() -> int:
     d = json.loads(DELIVERY.read_text(encoding="utf-8"))
     from _common import get_supabase_client
     sb = get_supabase_client()
-    notes, answers, mixed = gather(sb, d)
-    rc, lines = judge(d["patterns"], notes, answers, mixed)
+    notes, answers, split = gather(sb, d)
+    rc, lines = judge(d["patterns"], notes, answers, split)
     cfg = X.load_config()
     shelf_ans = masks = roles = None
     if cfg:
