@@ -616,7 +616,7 @@ jobs:
           elif grep -q '^EXTERNAL_DIRECTION_CHECK_DONE rc=1' /tmp/external_direction.log; then
             echo "::warning title=有规律在外部帖上方向相反::见上面 🟡 那行: 这条可能只在我们自己的帖子上成立, 拿出来议 (修在 TV 仓批准层 + 新 D 号)。"
           elif grep -q '^EXTERNAL_DIRECTION_CHECK_DONE rc=2' /tmp/external_direction.log; then
-            echo "::warning title=外部方向复核判不了::见上面 ⚠️ 那行: 外部表空 (看外部语料新鲜度那盏灯), 或某道题的外部答案不止一个 Jev 抽取器。"
+            echo "::warning title=外部方向复核判不了::见上面 ⚠️ 那行: 外部表空 (看外部语料新鲜度那盏灯)。同一道题两个 Jev 抽取器不再 rc=2, 按 (品类, 抽取器) 分层照常判 (D-199)。"
           fi
 
       - name: 发帖对账检查 · 飞书上发出去的帖对不回写作台就告警 (advisory, 不 fail)
