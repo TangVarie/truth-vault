@@ -261,14 +261,19 @@ def _selftest_gather(d: dict) -> None:
     notes = [{"note_id": f"x{i}", "title": "t", "body": "b", "comments": 60, "category": "鼻炎",
               "has_product": False, "ad_like": False} for i in range(3)]
     rows = [ans("x0", "asks_for_help", "是"), ans("x1", "asks_for_help", "否"),
-            ans("x2", "asks_for_help", "是", tag="gate1-v2")]                # 别的 run_tag 不算
+            ans("x2", "asks_for_help", "是", ex="jev:1.14.0", tag="gate1-v2")]   # 别的 run_tag 不算, 也不算第二个抽取器
     _, answers, mixed = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d)
     assert answers.get("x0", {}).get("asks_for_help") == "是" and "asks_for_help" not in answers.get("x2", {}) \
         and not mixed, "只认 run_tag=external"
-    rows = [ans("x0", "asks_for_help", "是"), ans("x1", "asks_for_help", "否", ex="jev:1.14.0")]
-    _, answers, mixed = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d)
-    assert mixed == frozenset({"asks_for_help"}) and "asks_for_help" not in answers.get("x0", {}), \
-        "同一道题两个抽取器: 不混着用, 整题标出来不判"
+    # 两道模型题 (测试用的一份批准层副本多挂一道撤下的题): 只有一道混了抽取器, 只跳过那一道, 另一道照取
+    d2 = json.loads(json.dumps(d))
+    d2["patterns"].append({"id": "t", "label": "t", "follow": {"any_of": [["ending_asks_reader", "是"]]}})
+    rows = [ans("x0", "ending_asks_reader", "是"), ans("x0", "asks_for_help", "是"),
+            ans("x1", "asks_for_help", "否", ex="jev:1.14.0")]
+    _, answers, mixed = gather(_FakeDB({"external_notes": notes, "note_feature_answers": rows}), d2)
+    assert mixed == frozenset({"asks_for_help"}) and not any("asks_for_help" in v for v in answers.values()) \
+        and answers.get("x0", {}).get("ending_asks_reader") == "是", \
+        "同一道题两个抽取器: 不混着用, 整题标出来不判, 别的题照取"
 
 
 def selftest() -> int:

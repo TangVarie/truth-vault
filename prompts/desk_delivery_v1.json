@@ -12,7 +12,7 @@
     "CI（scripts/check_desk_delivery.py）核：每个取值在闸二产物里都是 validated、版本对得上；新发现（hypothesis ?）必须有 owner 批准；",
     "闸二 validated 的取值要么在 patterns 里、要么在 suppressed 里，不许静默漏掉；题库原话来源的指令必须和题库逐字一致；aw_instruction=never 的永不出现；",
     "extractors 要和 gate2_run 那一轮报告头上的抽取器一样；代码抽取器不是 code:v1 时，夜跑 features-sync 要另写这个抽取器的行。",
-    "version 5（2026-12-07，D-199 第 5 条）：owner 撤下「结尾问读者」，从 patterns 移进 suppressed；gate2_run、extractors、其余两条下发的和原来压着的 7 条一字不改。写手自己记的规则（record_rule）不受影响。"
+    "version 5（2026-12-07，D-199 第 5 条）：owner 撤下「结尾问读者」，从 patterns 移进 suppressed；gate2_run、extractors、其余两条下发的和原来压着的 7 条一字不改。写手自己记的规则（record_rule）不受影响。 suppressed 里 body_question_marks >=2 那条理由末句「由那两条覆盖」写于 D-127，现在下发的只剩「真实求助」一条。"
   ],
   "version": 5,
   "gate2_run": "gate2-20261205-codev2",
