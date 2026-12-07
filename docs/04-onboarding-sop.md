@@ -71,7 +71,7 @@ end_date: YYYY-MM-DD（可填预估）
 > - 新表的 mapping 在 `sync_config` 里只写 `coords: db`，不写 `feishu_app_token` / `feishu_table_id`。
 > - 表的 app_token、table_id、view_id 放进库里的 `truth_vault.feishu_sources`，一张表一行。由 owner 用本地 SQL 文件跑，或者 owner 点头后工程跑。这份 SQL 不进任何仓库。
 > - 别把表链接填进「接表 agent」（`onboard-table.yml`）。它会把链接打进公开的 Actions 日志。
-> - 坐标还没进库时，同步和 preflight 都把这个项目当作还没接入：打一行，跳过。
+> - 坐标还没进库时，同步打一行、跳过（退出码 0）；preflight 打一行、退出码 2（workflow 红）。先让 owner 把坐标填进库。
 > - 老的 19 份 mapping 照旧把坐标写在 yaml 里，不搬。新的写了字面坐标，CI 会红（`scripts/check_mapping_coords.py`）。
 
 > **先看一眼是不是统一格式的表（11-28 加，OPEN-ITEMS I-01、W-43）**：要是这张表是按统一飞书表格式建的（第一张这样的表还没接过），接之前先做 I-01 第 2 部分（老表换格式之前先跑一遍 D4 的 dry-run），做完再往下映射。不是统一格式的表照下面的步骤走。
@@ -217,6 +217,8 @@ compliance:
 ```bash
 FEISHU_APP_ID=… FEISHU_APP_SECRET=… python scripts/preflight_mapping.py <project_id>
 ```
+
+`coords: db` 的项目本地跑时另加 `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=…`（只读那一张坐标表），不加就退出码 2（连不上库）。
 
 > 没有本地飞书凭据时:**Actions → `Preflight mapping` → Run workflow → 填项目全名**(用仓库现成的 FEISHU secrets 跑,报告在 job 日志里看;退出码 1=有阻断问题=workflow 红)。`coords: db` 的项目另用 Supabase 的 secret 只读那一张坐标表，不写库；日志里坐标只打后 4 位。
 

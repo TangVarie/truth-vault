@@ -10,7 +10,8 @@
   §3 coords 只能写 db 或不写。
 反证在 scripts/check_feishu_sources.py §7。
 
-挡不住的: 名单里的老 mapping 再加一张字面坐标的表 (#304 那样); 坐标写进 mapping 以外的文件 (文档、PR 正文、注释)。
+挡不住的: 名单里的老 mapping 再加一张字面坐标的表 (#304 那样); 坐标写进 mapping 以外的文件 (文档、PR 正文、注释);
+onboard-table.yml 起草的 mapping 在 CI 之前就推到公开分支、链接打进日志 (docs/16 写了新表别用它)。
 用法: python check_mapping_coords.py    退出码: 0 = 全过; 1 = 不过。只要 pyyaml。
 """
 from __future__ import annotations

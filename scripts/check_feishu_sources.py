@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """新表的飞书坐标存库、不进仓库 (W-69) 的守卫。假的库、假的飞书, 一眼假的坐标; 不连库、不联网。
 
-  §1 老的 19 份 mapping (字面坐标): resolve_feishu_tables 的结果和改之前一字不差, 不连库, Actions 里也不打 ::add-mask::
+  §1 名单里老的 19 份 mapping (字面坐标) + 合成的老写法: resolve_feishu_tables 的结果和改之前一字不差 (有 / 没
+     FEISHU_APP_TOKEN / FEISHU_TABLE_ID 兜底), 不连库, Actions 里也不打 ::add-mask::; 名单外的新 mapping 不在这里核
   §2 coords: db: 只读 truth_vault.feishu_sources 里本项目的行 (按 table_id 排), 值去掉首尾空白, 空 view_id 记 None;
      同步真的 main() 拿这几张表去抓飞书
   §3 表没建 / 读不动 / 连不上库 / 0 行 → FeishuCoordsNotReady, 一行、不带表标识; 同步 exit 0 只有这一行、不连飞书;
@@ -11,7 +12,7 @@
   §6 只打后 4 位: 同步抓表失败那一行和「抓取失败的表」、飞书回包 msg、读表结构失败、preflight 读飞书失败, 都不带完整坐标
   §7 CI 守卫 check_mapping_coords: 名单里的老 mapping 过 / 名单外写字面坐标红 / coords: db 过 / coords: db + 字面坐标红 /
      coords 写错红; 本仓现在的 mappings 过; 报错里只有键名
-  §8 preflight 还是不写库、不调模型: 源码里没有写库 / 模型调用; preflight.yml 的 Supabase 钥匙只给 Preflight 那一步,
+  §8 preflight 还是不写库、不调模型: 源码里没有库调用 (.table / .schema / 写库) / 模型调用; preflight.yml 的 Supabase 钥匙只给 Preflight 那一步,
      和 daily-sync 同名; 没有 worker / 模型的 secret
 """
 from __future__ import annotations
@@ -201,27 +202,30 @@ def run_preflight(mapping, factory, feishu=NoFeishu, env=None):
 
 # ── §1 老 mapping 不变 ──────────────────────────────────────────────────────────────────────────────
 def check_old_unchanged() -> None:
-    n = 0
-    for f in sorted((ROOT / "mappings").glob("*.yaml")):
-        if f.name == "_template.yaml":
-            continue
-        sc = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("sync_config")
-        for env in ({}, {"FEISHU_APP_TOKEN": "bascnSYNTHETICENV", "FEISHU_TABLE_ID": "tblSYNTHETICENV"}):
+    envs = ({}, {"FEISHU_APP_TOKEN": "bascnSYNTHETICENV", "FEISHU_TABLE_ID": "tblSYNTHETICENV"})
+
+    def same_as_old(sc, where):
+        for env in envs:                       # 第二个 env 核 FEISHU_APP_TOKEN / FEISHU_TABLE_ID 兜底
             with patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("FEISHU_APP_TOKEN", None); os.environ.pop("FEISHU_TABLE_ID", None)
                 os.environ.update(env)
                 want = _old_resolve(sc)
             got, out = _resolve(sc, env={"GITHUB_ACTIONS": "true", **env})
-            assert got == want, f"§1 {f.name}: 结果和改之前不一样"           # 不打值
-            assert "::add-mask::" not in out and not out, f"§1 {f.name}: 老写法不该往 stdout 打东西"
-        n += 1
-    assert n == len(G.GRANDFATHERED), f"§1 只核到 {n} 份老 mapping, 名单是 {len(G.GRANDFATHERED)} 份"
-    for sc in (None, {}, {"feishu_app_token": APP1, "feishu_table_id": TBL1, "feishu_view_id": VIEW1},
-               {"feishu_app_token": APP1}, {"tables": [{"feishu_app_token": APP1, "feishu_table_id": TBL1}, None]},
-               {"coords": None, "feishu_app_token": APP1, "feishu_table_id": TBL1}):
-        got, _ = _resolve(sc)
-        assert got == _old_resolve(sc), f"§1 合成的老写法变了: {sorted((sc or {}).keys())}"
-    print(f"  §1 {n} 份老 mapping + 6 种合成的老写法: 结果和改之前一样, 不连库, 不打 add-mask ✓")
+            assert got == want, f"§1 {where}: 结果和改之前不一样"            # 不打值
+            assert not out, f"§1 {where}: 老写法不该往 stdout 打东西 (含 ::add-mask::)"
+    for name in sorted(G.GRANDFATHERED):       # 只核名单里的; 名单外的新 mapping 写 coords: db, 走库
+        f = ROOT / "mappings" / name
+        assert f.exists(), f"§1 名单里的 {name} 不在 mappings/ 里"
+        same_as_old((yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("sync_config"), name)
+    synth = (None, {}, {"feishu_app_token": APP1, "feishu_table_id": TBL1, "feishu_view_id": VIEW1},
+             {"feishu_app_token": APP1}, {"tables": [{"feishu_app_token": APP1, "feishu_table_id": TBL1}, None]},
+             {"coords": None, "feishu_app_token": APP1, "feishu_table_id": TBL1})
+    for sc in synth:
+        same_as_old(sc, f"合成的老写法 {sorted((sc or {}).keys())}")
+    got, _ = _resolve({}, env=envs[1])
+    assert got[0]["app_token"] == "bascnSYNTHETICENV" and got[0]["table_id"] == "tblSYNTHETICENV", "§1 env 兜底没生效"
+    print(f"  §1 {len(G.GRANDFATHERED)} 份老 mapping + {len(synth)} 种合成的老写法 (有 / 没 env 兜底): "
+          f"结果和改之前一样, 不连库, 不打 add-mask ✓")
 
 
 # ── §2 coords: db 读库 ──────────────────────────────────────────────────────────────────────────────
@@ -411,7 +415,8 @@ def check_guard() -> None:
 def check_preflight_readonly() -> None:
     import re
     src = (ROOT / "scripts" / "preflight_mapping.py").read_text(encoding="utf-8")
-    assert not re.search(r"\.(insert|upsert|delete|rpc)\(", src), "§8 preflight 源码里出现了写库调用"
+    assert not re.search(r"\.(table|schema|insert|upsert|update|delete|rpc)\(", src), \
+        "§8 preflight 源码里出现了库调用 (读坐标只走 _common.resolve_feishu_tables)"
     assert not re.search(r"anthropic|WORKER_URL|requests\.post", src), "§8 preflight 源码里出现了模型 / worker 调用"
     wf = yaml.safe_load((ROOT / ".github/workflows/preflight.yml").read_text(encoding="utf-8"))
     daily = yaml.safe_load((ROOT / ".github/workflows/daily-sync.yml").read_text(encoding="utf-8"))
@@ -424,7 +429,7 @@ def check_preflight_readonly() -> None:
     assert not others and "SUPABASE" not in yaml.safe_dump(job.get("env") or {}), f"§8 Supabase 钥匙只给 Preflight 那一步: {others}"
     text = (ROOT / ".github/workflows/preflight.yml").read_text(encoding="utf-8")
     assert not re.search(r"secrets\.(ANTHROPIC|WORKER|OPENAI)", text), "§8 preflight.yml 不该有模型 / worker 的 secret"
-    print("  §8 preflight 源码无写库 / 模型调用; Supabase 钥匙只给 Preflight 那一步、和 daily-sync 同名; 没有模型 secret ✓")
+    print("  §8 preflight 源码无库调用 / 模型调用; Supabase 钥匙只给 Preflight 那一步、和 daily-sync 同名; 没有模型 secret ✓")
 
 
 def main() -> int:
