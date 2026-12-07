@@ -28,9 +28,10 @@ import {
 
 /**
  * /console/workbench = 工作台 (W-63, D-169, docs/35)。影子期只给 owner 看：团队闸 + owner 闸，第二道口令没配就是 404。
- * 只读：不写库、不存标记、不调模型；没有按钮、没有输入框 (除了 owner 口令)。数据是每天一份的快照, 读 workbench.v_* 九个打过码的视图。
+ * 只读：不写库、不存标记、不调模型；没有按钮、没有输入框 (除了 owner 口令)。数据是每天一份的快照, 读 workbench.v_* 十个视图 (九个只出码 + v_labels)。
  * 账号名和帖子标题 (W-63 第 2 步, docs/35 第 3.3 节) 读 v_labels: 在服务端建一个 Map (键 kind:项目:码), 画进账号格和帖子格;
- * 读不到 (没建 / 收回了) 就照第 1 步只画码, 页头多一行灰字。名字只画成格子里的字和链接: 不进 title=、data-*、localStorage,
+ * 读不到 (没建 / 收回了) 就照第 1 步只画码, 页头多一行灰字 (两种写法不一样: 收回了不叫人重跑 SQL, 重跑会再授上)。
+ * 名字只画成格子里的字和链接: 不进 title=、data-*、localStorage,
  * 不交给浏览器端组件 (Next 内联在页面里的那份页面数据和 HTML 是同一份字, 码也一直在里面)。
  * 样子 (docs/35 第 5 节)：每个项目先一张「今天看这几条」短卡 (只从块 3a 已经进清单的行里挑, 最多 5 行, 不是新规则),
  * 五块收在「展开五块」里, 每块收起时那一行写几行或为什么空。一周以上没发帖的项目收成一行放最后。这些只管显示, 不碰规则。
@@ -52,14 +53,21 @@ const word = (o: Obj): string => String(o?.status ?? "");
 /** v_status 的状态词当「为什么空」：状态词是「有」或没有时用 dflt。 */
 const why = (o: Obj, dflt: string): string => (word(o) && word(o) !== "有" ? word(o) : dflt);
 
-function bjToday(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+/** 北京日期 YYYY-MM-DD */
+function bjDay(d: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(d);
 }
+function bjToday(): string {
+  return bjDay(new Date());
+}
+/** 北京时间 MM-DD HH:mm (和页面上别的日期一个写法) */
 function bjTime(iso: string | null): string {
   if (!iso) return "不知道";
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
-  }).format(new Date(iso));
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+  const v = (k: string) => parts.find((x) => x.type === k)?.value ?? "";
+  return `${v("month")}-${v("day")} ${v("hour")}:${v("minute")}`;
 }
 function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
@@ -95,11 +103,23 @@ const shownOf = (g: Got<ContentCountRow>, pid: string) => rowsOf(g, pid).filter(
 /** mid_rank → 「前 X%」 */
 const topPct = (mid: number | null): string => (mid == null ? "—" : `前 ${Math.max(1, Math.round((1 - mid) * 100))}%`);
 const md = (d: string | null): string => (d ? d.slice(5) : "—");
-/** 块收起时那一行：取数失败写失败；空的写「空：为什么」，默认收起；有的写计数，默认展开。 */
+/**
+ * 块收起时那一行：都取数失败写失败、收起；两份里一份失败时 count 里已经写了哪一半失败 (failShort)，照样展开、画取到的那一半；
+ * 空的写「空：为什么」，默认收起；有的写计数，默认展开。
+ */
 function fold(gs: Got<unknown>[], empty: boolean, reason: string, count: string): { note: string; open: boolean } {
   const bad = gs.find((g) => !g.ok);
-  if (bad) return { note: failText(bad), open: false };
+  if (bad && gs.every((g) => !g.ok)) return { note: failText(bad), open: false };
+  if (bad) return { note: count, open: true };
   return empty ? { note: `空：${reason}`, open: false } : { note: count, open: true };
+}
+/** 一块两份取数里失败的那一半，在收起那一行的写法。 */
+const failShort = (g: Got<unknown>): string => (g.ok ? "" : isNotBuilt(g.code) ? "还没建" : `取数失败（代码 ${g.code}）`);
+/** 这个项目的数据截至不知道、或比快照那天早时，段头写一句 (只管显示)。 */
+function staleAsOf(p: StatusRow, snapDay: string): string {
+  if (!p.data_as_of) return "数据截至 不知道";
+  const d = bjDay(new Date(p.data_as_of));
+  return d < snapDay ? `数据截至 ${md(d)}` : "";
 }
 /** 块 1 列出来的号：账号码 → 名字提示 (首字加 **)。别的块只有码，这个号在本项目块 1 里列着就一起写上提示。码撞了的不用。 */
 type Hints = Map<string, string>;
@@ -120,11 +140,17 @@ function WhoIn({ nm, code, hint }: { nm: Names; code: string | null; hint?: stri
 function PostIn({ nm, code, day }: { nm: Names; code: string; day: string | null }) {
   return <Post code={code} day={day} names={noteLabs(nm, code)} />;
 }
-/** v_labels 读不到时页头那一行灰字：没建 (42P01) 或收回了 (42501) 写「还没接上」，别的写取数失败和代码。 */
+/**
+ * v_labels 读不到时页头那一行灰字：没建 (42P01 / 3F000) 写「还没接上」、叫人重跑 SQL；收回了 (42501, owner 跑了 REVOKE) 写「已收回」——
+ * 重跑 SQL 会再授上，所以只说怎么恢复，不叫人去跑；别的写取数失败和代码。
+ */
 const LABELS_MISSING = "账号名和标题还没接上（要重跑一次 schemas/workbench_v1.sql）";
+const LABELS_REVOKED = "账号名和标题已收回（只显示码）；要恢复再重跑 schemas/workbench_v1.sql";
 function labelsNote(d: WorkbenchData): string {
   if (!d.status.ok || d.labels.ok) return "";
-  return isNotBuilt(d.labels.code) || d.labels.code === "42501" ? LABELS_MISSING : `账号名和标题${failText(d.labels)}`;
+  if (isNotBuilt(d.labels.code)) return LABELS_MISSING;
+  if (d.labels.code === "42501") return LABELS_REVOKED;
+  return `账号名和标题${failText(d.labels)}`;
 }
 
 function navPill(): React.CSSProperties {
@@ -232,7 +258,11 @@ function Content({ st, counts, notes, nm }: { st: StatusRow; counts: Got<Content
   };
   const f = fold([counts, notes], shown.length === 0 && list.length === 0,
     `${why(b, "近 14 天没帖")}；本项目没有一篇带这八种写法（或都没标）`,
-    `近 14 天 ${list.length} 篇；${shown.length} 种写法有计数${word(b) === "多数帖没标" ? "；多数帖没标" : ""}`);
+    [
+      notes.ok ? `近 14 天 ${list.length} 篇` : `近 14 天每篇${failShort(notes)}`,
+      counts.ok ? `${shown.length} 种写法有计数` : `计数表${failShort(counts)}`,
+      word(b) === "多数帖没标" ? "多数帖没标" : "",
+    ].filter(Boolean).join("；"));
   return (
     <Block title="2 · 写法提示" note={f.note} open={f.open} lead="提示，不是门槛。没标的帖写「没标」，不当成「没有这种写法」。内容只能说明有没有资格，不说明会不会爆。">
       {!counts.ok ? <Empty>{failText(counts)}</Empty> : shown.length === 0 ? <Empty>本项目没有一篇带这八种写法（或都没标）。</Empty> : (
@@ -297,7 +327,7 @@ function Watch({ st, w24, w72, nm }: { st: StatusRow; w24: Got<Watch24Row>; w72:
   const line = a?.line_now == null ? null : Number(a.line_now);
   const why3a = why(a, "近 5 天没有帖进清单"), why3b = why(b, "近 8 天没帖");
   const f = fold([w24, w72], listed.length === 0 && ranked.length === 0, `3a ${why3a}；3b ${why3b}`,
-    `3a 进清单 ${listed.length} 篇；3b 排了 ${ranked.length} 篇`);
+    `${w24.ok ? `3a 进清单 ${listed.length} 篇` : `3a ${failShort(w24)}`}；${w72.ok ? `3b 排了 ${ranked.length} 篇` : `3b ${failShort(w72)}`}`);
   return (
     <Block title="3 · 值得盯的帖" note={f.note} open={f.open} lead="观察清单，不是加热建议。清单里的高评论有一部分是我们自己铺的，进清单只说明这篇在往评论线走，不说明真实读者在涨。">
       <h4>3a · 24 小时评论数</h4>
@@ -531,8 +561,8 @@ function Today({ st, d, nm }: { st: StatusRow; d: WorkbenchData; nm: Names }) {
           {listed.slice(0, TODAY_MAX).map((r) => (
             <li key={r.note_code}>
               <div>
-                <PostIn nm={nm} code={r.note_code} day={r.publish_day} /> · <WhoIn nm={nm} code={r.account_code} />
-                {titled(nm, r.note_code) ? ` · ${md(r.publish_day)} 发` : ""}
+                <PostIn nm={nm} code={r.note_code} day={r.publish_day} />{" ·\u00a0"}<WhoIn nm={nm} code={r.account_code} />
+                {titled(nm, r.note_code) ? ` ·\u00a0${md(r.publish_day)} 发` : ""}
               </div>
               <div className="say">{say(r)}</div>
             </li>
@@ -600,8 +630,8 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
         <h2 style={{ fontSize: 17 }}>
           工作台（影子期，只给 owner 看）
           <span style={{ fontSize: 13, fontWeight: 600 }}>
-            {" "}· <span className="wb-nw">今天 {md(today)}</span>
-            {run ? <> · <span className="wb-nw">快照 {bjTime(run.taken_at)}（北京）</span> · <span className="wb-nw">规则 {run.rule_version}</span></> : null}
+            {" ·\u00a0"}<span className="wb-nw">今天 {md(today)}</span>
+            {run ? <>{" ·\u00a0"}<span className="wb-nw">快照 {bjTime(run.taken_at)}（北京）</span>{" ·\u00a0"}<span className="wb-nw">规则 {run.rule_version}</span></> : null}
           </span>
         </h2>
         {age > 0 && <p style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>快照是 {age} 天前的。</p>}
@@ -622,12 +652,14 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
           {active.map((p) => {
             const pid = p.project_id as string;
             const n = idleOf(p);
+            const asOf = staleAsOf(p, run.day);
             return (
               <section key={pid} id={`p-${pid}`} className="wb-sec wb-anchor">
                 <h2>
                   {pid} <span style={{ color: MUTE, fontSize: 15, fontWeight: 600 }}>{consoleLabel({ project_id: pid })}</span>
                   <span style={{ color: MUTE, fontSize: 13, fontWeight: 500 }}>
                     {" "}· 近 30 天 {p.posts_30d ?? 0} 篇 · 最近一篇 {md(p.last_post_day)}{n != null && n >= 3 ? `（${n} 天没发帖）` : ""}
+                    {asOf ? <>{" ·\u00a0"}<span className="wb-nw">{asOf}</span></> : null}
                   </span>
                 </h2>
                 <ProjectBody p={p} d={d} labels={labels} />
@@ -640,10 +672,12 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
               {idle.map((p) => {
                 const pid = p.project_id as string;
                 const k = listedOf(d.watch24, pid).length;
+                const asOf = staleAsOf(p, run.day);
                 return (
                   <Fold key={pid} className="idle" summary={<>
                     <b>{pid}</b> {consoleLabel({ project_id: pid })}
-                    <span className="n"> · {idleOf(p)} 天没发帖（最近 {md(p.last_post_day)}）· {k > 0 ? `今天看 ${Math.min(k, TODAY_MAX)} 条` : "今天没有要看的帖"}</span>
+                    <span className="n"> · {idleOf(p)} 天没发帖（最近 {md(p.last_post_day)}）· {k > 0 ? `今天看 ${Math.min(k, TODAY_MAX)} 条` : "今天没有要看的帖"}
+                      {asOf ? <>{" ·\u00a0"}<span className="wb-nw">{asOf}</span></> : null}</span>
                   </>}>
                     <ProjectBody p={p} d={d} labels={labels} />
                   </Fold>

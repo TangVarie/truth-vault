@@ -8,8 +8,9 @@
 --   ⑤ 表 workbench.snapshot_outcomes           发布满 7 天、满 14 天的帖各记一笔 (docs/35 第 2.0.1 节)。
 --   ⑥ 函数 truth_vault.workbench_take_snapshot 按 docs/35 第 2 节的规则算当天五块, 写进 ③④⑤; 同一天重跑就替换当天; 删 90 天前的。
 --   ⑦ 九个视图 workbench.v_*                   看板读的那一面: 只出打过码的列 (8 位码、名字提示), 不出 account_id / note_id / 链接 / 正文。
---      第十个视图 workbench.v_labels (12-07)    owner 看的名字: 唯一出原值的视图。码 → account_id 原样 / 帖子「【标题】」那一行 (≤24 字)
---                                              和过了白名单的小红书链接; 只认最近一份快照; 不出 note_id、正文。
+--      第十个视图 workbench.v_labels (12-07)    owner 看的名字: 唯一出原值的视图。码 → account_id 原样 / 帖子「【标题】」那一行
+--                                              (到行尾或「【正文】」为止, ≤24 字) 和过了白名单的小红书链接; 只认最近一份快照
+--                                              (security_barrier, 外面加的条件套不出范围以外的); 不出 note_id、正文。
 --   ⑧ 角色 tv_workbench_ro                     看板服务端读视图的身份。建成没有密码; 只给 workbench 的 USAGE 和十个视图的 SELECT。
 --      收回名字只要一句: REVOKE SELECT ON workbench.v_labels FROM tv_workbench_ro;  (页面退回只显示码; 再整份重跑这份 SQL 会再授上)
 --
@@ -1024,12 +1025,15 @@ LEFT JOIN auc au ON au.project_id = ai.project_id AND au.rule_version = ai.rule_
 GROUP BY ai.project_id, ai.rule_version, ai.lt;
 
 -- ── ⑦b owner 看的名字 (W-63 第 2 步, 12-07; docs/35 第 3.3 节) ──────────────────
--- 唯一出原值的视图: 最近一份快照里出现的号和帖, 每个 (项目, 码) 一行。码和上面九个视图同一个公式、同一个盐。
+-- 唯一出原值的视图: 最近一份快照里出现的号和帖, 通常每个 (项目, 码) 一行 (8 位码撞了时一码两行)。码和上面九个视图同一个公式、同一个盐。
 --   账号 (kind a): label = account_id 原样; 块 1 只算 listed 的号 (和 v_accounts 一样)。
---   帖 (kind n): label = raw_content 里「【标题】」那一行, 最多 24 个字 (不取正文); link = 只认 xhslink / www.xiaohongshu.com、
+--   帖 (kind n): label = raw_content 开头「【标题】」后面、到这一行行尾或「【正文】」为止的字, 最多 24 个字 (不取正文):
+--   【标题】后面这一行是空的就是 NULL, 不往下一行找 (下一行多半是正文)。link = 只认 xhslink / www.xiaohongshu.com、
 --   路径只有字母数字和 / _ . - 的链接, 别的 (含 javascript:) 一律 NULL。标签实时接 notes, 不是快照那一刻的。
+-- security_barrier: 读的人在外面加的条件 (比如故意报错的类型转换 label::int) 排在视图自己的过滤 (最近一天、listed、
+--   接快照里的帖) 之后算, 套不出范围以外的号、标题和链接。去掉它, 报错信息就能把 notes 里任何一篇的标题行带出来。
 -- 九个视图照旧只出码。收回: REVOKE SELECT ON workbench.v_labels FROM tv_workbench_ro;
-CREATE OR REPLACE VIEW workbench.v_labels WITH (security_invoker = false) AS
+CREATE OR REPLACE VIEW workbench.v_labels WITH (security_invoker = false, security_barrier = true) AS
 WITH d AS (SELECT max(r.day) AS day FROM workbench.snapshot_runs r),
 acc AS (
     SELECT DISTINCT i.project_id, i.account_id
@@ -1050,7 +1054,8 @@ FROM acc a CROSS JOIN workbench.mask_salt s
 UNION ALL
 SELECT 'n', t.project_id,
        left(encode(sha256(s.salt || convert_to('n:' || t.note_id, 'UTF8')), 'hex'), 8),
-       nullif(left(btrim(substring(n.raw_content from '^\s*【标题】\s*([^\n]+)')), 24), ''),
+       nullif(left(btrim(split_part(split_part(substring(n.raw_content from '^\s*【标题】([^\n]*)'), '【正文】', 1), E'\r', 1),
+                         E' \t　'), 24), ''),
        CASE WHEN n.publish_url ~ '^https?://(xhslink\.(cn|com)|www\.xiaohongshu\.com)/[A-Za-z0-9/_.-]+$'
             THEN n.publish_url END
 FROM nt t
@@ -1110,8 +1115,9 @@ COMMENT ON VIEW workbench.v_exposure_hints IS '块 4 曝光提示: 近 14 天每
 COMMENT ON VIEW workbench.v_boost_curves IS '块 5 投流前后: 近 30 天每个事件一行; NULL 是缺, 画线时断开。没有效果结论。';
 COMMENT ON VIEW workbench.v_shadow_check IS '影子核对, 只有计数: 每块每组 n (结果知道的) 和 n_yes; 3b 的 value 是项目内排序能力 (AUC)。满了之后晚 2 天以上才记的, measure 带「晚记」单独数。';
 COMMENT ON VIEW workbench.v_labels IS
-    'owner 看的名字 (W-63 第 2 步, docs/35 第 3.3 节)。上面九个视图只出码; 这是唯一出原值的视图: 最近一份快照里每个 (项目, 码) 一行, '
-    '账号 = account_id 原样, 帖 = raw_content 里「【标题】」那一行 (≤24 字) 和过了白名单的小红书链接 (别的是 NULL)。不出 note_id、正文。'
+    'owner 看的名字 (W-63 第 2 步, docs/35 第 3.3 节)。上面九个视图只出码; 这是唯一出原值的视图: 最近一份快照里通常每个 (项目, 码) 一行 '
+    '(码撞了时一码两行), 账号 = account_id 原样, 帖 = raw_content 里「【标题】」那一行 (到行尾或「【正文】」为止, ≤24 字; 这一行空就是 NULL) '
+    '和过了白名单的小红书链接 (别的是 NULL)。不出 note_id、正文。security_barrier: 外面加的条件套不出最近一天以外的。'
     '影子期只给 owner; 收回用一句 REVOKE SELECT ON workbench.v_labels FROM tv_workbench_ro; (再整份重跑这份 SQL 会再授上)。';
 
 COMMIT;

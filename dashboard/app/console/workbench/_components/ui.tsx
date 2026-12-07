@@ -115,8 +115,8 @@ export function labelsOf(rows: { kind: "a" | "n"; project_id: string; code: stri
   }
   return m;
 }
-/** 纯数字的账号写「编号 N」：写成「N 号」读起来像日期。前导 0 照留。 */
-const acctName = (s: string): string => (/^\d+$/.test(s) ? `编号 ${s}` : s);
+/** 纯数字的账号写「编号 N」：写成「N 号」读起来像日期。前导 0 照留。「编号 N」整个不断行 (窄屏不拆到两行)。 */
+const acctName = (s: string): ReactNode => (/^\d+$/.test(s) ? <span className="wb-nw">编号 {s}</span> : s);
 
 /**
  * 账号格：有名字 (v_labels) 就写飞书「账号」那一列的原样；没有名字时，有名字提示 (首字加 **) 写提示，都没有只写码。
@@ -124,11 +124,11 @@ const acctName = (s: string): string => (/^\d+$/.test(s) ? `编号 ${s}` : s);
  */
 export function Who({ code, hint, names }: { code: string | null; hint?: string | null; names?: Lab[] }) {
   if (!code) return <>没有账号</>;
-  const known = (names ?? []).flatMap((x) => (x.label ? [acctName(x.label)] : []));
+  const known = (names ?? []).flatMap((x) => (x.label ? [x.label] : []));
   if (known.length > 0) {
     return (
       <span>
-        {known.join(" / ")}
+        {known.map((s, i) => <span key={i}>{i > 0 ? " / " : ""}{acctName(s)}</span>)}
         {(names ?? []).length > 1 && <span className="wb-tag clash">码撞了</span>}
         <span className="code-dim">{code}</span>
       </span>

@@ -11,6 +11,7 @@ import postgres from "postgres";
  * - 不复用 lib/dashboard-data.ts 的 getDashboardData()：它把出错吞成 0、乘 AMPLIFY，还被公开页共用。
  *   这里每个视图单独取，出错就记「取数失败」和一个短代码，页面照样画别的块。
  * - 日志只记视图名和错误码，不打行内容、不打名字和链接 (Vercel 的运行日志团队都看得到，而且会留存)。
+ *   v_labels 没建 / 收回了是预期的状态 (页面只画码)，不记。
  * - 连接串解析失败时 postgres.js 同步抛 TypeError，错误对象的 input 里是整条连接串 (含密码)。所以建客户端包在 try 里，
  *   出错只回 bad_url，错误对象一个字都不记、不往上抛 (往上抛会被 Next 整个打进运行日志)。
  * - ssl: "require" = 走 TLS 加密，但不校验服务器证书 (postgres.js 的 require 就是这样)。要校验得配 Supabase 的 CA，v0 不做 (docs/35 第 3.2 节)。
@@ -197,7 +198,9 @@ async function read<T>(sql: Sql, view: WbView, order: string): Promise<Got<T>> {
     return { ok: true, rows: rows.map((r) => normalize(r as Record<string, unknown>) as T) };
   } catch (e) {
     const code = errCode(e);
-    console.error(`[workbench] ${view} ${code}`);
+    // v_labels 没建 (SQL 还没重跑) / 收回了 (REVOKE) 是预期的状态：页面只画码、页头写一句，不当报错记
+    const expected = view === "v_labels" && (isNotBuilt(code) || code === "42501");
+    if (!expected) console.error(`[workbench] ${view} ${code}`);
     return { ok: false, code };
   }
 }

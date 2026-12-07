@@ -9,10 +9,11 @@
       抖音帖不还原) 在 docs/35 第 2.4 节里都有 (行为在 check_workbench_pg.sql 的 F 段核)
   §3  权限的写法: SQL 不碰 public schema; 不 GRANT 给 anon / authenticated / PUBLIC; 函数 SECURITY DEFINER + search_path 为空 +
       单独 REVOKE ... FROM PUBLIC; EXECUTE 只给 service_role; v_* 视图正好十个 (九个只出码 + v_labels)、全在 GRANT SELECT ... TO tv_workbench_ro 里;
-      角色建成不带密码; 视图都是 security_invoker = false
+      角色建成不带密码; 视图都是 security_invoker = false, v_labels (唯一出原值的) 另外 security_barrier = true
   §4  看板: 取数文件第一行 import "server-only"、prepare: false、只读 workbench.v_* 而且和 SQL 的十个视图一致;
       TEXT_COLS 里有 kind、code、label、link (不然纯数字账号丢前导 0、名字和链接变 null, 类型检查查不出);
-      画外链的 <a> 都带 target="_blank" rel="noreferrer noopener nofollow", 页面上的小红书链接白名单和 v_labels 的一字不差;
+      画外链的 <a> 都带 target="_blank" rel="noreferrer noopener nofollow", href 只来自过了 XHS_LINK.test(...) 的变量,
+      页面上的小红书链接白名单和 v_labels 的一字不差;
       工作台的文件里没有 "use client"、不引对外合成层 / AMPLIFY / getDashboardData / components/;
       页面 force-dynamic、noindex、先验团队会话再验 owner 会话再取数、没配 WORKBENCH_PASSWORD 就 notFound();
       owner cookie 签名带 wb: 前缀、钥匙里有 WORKBENCH_PASSWORD、httpOnly + secure; 登出也清它; /console 首页只在 owner 会话有效时给入口;
@@ -33,7 +34,8 @@
   ⑦ 页面上写「这个号会爆」「加热这篇」/ SQL 的「看什么」写回「（value = 项目内 AUC）」               → §5
   ⑧ 取数文件把 postgres(url, ...) 挪出 try                                                    → §4
   ⑨ 块 4 不读 _undeclared 的「作品ID」/ 去掉「只认小红书」/ 文档删了「抖音帖不还原」                → §2
-  ⑩ 从 TEXT_COLS 删掉 label / 外链的 <a> 去掉 noreferrer                                       → §4
+  ⑩ 从 TEXT_COLS 删掉 label / 外链的 <a> 去掉 noreferrer / href 不再过 XHS_LINK.test             → §4
+  ⑪ v_labels 去掉 security_barrier = true (或别的视图写成 security_invoker = true)              → §3
 """
 from __future__ import annotations
 
@@ -185,10 +187,13 @@ def check_grants(sql: str) -> None:
     execs = re.findall(r"GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+[^;]+?\bTO\s+(\w+)", code, flags=re.I)
     if execs != ["service_role"]:
         fail(f"§3 快照函数的 EXECUTE 只许给 service_role, 实际: {execs}")
-    views = re.findall(r"CREATE OR REPLACE VIEW workbench\.(v_\w+) WITH \(security_invoker = false\)", code)
+    views = re.findall(r"CREATE OR REPLACE VIEW workbench\.(v_\w+) WITH \(security_invoker = false(?:, security_barrier = true)?\)", code)
     all_views = re.findall(r"CREATE (?:OR REPLACE )?VIEW\s+workbench\.(\w+)", code)
     if sorted(views) != sorted(VIEWS) or sorted(all_views) != sorted(VIEWS):
         fail(f"§3 workbench 的视图应该正好是这十个、都写明 security_invoker = false: {sorted(all_views)}")
+    # v_labels 出原值: 外面加的条件 (比如故意报错的 label::int) 不许排到视图自己的过滤 (最近一天、listed) 前面
+    if "CREATE OR REPLACE VIEW workbench.v_labels WITH (security_invoker = false, security_barrier = true) AS" not in code:
+        fail("§3 v_labels 要写成 WITH (security_invoker = false, security_barrier = true): 不然报错信息能带出最近一天以外的号和标题")
     g = re.search(r"GRANT SELECT ON ([^;]+?)\s+TO tv_workbench_ro;", code, flags=re.S)
     granted = sorted(re.findall(r"workbench\.(v_\w+)", g.group(1))) if g else []
     if granted != sorted(VIEWS):
@@ -285,6 +290,11 @@ def check_links(sql: str) -> None:
     for p, a in anchors:
         if 'rel="noreferrer noopener nofollow"' not in a or 'target="_blank"' not in a:
             fail(f"§4 {p.relative_to(ROOT)} 的外链要带 target=\"_blank\" rel=\"noreferrer noopener nofollow\": {a[:80]}")
+        # href 只许是一个变量, 而且这个变量是过了 XHS_LINK.test(...) 才赋的 (不是 null 就是白名单内的链接)
+        h = re.search(r"\bhref=\{(\w+)\}", a)
+        gated = h and re.search(rf"\bconst {h.group(1)} = [^;]*\bXHS_LINK\.test\([^;]*: null;", tsx[p])
+        if not gated:
+            fail(f"§4 {p.relative_to(ROOT)} 的外链 href 要来自过了 XHS_LINK.test(...) 的变量 (不过就是 null): {a[:80]}")
     m = re.search(r"publish_url ~ '([^']+)'", strip_sql_comments(sql))
     want = m.group(1) if m else None
     got = [re.sub(r"\\/", "/", x) for t in tsx.values() for x in re.findall(r"const XHS_LINK = /(.+?)/;", t)]
