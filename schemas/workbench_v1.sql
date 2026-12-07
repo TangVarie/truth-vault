@@ -563,9 +563,11 @@ BEGIN
     -- 只给人看: 不进影子核对 (v_shadow_check 不读它), 不改五块的任何一行, 所以规则版本不升。
     -- 口径和监控面板日报一样 (linkcheck xhsearch/summary.py report_flags), 两边只差时间: TV 夜跑同步一次, 面板是现在的。
     --   · 只数勾着「是否巡查」的行, 按表行数 (不按帖去重)。勾没勾照面板的 feishu.read_bool: JSON true, 或字串 true / 1 / 是
-    --     (不分大小写); false、否、没有这一格都不算。发布时间不限 (面板也不看); 飞书里已经删了的行 (v_notes_vanished) 不算。
+    --     (不分大小写); false、否、没有这一格都不算。发布时间不限 (面板也不看; 传了 p_day 也不卡: 读的是同步进来的现值,
+    --     拍不回那一天); 飞书里已经删了的行 (v_notes_vanished) 不算。
     --   · 流量状态 = raw_extra 的 _tier_source_raw (夜跑存的多选原值, Python 列表的写法), 用 tv_pyrepr_elements 拆成选项、
     --     整项比: 「链接失效」「风控中」「爆贴」「大爆」。「爆帖预备」「伪爆贴500」这种只是含这几个字的不算。
+    --     选项前后的空格去掉再比 (TV 拆选项一向这样); 面板不去, 只有选项名本身前后带空格时两边会差。
     --   · 置顶状态 = raw_extra 的「置顶状态」原值 (置顶成功 / 置顶掉了 / 无置顶)。两格没声明时在 _undeclared 里, 一起读。
     --   · 读不到就是 NULL (页面写「待核实」), 不当 0: 本项目勾着巡查的行里一行都没有这一格, 这一格的计数全是 NULL。
     -- 列出来的行按组排: 置顶掉了 → 爆了没上置顶 (爆贴或大爆、置顶状态 = 无置顶) → 链接失效 → 风控中; 一行只进最前面那一组,
@@ -807,6 +809,9 @@ BEGIN
                        'status', CASE WHEN c.patrolled = 0 THEN '没有勾「是否巡查」的行'
                                       WHEN c.hot IS NULL AND c.pin_lost IS NULL THEN '流量状态、置顶状态都没有值'
                                       WHEN c.listed > 0 THEN '有'
+                                      -- 只有一格读不到: 读得到的那几样说没有, 读不到的那几样写待核实 (不说「没有」)
+                                      WHEN c.hot IS NULL THEN '没有置顶掉了的行；流量状态没有值，爆了没上置顶、链接失效、风控中待核实'
+                                      WHEN c.pin_lost IS NULL THEN '没有链接失效、风控中的行；置顶状态没有值，置顶掉了、爆了没上置顶待核实'
                                       ELSE '没有置顶掉了、爆了没上置顶、链接失效、风控中的行' END) AS j
             FROM (
                 SELECT count(*) AS patrolled,

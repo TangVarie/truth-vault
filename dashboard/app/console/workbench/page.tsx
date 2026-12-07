@@ -609,7 +609,7 @@ function PostStatus({ st, d, nm }: { st: StatusRow; d: WorkbenchData; nm: Names 
   const more = (nv(b, "listed") ?? rows.length) - rows.length;
   return (
     <div className="wb-today">
-      <h3>帖子状态 <span className="n">（勾了「是否巡查」的行，口径和监控面板一样）</span></h3>
+      <h3>帖子状态 <span className="n">（勾了「是否巡查」的行；爆贴、大爆是飞书「流量状态」的选项，口径和监控面板一样）</span></h3>
       {patrolled === 0 ? <p className="say">{why(b, "没有勾「是否巡查」的行")}。</p> : (
         <>
           <p className="say">
@@ -736,11 +736,12 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
               {idle.map((p) => {
                 const pid = p.project_id as string;
                 const k = listedOf(d.watch24, pid).length;
+                const ps = d.postStatus.ok ? nv(p.b6 ?? null, "listed") ?? 0 : 0; // 块 6 列得出的行：收起时也写个数 (置顶掉了、失效多在老帖上)
                 const asOf = staleAsOf(p, run.day);
                 return (
                   <Fold key={pid} className="idle" summary={<>
                     <b>{pid}</b> {consoleLabel({ project_id: pid })}
-                    <span className="n"> · {idleOf(p)} 天没发帖（最近 {md(p.last_post_day)}）· {k > 0 ? `今天看 ${Math.min(k, TODAY_MAX)} 条` : "今天没有要看的帖"}
+                    <span className="n"> · {idleOf(p)} 天没发帖（最近 {md(p.last_post_day)}）· {k > 0 ? `今天看 ${Math.min(k, TODAY_MAX)} 条` : "今天没有要看的帖"}{ps > 0 ? ` · 帖子状态 ${ps} 条` : ""}
                       {asOf ? <>{" ·\u00a0"}<span className="wb-nw">{asOf}</span></> : null}</span>
                   </>}>
                     <ProjectBody p={p} d={d} labels={labels} />
