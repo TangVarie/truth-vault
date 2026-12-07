@@ -1,7 +1,9 @@
 -- check_workbench_pg.sql —— schemas/workbench_v1.sql 的 CI 夹具 (W-63, docs/35; ci.yml sql job 调, 迁移已经跑过两遍之后)。
 --   psql -v ON_ERROR_STOP=1 -q -f scripts/check_workbench_pg.sql   (在仓库根目录跑; 任何一条对不上 → RAISE → 这一步红)
 -- 全是合成数据: 项目 CI_WB_A (小红书, 活跃)、CI_WB_B (小红书, 60 天前停了)、CI_WB_C (抖音, 活跃)、
---   CI_WB_D (小红书, 活跃; 只放块 4 的笔记 ID 来源: 帖都在 6 天内、没账号、没定级, 不动 A / C 的任何计数); 账号都以 ci_wb_ 开头。
+--   CI_WB_D (小红书, 活跃; 只放块 4 的笔记 ID 来源: 帖都在 6 天内、没账号、没定级, 不动 A / C 的任何计数);
+--   CI_WB_E、CI_WB_F (小红书, 活跃; 只放块 6 帖子状态: 帖都没账号、没定级, 发布在 6 天内、40 天前或没有发布时间, 不进满 7 / 14 天那一笔,
+--   不动 A–D 的任何计数); 账号都以 ci_wb_ 开头。
 -- 固定「今天」= 2026-11-25 (周三), 先给 11-15 拍一份快照, 再给 11-25 拍两遍 (第二遍替换当天)。最后 ROLLBACK, 什么都不留。
 -- 只核夹具自己的帖, 和真实日期无关 (改之前 2026-11-29 16:00 UTC 起红过一个北京日: 前面一步 NOW() - 14 天的那篇落到北京 11-16,
 --   有 11-15 的快照可分组、11-25 才记 = 第 9 天, 晚记那一行多出「没有账号:0/0」; 同样的窗口 2027-01-15、2027-12-21 还会再来):
@@ -16,9 +18,11 @@
 -- 守的是:
 --   A 权限: anon / authenticated / service_role 没有 workbench 的 USAGE; 表、视图、函数对 PUBLIC / anon / authenticated 一个授权都没有;
 --     函数只有 service_role 能执行; tv_workbench_ro 能登录、不是超级用户、NOINHERIT、不在任何角色里 (含 authenticator)、
---     没有 truth_vault 的 USAGE、只读视图读不到表; 正好能读十个视图; 视图的列名里没有原始列; anon 读视图报 42501;
+--     没有 truth_vault 的 USAGE、只读视图读不到表; 正好能读十一个视图; 视图的列名里没有原始列; anon 读视图报 42501;
 --     v_labels (唯一出原值的视图) 的列正好是 kind / project_id / code / label / link, 叫 label、link 的列只许在它里面, anon 读它也报 42501,
---     它是 security_barrier 视图
+--     它是 security_barrier 视图; v_post_status (块 6) 的列正好六个, anon / authenticated 读它报 42501;
+--     snapshot_items 的块名 CHECK 先换回 12-07 之前那一版 (七个块名, 生产上表就是那时建的), 再整份重跑 workbench_v1.sql:
+--     放宽成八个、只有一个 CHECK, 而且再跑一遍不出错 (这一段在事务外, 夹具开头)
 --   B 块 1: 一档要 ≥7 天前的爆 (3 天前的爆不算); 二档只认同平台别的项目的爆 (抖音项目的爆不算); 二档 90 天没发帖不列;
 --     降档 = 有 ≥7 天前已定级的帖、一篇没爆; 二档同时降档的那一行带降档标; 新号 / 没账号的帖数
 --   C 块 2: 每题取最新一次有效的 primary 答案 (老答案、retest、无效答案都不算); 没标两边都不算, 单独数;
@@ -35,13 +39,19 @@
 --     第一份快照之前就发了的帖不分组; 同一天重跑不重复记; 90 天前的快照被删; 「已定级为爆」只数爆 / 趴 (评估中是 NULL);
 --     满了之后晚 2 天以上才记的 (第 9 天以后) 单独一行「晚记」; 块 1 每一组几篇 (含没有账号那一组)、准时 / 晚记各几篇都逐行核
 --   I 打码: 读视图的人看到的码是 8 位十六进制, 名字提示是首字加 **, 任何视图的任何一行里都没有原始 account_id / note_id
---     (九个只出码的视图; v_labels 不进这一段的扫描)
---   I2 名字对照 v_labels (W-63 第 2 步), 以 tv_workbench_ro 读: (a) 它的每个码都在九个视图的 account_code / note_code 里,
---     九个视图的每个码在它里面都正好一行 (防公式漂移); (b) ci_wb_t1 的 label 是它自己, 码等于 v_accounts 里它的账号码;
+--     (十个只出码的视图, 含 v_post_status; v_labels 不进这一段的扫描)
+--   I2 名字对照 v_labels (W-63 第 2 步), 以 tv_workbench_ro 读: (a) 它的每个码都在十个视图的 account_code / note_code 里,
+--     十个视图的每个码在它里面都正好一行 (防公式漂移; 块 6 只出现在 v_post_status 里的帖也有名字); (b) ci_wb_t1 的 label 是它自己, 码等于 v_accounts 里它的账号码;
 --     (c) 【标题】那一行进 label、到【正文】为止 (同一行也截断), 那一行空着 (\n、\r\n、只有空格) 是 NULL、不往下一行找,
 --     正文哪里都不出现, 没有【标题】行的是 NULL; (d) javascript: 链接是 NULL, 白名单内的照出, 抖音链接 NULL;
 --     (e) 只在更早那天快照里出现的帖和号都不进; (f) 读的人自己加的条件 (关掉嵌套循环和索引扫描) 碰不到范围以外的号和标题。
 --     改 notes、往 11-15 的快照补一行都放在 B–H 核完之后 (v_labels 实时接 notes, 别的视图只读快照表)
+--   J 块 6 帖子状态 (12-07, 和监控面板日报同一个口径): 只数勾着「是否巡查」的行 (JSON true、字串「是」/「TRUE」、数字 1、
+--     _undeclared 里的都算; false、「否」、「yes」、没有这一格都不算); 飞书里删了的行 (v_notes_vanished) 不算; 发布时间不限 (40 天前的、没有发布时间的都算);
+--     流量状态整项比: 「爆帖预备」「伪爆贴500」「爆贴预备」不算爆贴; 爆贴、大爆两个都打的算一行; 爆了的行按置顶状态分四种;
+--     置顶掉了数全部巡查的行; 本项目勾着巡查的行里一行都没有置顶状态 (F; 没勾的那一行有也不算) → 置顶的数是 NULL, 不是 0;
+--     没有勾着巡查的行 (D) → 计数全是 NULL、状态词说为什么; 列出来的按 置顶掉了 → 爆了没上置顶 → 链接失效 → 风控中、
+--     组里新发的在前 (没有发布日期的排最后), 只存前 5 行, 一共几行在 b6.listed; 以 tv_workbench_ro 读 v_post_status 对得上
 -- 反证 (改坏之后必须变红):
 --   函数里把 c_hit_lag_days 改成 0 → B 红 (3 天前爆的号进一档); other 那段去掉 platform 条件 → B 红 (抖音号进二档);
 --   fa 去掉 run_tag / invalid_reason 条件 → C 红 (ORDER BY 去掉 extracted_at DESC 这个夹具抓不到, 不算反证); fa 去掉抽取器那一条 → C 红 (t1_hit 的 code:v2 盖掉 v1);
@@ -62,6 +72,11 @@
 --   留 90 天改成按 taken_at 删 (比 v_d0 前 90 天的北京零点早, 或比 clock_timestamp() 早 90 天), 单用或跟 day 用 OR 拼 → H 红
 --   (11-24 那份被删); 跟 day 用 AND 拼 → H 红 (7-28 那份没删; 按 clock_timestamp() 的那种只抓到 2027-02-23, 夹具不读时钟);
 --   3b 的小时数改用 collected_at - publish_time → E 红 (X3 成了 119 小时)。
+--   块 6 (12-07 实跑): 流量状态改成按字串包含 (LIKE '%爆贴%', 计数或 hot 那一格) → J 红 (prep 那一行算成爆贴);
+--   置顶的数去掉「一行都没有就是 NULL」(直接 count, 或 ELSE 0) → J 红 (F 成了 0); 「是否巡查」不认「是」/ 不读 _undeclared /
+--   去掉 lower() / 多认一个 yes → J 红;
+--   去掉 v_notes_vanished 那一条 → J 红; 发布日期改成 NULLS FIRST / 前两组换了先后 → J 红;
+--   块名 CHECK 不 DROP 就 ADD → 这一步红 (ADD 撞名); v_labels 不取块 6 的帖 → I2 (a) 红。
 --   (3a 只取 collected_at 在 v_d0 当天以内的 24h 快照: 这个夹具抓不到, 不算反证。生产不传 p_day, 快照都早于今天结束, 加不加一样。)
 --   (11-29 实跑以上 38 条, 也在一份塞满别的项目的帖 —— 有账号、有爆、有评论数、有 24h / 72h 快照、有投流, 发布日从 11-25 往前
 --    铺 46 天 —— 的库上跑过, 全红、不改时全过; 改之前的夹具在那份库上 B、H、I 都红。按 clock_timestamp() 的三条又用 libfaketime
@@ -75,11 +90,31 @@ TRUNCATE workbench.snapshot_runs, workbench.snapshot_items, workbench.snapshot_o
 DELETE FROM truth_vault.comments WHERE project_id LIKE 'CI\_WB\_%';
 DELETE FROM truth_vault.note_feature_answers WHERE subject_id LIKE 'CI\_WB\_%';
 DELETE FROM truth_vault.metric_snapshots WHERE note_id LIKE 'CI\_WB\_%';
+DELETE FROM truth_vault.note_sync_presence WHERE project_id LIKE 'CI\_WB\_%';
 DELETE FROM truth_vault.note_sync_runs WHERE project_id LIKE 'CI\_WB\_%';
 DELETE FROM truth_vault.notes WHERE project_id LIKE 'CI\_WB\_%';
 DELETE FROM truth_vault.projects WHERE project_id LIKE 'CI\_WB\_%';
 DELETE FROM truth_vault.accounts WHERE account_id LIKE 'ci\_wb\_%';
 DELETE FROM truth_vault.audit_log WHERE row_id LIKE 'CI\_WB\_%' OR row_id LIKE 'ci\_wb\_%';
+-- A (12-07): 生产上的 snapshot_items 是 11-25 那一版建的, 块名 CHECK 只有七个。CREATE TABLE IF NOT EXISTS 不动老表,
+--   所以把 CHECK 换回老的, 整份重跑一遍 (事务外; 表刚 TRUNCATE 过), 要放宽成八个、只剩一个 CHECK; 上面 CI 已经跑过两遍,
+--   这是第三遍, 不出错就是还能重跑
+ALTER TABLE workbench.snapshot_items DROP CONSTRAINT snapshot_items_block_check;
+ALTER TABLE workbench.snapshot_items ADD CONSTRAINT snapshot_items_block_check
+    CHECK (block IN ('accounts', 'content_counts', 'content_notes', 'watch_24h', 'watch_72h', 'exposure_hints', 'boost_curves'));
+\ir ../schemas/workbench_v1.sql
+DO $$
+DECLARE
+    got TEXT;
+BEGIN
+    SELECT string_agg(conname || '=' || pg_get_constraintdef(oid), ' | ') INTO got
+      FROM pg_constraint WHERE conrelid = 'workbench.snapshot_items'::regclass AND contype = 'c';
+    IF got IS DISTINCT FROM 'snapshot_items_block_check=CHECK ((block = ANY (ARRAY[''accounts''::text, ''content_counts''::text, '
+                            '''content_notes''::text, ''watch_24h''::text, ''watch_72h''::text, ''exposure_hints''::text, '
+                            '''boost_curves''::text, ''post_status''::text])))' THEN
+        RAISE EXCEPTION 'A: 重跑之后 snapshot_items 的块名 CHECK 该是放宽后的那一个, 实得 %', got;
+    END IF;
+END $$;
 -- 别的步骤留下的、有发布时间的帖: 末尾 ROLLBACK 之后逐篇核它们原样回来了 (临时表在事务外建, ROLLBACK 不带走它)
 CREATE TEMP TABLE wb_foreign_before AS
     SELECT note_id, publish_time FROM truth_vault.notes WHERE publish_time IS NOT NULL AND project_id NOT LIKE 'CI\_WB\_%';
@@ -97,7 +132,9 @@ INSERT INTO truth_vault.projects (project_id, brand, product, category, platform
     ('CI_WB_A', 'b', 'p', '保健品', 'xiaohongshu'),
     ('CI_WB_B', 'b', 'p', '保健品', 'xiaohongshu'),
     ('CI_WB_C', 'b', 'p', '保健品', 'douyin'),
-    ('CI_WB_D', 'b', 'p', '保健品', 'xiaohongshu');
+    ('CI_WB_D', 'b', 'p', '保健品', 'xiaohongshu'),
+    ('CI_WB_E', 'b', 'p', '保健品', 'xiaohongshu'),
+    ('CI_WB_F', 'b', 'p', '保健品', 'xiaohongshu');
 INSERT INTO truth_vault.accounts (account_id, platform)
 SELECT 'ci_wb_' || a, 'xiaohongshu'
 FROM unnest(ARRAY['t1', 't1r', 't2', 't2old', 'dg', 't2dg', 'dy', 'new', 'fill', 'g5', 's', 'e3', 'e4',
@@ -187,6 +224,50 @@ CROSS JOIN LATERAL (VALUES
 INSERT INTO truth_vault.notes (note_id, project_id, account_id, raw_content, publish_time, impressions)
 SELECT 'CI_WB_A_f' || lpad(k::text, 2, '0'), 'CI_WB_A', 'ci_wb_fill', 'c', (w.d - (10 + k))::timestamp - interval '8 hours', 1000
 FROM wb_ci w, generate_series(1, 20) AS k;
+
+-- 块 6 帖子状态 (项目 CI_WB_E / CI_WB_F, 没账号、没定级)。raw_extra 照生产的形状: 「是否巡查」JSON 布尔或字串「是 / 否」,
+--   _tier_source_raw 是 Python 列表写法的字串, 「置顶状态」是字串。几天前发: NULL = 没有发布时间。
+--   E: lost_old / lost_new 置顶掉了; hot_ok 爆贴已置顶; super_none 大爆没上置顶 (巡查是字串「是」); both_none 爆贴 + 大爆没上置顶;
+--      hot_nopin 爆贴、没有置顶状态; prep 只有像爆贴的选项 (不算爆贴), 没上置顶; dead2 40 天前、链接失效 + 风控中;
+--      dead 没有发布时间、链接失效; risk 今天、风控中; 不算的: risk_off (巡查 false)、risk_no (巡查「否」)、nopatrol (没有这一格)、
+--      gone (飞书里删了: 本项目最近一次完整同步没见到它)
+--   F: 勾着巡查的行都没有置顶状态 (und 的「是否巡查」收在 _undeclared 里); off 没勾巡查, 它的置顶状态不算 → F 置顶的数是 NULL;
+--      str_true (字串 TRUE)、num_one (数字 1) 算勾上, str_yes (字串 yes, 面板不认) 不算
+INSERT INTO truth_vault.notes (note_id, project_id, account_id, raw_content, publish_time, platform, raw_extra)
+SELECT 'CI_WB_' || v.p || '_' || v.k, 'CI_WB_' || v.p, NULL, v.body,
+       CASE WHEN v.ago IS NOT NULL THEN (w.d - v.ago)::timestamp - interval '8 hours' END, 'xiaohongshu', v.rx
+FROM wb_ci w
+CROSS JOIN LATERAL (VALUES
+    ('E', 'lost_old',  5,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['无水花']$q$, '置顶状态', '置顶掉了')),
+    ('E', 'lost_new',  1,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['爆贴', '风控中']$q$, '置顶状态', '置顶掉了')),
+    ('E', 'hot_ok',    4,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['爆贴']$q$, '置顶状态', '置顶成功')),
+    ('E', 'super_none', 3,   'c', jsonb_build_object('是否巡查', '是', '_tier_source_raw', $q$['大爆']$q$, '置顶状态', '无置顶')),
+    ('E', 'both_none', 2,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['爆贴', '大爆']$q$, '置顶状态', '无置顶')),
+    ('E', 'hot_nopin', 6,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['爆贴']$q$)),
+    ('E', 'prep',      2,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['爆帖预备', '伪爆贴500', '爆贴预备', '评估中']$q$,
+                                                     '置顶状态', '无置顶')),
+    ('E', 'dead2',     40,   E'【标题】合成标题庚\n【正文】合成正文庚',
+                             jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['链接失效', '风控中']$q$)),
+    ('E', 'dead',      NULL, 'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['链接失效']$q$)),
+    ('E', 'risk',      0,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['风控中']$q$)),
+    ('E', 'risk_off',  1,    'c', jsonb_build_object('是否巡查', false, '_tier_source_raw', $q$['风控中', '链接失效']$q$, '置顶状态', '置顶掉了')),
+    ('E', 'risk_no',   1,    'c', jsonb_build_object('是否巡查', '否', '_tier_source_raw', $q$['链接失效']$q$)),
+    ('E', 'nopatrol',  1,    'c', jsonb_build_object('_tier_source_raw', $q$['爆贴']$q$, '置顶状态', '置顶掉了')),
+    ('E', 'gone',      3,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['爆贴']$q$, '置顶状态', '置顶掉了')),
+    ('F', 'hot',       2,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['爆贴']$q$)),
+    ('F', 'risk',      3,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['风控中', '无水花']$q$)),
+    ('F', 'und',       4,    'c', jsonb_build_object('_tier_source_raw', $q$['链接失效']$q$, '_undeclared', jsonb_build_object('是否巡查', true))),
+    ('F', 'off',       1,    'c', jsonb_build_object('是否巡查', false, '_tier_source_raw', $q$['链接失效']$q$, '置顶状态', '置顶掉了')),
+    ('F', 'str_true',  5,    'c', jsonb_build_object('是否巡查', 'TRUE', '_tier_source_raw', $q$['无水花']$q$)),
+    ('F', 'num_one',   5,    'c', jsonb_build_object('是否巡查', 1, '_tier_source_raw', $q$['无水花']$q$)),
+    ('F', 'str_yes',   5,    'c', jsonb_build_object('是否巡查', 'yes', '_tier_source_raw', $q$['链接失效']$q$))
+) AS v(p, k, ago, body, rx);
+-- E 的 gone: 本项目两次完整同步, 只有早的那次见到它 → v_notes_vanished 里有它
+INSERT INTO truth_vault.note_sync_runs (run_id, project_id, started_at, completed_at, seen_count) VALUES
+    ('ci_wb_e_run1', 'CI_WB_E', '2026-11-23 12:00+00', '2026-11-23 12:30+00', 14),
+    ('ci_wb_e_run2', 'CI_WB_E', '2026-11-24 12:00+00', '2026-11-24 12:30+00', 13);
+INSERT INTO truth_vault.note_sync_presence (note_id, project_id, last_seen_run_seq)
+SELECT 'CI_WB_E_gone', 'CI_WB_E', run_seq FROM truth_vault.note_sync_runs WHERE run_id = 'ci_wb_e_run1';
 
 -- 快照时刻一律是夹具的「现在」(collected_at 和 publish_time 一样是 UTC 的无时区值), 不读当前时间。它故意和 hours_since_publish
 --   对不上 (发布后 47 小时到 31 天不等): 函数该读 hours_since_publish; 3b 的小时数改用 collected_at - publish_time → E 红 (X3 成了 119 小时)
@@ -305,8 +386,13 @@ BEGIN
     IF bad IS NOT NULL THEN RAISE EXCEPTION 'A: workbench 里多出来的授权: %', bad; END IF;
     IF (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'workbench' AND c.relkind = 'v' AND c.relname LIKE 'v\_%'
-           AND has_table_privilege('tv_workbench_ro', c.oid, 'SELECT')) <> 10 THEN
-        RAISE EXCEPTION 'A: tv_workbench_ro 不是正好能读十个视图 (九个只出码 + v_labels)';
+           AND has_table_privilege('tv_workbench_ro', c.oid, 'SELECT')) <> 11 THEN
+        RAISE EXCEPTION 'A: tv_workbench_ro 不是正好能读十一个视图 (十个只出码 + v_labels)';
+    END IF;
+    IF NOT has_table_privilege('tv_workbench_ro', 'workbench.v_post_status', 'SELECT')
+       OR has_table_privilege('anon', 'workbench.v_post_status', 'SELECT')
+       OR has_table_privilege('authenticated', 'workbench.v_post_status', 'SELECT') THEN
+        RAISE EXCEPTION 'A: v_post_status 的 SELECT 只许给 tv_workbench_ro';
     END IF;
     -- 函数: 只有属主和 service_role
     SELECT string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END, ', ')
@@ -357,6 +443,14 @@ BEGIN
     IF bad IS DISTINCT FROM 'code,kind,label,link,project_id' THEN
         RAISE EXCEPTION 'A: v_labels 的列只许 kind, project_id, code, label, link, 实得 %', bad;
     END IF;
+    -- v_post_status (块 6) 只出码: 列正好这六个
+    SELECT string_agg(c.column_name, ',' ORDER BY c.column_name COLLATE "C")
+      INTO bad
+      FROM information_schema.columns c
+     WHERE c.table_schema = 'workbench' AND c.table_name = 'v_post_status';
+    IF bad IS DISTINCT FROM 'grp,note_code,project_id,publish_day,seq,states' THEN
+        RAISE EXCEPTION 'A: v_post_status 的列只许 project_id, note_code, seq, grp, states, publish_day, 实得 %', bad;
+    END IF;
     SELECT string_agg(c.table_name || '.' || c.column_name, ', ')
       INTO bad
       FROM information_schema.columns c
@@ -381,6 +475,20 @@ DO $$
 BEGIN
     PERFORM 1 FROM workbench.v_labels;
     RAISE EXCEPTION 'A: anon 读到了 workbench.v_labels';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
+END $$;
+DO $$
+BEGIN
+    PERFORM 1 FROM workbench.v_post_status;
+    RAISE EXCEPTION 'A: anon 读到了 workbench.v_post_status';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
+END $$;
+RESET ROLE;
+SET ROLE authenticated;
+DO $$
+BEGIN
+    PERFORM 1 FROM workbench.v_post_status;
+    RAISE EXCEPTION 'A: authenticated 读到了 workbench.v_post_status';
 EXCEPTION WHEN insufficient_privilege THEN NULL;
 END $$;
 RESET ROLE;
@@ -414,12 +522,14 @@ UNION ALL SELECT 'v_watch_24h', to_jsonb(x)::text FROM workbench.v_watch_24h x
 UNION ALL SELECT 'v_watch_72h', to_jsonb(x)::text FROM workbench.v_watch_72h x
 UNION ALL SELECT 'v_exposure_hints', to_jsonb(x)::text FROM workbench.v_exposure_hints x
 UNION ALL SELECT 'v_boost_curves', to_jsonb(x)::text FROM workbench.v_boost_curves x
-UNION ALL SELECT 'v_shadow_check', to_jsonb(x)::text FROM workbench.v_shadow_check x;
+UNION ALL SELECT 'v_shadow_check', to_jsonb(x)::text FROM workbench.v_shadow_check x
+UNION ALL SELECT 'v_post_status', to_jsonb(x)::text FROM workbench.v_post_status x;
 CREATE TEMP TABLE wb_seen_acc AS SELECT * FROM workbench.v_accounts WHERE project_id = 'CI_WB_A';
 CREATE TEMP TABLE wb_seen_boost AS SELECT * FROM workbench.v_boost_curves WHERE project_id = 'CI_WB_A';
 CREATE TEMP TABLE wb_seen_shadow AS SELECT * FROM workbench.v_shadow_check;
 CREATE TEMP TABLE wb_seen_status AS SELECT * FROM workbench.v_status;
 CREATE TEMP TABLE wb_seen_hints AS SELECT * FROM workbench.v_exposure_hints;
+CREATE TEMP TABLE wb_seen_post AS SELECT * FROM workbench.v_post_status;
 RESET ROLE;
 
 DO $$
@@ -428,10 +538,11 @@ DECLARE
 BEGIN
     SELECT string_agg(DISTINCT v, ', ') INTO bad FROM wb_seen
      WHERE t LIKE '%ci\_wb\_%' OR t LIKE '%CI\_WB\_A\_%' OR t LIKE '%CI\_WB\_C\_%' OR t LIKE '%CI\_WB\_D\_%'
+        OR t LIKE '%CI\_WB\_E\_%' OR t LIKE '%CI\_WB\_F\_%' OR t LIKE '%合成标题%'
         OR t LIKE '%xiaohongshu.com%' OR t LIKE '%douyin.com%' OR t LIKE '%xhslink%' OR t ~ '[0-9a-f]{8}0123456789abcdef';
     IF bad IS NOT NULL THEN RAISE EXCEPTION 'I: 这些视图里出现了原始 account_id / note_id / 链接: %', bad; END IF;
-    IF (SELECT count(DISTINCT v) FROM wb_seen) <> 9 THEN
-        RAISE EXCEPTION 'I: 九个视图里有的读出来是空的 (夹具该让每个视图都有行)';
+    IF (SELECT count(DISTINCT v) FROM wb_seen) <> 10 THEN
+        RAISE EXCEPTION 'I: 十个只出码的视图里有的读出来是空的 (夹具该让每个视图都有行)';
     END IF;
     IF EXISTS (SELECT 1 FROM wb_seen_acc WHERE account_code !~ '^[0-9a-f]{8}$' OR name_hint <> 'c**') THEN
         RAISE EXCEPTION 'I: 账号码不是 8 位十六进制, 或名字提示不是首字加 **';
@@ -691,6 +802,72 @@ BEGIN
     END IF;
 END $$;
 
+-- ═══ J 块 6 帖子状态 (12-07) ═════════════════════════════════════════════
+DO $$
+DECLARE
+    got TEXT;
+    j   JSONB;
+BEGIN
+    -- E: 10 行勾着巡查 (false、「否」、没有这一格、飞书里删了的都不算; 40 天前的、没有发布时间的都算);
+    --   爆贴 4 (prep 那一行只有像爆贴的选项, 不算)、大爆 2, 两个都打的 both_none 算一行 → 爆了的 5 行 = 置顶成功 1 + 没上 2 + 掉了 1 + 没记 1;
+    --   置顶掉了数全部巡查的行 = 2; 链接失效 2、风控中 3; 列得出来的 7 行
+    SELECT b6 INTO j FROM wb_seen_status WHERE project_id = 'CI_WB_E';
+    IF j IS DISTINCT FROM '{"patrolled": 10, "hot": 4, "super_hot": 2, "hot_rows": 5, "hot_pin_ok": 1, "hot_pin_none": 2,
+                           "hot_pin_lost": 1, "hot_pin_unknown": 1, "pin_lost": 2, "link_dead": 2, "risk": 3, "listed": 7,
+                           "status": "有"}'::jsonb THEN
+        RAISE EXCEPTION 'J: CI_WB_E 的 b6 不对 (像爆贴的选项算成爆贴? 没勾巡查的、删了的行算进来了?), 实得 %', j;
+    END IF;
+    -- F: 勾着巡查的 5 行 (und 的「是否巡查」在 _undeclared 里; 字串 TRUE、数字 1 也算; 字串 yes 不算) 一行都没有置顶状态
+    --   → 置顶的数是 NULL, 不是 0 (off 没勾巡查, 它的「置顶掉了」不算, 也不让置顶变成「读得到」)
+    SELECT b6 INTO j FROM wb_seen_status WHERE project_id = 'CI_WB_F';
+    IF j IS DISTINCT FROM '{"patrolled": 5, "hot": 1, "super_hot": 0, "hot_rows": 1, "hot_pin_ok": null, "hot_pin_none": null,
+                           "hot_pin_lost": null, "hot_pin_unknown": null, "pin_lost": null, "link_dead": 1, "risk": 1, "listed": 2,
+                           "status": "有"}'::jsonb THEN
+        RAISE EXCEPTION 'J: CI_WB_F 的 b6 不对 (没有置顶状态时置顶的数该是 NULL, 不是 0; 「是否巡查」只认 true / 1 / 是), 实得 %', j;
+    END IF;
+    -- D: 没有勾着巡查的行 → 计数全是 NULL, 状态词说为什么
+    SELECT b6 INTO j FROM wb_seen_status WHERE project_id = 'CI_WB_D';
+    IF j IS DISTINCT FROM '{"patrolled": 0, "hot": null, "super_hot": null, "hot_rows": null, "hot_pin_ok": null, "hot_pin_none": null,
+                           "hot_pin_lost": null, "hot_pin_unknown": null, "pin_lost": null, "link_dead": null, "risk": null, "listed": 0,
+                           "status": "没有勾「是否巡查」的行"}'::jsonb THEN
+        RAISE EXCEPTION 'J: CI_WB_D 没有勾着巡查的行, b6 该全是 NULL, 实得 %', j;
+    END IF;
+    -- 列出来的: 置顶掉了 (新的在前) → 爆了没上置顶 → 链接失效 (没有发布日期的排最后) → 风控中; 只存前 5 行
+    SELECT string_agg(item_key || ':' || (data ->> 'rank') || ':' || (data ->> 'grp') || ':' || coalesce(data ->> 'publish_day', '-')
+                      || ':' || (SELECT string_agg(x, '+') FROM jsonb_array_elements_text(data -> 'states') AS x),
+                      ',' ORDER BY (data ->> 'rank')::int)
+      INTO got FROM workbench.snapshot_items
+     WHERE day = DATE '2026-11-25' AND block = 'post_status' AND project_id = 'CI_WB_E';
+    IF got IS DISTINCT FROM 'CI_WB_E_lost_new:1:置顶掉了:2026-11-24:置顶掉了+爆贴+风控中,CI_WB_E_lost_old:2:置顶掉了:2026-11-20:置顶掉了,'
+                            'CI_WB_E_both_none:3:爆了没上置顶:2026-11-23:爆贴+大爆+没上置顶,'
+                            'CI_WB_E_super_none:4:爆了没上置顶:2026-11-22:大爆+没上置顶,CI_WB_E_dead2:5:链接失效:2026-10-16:链接失效+风控中' THEN
+        RAISE EXCEPTION 'J: CI_WB_E 列出来的行 / 先后不对, 实得 %', got;
+    END IF;
+    SELECT string_agg(item_key || ':' || (data ->> 'rank') || ':' || (data ->> 'grp'), ',' ORDER BY (data ->> 'rank')::int)
+      INTO got FROM workbench.snapshot_items
+     WHERE day = DATE '2026-11-25' AND block = 'post_status' AND project_id = 'CI_WB_F';
+    IF got IS DISTINCT FROM 'CI_WB_F_und:1:链接失效,CI_WB_F_risk:2:风控中' THEN
+        RAISE EXCEPTION 'J: CI_WB_F 列出来的行不对, 实得 %', got;
+    END IF;
+    IF EXISTS (SELECT 1 FROM workbench.snapshot_items
+                WHERE block = 'post_status' AND (account_id IS NOT NULL OR project_id NOT IN ('CI_WB_E', 'CI_WB_F'))) THEN
+        RAISE EXCEPTION 'J: 块 6 只该有 E、F 两个项目的行, 而且不记账号';
+    END IF;
+    -- 读视图的人看到的: 码、先后、哪一组、哪几样、发布日期, 和快照对得上
+    SELECT string_agg(c.note_id || ':' || v.seq || ':' || v.grp || ':' || coalesce(v.publish_day::text, '-') || ':' || array_to_string(v.states, '+'),
+                      ',' ORDER BY v.seq)
+      INTO got FROM wb_seen_post v
+      JOIN (SELECT n.note_id, left(encode(sha256(s.salt || convert_to('n:' || n.note_id, 'UTF8')), 'hex'), 8) AS code
+              FROM truth_vault.notes n CROSS JOIN workbench.mask_salt s WHERE n.project_id = 'CI_WB_E') c ON c.code = v.note_code
+     WHERE v.project_id = 'CI_WB_E';
+    IF got IS DISTINCT FROM 'CI_WB_E_lost_new:1:置顶掉了:2026-11-24:置顶掉了+爆贴+风控中,CI_WB_E_lost_old:2:置顶掉了:2026-11-20:置顶掉了,'
+                            'CI_WB_E_both_none:3:爆了没上置顶:2026-11-23:爆贴+大爆+没上置顶,'
+                            'CI_WB_E_super_none:4:爆了没上置顶:2026-11-22:大爆+没上置顶,CI_WB_E_dead2:5:链接失效:2026-10-16:链接失效+风控中'
+       OR (SELECT count(*) FROM wb_seen_post) <> 7 THEN
+        RAISE EXCEPTION 'J: v_post_status 和快照对不上, 实得 %', got;
+    END IF;
+END $$;
+
 -- ═══ I2 名字对照 v_labels (W-63 第 2 步) ═══════════════════════════════════
 -- 全是合成值。v_labels 实时接 truth_vault.notes, 所以拍完快照、B–H 核完之后再改几篇帖 (别的视图只读快照表, 不受影响):
 --   W1 写上【标题】和正文两行; W2 标题空着、下一行是【正文】; W3 同样但换行是 \r\n; E3 标题和【正文】在同一行;
@@ -718,7 +895,8 @@ UNION     SELECT 'n', project_id, note_code FROM workbench.v_content_notes
 UNION     SELECT 'n', project_id, note_code FROM workbench.v_watch_24h
 UNION     SELECT 'n', project_id, note_code FROM workbench.v_watch_72h
 UNION     SELECT 'n', project_id, note_code FROM workbench.v_exposure_hints
-UNION     SELECT 'n', project_id, note_code FROM workbench.v_boost_curves;
+UNION     SELECT 'n', project_id, note_code FROM workbench.v_boost_curves
+UNION     SELECT 'n', project_id, note_code FROM workbench.v_post_status;
 CREATE TEMP TABLE wb_seen_t1 AS SELECT account_code FROM workbench.v_accounts WHERE project_id = 'CI_WB_A' AND tier = '一档';
 RESET ROLE;
 
@@ -734,7 +912,7 @@ BEGIN
         (SELECT kind, project_id, code FROM wb_seen_lab EXCEPT SELECT kind, project_id, code FROM wb_seen_codes)
         UNION ALL
         (SELECT kind, project_id, code FROM wb_seen_codes EXCEPT SELECT kind, project_id, code FROM wb_seen_lab)) x;
-    IF bad IS NOT NULL THEN RAISE EXCEPTION 'I2 (a): v_labels 的码和九个视图的码对不上: %', bad; END IF;
+    IF bad IS NOT NULL THEN RAISE EXCEPTION 'I2 (a): v_labels 的码和十个视图的码对不上: %', bad; END IF;
     SELECT string_agg(kind || ':' || project_id || ':' || code, ', ') INTO bad FROM (
         SELECT kind, project_id, code FROM wb_seen_lab GROUP BY kind, project_id, code HAVING count(*) > 1) x;
     IF bad IS NOT NULL THEN RAISE EXCEPTION 'I2 (a): v_labels 里同一个码有好几行 (页面会当成码撞了): %', bad; END IF;
@@ -772,6 +950,13 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM wb_seen_lab l JOIN wb_i2_note c ON c.code = l.code
                     WHERE l.kind = 'n' AND c.note_id = 'CI_WB_A_e1' AND l.label IS NULL) THEN
         RAISE EXCEPTION 'I2 (c): 没有【标题】行的帖 (E1) label 该是 NULL';
+    END IF;
+    -- 块 6 才列出来的帖 (dead2: 40 天前发, 别的块都没有它) 也有名字: v_labels 取的是最近一份快照里所有块的帖
+    IF (SELECT count(*) FROM workbench.snapshot_items
+         WHERE day = DATE '2026-11-25' AND note_id = 'CI_WB_E_dead2' AND block <> 'post_status') <> 0
+       OR (SELECT string_agg(coalesce(l.label, '-'), ',') FROM wb_seen_lab l JOIN wb_i2_note c ON c.code = l.code
+            WHERE l.kind = 'n' AND l.project_id = 'CI_WB_E' AND c.note_id = 'CI_WB_E_dead2') IS DISTINCT FROM '合成标题庚' THEN
+        RAISE EXCEPTION 'I2 (c): 只在块 6 里的帖 (CI_WB_E_dead2) 在 v_labels 里该有标题「合成标题庚」';
     END IF;
     -- (d) javascript: 链接是 NULL; 白名单内的照出 (E1); 抖音链接不在白名单 → NULL
     SELECT string_agg(c.note_id || ':' || coalesce(l.link, '-'), ', ' ORDER BY c.note_id COLLATE "C") INTO bad
@@ -842,4 +1027,4 @@ BEGIN
     END IF;
 END $$;
 DROP TABLE wb_foreign_before;
-\echo 'check_workbench_pg: 权限 / 五块 / 影子核对 / 打码 / 名字对照 全过'
+\echo 'check_workbench_pg: 权限 / 五块 / 影子核对 / 打码 / 名字对照 / 块 6 帖子状态 全过'

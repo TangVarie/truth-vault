@@ -4,14 +4,14 @@ import postgres from "postgres";
 /**
  * 工作台取数 (W-63, D-169, docs/35 第 3 节)。只在服务端跑：上面那行 server-only，客户端组件一引用它构建就失败。
  *
- * - 身份：WORKBENCH_DATABASE_URL 里的 tv_workbench_ro (只读角色，只能读 workbench.v_* 十个视图)。
- *   九个只出码；v_labels 是唯一出原值的 (账号原样、帖子【标题】行、过了白名单的小红书链接，docs/35 第 3.3 节)，
+ * - 身份：WORKBENCH_DATABASE_URL 里的 tv_workbench_ro (只读角色，只能读 workbench.v_* 十一个视图)。
+ *   十个只出码；v_labels 是唯一出原值的 (账号原样、帖子【标题】行、过了白名单的小红书链接，docs/35 第 3.3 节)，
  *   影子期只给 owner 看，收回是一句 REVOKE。读不到它 (没建 42P01 / 收回了 42501) 页面就只显示码。
  *   走 Supabase 连接池的事务模式，所以 prepare: false。不用 anon key、不用 service_role。
  * - 不复用 lib/dashboard-data.ts 的 getDashboardData()：它把出错吞成 0、乘 AMPLIFY，还被公开页共用。
  *   这里每个视图单独取，出错就记「取数失败」和一个短代码，页面照样画别的块。
  * - 日志只记视图名和错误码，不打行内容、不打名字和链接 (Vercel 的运行日志团队都看得到，而且会留存)。
- *   v_labels 没建 / 收回了是预期的状态 (页面只画码)，不记。
+ *   v_labels 没建 / 收回了是预期的状态 (页面只画码)，不记；v_post_status (块 6) 没建 / 读不到也是 (SQL 还没重跑，页面写一句)，不记。
  * - 连接串解析失败时 postgres.js 同步抛 TypeError，错误对象的 input 里是整条连接串 (含密码)。所以建客户端包在 try 里，
  *   出错只回 bad_url，错误对象一个字都不记、不往上抛 (往上抛会被 Next 整个打进运行日志)。
  * - ssl: "require" = 走 TLS 加密，但不校验服务器证书 (postgres.js 的 require 就是这样)。要校验得配 Supabase 的 CA，v0 不做 (docs/35 第 3.2 节)。
@@ -27,6 +27,7 @@ export const WB_VIEWS = [
   "v_exposure_hints",
   "v_boost_curves",
   "v_shadow_check",
+  "v_post_status",
   "v_labels",
 ] as const;
 export type WbView = (typeof WB_VIEWS)[number];
@@ -52,6 +53,8 @@ export type StatusRow = {
   b3b: Record<string, unknown> | null;
   b4: Record<string, unknown> | null;
   b5: Record<string, unknown> | null;
+  /** 块 6 帖子状态的计数；SQL 还没重跑时视图里没有这一列 (undefined) */
+  b6?: Record<string, unknown> | null;
 };
 export type AccountRow = {
   project_id: string; account_code: string; name_hint: string; tier: string; downgrade: boolean;
@@ -97,6 +100,10 @@ export type BoostRow = {
   reads_base: number | null; reads_base_status: string | null;
   reads_d7: number | null; reads_d7_status: string | null;
 };
+/** 块 6：每个项目列出来的帖 (最多 5 行，seq 是先后)。grp 是哪一组，states 是这一帖有哪几样。 */
+export type PostStatusRow = {
+  project_id: string; note_code: string; seq: number; grp: string; states: string[]; publish_day: string | null;
+};
 export type ShadowRow = { block: string; rule_version: string; grp: string; measure: string; n: number; n_yes: number; value: number | null };
 /** owner 看的名字：kind a = 账号 (label 是 account_id 原样)，n = 帖 (label 是【标题】那一行，link 是过了白名单的小红书链接)。 */
 export type LabelRow = { kind: "a" | "n"; project_id: string; code: string; label: string | null; link: string | null };
@@ -112,6 +119,7 @@ export type WorkbenchData = {
   exposure: Got<ExposureRow>;
   boost: Got<BoostRow>;
   shadow: Got<ShadowRow>;
+  postStatus: Got<PostStatusRow>;
   labels: Got<LabelRow>;
 };
 
@@ -198,8 +206,8 @@ async function read<T>(sql: Sql, view: WbView, order: string): Promise<Got<T>> {
     return { ok: true, rows: rows.map((r) => normalize(r as Record<string, unknown>) as T) };
   } catch (e) {
     const code = errCode(e);
-    // v_labels 没建 (SQL 还没重跑) / 收回了 (REVOKE) 是预期的状态：页面只画码、页头写一句，不当报错记
-    const expected = view === "v_labels" && (isNotBuilt(code) || code === "42501");
+    // v_labels / v_post_status 没建 (SQL 还没重跑) / 收回了 (REVOKE) 是预期的状态：页面只画码或写一句，不当报错记
+    const expected = (view === "v_labels" || view === "v_post_status") && (isNotBuilt(code) || code === "42501");
     if (!expected) console.error(`[workbench] ${view} ${code}`);
     return { ok: false, code };
   }
@@ -211,7 +219,7 @@ export async function getWorkbenchData(): Promise<WorkbenchData> {
     const off = { ok: false as const, code: c.code };
     return {
       configured: c.code !== "no_url", status: off, accounts: off, contentCounts: off, contentNotes: off,
-      watch24: off, watch72: off, exposure: off, boost: off, shadow: off, labels: off,
+      watch24: off, watch72: off, exposure: off, boost: off, shadow: off, postStatus: off, labels: off,
     };
   }
   const sql = c.sql;
@@ -221,7 +229,7 @@ export async function getWorkbenchData(): Promise<WorkbenchData> {
     const same = { ok: false as const, code: status.code };
     return {
       configured: true, status, accounts: same, contentCounts: same, contentNotes: same,
-      watch24: same, watch72: same, exposure: same, boost: same, shadow: same, labels: same,
+      watch24: same, watch72: same, exposure: same, boost: same, shadow: same, postStatus: same, labels: same,
     };
   }
   return {
@@ -235,6 +243,7 @@ export async function getWorkbenchData(): Promise<WorkbenchData> {
     exposure: await read<ExposureRow>(sql, "v_exposure_hints", "project_id, publish_day desc, note_code"),
     boost: await read<BoostRow>(sql, "v_boost_curves", "project_id, boost_date desc, event_code"),
     shadow: await read<ShadowRow>(sql, "v_shadow_check", "block, rule_version, grp, measure"),
+    postStatus: await read<PostStatusRow>(sql, "v_post_status", "project_id, seq"),
     labels: await read<LabelRow>(sql, "v_labels", "project_id, kind, code"),
   };
 }

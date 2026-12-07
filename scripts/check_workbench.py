@@ -3,14 +3,16 @@
 库那一半 (权限、五块、影子核对、打码在真 Postgres 上对不对) 在 ci.yml 的 sql job: scripts/check_workbench_pg.sql。
 
   §1  规则常量: schemas/workbench_v1.sql 里函数的常量一个不多一个不少、值和这里钉的一样; 每一个在 docs/35 里都有对应的原话
-      (≥7 天前、≥45 条、≥20 篇、mid_rank ≥ 0.9、第 90 百分位、近 5 / 8 / 14 / 30 天、≥96 小时、18 点以后、前 3 天到当天、90 天、50 个)
+      (≥7 天前、≥45 条、≥20 篇、mid_rank ≥ 0.9、第 90 百分位、近 5 / 8 / 14 / 30 天、≥96 小时、18 点以后、前 3 天到当天、90 天、50 个、
+      块 6 每个项目最多列 5 行)
   §2  三条发布前提示、八种写法 (名字和加分 / 减分) 在 SQL 和 docs/35 第 2.2、2.4 节一致; 每种写法抄的 W-64 「x/y 项目同向」在文档那一行里
       块 4 的笔记 ID: 顶层和 raw_extra -> '_undeclared' 的「作品ID」「笔记ID」都读、只认小红书帖; 小时状态词 (没有笔记 ID / 日期对不上 /
       抖音帖不还原) 在 docs/35 第 2.4 节里都有 (行为在 check_workbench_pg.sql 的 F 段核)
   §3  权限的写法: SQL 不碰 public schema; 不 GRANT 给 anon / authenticated / PUBLIC; 函数 SECURITY DEFINER + search_path 为空 +
-      单独 REVOKE ... FROM PUBLIC; EXECUTE 只给 service_role; v_* 视图正好十个 (九个只出码 + v_labels)、全在 GRANT SELECT ... TO tv_workbench_ro 里;
-      角色建成不带密码; 视图都是 security_invoker = false, v_labels (唯一出原值的) 另外 security_barrier = true
-  §4  看板: 取数文件第一行 import "server-only"、prepare: false、只读 workbench.v_* 而且和 SQL 的十个视图一致;
+      单独 REVOKE ... FROM PUBLIC; EXECUTE 只给 service_role; v_* 视图正好十一个 (十个只出码 + v_labels)、全在 GRANT SELECT ... TO tv_workbench_ro 里;
+      角色建成不带密码; 视图都是 security_invoker = false, v_labels (唯一出原值的) 另外 security_barrier = true;
+      snapshot_items 的块名 CHECK: 建表那份和重跑时 DROP / ADD 加宽那份一字不差
+  §4  看板: 取数文件第一行 import "server-only"、prepare: false、只读 workbench.v_* 而且和 SQL 的十一个视图一致;
       TEXT_COLS 里有 kind、code、label、link (不然纯数字账号丢前导 0、名字和链接变 null, 类型检查查不出);
       画外链的 <a> 都带 target="_blank" rel="noreferrer noopener nofollow", href 只来自过了 XHS_LINK.test(...) 的变量,
       页面上的小红书链接白名单和 v_labels 的一字不差;
@@ -36,6 +38,7 @@
   ⑨ 块 4 不读 _undeclared 的「作品ID」/ 去掉「只认小红书」/ 文档删了「抖音帖不还原」                → §2
   ⑩ 从 TEXT_COLS 删掉 label / 外链的 <a> 去掉 noreferrer / href 不再过 XHS_LINK.test             → §4
   ⑪ v_labels 去掉 security_barrier = true (或别的视图写成 security_invoker = true)              → §3
+  ⑫ 建表的 CHECK 加了一个块名、重跑加宽那句没加 (或反过来)                                     → §3
 """
 from __future__ import annotations
 
@@ -81,6 +84,7 @@ CONSTANTS: dict[str, tuple[str, list[str]]] = {
     "c_same_acct_days": ("3", ["另一篇的北京日期在本篇前 3 天到当天之间"]),
     "c_boost_days":     ("30", ["近 30 天投过流的事件"]),
     "c_keep_days":      ("90", ["删 90 天前的快照"]),
+    "c_post_list_max":  ("5", ["每个项目最多列 5 行"]),
 }
 HINTS3 = ["晚上发", "周末发", "同号 3 天内连发"]
 HOUR_STATUS = ["没有笔记 ID", "日期对不上", "抖音帖不还原"]  # 块 4 小时不知道时的状态词 (SQL 和 docs/35 第 2.4 节都要有)
@@ -89,7 +93,7 @@ WRITING = {  # 写法 → 加分 / 减分 (docs/35 第 2.2 节那张表)
     "产品当主角": "减分", "产品当解决方案": "减分", "功效承诺": "减分", "场景植入": "减分",
 }
 VIEWS = ["v_status", "v_accounts", "v_content_counts", "v_content_notes", "v_watch_24h", "v_watch_72h",
-         "v_exposure_hints", "v_boost_curves", "v_shadow_check", "v_labels"]
+         "v_exposure_hints", "v_boost_curves", "v_shadow_check", "v_post_status", "v_labels"]
 LABEL_TEXT_COLS = ["kind", "code", "label", "link"]  # v_labels 的文字列 (normalize() 不当数字转)
 # §5 docs/35 第 2 节「不能说」里的话。页面上只许出现在下面几句固定的否定说法里。
 BANNED_WORDS = ["会爆", "用这个号", "推荐号", "好号", "差号", "必须这样写", "这篇写错了", "加热这篇", "投这篇",
@@ -131,7 +135,7 @@ def check_constants(sql: str, doc: str) -> None:
         fail(f"§1 SQL 里的规则常量和这里钉的不一样: 多 {sorted(set(got) - set(CONSTANTS))} 少 {sorted(set(CONSTANTS) - set(got))}")
     for name, (want, phrases) in CONSTANTS.items():
         if name in got and got[name] != want:
-            fail(f"§1 {name} 是 {got[name]}, 钉的是 {want} (改规则要升 c_rule_version、改文档、改这里)")
+            fail(f"§1 {name} 是 {got[name]}, 钉的是 {want} (改规则要改文档、改这里; 块 1–5 的规则还要升 c_rule_version, 块 6 只给人看不用升)")
         for ph in phrases:
             if ph not in doc:
                 fail(f"§1 docs/35 里找不到「{ph}」({name} = {want} 的原话)")
@@ -190,14 +194,22 @@ def check_grants(sql: str) -> None:
     views = re.findall(r"CREATE OR REPLACE VIEW workbench\.(v_\w+) WITH \(security_invoker = false(?:, security_barrier = true)?\)", code)
     all_views = re.findall(r"CREATE (?:OR REPLACE )?VIEW\s+workbench\.(\w+)", code)
     if sorted(views) != sorted(VIEWS) or sorted(all_views) != sorted(VIEWS):
-        fail(f"§3 workbench 的视图应该正好是这十个、都写明 security_invoker = false: {sorted(all_views)}")
+        fail(f"§3 workbench 的视图应该正好是这十一个、都写明 security_invoker = false: {sorted(all_views)}")
     # v_labels 出原值: 外面加的条件 (比如故意报错的 label::int) 不许排到视图自己的过滤 (最近一天、listed) 前面
     if "CREATE OR REPLACE VIEW workbench.v_labels WITH (security_invoker = false, security_barrier = true) AS" not in code:
         fail("§3 v_labels 要写成 WITH (security_invoker = false, security_barrier = true): 不然报错信息能带出最近一天以外的号和标题")
     g = re.search(r"GRANT SELECT ON ([^;]+?)\s+TO tv_workbench_ro;", code, flags=re.S)
     granted = sorted(re.findall(r"workbench\.(v_\w+)", g.group(1))) if g else []
     if granted != sorted(VIEWS):
-        fail(f"§3 GRANT SELECT ... TO tv_workbench_ro 应该正好是十个视图: {granted}")
+        fail(f"§3 GRANT SELECT ... TO tv_workbench_ro 应该正好是十一个视图: {granted}")
+    # 块名 CHECK: CREATE TABLE IF NOT EXISTS 在老库上不生效, 重跑靠 DROP / ADD 那句加宽; 两份要一字不差
+    blocks_create = re.search(r"block\s+TEXT NOT NULL CHECK \(block IN \((.*?)\)\)", code, flags=re.S)
+    blocks_alter = re.search(r"ADD CONSTRAINT snapshot_items_block_check\s+CHECK \(block IN \((.*?)\)\)", code, flags=re.S)
+    norm = lambda m: re.findall(r"'(\w+)'", m.group(1)) if m else None  # noqa: E731
+    if "DROP CONSTRAINT IF EXISTS snapshot_items_block_check;" not in code or not blocks_alter \
+            or norm(blocks_create) != norm(blocks_alter):
+        fail(f"§3 snapshot_items 的块名 CHECK: 建表那份 {norm(blocks_create)} 和重跑加宽那份 {norm(blocks_alter)} 要一样, "
+             "而且先 DROP CONSTRAINT IF EXISTS snapshot_items_block_check")
     if re.search(r"\bPASSWORD\b", code):
         fail("§3 SQL 里出现了 PASSWORD: 角色建成不带密码, owner 在 SQL editor 里自己设")
     if not re.search(r"CREATE ROLE tv_workbench_ro LOGIN NOINHERIT", code):
@@ -229,7 +241,7 @@ def check_dashboard(sql: str) -> None:
     m = re.search(r"WB_VIEWS = \[(.*?)\] as const", data, flags=re.S)
     ts_views = re.findall(r'"(v_\w+)"', m.group(1)) if m else []
     if sorted(ts_views) != sorted(VIEWS):
-        fail(f"§4 WB_VIEWS 和 SQL 的十个视图不一致: {ts_views}")
+        fail(f"§4 WB_VIEWS 和 SQL 的十一个视图不一致: {ts_views}")
     m = re.search(r"const TEXT_COLS = new Set\(\[(.*?)\]\)", data, flags=re.S)
     text_cols = re.findall(r'"(\w+)"', m.group(1)) if m else []
     miss = [c for c in LABEL_TEXT_COLS if c not in text_cols]
@@ -371,7 +383,7 @@ def main() -> int:
         for p in problems:
             print("  ✗ " + p)
         return 1
-    print(f"check_workbench: 过 (规则常量 {len(CONSTANTS)} 个和 docs/35 一致; 八种写法、三条提示; 权限写法; 十个视图; 看板两道闸和取数、外链; "
+    print(f"check_workbench: 过 (规则常量 {len(CONSTANTS)} 个和 docs/35 一致; 八种写法、三条提示; 权限写法; 十一个视图; 看板两道闸和取数、外链; "
           f"不能说的话, 含 SQL 里 {len(sql_display_literals(sql))} 个会显示的中文字串)")
     return 0
 

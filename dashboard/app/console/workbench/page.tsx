@@ -14,6 +14,7 @@ import {
   type ContentNoteRow,
   type ExposureRow,
   type Got,
+  type PostStatusRow,
   type ShadowRow,
   type StatusRow,
   type Watch24Row,
@@ -28,13 +29,13 @@ import {
 
 /**
  * /console/workbench = 工作台 (W-63, D-169, docs/35)。影子期只给 owner 看：团队闸 + owner 闸，第二道口令没配就是 404。
- * 只读：不写库、不存标记、不调模型；没有按钮、没有输入框 (除了 owner 口令)。数据是每天一份的快照, 读 workbench.v_* 十个视图 (九个只出码 + v_labels)。
+ * 只读：不写库、不存标记、不调模型；没有按钮、没有输入框 (除了 owner 口令)。数据是每天一份的快照, 读 workbench.v_* 十一个视图 (十个只出码 + v_labels)。
  * 账号名和帖子标题 (W-63 第 2 步, docs/35 第 3.3 节) 读 v_labels: 在服务端建一个 Map (键 kind:项目:码), 画进账号格和帖子格;
  * 读不到 (没建 / 收回了) 就照第 1 步只画码, 页头多一行灰字 (两种写法不一样: 收回了不叫人重跑 SQL, 重跑会再授上)。
  * 名字只画成格子里的字和链接: 不进 title=、data-*、localStorage,
  * 不交给浏览器端组件 (Next 内联在页面里的那份页面数据和 HTML 是同一份字, 码也一直在里面)。
  * 样子 (docs/35 第 5 节)：每个项目先一张「今天看这几条」短卡 (只从块 3a 已经进清单的行里挑, 最多 5 行, 不是新规则),
- * 五块收在「展开五块」里, 每块收起时那一行写几行或为什么空。一周以上没发帖的项目收成一行放最后。这些只管显示, 不碰规则。
+ * 再一张「帖子状态」短卡 (块 6: 一行计数 + 最多 5 行, 口径和监控面板一样; 读不到就不画, 页头写一句), 五块收在「展开五块」里, 每块收起时那一行写几行或为什么空。一周以上没发帖的项目收成一行放最后。这些只管显示, 不碰规则。
  */
 export const metadata: Metadata = { robots: { index: false, follow: false }, title: "工作台 · 内部座舱" };
 export const dynamic = "force-dynamic";
@@ -151,6 +152,15 @@ function labelsNote(d: WorkbenchData): string {
   if (isNotBuilt(d.labels.code)) return LABELS_MISSING;
   if (d.labels.code === "42501") return LABELS_REVOKED;
   return `账号名和标题${failText(d.labels)}`;
+}
+/** 块 6 读不到时页头那一行：没建 / 没授权 (SQL 还没重跑) 叫人重跑；重跑了、快照还是旧的写「下一份快照才有」。各项目里就不画这一块。 */
+const POST_MISSING = "帖子状态还没建（要重跑一次 schemas/workbench_v1.sql）";
+function postNote(d: WorkbenchData, projects: StatusRow[]): string {
+  if (!d.status.ok) return "";
+  if (!d.postStatus.ok) {
+    return isNotBuilt(d.postStatus.code) || d.postStatus.code === "42501" ? POST_MISSING : `帖子状态${failText(d.postStatus)}`;
+  }
+  return projects.length > 0 && projects.every((p) => !p.b6) ? "帖子状态下一份快照才有" : "";
 }
 
 function navPill(): React.CSSProperties {
@@ -574,7 +584,58 @@ function Today({ st, d, nm }: { st: StatusRow; d: WorkbenchData; nm: Names }) {
   );
 }
 
-/** 一个项目的内容：先「今天看这几条」，再收起来的「展开五块」。 */
+// ── 块 6 帖子状态 ────────────────────────────────────────────────────
+/** 块 6 的计数是 NULL = 这张表的巡查行没有那一列的值：写「待核实」，不写 0。 */
+const nv = (o: Obj, k: string): number | null => {
+  const v = o?.[k];
+  if (v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+const q = (v: number | null): string => (v == null ? "待核实" : String(v));
+/**
+ * 口径和监控面板一样：只数勾了「是否巡查」的行、按行数、选项一字不差。数是 TV 夜里同步的，面板现读飞书，所以写「截至 TV 同步」。
+ * 列出来的行 SQL 里排好了先后、只存前 5 行，其余只写「还有 N 条」。
+ */
+function PostStatus({ st, d, nm }: { st: StatusRow; d: WorkbenchData; nm: Names }) {
+  const b = st.b6 ?? null;
+  if (!d.postStatus.ok || !b) return null;
+  const rows: PostStatusRow[] = rowsOf(d.postStatus, st.project_id as string);
+  const patrolled = nv(b, "patrolled") ?? 0;
+  const hotRows = nv(b, "hot_rows");
+  const odd = nv(b, "hot_pin_unknown") ?? 0;
+  const pin = !hotRows ? "" : nv(b, "hot_pin_ok") == null ? "，置顶待核实（这些行没有置顶状态）"
+    : `，爆贴或大爆的 ${hotRows} 行里置顶成功 ${q(nv(b, "hot_pin_ok"))}、没上 ${q(nv(b, "hot_pin_none"))}、掉了 ${q(nv(b, "hot_pin_lost"))}${odd > 0 ? `、没记 ${odd}` : ""}`;
+  const more = (nv(b, "listed") ?? rows.length) - rows.length;
+  return (
+    <div className="wb-today">
+      <h3>帖子状态 <span className="n">（勾了「是否巡查」的行，口径和监控面板一样）</span></h3>
+      {patrolled === 0 ? <p className="say">{why(b, "没有勾「是否巡查」的行")}。</p> : (
+        <>
+          <p className="say">
+            巡查 {patrolled} 行：爆贴 {q(nv(b, "hot"))}、大爆 {q(nv(b, "super_hot"))}{pin}；
+            置顶掉了 {q(nv(b, "pin_lost"))}、链接失效 {q(nv(b, "link_dead"))}、风控中 {q(nv(b, "risk"))}。
+          </p>
+          {rows.length === 0 ? (word(b) && word(b) !== "有" ? <p className="say">{word(b)}。</p> : null) : (
+            <ul>
+              {rows.map((r) => (
+                <li key={r.note_code}>
+                  <PostIn nm={nm} code={r.note_code} day={r.publish_day} />
+                  {titled(nm, r.note_code) ? ` ·\u00a0${r.publish_day ? `${md(r.publish_day)} 发` : "不知道哪天发"}` : ""}
+                  {" "}{(Array.isArray(r.states) ? r.states : []).map((x) => <span key={x} className="wb-tag">{x}</span>)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {more > 0 && <p className="wb-mute">还有 {more} 条。</p>}
+        </>
+      )}
+      <p className="wb-mute">{st.data_as_of ? `截至 TV 同步 ${bjTime(st.data_as_of)}` : "TV 同步时间不知道"}，监控面板上的数可能更新。</p>
+    </div>
+  );
+}
+
+/** 一个项目的内容：先「今天看这几条」和「帖子状态」，再收起来的「展开五块」。 */
 function ProjectBody({ p, d, labels }: { p: StatusRow; d: WorkbenchData; labels: Labels | null }) {
   const pid = p.project_id as string;
   const nm: Names = { pid, labels, hints: hintsOf(rowsOf(d.accounts, pid)) };
@@ -585,6 +646,7 @@ function ProjectBody({ p, d, labels }: { p: StatusRow; d: WorkbenchData; labels:
   return (
     <>
       <Today st={p} d={d} nm={nm} />
+      <PostStatus st={p} d={d} nm={nm} />
       <Fold className="five" summary={<>展开五块 <span className="n">（{five}）</span></>}>
         <p className="wb-mute">
           数据截至 {p.data_as_of ? `${bjTime(p.data_as_of)}（最近一次跑完的同步）` : "不知道（没有跑完的同步记录）"}；本项目曝光中位数 {fmt(p.median_impressions)}。
@@ -617,6 +679,7 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
   // 名字只在服务端用：v_labels 的行建成 Map，画进格子里的字和链接 (读不到是 null，照第 1 步只画码)
   const labels = d.labels.ok ? labelsOf(d.labels.rows) : null;
   const lnote = labelsNote(d);
+  const pnote = postNote(d, projects);
 
   // 一周以上没发帖的项目收到最后 (按最近一篇的北京日期到今天算；只管显示, 不进规则)
   const idleOf = (p: StatusRow) => (p.last_post_day ? daysBetween(p.last_post_day, today) : null);
@@ -636,6 +699,7 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
         </h2>
         {age > 0 && <p style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>快照是 {age} 天前的。</p>}
         {lnote && <p style={{ fontSize: 12.5, color: "#565c66", marginTop: 4 }}>{lnote}</p>}
+        {pnote && <p style={{ fontSize: 12.5, color: "#565c66", marginTop: 4 }}>{pnote}</p>}
         <p style={{ fontSize: 13.5, fontWeight: 700, marginTop: 4, lineHeight: 1.6 }}>
           「爆」实际上是一条评论数线：最终评论 ≥{LINE} 条，里面有我们自己铺的评论。下面说的「过评论线」都这样读。
         </p>
