@@ -17,9 +17,8 @@ sync_feishu_notes_to_truth_vault.py
 
 mapping yaml 必须包含 sync_config 段提供飞书表定位:
     sync_config:
-      feishu_app_token: bascnXXXXXXXXXXXXX
-      feishu_table_id:  tblXXXXXXXXXX
-      feishu_view_id:   vewXXXXXXXXXX   # 可选；不填用 default view
+      coords: db        # 新表: 坐标从 truth_vault.feishu_sources 读 (docs/04 Step 2), 不进仓库
+    老的 19 份 mapping 照旧写 feishu_app_token / feishu_table_id / feishu_view_id 字面值。
 
 幂等性:
     note_id 是 PRIMARY KEY (= f"{project_id}_{feishu_record_id}")，
