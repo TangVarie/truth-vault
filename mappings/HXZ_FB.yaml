@@ -58,7 +58,7 @@ intent_mapping:
   科普贴: educational
 
 # ── 方向拆解 ── [沿用 HXZ_QD 的 7 方向作起点;粉饼真实「方向」取值以 preflight 为准重写]
-# ⚠️ 粉饼方向可能与气垫不同(如更偏 年龄/经济 —— docs/05 前例: 中年用户求平价好用的粉饼)。
+# ⚠️ 粉饼方向可能与气垫不同(如更偏 年龄/经济 —— docs/05 前例(转述): 中年用户求平价好用的粉饼)。
 # content_format / target_audience 受 docs/05 v0.2 闭集约束(format 8 值 / audience 11 值);
 # 标 [待review]/[待细化], 人群一律先给 ["通用"](按 D-010 不臆造人群), 待策略 lead(owner/策略 lead)定。
 direction_decomposition:
