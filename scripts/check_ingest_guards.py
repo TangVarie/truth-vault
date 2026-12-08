@@ -693,8 +693,18 @@ def check_missing_body_recovery() -> None:
         notes_ = [ln for ln in cap["out"].splitlines() if ln.startswith("::warning title=稿件 ID 格不是 UUID (BJS_phase2)::")]
         assert len(notes_) == 1 and "BJS_phase2: 2 行" in notes_[0], \
             f"§10 行照常入库、退出码不变, 得打成 Actions 注解才看得见: {cap['out']!r}"
-        assert "['recC2', 'recP']" in log and "['recC2', 'recP']" in notes_[0], "§10 告警和注解都带 record_id, 好去飞书找到是哪几行"
-        assert _BAD_ID not in log and _BAD_ID not in cap["out"], "§10 告警只报计数和 record_id, 不回显格里的原值(日志是公开的)"
+        # 这一趟开着 GITHUB_ACTIONS = 公开日志 (12-08): 告警和注解只报计数和去哪查, record_id 一个都不打 (逐行的那几种也不打)
+        where = f"raw_extra ? '{engine._LINEAGE_INVALID_KEY}'"
+        assert where in log and where in notes_[0], "§10 公开日志: 告警和注解给去库里哪查"
+        leaked = [r for r in ("recC2", "recP", "recK", "recE", "recO") if r in log + cap["out"]]
+        assert not leaked, f"§10 公开日志不打 record_id: {leaked}"
+        assert _BAD_ID not in log and _BAD_ID not in cap["out"], "§10 告警只报计数, 不回显格里的原值(日志是公开的)"
+        # 本地跑 (不在 Actions 里) 照旧带 record_id, 好去飞书找到是哪几行
+        os.environ.pop("GITHUB_ACTIONS", None)
+        cap["quarantined"] = []
+        _, _, _, log_local, _ = run(dry=False)
+        os.environ["GITHUB_ACTIONS"] = "true"
+        assert "['recC2', 'recP']" in log_local and _BAD_ID not in log_local, "§10 本地跑告警带 record_id, 不带格里的原值"
         assert "source_autowriter_item_id" not in c2 and c2["source_autowriter_version_id"] == _UUID_B \
             and c2["raw_extra"][engine._LINEAGE_INVALID_KEY] == {_ITEM: _BAD_ID}, "§10 坏的那格不写列、原值留痕, 好的那格照写"
         assert engine._LINEAGE_INVALID_KEY not in (by["BJS_phase2_recC"].get("raw_extra") or {}), \

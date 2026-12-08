@@ -53,10 +53,12 @@ from _common import (
     PAID_HIT_CLASSES,
     PAID_TIER_KEY,
     assert_db_schema_ready,
+    brief_exc,
     classify_paid_element,
     derive_layer,
     ensure_account_exists,
     ensure_project_exists,
+    exc_for_log,
     extract_tier,
     FeishuCoordsNotReady,
     FeishuCoordsReadError,
@@ -64,6 +66,7 @@ from _common import (
     fetch_all_pages,
     get_supabase_client,
     infer_direction_from_content,
+    install_public_excepthook,
     is_missing_db_object,
     load_mapping,
     make_note_id,
@@ -77,6 +80,7 @@ from _common import (
     parse_audience_analysis,
     parse_kv_metrics,
     posthoc_done_labels,
+    public_log,
     fetch_acknowledged_quarantine,
     quarantine_record,
     resolve_feishu_tables,
@@ -251,7 +255,8 @@ class FeishuClient:
         r.raise_for_status()
         data = r.json()
         if data.get("code") != 0:
-            raise RuntimeError(f"Feishu auth failed: {data}")
+            # 只写 code / msg (同 FeishuAPIError): 整个回包进异常文字, 抓表失败那一行会把它带进公开日志
+            raise RuntimeError(f"Feishu auth failed: code={data.get('code')} msg={data.get('msg')}")
         self._token = data["tenant_access_token"]
         self._token_expires_at = time.time() + data.get("expire", 7200)
         return self._token
@@ -801,7 +806,7 @@ def fetch_previous_inheritance(client, project_id: str) -> dict[str, dict]:
             order_by="note_id",
         )
     except Exception as exc:
-        logger.warning("读取 %s 以前继承过的抖音行失败(%s) —— 本轮不沿用, 判不了的照常隔离。", project_id, exc)
+        logger.warning("读取 %s 以前继承过的抖音行失败(%s) —— 本轮不沿用, 判不了的照常隔离。", project_id, exc_for_log(exc))
         return {}
     prefix = f"{project_id}_"
     out: dict[str, dict] = {}
@@ -910,6 +915,12 @@ def fill_missing_body(
 READ_FAILED = object()   # read_stored_note 读库失败的哨兵: 和「库里没有这篇」分开, 调用方据此决定放不放宽
 
 
+def _rid(record_id: Any) -> Any:
+    """逐行日志里的 record_id: 本地照旧; 公开日志换成占位, 只留原因。补不上正文的行后面会进隔离表,
+    名单在 truth_vault.undeclared_fields_quarantine (reason=missing_required:raw_content) 私下查。"""
+    return "(公开日志不打)" if public_log() else record_id
+
+
 def read_stored_note(client, note_id: str):
     """库里这篇 note 的 正文 / 标题 / 链接 / data_quality_flags。没有这篇 → None; 读不到 → READ_FAILED。"""
     try:
@@ -917,7 +928,10 @@ def read_stored_note(client, note_id: str):
                .select("raw_content, title, publish_url, data_quality_flags")
                .eq("note_id", note_id).limit(1).execute())
     except Exception as exc:
-        logger.warning("读库里 %s 失败(%s) —— 这一行不放宽。", note_id, exc)
+        if public_log():    # 公开日志不打 note_id 和报错正文
+            logger.warning("读库里一篇失败(%s) —— 这一行不放宽。", brief_exc(exc))
+        else:
+            logger.warning("读库里 %s 失败(%s) —— 这一行不放宽。", note_id, exc)
         return READ_FAILED
     rows = getattr(res, "data", None) or []
     return rows[0] if rows else None
@@ -980,13 +994,13 @@ def recover_missing_body(
         if pdb is READ_FAILED:
             if not pf_url:      # 规则 A 要靠库里父行的链接核, 读不到就核不了 → 不补
                 logger.warning("record_id=%s 的父记录 %s 这一轮没填链接、库里那篇又读不到 → 核不了是不是同一篇, 不补",
-                               record_id, pid)
+                               _rid(record_id), _rid(pid))
                 return raw_fields, None
             pdb = None
         parent_now = pf_url or _link((pdb or {}).get("publish_url"))
         if parent_now and parent_now == own_url:                                        # A
             logger.warning("record_id=%s 的父记录 %s 和它是同一个链接(同一篇登记了两次?)→ 不补正文, 照旧隔离",
-                           record_id, pid)
+                           _rid(record_id), _rid(pid))
             return raw_fields, None
         if _has_body(pf, content_col):                                                  # B
             out, filled = fill_missing_body(raw_fields, pf, content_col, title_col)
@@ -995,7 +1009,7 @@ def recover_missing_body(
         elif pdb and pdb.get("raw_content"):                                             # C
             if pf_url and _link(pdb.get("publish_url")) != pf_url:
                 logger.warning("record_id=%s 的父记录 %s 换了链接(库里那篇不是它现在这篇)→ 不接库里的旧正文",
-                               record_id, pid)
+                               _rid(record_id), _rid(pid))
             else:
                 src = {content_col: pdb["raw_content"]}
                 if title_col:
@@ -1008,7 +1022,7 @@ def recover_missing_body(
         return raw_fields, None
     if _link(db.get("publish_url")) != own_url:
         logger.warning("record_id=%s 正文空了, 但库里那篇的链接和现在的对不上(这一行换了一篇?)→ 不留旧正文, 照旧隔离",
-                       record_id)
+                       _rid(record_id))
         return raw_fields, None
     src = {content_col: db["raw_content"]}
     if title_col:
@@ -1136,7 +1150,7 @@ def _detect_missing_core_columns(
         # 审计 C-18: 这道闸读库失败以前只有一行 warning 日志, 整轮照绿 —— "守卫静默关"。
         # 它仍然不该把同步打死 (降级成不监控是对的), 但得让看 run 的人看见: Actions 的 annotation
         # 会挂在 run 顶上, 日志里的一行 warning 不会。
-        logger.warning("核心列消失检测: 读 notes 失败(%s) —— 本轮跳过该检测。", exc)
+        logger.warning("核心列消失检测: 读 notes 失败(%s) —— 本轮跳过该检测。", exc_for_log(exc))
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::warning title=核心列消失检测没跑 ({mapping['project_id']})::读 notes 失败 "
                   f"({type(exc).__name__}), 本轮这道闸是关着的 —— 同一轮真有核心列被改名也不会报。", flush=True)
@@ -1378,7 +1392,7 @@ def _stored_direction_rows(client, project_id: str, note_ids: list[str]) -> dict
             )
             out.update({r["note_id"]: r for r in rows})
     except Exception as exc:
-        logger.warning("方向变了、恢复 content_format: 读库里的方向失败 (%s), 这一轮一篇都不动", exc)
+        logger.warning("方向变了、恢复 content_format: 读库里的方向失败 (%s), 这一轮一篇都不动", exc_for_log(exc))
         return None
     return out
 
@@ -1402,7 +1416,7 @@ def _essence_content_format(client, note_ids: list[str]) -> dict[str, tuple[bool
                 if cur is None or r["audit_id"] > cur["audit_id"]:
                     latest[r["row_id"]] = r
     except Exception as exc:
-        logger.warning("方向变了、恢复 content_format: 读 audit_log 失败 (%s), 这一轮一篇都不动", exc)
+        logger.warning("方向变了、恢复 content_format: 读 audit_log 失败 (%s), 这一轮一篇都不动", exc_for_log(exc))
         return None
     out: dict[str, tuple[bool, Any]] = {}
     for nid, r in latest.items():
@@ -1470,7 +1484,7 @@ def _current_tiers(client, project_id: str, note_ids: list[str]) -> dict[str, Op
             )
             out.update({r["note_id"]: r.get("tier") for r in rows})
     except Exception as exc:
-        logger.warning("整批翻转闸: 读 notes.tier 失败(%s)", exc)
+        logger.warning("整批翻转闸: 读 notes.tier 失败(%s)", exc_for_log(exc))
         return None
     return out
 
@@ -1635,7 +1649,9 @@ def table_field_names(fs, specs: list[dict]) -> set[str] | None:
         for sp in specs:
             names |= set(fs.list_field_names(sp["app_token"], sp["table_id"], sp.get("view_id")))
     except Exception as exc:  # noqa: BLE001
-        logger.warning("风控来源列闸: 读飞书表结构失败(%s), 按列不见了处理", scrub_feishu_coords(str(exc), specs))
+        # FeishuAPIError 的文字是干净的 (状态码 · code · msg); 别的异常公开日志只打类名
+        detail = str(exc) if isinstance(exc, FeishuAPIError) or not public_log() else brief_exc(exc)
+        logger.warning("风控来源列闸: 读飞书表结构失败(%s), 按列不见了处理", scrub_feishu_coords(detail, specs))
         return None
     return names
 
@@ -1653,7 +1669,7 @@ def stored_flags_batch(client, project_id: str, note_ids: list[str]) -> dict[str
             )
             out.update({r["note_id"]: dict(r.get("data_quality_flags") or {}) for r in rows})
     except Exception as exc:
-        logger.warning("风控来源列闸: 读 notes.data_quality_flags 失败(%s)", exc)
+        logger.warning("风控来源列闸: 读 notes.data_quality_flags 失败(%s)", exc_for_log(exc))
         return None
     return out
 
@@ -1806,7 +1822,7 @@ def _failed_rows_already_in_db(
     except Exception as exc:
         logger.warning(
             "对账前置检查: 读 notes 失败(%s) —— 按最保守处理, 当成这些行在库里都有 note,"
-            "本轮照旧不盖戳不对账。", exc)
+            "本轮照旧不盖戳不对账。", exc_for_log(exc))
         return set(ids)
     return found
 
@@ -2668,17 +2684,25 @@ def ensure_accounts_batch(
                 .execute()
             )
         except Exception as exc:
+            # 公开日志: 报错只打类名 + code (Failing row 里是 account_id = 素人编号, 有的表是账号昵称), 不打 account_id
             logger.warning("accounts batch [%d:%d] failed (%s); per-row fallback",
-                           i, i + len(chunk), exc)
+                           i, i + len(chunk), exc_for_log(exc))
             for row in chunk:
                 try:
                     ensure_account_exists(client, row["account_id"], platform=row["platform"])
-                except Exception:
-                    logger.exception("per-row account upsert failed: %s", row.get("account_id"))
+                except Exception as exc1:
+                    if public_log():
+                        logger.error("per-row account upsert failed: %s", brief_exc(exc1))
+                    else:
+                        logger.exception("per-row account upsert failed: %s", row.get("account_id"))
                     failed.append(row)
     if failed:
-        logger.error("accounts 有 %d 个最终没建起来, 它们下面的 note 会全部撞 FK: %s",
-                     len(failed), [r.get("account_id") for r in failed[:10]])
+        if public_log():    # 名单哪儿都没存, 要看是哪几个就本地跑
+            logger.error("accounts 有 %d 个最终没建起来, 它们下面的 note 会全部撞 FK (名单公开日志不打, 本地跑看)",
+                         len(failed))
+        else:
+            logger.error("accounts 有 %d 个最终没建起来, 它们下面的 note 会全部撞 FK: %s",
+                         len(failed), [r.get("account_id") for r in failed[:10]])
     return failed
 
 
@@ -2705,14 +2729,18 @@ def _insert_new_held_notes(client: Client, rows: list[dict[str, Any]], mirror: f
                                  .upsert([_mirror_fill(n, mirror) for n in chunk], on_conflict="note_id",
                                          ignore_duplicates=True).execute(), ids)
             except Exception as exc:
-                logger.warning("留列的篇先插新篇: 批 (%d 篇) 失败 (%s), 逐行再插", len(chunk), exc)
+                logger.warning("留列的篇先插新篇: 批 (%d 篇) 失败 (%s), 逐行再插", len(chunk), exc_for_log(exc))
                 for n in chunk:
                     try:
                         inserted |= _ids(client.schema("truth_vault").table("notes")
                                          .upsert(n, on_conflict="note_id", ignore_duplicates=True).execute(), ids)
                     except Exception as exc1:
-                        logger.warning("留列的篇先插新篇: %s 没插成 (%s); 是新篇的话 raw_extra 这一晚先空着",
-                                       n["note_id"], exc1)
+                        if public_log():    # Failing row 是整篇 (正文、账号、链接), 公开日志只打类名 + code
+                            logger.warning("留列的篇先插新篇: 一篇没插成 (%s); 是新篇的话 raw_extra 这一晚先空着",
+                                           brief_exc(exc1))
+                        else:
+                            logger.warning("留列的篇先插新篇: %s 没插成 (%s); 是新篇的话 raw_extra 这一晚先空着",
+                                           n["note_id"], exc1)
     return inserted
 
 
@@ -2742,8 +2770,11 @@ def upsert_notes_batch(
     prompt 读它)。所以留列的篇先整行走一遍 INSERT ... ON CONFLICT DO NOTHING (_insert_new_held_notes): 新篇整行落库、
     后面不再发; 库里已有的一行不动, 照常发去掉留列的那一份。"""
     if dry_run:
-        for n in notes:
-            logger.info("[dry-run] would upsert note_id=%s", n["note_id"])
+        if public_log():    # 公开日志不逐篇打 note_id, 一行总数
+            logger.info("[dry-run] would upsert %d notes", len(notes))
+        else:
+            for n in notes:
+                logger.info("[dry-run] would upsert note_id=%s", n["note_id"])
         return {n["note_id"] for n in notes}
     hold = {nid: frozenset(cols) for nid, cols in (hold or {}).items() if cols}
     written: set[str] = set()
@@ -2764,14 +2795,18 @@ def upsert_notes_batch(
                 )
                 written.update(n["note_id"] for n in chunk)
             except Exception as exc:
+                # PostgREST 23514 / 23502 的 details 是「Failing row contains (…)」= 整篇; 公开日志只打类名 + code
                 logger.warning("notes batch [%d:%d] failed (%s); per-row fallback",
-                               i, i + len(chunk), exc)
+                               i, i + len(chunk), exc_for_log(exc))
                 for n in chunk:
                     try:
                         upsert_note(client, n)
                         written.add(n["note_id"])
-                    except Exception:
-                        logger.exception("per-row note upsert failed note_id=%s", n.get("note_id"))
+                    except Exception as exc1:
+                        if public_log():    # 没写成的篇数照旧进 errors (main 里 pending - written)
+                            logger.error("per-row note upsert failed: %s", brief_exc(exc1))
+                        else:
+                            logger.exception("per-row note upsert failed note_id=%s", n.get("note_id"))
             i += len(chunk)
     return written
 
@@ -2808,15 +2843,21 @@ def upsert_metrics_batch(
     if written_note_ids is not None:
         orphaned = [m for m in metrics if m["note_id"] not in written_note_ids]
         if orphaned:
-            logger.warning(
-                "skipping %d metric(s) whose note failed to upsert (FK safety): %s",
-                len(orphaned), [m["note_id"] for m in orphaned[:10]],
-            )
+            if public_log():
+                logger.warning("skipping %d metric(s) whose note failed to upsert (FK safety)", len(orphaned))
+            else:
+                logger.warning(
+                    "skipping %d metric(s) whose note failed to upsert (FK safety): %s",
+                    len(orphaned), [m["note_id"] for m in orphaned[:10]],
+                )
         metrics = [m for m in metrics if m["note_id"] in written_note_ids]
     if dry_run:
-        for m in metrics:
-            logger.info("[dry-run] would upsert metric_snapshot note_id=%s window=%s",
-                        m["note_id"], m["window_label"])
+        if public_log():    # 公开日志不逐条打 note_id, 一行总数
+            logger.info("[dry-run] would upsert %d metric_snapshots", len(metrics))
+        else:
+            for m in metrics:
+                logger.info("[dry-run] would upsert metric_snapshot note_id=%s window=%s",
+                            m["note_id"], m["window_label"])
         return len(metrics), []
     written = 0
     failed: list[dict[str, Any]] = []
@@ -2830,22 +2871,28 @@ def upsert_metrics_batch(
             written += len(chunk)
         except Exception as exc:
             logger.warning("metrics batch [%d:%d] failed (%s); per-row fallback",
-                           i, i + len(chunk), exc)
+                           i, i + len(chunk), exc_for_log(exc))
             for m in chunk:
                 try:
                     upsert_metric(client, m)
                     written += 1
-                except Exception:
-                    logger.exception("per-row metric upsert failed note_id=%s", m.get("note_id"))
+                except Exception as exc1:
+                    if public_log():
+                        logger.error("per-row metric upsert failed: %s", brief_exc(exc1))
+                    else:
+                        logger.exception("per-row metric upsert failed note_id=%s", m.get("note_id"))
                     failed.append(m)
     if failed:
         # 单独喊一声。上面那些 logger.exception 混在一大片日志里, 而这一行是
         # "这次同步丢了多少指标"的**汇总**, 也是下面 stats/exit code 的依据。
-        logger.error(
-            "metric_snapshots 有 %d 条最终没写进去(已逐条重试过): %s",
-            len(failed),
-            [f"{m.get('note_id')}@{m.get('window_label')}" for m in failed[:10]],
-        )
+        if public_log():    # 名单哪儿都没存, 要看是哪几条就本地跑
+            logger.error("metric_snapshots 有 %d 条最终没写进去(已逐条重试过; 名单公开日志不打, 本地跑看)", len(failed))
+        else:
+            logger.error(
+                "metric_snapshots 有 %d 条最终没写进去(已逐条重试过): %s",
+                len(failed),
+                [f"{m.get('note_id')}@{m.get('window_label')}" for m in failed[:10]],
+            )
     return written, failed
 
 
@@ -2860,8 +2907,11 @@ def prepare_content_layer(sb, pending_notes: list[dict[str, Any]]) -> bool:
     由 backfill_content_layer.py 只往空里填。回: 这一轮写不写。"""
     try:
         ok = bool(pending_notes) and notes_content_layer_supported(sb)
-    except Exception:  # noqa: BLE001 —— 探不到就当没有这一列: 内容层这一轮不写, 入库照旧
-        logger.warning("探 notes.content_layer 失败, 这一轮不写内容层 (D-140)", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 —— 探不到就当没有这一列: 内容层这一轮不写, 入库照旧
+        if public_log():    # 公开日志不打 traceback 和报错正文
+            logger.warning("探 notes.content_layer 失败 (%s), 这一轮不写内容层 (D-140)", brief_exc(exc))
+        else:
+            logger.warning("探 notes.content_layer 失败, 这一轮不写内容层 (D-140)", exc_info=True)
         ok = False
     if ok:
         layers = Counter(n.get("content_layer") or "空" for n in pending_notes)
@@ -2899,7 +2949,7 @@ def begin_sync_run(sb, project_id: str, run_id: str) -> str:
                 log=logger)
             return LEDGER_MISSING
         logger.error("整轮扫描账本这一轮没登记上 (不是缺迁移, 是这次调用出错): %s —— 笔记和指标照常入库, "
-                     "本轮不提交账本、不对账, scan_completed=0。", exc)
+                     "本轮不提交账本、不对账, scan_completed=0。", exc_for_log(exc))
         return LEDGER_ERROR
     return LEDGER_READY
 
@@ -3120,7 +3170,9 @@ def main() -> int:
                 # 11-26 补: FeishuAPIError 的文本已经是干净的「HTTP … · code=… · msg=…」(没有 URL), 不再带 traceback;
                 # 别的异常照旧带 traceback。下面两行计数一个字没改(check_sync_runs.py 钉着 full_scan 的判据)。
                 # W-69: 表标识只打后 4 位; 别的异常的 traceback 里要是带着 URL, 坐标也换成后 4 位。
-                detail = str(exc) if isinstance(exc, FeishuAPIError) else traceback.format_exc()
+                # 公开日志: 别的异常只打类名 + code (traceback 的最后一行是报错正文, 不知道里面带着什么)。
+                detail = (str(exc) if isinstance(exc, FeishuAPIError)
+                          else brief_exc(exc) if public_log() else traceback.format_exc())
                 logger.error("飞书表抓取失败 table_id=%s: %s", feishu_tail(_sp["table_id"]),
                              scrub_feishu_coords(detail, configured))
                 fetch_failed.append(feishu_tail(_sp["table_id"]))
@@ -3197,6 +3249,7 @@ def main() -> int:
 
     body_kept_ids: list[str] = []
     lineage_invalid_ids: list[str] = []
+    quarantine_reasons_public: Counter = Counter()   # 只在公开日志里用: 逐行的隔离告警换成循环后一行个数
     for item in all_items:
         if args.limit and stats["total"] >= args.limit:
             truncated_by_limit = True
@@ -3217,11 +3270,15 @@ def main() -> int:
                 if reused_meta:
                     raw_fields, inherited_meta, inh_reason = reused_raw, reused_meta, None
                     stats["inherit_reused"] += 1
-                    logger.info("record_id=%s 上一行判不了(%s), 但以前已按 D-052 继承成功 → 沿用库里那份正文",
-                                feishu_record_id, reused_meta["from"])
+                    if not public_log():    # 公开日志不逐行打 (Done 行里有 inherit_reused; 库里 raw_extra._content_inherit_reused)
+                        logger.info("record_id=%s 上一行判不了(%s), 但以前已按 D-052 继承成功 → 沿用库里那份正文",
+                                    feishu_record_id, reused_meta["from"])
             if inh_reason:
-                logger.warning("record_id=%s 抖音行找不到可继承的上一行小红书文案(%s, 素人=%s) → quarantine",
-                               feishu_record_id, inh_reason, raw_fields.get("素人编号"))
+                if public_log():    # 不逐行打 record_id 和「素人编号」格, 循环后按 reason 出一行个数
+                    quarantine_reasons_public[inh_reason] += 1
+                else:
+                    logger.warning("record_id=%s 抖音行找不到可继承的上一行小红书文案(%s, 素人=%s) → quarantine",
+                                   feishu_record_id, inh_reason, raw_fields.get("素人编号"))
                 fresh = None
                 if not args.dry_run:
                     fresh = quarantine_record(sb, mapping["project_id"], feishu_record_id,
@@ -3239,16 +3296,20 @@ def main() -> int:
             if body_meta:
                 mark_recovered_body(note, body_meta, None if "data_quality_flags" in note
                                     else _stored_flags(note["note_id"]))
+                # 公开日志不逐行打这两种: Done 行里有 body_from_parent / body_kept_from_db, 后者循环后另有一行汇总;
+                # 是哪几篇在库里 raw_extra._content_from_parent / _content_kept_from_db, 私下查
                 if body_meta["route"] == "parent":
                     stats["body_from_parent"] += 1
-                    logger.info("record_id=%s 是父记录 %s 的子行(同一篇文案换素人再发), 正文接父行(%s)",
-                                feishu_record_id, body_meta["from"],
-                                "这一轮飞书" if body_meta["source"] == "feishu" else "库里那篇")
+                    if not public_log():
+                        logger.info("record_id=%s 是父记录 %s 的子行(同一篇文案换素人再发), 正文接父行(%s)",
+                                    feishu_record_id, body_meta["from"],
+                                    "这一轮飞书" if body_meta["source"] == "feishu" else "库里那篇")
                 else:
                     stats["body_kept_from_db"] += 1
                     body_kept_ids.append(feishu_record_id)
-                    logger.warning("record_id=%s 飞书里正文空了, 库里这篇有正文 → 正文留库里那份、指标照常刷新"
-                                   "(打 content_cleared_in_feishu 旗子, 不算错)", feishu_record_id)
+                    if not public_log():
+                        logger.warning("record_id=%s 飞书里正文空了, 库里这篇有正文 → 正文留库里那份、指标照常刷新"
+                                       "(打 content_cleared_in_feishu 旗子, 不算错)", feishu_record_id)
             if inherited_meta:
                 # 继承来的正文必须自带出处(同 D-048/D-049 的口径): 谁的正文、盖掉了哪些原值。
                 note.setdefault("raw_extra", {})["_content_inherited_from"] = inherited_meta["from"]
@@ -3298,10 +3359,13 @@ def main() -> int:
                     stats["empty_placeholder"] += 1
                     stats["quarantined"] += 1
                 else:
-                    logger.warning(
-                        "record_id=%s missing required fields: %s → quarantine",
-                        feishu_record_id, missing,
-                    )
+                    if public_log():    # 不逐行打 record_id, 循环后按 reason 出一行个数
+                        quarantine_reasons_public[miss_reason] += 1
+                    else:
+                        logger.warning(
+                            "record_id=%s missing required fields: %s → quarantine",
+                            feishu_record_id, missing,
+                        )
                     # COR-002: 这是一条本该是笔记、却缺正文的行 —— 它在飞书里还在,
                     # 只是这次没处理成。算进"没处理成"让 records_all_ok=False, 阻止对账
                     # 把它报成"消失了"。空占位行(父记录占位/评论碎片)是正常噪音, 不计。
@@ -3325,9 +3389,16 @@ def main() -> int:
             if metric:
                 pending_metrics.append(metric)
         except Exception as exc:
-            logger.exception("record_id=%s failed: %s", feishu_record_id, exc)
+            if public_log():    # 异常文字可能带格子里的值 / 整行 (隔离表的 Failing row); 只打类名 + code, 不打 traceback
+                logger.error("一行没处理成: %s", brief_exc(exc))
+            else:
+                logger.exception("record_id=%s failed: %s", feishu_record_id, exc)
             failed_record_ids.add(feishu_record_id)
             stats["errors"] += 1
+    if quarantine_reasons_public:
+        logger.warning("隔离 %d 行 (按 reason: %s); record_id 公开日志不打, 名单在 truth_vault.undeclared_fields_quarantine "
+                       "(project_id=%s, 同一个 reason) 私下查 —— dry-run 不写隔离表, 本地跑看",
+                       sum(quarantine_reasons_public.values()), dict(quarantine_reasons_public), mapping["project_id"])
 
     # ── Batch write (FK order: project → accounts → notes → metrics) ──
     # 只有完整同步才盖 last_seen 戳(审计 COR-011)。判据在这里算一次, 下面
@@ -3374,7 +3445,16 @@ def main() -> int:
             missing_core,
             [mapping["field_mapping"][k] for k in missing_core],
         )
-        if undeclared_seen:
+        if undeclared_seen and public_log():
+            # 没声明的列名来自客户的表 (不在仓库的 mapping 里), 公开日志只打个数; 上一行的核心列是 mapping 里的键, 照打
+            logger.error(
+                "同一轮里【新冒出来】%d 个没声明的列 —— 很可能就是上面那几列被【改名】了。"
+                "对上号就改 field_mapping 的键(不是塞 raw_extra, 见 D-054); "
+                "确实是删列就从 field_mapping 摘掉; 确实一直是空的就写进 known_empty_core_columns。"
+                "列名在库里: truth_vault.notes.raw_extra->'_undeclared' 的键, 私下查 (或本地跑 preflight_mapping.py)",
+                len(undeclared_seen),
+            )
+        elif undeclared_seen:
             logger.error(
                 "同一轮里【新冒出来】这些没声明的列: %s —— 很可能就是上面那几列被【改名】了。"
                 "对上号就改 field_mapping 的键(不是塞 raw_extra, 见 D-054); "
@@ -3442,10 +3522,13 @@ def main() -> int:
         logger.warning("【未来发布时间】%d 篇 publish_time 在 24 小时之后, 已置空(原值在 raw_extra._publish_time_raw)。",
                        stats["publish_time_future"])
     if lineage_invalid_ids:
-        # 行照常入库、退出码不变, 所以打成注解才看得见(同下面「飞书正文被清空」); 带 record_id 好去飞书找行, 不带格里的原值。
+        # 行照常入库、退出码不变, 所以打成注解才看得见(同下面「飞书正文被清空」); 本地跑带 record_id 好去飞书找行, 不带格里的原值。
+        # 公开日志连 record_id 也不打, 只给去哪查。
+        where = (f"名单在库里: truth_vault.notes 里 raw_extra ? '{_LINEAGE_INVALID_KEY}' 的行, 私下查" if public_log()
+                 else str(lineage_invalid_ids[:10]))
         msg = (f"{mapping['project_id']}: {len(lineage_invalid_ids)} 行的 {' / '.join(_LINEAGE_FK_COLS)} 格有值但不是 UUID, "
                f"没写进 notes 的稿件 ID 列(当作空, 库里的值不动), 原值在 raw_extra.{_LINEAGE_INVALID_KEY}; 这些行其余内容"
-               f"照常入库。去飞书把这一格改回写作台写的值, 或清空: {lineage_invalid_ids[:10]}")
+               f"照常入库。去飞书把这一格改回写作台写的值, 或清空: {where}")
         logger.warning("【稿件 ID 格不是 UUID】%s", msg)
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::warning title=稿件 ID 格不是 UUID ({mapping['project_id']})::{msg}", flush=True)
@@ -3479,7 +3562,10 @@ def main() -> int:
             "Run workflow 勾 allow_mass_tier_flip 再跑一次。升: %s",
             mapping["project_id"], len(flip["flips"]), len(flip["upgrades"]), len(flip["downgrades"]),
             flip["threshold"], MASS_TIER_FLIP_MIN, int(MASS_TIER_FLIP_RATIO * 100), flip["existing"],
-            len(flip["flips"]), flip["upgrades"][:10],
+            len(flip["flips"]),
+            # 公开日志不打 note_id: 被挡的篇在库里 data_quality_flags 带 tier_flip_blocked
+            ("名单公开日志不打, 被挡的篇在库里: data_quality_flags ? 'tier_flip_blocked', 私下查" if public_log()
+             else flip["upgrades"][:10]),
         )
 
     # ── 爆贴门槛对不上 (I-01 第 1 部分): 只告警, 不挡、不计 errors ─────────────────────────
@@ -3487,9 +3573,14 @@ def main() -> int:
         mismatch = plan_threshold_mismatch(pending_notes, current_tiers)
         stats["tier_threshold_mismatch"] = len(mismatch)
         if mismatch:
+            # 公开日志不打 note_id。这一晚的名单没存旗子: 库里只能按条件查 (会连前几晚的一起查出来)
+            names = ((f"爆 {sum(m['tier'] == '爆' for m in mismatch)} 篇 · 大爆 {sum(m['tier'] == '大爆' for m in mismatch)} 篇; "
+                      f"名单公开日志不打 —— 库里 tier 是 爆 / 大爆、tier_source='状态字段'、comments_count 不到门槛的篇私下查 "
+                      f"(会连前几晚的一起查出来)") if public_log()
+                     else "、".join(f"{m['note_id']}({m['tier']} {int(m['comments_count'])}<{m['need']})" for m in mismatch[:10]))
             msg = (f"{mapping['project_id']}: 这一晚新升成 爆 / 大爆 的篇里有 {len(mismatch)} 篇评论数不到 TV 的门槛 "
                    f"(爆 50 / 大爆 100, D-062): "
-                   + "、".join(f"{m['note_id']}({m['tier']} {int(m['comments_count'])}<{m['need']})" for m in mismatch[:10])
+                   + names
                    + "。多半是 linkcheck 登记表改了这张表的「爆贴门槛」。只告警, tier 照写。")
             logger.warning("【爆贴门槛对不上】%s", msg)
             if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -3555,7 +3646,8 @@ def main() -> int:
                        + (f"铺评工单列({'、'.join(sorted(set(carried) & set(_CM_TICKET_COLS)))})改名了 → 新名字先加进 sync 的 "
                           f"_CM_TICKET_COLS 和 _CM_TICKET_SEEDED(先看值), 再在 mapping 里声明, 旧名字留着别摘"
                           f"(只改 mapping 的话闸会哑掉、旗子被清)。" if set(carried) & set(_CM_TICKET_COLS) else "")
-                       + f"新冒出来的未声明列: {sorted(undeclared_seen)[:10]}")
+                       + (f"新冒出来的未声明列 {len(undeclared_seen)} 个 (列名公开日志不打, 在库里 raw_extra._undeclared 的键, 私下查)"
+                          if public_log() else f"新冒出来的未声明列: {sorted(undeclared_seen)[:10]}"))
                 logger.error("【风控来源列不见了】%s", msg)
                 if complete and os.environ.get("GITHUB_ACTIONS") == "true":
                     print(f"::error title=风控来源列不见了 ({mapping['project_id']})::{msg}", flush=True)
@@ -3578,7 +3670,8 @@ def main() -> int:
                f"audit_log 失败 (上面一行 warning 是原因)。{len(cf_hold)} 篇这一轮不写 raw_extra (留着库里上一次的方向, "
                f"别的列照写; 库里还没有的新篇照常整行插入), 下一轮读得到就照常换回; 下一轮之前从飞书删了或改成有子方向的方向的篇"
                f"换不回来, 留着旧方向抬的 content_format (D-178, 要紧就单独跑 SQL)。一直红 = 一直读不到, 去查库。"
-               f"{sorted(cf_hold)[:10]}")
+               # 公开日志不打 note_id; 这份名单哪儿都没存 (下一轮重判), 不给指路
+               f"{'' if public_log() else sorted(cf_hold)[:10]}")
         logger.error("【content_format 恢复没读到库】%s", msg)
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::error title=content_format 恢复没读到库 ({mapping['project_id']})::{msg}", flush=True)
@@ -3590,7 +3683,10 @@ def main() -> int:
         stats["errors"] += len(tripped)
         msg = (f"{mapping['project_id']}: 这张表没声明「{'、'.join(_CM_TICKET_DECLARED_ONLY)}」(引擎不当铺评工单列认), "
                f"可它在 {len(tripped)} 篇 爆/大爆 上有值, 扣掉这一格的行数评论数不过爆线 —— 认了就该挡, 现在没挡、会进书架 / "
-               f"通道 1 / L2 正例: {tripped[:10]}。工程在这张表的 mapping 里声明这一列(运营不用做什么), "
+               f"通道 1 / L2 正例: "
+               + (f"名单公开日志不打 —— 库里 tier 是 爆 / 大爆、raw_extra (或 raw_extra._undeclared) 里「{'、'.join(_CM_TICKET_DECLARED_ONLY)}」"
+                  f"有值的篇私下查" if public_log() else f"{tripped[:10]}")
+               + f"。工程在这张表的 mapping 里声明这一列(运营不用做什么), "
                f"先看值, 再在 check_comment_maintained.py ⑯ 开头给这张表加一条钉(同TUGE / BJS)")
         logger.error("【未声明的铺评列落在爆款上】%s", msg)
         if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -3693,7 +3789,7 @@ def main() -> int:
             update_project_date_range(sb, mapping["project_id"])
         except Exception as exc:
             logger.warning("update_project_date_range failed for %s: %s",
-                           mapping["project_id"], exc)
+                           mapping["project_id"], exc_for_log(exc))
 
     # ── 对账: 这次完整扫描没见到的 note(审计 COR-011)────────────────────
     #
@@ -3736,7 +3832,10 @@ def main() -> int:
                 completed = True
                 stats["scan_completed"] = 1
             except Exception as exc:
-                logger.exception("整轮账本提交失败 (快照没有前进, 本轮不对账): %s", exc)
+                if public_log():    # 这次调用带着整份 note_id 名单; 公开日志只打类名 + code, 不打 traceback
+                    logger.error("整轮账本提交失败 (快照没有前进, 本轮不对账): %s", brief_exc(exc))
+                else:
+                    logger.exception("整轮账本提交失败 (快照没有前进, 本轮不对账): %s", exc)
                 stats["errors"] += 1
             if completed:
                 try:
@@ -3750,7 +3849,10 @@ def main() -> int:
                         order_by="note_id",
                     )
                 except Exception as exc:
-                    logger.exception("对账查询失败 (账本已提交, 只是这一轮没报出名单): %s", exc)
+                    if public_log():
+                        logger.error("对账查询失败 (账本已提交, 只是这一轮没报出名单): %s", brief_exc(exc))
+                    else:
+                        logger.exception("对账查询失败 (账本已提交, 只是这一轮没报出名单): %s", exc)
                     stats["errors"] += 1
                     vanished = []
                 stats["reconcile_vanished"] = len(vanished)
@@ -3783,7 +3885,7 @@ def main() -> int:
                     order_by="note_id",
                 )
             except Exception as exc:
-                logger.warning("对账查询失败(不影响本次同步): %s", exc)
+                logger.warning("对账查询失败(不影响本次同步): %s", exc_for_log(exc))
                 missing = []
 
             # ── 排掉**并发的另一次完整同步**盖的戳 ────────────────────────────
@@ -3848,7 +3950,7 @@ def main() -> int:
                 }
             except Exception as exc:
                 # 查不到就**说出来**, 不要让影响面数字看起来是完整的。
-                logger.warning("经验卡影响面查询失败, 下面的下游计数不含经验卡: %s", exc)
+                logger.warning("经验卡影响面查询失败, 下面的下游计数不含经验卡: %s", exc_for_log(exc))
                 card_owners = set()
 
             downstream = [
@@ -3862,14 +3964,18 @@ def main() -> int:
                 "(ssll 参考样本 / autowriter 正例 / 精华标注 / 飞轮经验卡 %d 条),"
                 "清理时要先撤下游。样例: %s",
                 len(vanished), len(downstream), len(card_owners),
-                [f"{r['note_id']}(tier={r.get('tier')})" for r in vanished[:10]],
+                # 公开日志不打 note_id: 名单就是 v_notes_vanished 这个项目的行
+                (f"名单在库里: truth_vault.v_notes_vanished (project_id={mapping['project_id']}), 私下查" if public_log()
+                 else [f"{r['note_id']}(tier={r.get('tier')})" for r in vanished[:10]]),
             )
 
     if body_kept_ids:
         # D-144: 正文留了库里那份 = 飞书那格被清空了。不算错, 但得看得见: 运营是手滑还是帖子下架, 这里分不出来。
+        # 公开日志不打 record_id; 这几篇在库里 raw_extra 带 _content_kept_from_db (旗子读不到库时不写, 这个键每篇都写)
         msg = (f"{mapping['project_id']}: {len(body_kept_ids)} 篇已入库的笔记在飞书里正文空了, 正文留库里那份、"
                f"指标照常刷新(data_quality_flags.content_cleared_in_feishu)。是误删就让运营补回去, 是下架就改状态: "
-               f"{body_kept_ids[:10]}")
+               + ("名单在库里: truth_vault.notes 里 raw_extra ? '_content_kept_from_db' 的篇, 私下查" if public_log()
+                  else f"{body_kept_ids[:10]}"))
         logger.warning(msg)
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::warning title=飞书正文被清空 ({mapping['project_id']})::{msg}", flush=True)
@@ -3881,9 +3987,12 @@ def main() -> int:
     if undeclared_seen:
         # 待处理清单: 行都进来了, 只是这些列的值先躺在 raw_extra["_undeclared"] 里。
         # 打成注解是为了它【看得见】—— 不然"攒着等大更新"就变成"攒着没人记得"。
+        # 没声明的列名来自客户的表, 公开日志不打: 列名在库里 raw_extra._undeclared 的键, 或本地跑 preflight_mapping.py
+        names = ("列名公开日志不打: 库里 truth_vault.notes.raw_extra->'_undeclared' 的键私下查, 或本地跑 preflight_mapping.py"
+                 if public_log() else f"{sorted(undeclared_seen)}")
         msg = (f"{mapping['project_id']}: 运营新加了 {len(undeclared_seen)} 个未声明列, "
                f"值已收进 raw_extra._undeclared, 行照常入库({stats['undeclared_absorbed']} 行受影响): "
-               f"{sorted(undeclared_seen)}。"
+               f"{names}。"
                f"要用哪几列就写进 mapping, 不用就一直放着 —— 但别让它一直没人看(D-055)。")
         logger.warning(msg)
         if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -3912,4 +4021,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    install_public_excepthook()   # 没接住的异常 (隔离表 / 建项目那一行写失败) 公开日志只打类名 + code, 退出码照旧 1
     sys.exit(main())

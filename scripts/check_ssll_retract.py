@@ -340,12 +340,14 @@ _summary = pathlib.Path(tempfile.mkdtemp()) / "step_summary.md"
 
 
 def run_main(sb: FakeSB, *argv: str):
-    """跑一次 main(), 返回 (rc, WARNING 以上的日志, step summary)。"""
+    """跑一次 main(), 返回 (rc, WARNING 以上的日志, step summary)。按本地跑 (不在 Actions 里): 名单只在本地打 (12-08),
+    公开日志那一侧 (只打个数) 由 check_public_log.py 钉。真 CI 上 GITHUB_ACTIONS=true 是继承来的, 所以这里显式摘掉。"""
     install(sb)
     s.get_supabase_client = lambda: sb
     s.load_mapping = lambda pid: {"sync_config": {"sync_interval": "on_demand" if pid in ON_DEMAND else "daily"}}
     _summary.write_text("", encoding="utf-8")
     os.environ["GITHUB_STEP_SUMMARY"] = str(_summary)
+    saved_gha = os.environ.pop("GITHUB_ACTIONS", None)
     buf = io.StringIO()
     h = logging.StreamHandler(buf)
     h.setLevel(logging.WARNING)
@@ -360,6 +362,8 @@ def run_main(sb: FakeSB, *argv: str):
         s.logger.setLevel(old_level)
         sys.argv = old_argv
         os.environ.pop("GITHUB_STEP_SUMMARY", None)
+        if saved_gha is not None:
+            os.environ["GITHUB_ACTIONS"] = saved_gha
     return rc, buf.getvalue(), _summary.read_text(encoding="utf-8")
 
 
@@ -564,18 +568,21 @@ saved_env8 = os.environ.pop(s.SSLL_VANISHED_RETRACT_ENV, None)
 
 
 def retract8(sb, level=logging.WARNING, **kw):
-    """跑一次回收, 返回 (撤回篇数, level 以上的日志)。"""
+    """跑一次回收, 返回 (撤回篇数, level 以上的日志)。按本地跑 (日志带 note_id / 样本 id), 同 run_main。"""
     buf = io.StringIO()
     h = logging.StreamHandler(buf)
     h.setLevel(level)
     old_level = s.logger.level
     s.logger.setLevel(level)
     s.logger.addHandler(h)
+    saved_gha = os.environ.pop("GITHUB_ACTIONS", None)
     try:
         return s.retract_stale_synthetic_from_ssll(sb, **kw), buf.getvalue()
     finally:
         s.logger.removeHandler(h)
         s.logger.setLevel(old_level)
+        if saved_gha is not None:
+            os.environ["GITHUB_ACTIONS"] = saved_gha
 
 
 def world8():

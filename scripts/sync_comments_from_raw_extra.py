@@ -110,12 +110,16 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 from typing import Iterator, Optional
 
 from _common import (
+    brief_exc,
     fetch_all_pages,
     get_supabase_client,
+    install_public_excepthook,
     load_mapping,
+    public_log,
     setup_logger,
     skip_on_demand_on_cron,
     warn_missing_migration_once,
@@ -125,6 +129,8 @@ from _common import (
 
 
 logger = setup_logger("sync_comments")
+# 公开日志里「哪几篇 / 哪几条」都换成这一句: 本地跑一遍 dry-run 把名单写进文件 (只读, 不删库)
+VPTR_FMT = "名单本地跑: python sync_comments_from_raw_extra.py %s --dry-run --vanished-out x.jsonl"
 
 
 # Roles operators sometimes prefix into a comment line. Anything else
@@ -851,11 +857,13 @@ def write_comments(
     vanished = [r for r in rows if r["comment_id"] not in claimed]
     if vanished:
         # 只报不删 —— 见 docstring。但**必须**看得见: 原来这种行是完全静默的。
-        logger.warning(
-            "note=%s 有 %d 条已入库的评论在本次源文本里找不到了(未删除, 仅报告): %s",
-            note_id, len(vanished),
-            [r["comment_id"] for r in vanished[:5]],
-        )
+        # 公开日志不逐篇打 (comment_id 里就是 note_id): main 里按项目出一行个数, 名单走 --vanished-out
+        if not public_log():
+            logger.warning(
+                "note=%s 有 %d 条已入库的评论在本次源文本里找不到了(未删除, 仅报告): %s",
+                note_id, len(vanished),
+                [r["comment_id"] for r in vanished[:5]],
+            )
         if vanished_log is not None:
             for r in vanished:
                 vanished_log.append({
@@ -865,7 +873,7 @@ def write_comments(
                 })
 
     if dry_run:
-        if to_insert:
+        if to_insert and not public_log():   # 带评论原文; 公开日志不逐篇打, main 里出一行总数
             logger.info("[dry-run] would insert %d comments for %s "
                         "(first: role=%s, content=%r)",
                         len(to_insert), note_id,
@@ -897,9 +905,18 @@ def write_comments(
                 .eq("comment_id", comment_id)
                 .execute()
             )
-        except Exception:
-            logger.exception("comment_order 更新失败 comment_id=%s", comment_id)
+        except Exception as exc:
+            if public_log():    # comment_id 里就是 note_id; 只打类名 + code, 不打 traceback
+                logger.error("comment_order 更新失败: %s", brief_exc(exc))
+            else:
+                logger.exception("comment_order 更新失败 comment_id=%s", comment_id)
             failed_reorders.append(comment_id)
+    if failed_reorders and public_log():
+        # 没接住的异常公开日志只打类名 (install_public_excepthook): 原因先打一行, 异常文字也只留个数
+        text = (f"{len(failed_reorders)}/{len(reorders)} 条 comment_order 没更新成功 —— 这些行的顺序现在是错的, "
+                "楼层重建会建在错的顺序上。本次同步按失败处理, 不再插入新行。")
+        logger.error("%s", text)
+        raise RuntimeError(text)
     if failed_reorders:
         raise RuntimeError(
             f"note={note_id}: {len(failed_reorders)}/{len(reorders)} 条 comment_order "
@@ -986,6 +1003,12 @@ def main() -> int:
         )
         stats["notes_processed"] += 1
         stats["comments_written"] += written
+    if public_log():    # write_comments 在公开日志里不逐篇打, 这里按项目出一行个数
+        if vanished_log:
+            logger.warning("%d 篇有已入库的评论在本次源文本里找不到了, 共 %d 条(未删除, 仅报告); " + VPTR_FMT,
+                           len({v["note_id"] for v in vanished_log}), len(vanished_log), args.project_id)
+        if args.dry_run and stats["comments_written"]:
+            logger.info("[dry-run] would insert %d comments (逐篇的行公开日志不打)", stats["comments_written"])
 
     # ── 整块源文本被清空的 note ────────────────────────────────────────────
     # write_comments 里的 vanished 报告只看得见**部分**消失: 它是拿本次解析结果
@@ -1016,11 +1039,16 @@ def main() -> int:
             if cleared:
                 logger.warning(
                     "%d 条 note 库里有评论、但本次源文本里一条都解析不出来"
-                    "(未删除, 仅报告): %s", len(cleared), cleared[:5])
-        except Exception:
+                    "(未删除, 仅报告): %s", len(cleared),
+                    # 公开日志不打 note_id; --vanished-out 的名单里这些篇带 note_cleared
+                    (VPTR_FMT % args.project_id) if public_log() else cleared[:5])
+        except Exception as exc:
             # 对账失败不该把同步判失败 —— 它是**附加的**可见性, 不是这个脚本的
             # 主职责。但也不能静默: 报出来, 并在 stats 里留 -1 标明"这次没算成"。
-            logger.exception("「源被清空」对账查询失败")
+            if public_log():
+                logger.error("「源被清空」对账查询失败: %s", brief_exc(exc))
+            else:
+                logger.exception("「源被清空」对账查询失败")
             stats["notes_source_cleared"] = -1
 
     # ── 巡查工具看到的评论区第一页 (D-155) ────────────────────────────────────────
@@ -1033,10 +1061,17 @@ def main() -> int:
             "随贴评论, 和以前一样; 读者评论不入库。", log=logger)
     elif lc_notes:
         plans = [plan_linkcheck_rows(n, lc_by_note.get(n["note_id"], [])) for n in lc_notes]
+        unreadable_public: Counter = Counter()      # 公开日志: 不逐篇打 note_id, 按原因 (固定的几句话) 出一行个数
         for n, p in zip(lc_notes, plans):
             if p["note"]:
                 stats["reader_unreadable"] += 1
-                logger.warning("note=%s %s", n["note_id"], p["note"])
+                if public_log():
+                    unreadable_public[p["note"]] += 1
+                else:
+                    logger.warning("note=%s %s", n["note_id"], p["note"])
+        if unreadable_public:
+            logger.warning("%d 篇巡查评论格认不出 (按原因: %s); note_id 公开日志不打, 本地跑看",
+                           sum(unreadable_public.values()), dict(unreadable_public))
         stats["reader_notes"] = sum(1 for p in plans if p["source"])
         stats["reader_rows_written"], stats["reader_rows_deleted"] = apply_linkcheck_plans(sb, plans, args.dry_run)
 
@@ -1061,4 +1096,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    install_public_excepthook()   # 没接住的写库异常 (Failing row 里是评论原文) 公开日志只打类名 + code, 退出码照旧 1
     sys.exit(main())

@@ -816,7 +816,11 @@ def main():
     reads = db.legacy_reads
     rc, stats = run(db, ['a', 'e'])
     assert rc == 1 and stats['scan_completed'] == 0 and stats['errors'] == 1 and 'AUDIT_e' in db.notes, (rc, stats)
-    assert sync.LEDGER_MIGRATION not in LAST_LOG[0] and 'connection reset' in LAST_LOG[0]
+    assert sync.LEDGER_MIGRATION not in LAST_LOG[0]
+    if sync.public_log():   # Actions 里 (CI 也继承 GITHUB_ACTIONS=true) 只打异常类名 + code, 报错正文本地才打 (12-08)
+        assert 'RuntimeError' in LAST_LOG[0] and 'connection reset' not in LAST_LOG[0]
+    else:
+        assert 'connection reset' in LAST_LOG[0]
     assert db.legacy_reads == reads and 'reconcile_vanished' not in stats
     db.fail_begin = False
 
