@@ -15,11 +15,14 @@ preflight_mapping.py — 接新表前的【只读体检】(不写库、不调 LL
 本脚本一次性把这些在【不写库、不花 LLM】的前提下投影出来。
 
 复用真 sync 的 transform_row + FeishuClient ⇒ 投影 100% 与真跑一致; 但:
-  - 不创建 Supabase client, 不写 notes / metric_snapshots / quarantine。
+  - 不写 notes / metric_snapshots / quarantine, 不写库里任何表。
+  - 只有 sync_config.coords: db 的项目(W-69 起的新表)连一次库: 只读 truth_vault.feishu_sources 这一张表取坐标;
+    老的 19 份 mapping 照旧不连库。
   - 不调 worker / LLM(essence / sub_direction 分类不在此跑 —— 那是富集层, 与数据形状无关)。
 
 用法 : python preflight_mapping.py <project_id> [--limit N] [--show N]
-环境 : FEISHU_APP_ID / FEISHU_APP_SECRET(只读飞书)。【不需要】Supabase / worker 任何凭据。
+环境 : FEISHU_APP_ID / FEISHU_APP_SECRET(只读飞书)。coords: db 的项目另要 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
+       (只读那一张表); 不要 worker / LLM 任何凭据。
 退出 : 0 = 无阻断问题(可真跑); 1 = 有该先修的问题(品类非法 / transform 异常); 2 = 用法/配置错。
        ⚠️ 未声明列自 D-055 起【不再阻断】—— 真 sync 会吸收它们、行照常入库, 体检必须照着投影。
 """
@@ -28,10 +31,12 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import traceback
 from collections import Counter
 
 from _common import (load_mapping, resolve_feishu_tables, _direction_key, _status_tokens, _first_matching_tier,
-                     effective_direction_key, mask_secrets)
+                     effective_direction_key, mask_secrets, FeishuCoordsNotReady, FeishuCoordsReadError,
+                     get_supabase_client, scrub_feishu_coords)
 from sync_feishu_notes_to_truth_vault import (
     FeishuClient,
     transform_row,
@@ -203,7 +208,15 @@ def main() -> int:
     sc = mapping.get("sync_config") or {}
     # 多表合并(sync_config.tables)时逐表都体检 —— 列覆盖/分布在所有表上聚合, 否则只查
     # 第一张表会漏掉第二张表的未声明列(值会静默躺进 raw_extra._undeclared 没人看)。
-    specs = resolve_feishu_tables(sc)
+    # coords: db (W-69): 坐标在 truth_vault.feishu_sources, 只读这一张表; 没进库 (和下面没填坐标一样) 或读库出错都退出 2。
+    try:
+        specs = resolve_feishu_tables(sc, args.project_id, get_supabase_client)
+    except (FeishuCoordsNotReady, FeishuCoordsReadError) as exc:
+        print(f"  ❌ {mask_secrets(str(exc))}")
+        return 2
+    except ValueError as exc:
+        print(f"  ❌ sync_config 写错了: {mask_secrets(str(exc))}")
+        return 2
     configured = [sp for sp in specs if sp["app_token"] and sp["table_id"]]
     if not configured:
         print("  ❌ sync_config 缺 feishu_app_token / feishu_table_id → 还没 onboard, 无法读表")
@@ -227,7 +240,11 @@ def main() -> int:
     records = _iter_all_records()
     if args.limit:
         records = (r for i, r in enumerate(records) if i < args.limit)
-    s = project_rows(mapping, records, args.show)
+    try:
+        s = project_rows(mapping, records, args.show)
+    except Exception:  # noqa: BLE001  读飞书 (或投影) 出错: 退出码同没接住时 (1); 报错里的坐标只留后 4 位 (W-69)
+        print(f"  ❌ 读飞书或投影出错: {scrub_feishu_coords(mask_secrets(traceback.format_exc()), configured)}")
+        return 1
     print(f"  读到 {s['n']} 行")
     if s["n"] == 0:
         print("  ⚠️ 表里 0 行 —— app_token/table_id 对吗?机器人是协作者吗?")

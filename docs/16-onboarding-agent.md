@@ -11,6 +11,8 @@
 > (本地 / Railway,非 GH Actions)**。下文凡提"agent 循环 / in-process MCP 工具 /
 > GH Actions 触发",按此修正理解;架构细节以 `onboarder/README.md` 为准。
 
+> **新表别用它（12-07 加，W-69）**：新表的坐标不进仓库，mapping 只写 `coords: db`（见 docs/04 Step 2）。别把新表的链接或 app_token / table_id 填进 `onboard-table.yml`：它会把这些打进公开的 Actions 日志，还会把带坐标的草稿推到公开分支。
+
 ## 为什么存在
 
 接表（onboarding）是 Truth Vault 入数据的咽喉：每张飞书投放表要先形式化成一份

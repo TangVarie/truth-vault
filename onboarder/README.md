@@ -6,6 +6,8 @@
 做「梳理 + 闭集抽取 + 起草」,判断权(方向拆解 / tier 阈值 / 合规)留给策略 lead;
 产出永远是带 `[待确认]` 的草稿 + review brief,人审 PR 才进库(README 原则 1)。
 
+> **新表别用它（12-07 加，W-69）**：新表的坐标不进仓库，mapping 只写 `coords: db`（见 [docs/04](../docs/04-onboarding-sop.md) Step 2）。别把新表的链接或 app_token / table_id 填进 `onboard-table.yml`：它会把这些打进公开的 Actions 日志，还会把带坐标的草稿推到公开分支。
+
 ## 架构
 
 **确定性取数 + 单次 Anthropic 调用**(librarian 同款,走中转站)。

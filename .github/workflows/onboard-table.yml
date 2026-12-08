@@ -5,13 +5,15 @@
 # 一次可接【多张】表:填 tables(一行一张,或用 ; 分隔)。编排在 onboarder/batch.py ——
 # 逐表打 /onboard,一张挂了不拖垮整批(为什么批量不做成服务端端点,见 batch.py 模块头)。
 # 只填 project_id/app_token/table_id 的老用法照旧可用,内部当成 1 条清单跑。
+# ⚠️ W-69 (12-07) 起新表别用: 表单里填的链接 / 坐标会打进公开的 Actions 日志 (step 的 env 头、下面的「清单」),
+#    起草的 mapping 带着字面坐标推到公开分支。新表的坐标存库, mapping 只写 coords: db (docs/04 Step 2)。
 name: 接表 agent (onboard feishu tables)
 
 on:
   workflow_dispatch:
     inputs:
       tables:
-        description: "批量清单(一行一张,或用 ; 分隔):project_id | 飞书链接。例:TXQ_phase2 | https://x.feishu.cn/base/App?table=tblA ; OKM_phase2 | https://…"
+        description: "⚠️ 新表 (W-69 起) 别用: 填的链接 / 坐标会原样进公开的 Actions 日志、推到公开分支; 新表走 docs/04 Step 2 (coords: db)。批量清单(一行一张,或用 ; 分隔):project_id | 飞书链接。例:TXQ_phase2 | https://x.feishu.cn/base/App?table=tblA ; OKM_phase2 | https://…"
         required: false
         default: ""
       project_id:
@@ -19,11 +21,11 @@ on:
         required: false
         default: ""
       feishu_app_token:
-        description: "[单张] 飞书表 app_token (bascn.../A2sy...),或直接贴整条表链接"
+        description: "⚠️ 新表 (W-69 起) 别用: 填的链接 / 坐标会原样进公开的 Actions 日志、推到公开分支; 新表走 docs/04 Step 2 (coords: db)。[单张] 飞书表 app_token (bascn.../A2sy...),或直接贴整条表链接"
         required: false
         default: ""
       feishu_table_id:
-        description: "[单张] 飞书表 table_id (tbl...);上面贴的是链接时留空"
+        description: "⚠️ 新表 (W-69 起) 别用: 填的链接 / 坐标会原样进公开的 Actions 日志、推到公开分支; 新表走 docs/04 Step 2 (coords: db)。[单张] 飞书表 table_id (tbl...);上面贴的是链接时留空"
         required: false
         default: ""
       sample_n:

@@ -231,11 +231,10 @@ https://xxx.feishu.cn/base/bascnXXXXXXXX?table=tblYYYYYYYY&view=vewZZZZZZZZ
 ```yaml
 sync_config:
   source_type: feishu_api
-  feishu_app_token: bascnXXXXXXXX
-  feishu_table_id: tblYYYYYYYY
-  feishu_view_id: vewZZZZZZZZ      # 可选，留空读全表
+  coords: db                       # 坐标不写在这里
   sync_interval: on_demand
 ```
+app_token / table_id / view_id 由 owner 用本地 SQL 填进 `truth_vault.feishu_sources`，不进仓库（见 docs/04 Step 2）。
 
 ### 7. dry-run 测
 ```bash
