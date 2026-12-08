@@ -6752,6 +6752,18 @@ jobs:
         run: G="ALTER DEFAULT PRIVILEGES IN SCHEMA truth_vault"; psql -v ON_ERROR_STOP=1 -q -c "$G GRANT SELECT, INSERT ON TABLES TO anon, authenticated" -f schemas/notes_v1_41_feishu_sources.sql -f schemas/notes_v1_41_feishu_sources.sql -c "$G REVOKE SELECT, INSERT ON TABLES FROM anon, authenticated"
       - name: Verify rows + AU-F02b owner SQL on PG (batch 1)
         run: python3 scripts/check_verify_rows_pg.py
+      - name: strategy v1 策略版本 (owner 12-08; 先模拟最坏默认授权、跑两遍; 夹具 check_strategy_pg.sql; 同一项目两路并发编号 1,2; 再跑一遍什么都不变)
+        run: |
+          G="ALTER DEFAULT PRIVILEGES"; R="anon, authenticated, service_role"
+          psql -v ON_ERROR_STOP=1 -q -c "$G GRANT ALL ON TABLES TO $R" -c "$G GRANT EXECUTE ON FUNCTIONS TO $R" -c "$G GRANT USAGE ON SCHEMAS TO $R" -f schemas/strategy_v1.sql -f schemas/strategy_v1.sql -c "$G REVOKE ALL ON TABLES FROM $R" -c "$G REVOKE EXECUTE ON FUNCTIONS FROM $R" -c "$G REVOKE USAGE ON SCHEMAS FROM $R"
+          psql -v ON_ERROR_STOP=1 -q -f scripts/check_strategy_pg.sql
+          C="SELECT strategy.append_version('FAKE_strat_lock', (now() AT TIME ZONE 'Asia/Shanghai')::date, 'x', 'ci', 'x', p_doc_link => 'https://example.invalid/x')"
+          PGOPTIONS='-c role=tv_strategy_rw' psql -v ON_ERROR_STOP=1 -qtAX -c "BEGIN" -c "$C" -c "SELECT pg_sleep(2)" -c "COMMIT" > /dev/null & a=$!
+          for i in $(seq 50); do [ "$(psql -tAX -c "SELECT count(*) FROM pg_stat_activity WHERE query = 'SELECT pg_sleep(2)'")" = 1 ] && break; sleep 0.1; done
+          b=$(PGOPTIONS='-c role=tv_strategy_rw' psql -v ON_ERROR_STOP=1 -tAX -c "$C"); wait $a
+          got=$(psql -tAX -c "SELECT string_agg(version_no::text, ',' ORDER BY version_no) FROM strategy.versions WHERE project_code = 'FAKE_strat_lock'")
+          [ "$b" = "2" ] && [ "$got" = "1,2" ] || { echo "::error::同一项目两路同时写, 第二路该排队拿 2 (b=$b, 库里 $got)"; exit 1; }
+          psql -v ON_ERROR_STOP=1 -q -f scripts/check_strategy_rerun.sql -f schemas/strategy_v1.sql -f scripts/check_strategy_rerun.sql
 
   yaml:
     name: Mapping yaml lint
