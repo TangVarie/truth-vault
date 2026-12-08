@@ -35,8 +35,8 @@ curl -sS -X POST "$LIBRARIAN_URL/librarian" \
   -d '{
     "consumer": "autowriter",
     "project_id": "WTG-test",
-    "brand": "waytogo",
-    "system_prompt": "为 waytogo 一次性内裤写小红书种草,强调便携卫生、差旅/经期场景。",
+    "brand": "WTG",
+    "system_prompt": "为 WTG 一次性内裤写小红书种草,强调便携卫生、差旅/经期场景。",
     "tactic": "经期场景痛点切入",
     "target_audience": "20-35 岁女性,经期/差旅人群",
     "draft_topic": "经期出差怎么解决内裤换洗尴尬"

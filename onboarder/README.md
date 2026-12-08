@@ -6,6 +6,8 @@
 做「梳理 + 闭集抽取 + 起草」,判断权(方向拆解 / tier 阈值 / 合规)留给策略 lead;
 产出永远是带 `[待确认]` 的草稿 + review brief,人审 PR 才进库(README 原则 1)。
 
+> **新表别用它（12-07 加，W-69）**：新表的坐标不进仓库，mapping 只写 `coords: db`（见 [docs/04](../docs/04-onboarding-sop.md) Step 2）。别把新表的链接或 app_token / table_id 填进 `onboard-table.yml`：它会把这些打进公开的 Actions 日志，还会把带坐标的草稿推到公开分支。
+
 ## 架构
 
 **确定性取数 + 单次 Anthropic 调用**(librarian 同款,走中转站)。
@@ -82,7 +84,7 @@ GitHub「Run workflow」填表 ──HTTP──▶ Railway /onboard/jobs(后台�
   用 `;` 分隔:
 
   ```
-  TXQ_phase2 | https://bywood.feishu.cn/base/App?table=tblA ; OKM_phase2 | https://…
+  TXQ_phase2 | https://example.feishu.cn/base/App?table=tblA ; OKM_phase2 | https://…
   ```
 
   格式是 `project_id | 飞书链接`,链接直接从浏览器地址栏复制即可(`/wiki/` 形态也认)。
@@ -96,6 +98,11 @@ GitHub「Run workflow」填表 ──HTTP──▶ Railway /onboard/jobs(后台�
 - **已存在的 `mappings/<id>.yaml` 会被跳过**,不会被新草稿盖掉 —— 里面的判断项
   (方向拆解 / 阈值 / 合规)是策略 lead 审过的。确认要重出草稿,勾 `overwrite`。
 - **一张表挂了不影响其余**;汇总末尾会给一份**可粘贴重跑**的失败清单。
+
+> **飞书那边的报错怎么看**(I-42 ④, 和 daily sync 同一套, TV#313):失败原因写成
+> `飞书 <接口> 第 N 页失败: HTTP … · code=… · msg=… · 共试 N 次`(换 token 失败是 `飞书 auth失败: …`),
+> 不带网址和 app_token。拿 `code=` 去查 `IMPLEMENTATION_GUIDE.md` 排错表(如 `code=91402` 是 bot 没有读表权限)
+> 或飞书开放平台的错误码表。没见过的 400 会等 3 秒再试一次、限流和「稍后重试」类的最多试 3 次,所以一张表偶尔会慢几秒。
 
 ## 批量:本地跑
 
@@ -122,10 +129,10 @@ python -m onboarder.batch --spec-file tables.txt --dry-run   # 只校验清单,�
 pip install -r onboarder/requirements.txt
 export ANTHROPIC_BASE_URL=... ANTHROPIC_API_KEY=... FEISHU_APP_ID=... FEISHU_APP_SECRET=...
 python -m onboarder.cli --project-id WTG_phase1 \
-  --app-token A2sybSE0pa5kcnsukAMcJ9TDngb --table-id tbliiz1N4m9bCRx2 --out-dir out
+  --app-token bascnEXAMPLE02 --table-id tblEXAMPLE000002 --out-dir out
 # 或者直接贴浏览器地址栏那条链接(/wiki/ 形态也认):
 python -m onboarder.cli --project-id WTG_phase1 \
-  --url 'https://x.feishu.cn/base/A2sybSE0pa5kcnsukAMcJ9TDngb?table=tbliiz1N4m9bCRx2' --out-dir out
+  --url 'https://x.feishu.cn/base/bascnEXAMPLE02?table=tblEXAMPLE000002' --out-dir out
 # 只拼 prompt 不调 LLM/不连飞书:
 python -m onboarder.cli --project-id X --dry-run
 ```

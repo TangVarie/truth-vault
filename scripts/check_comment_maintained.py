@@ -27,6 +27,8 @@ ci.yml 涨到 516,314 字节时 GitHub 直接 startup_failure —— 0 个 job�
 #   (2) 爆帖控评置顶 / 爆帖置顶评论 两列必须认(codex P2: 此前完全漏网);
 #   (3) routes 顺序必须【跨进程】确定, 否则 upsert 每晚写出不同 JSON;
 #   (4) 不许并进 synthetic —— 真爆贴也会控评。
+# 后来加的判据和闸各有一节, 钉什么写在各节开头 (⑪ 起)。最新一节是 ⑰ (批 4 ⑤): linkcheck「置顶状态」只认
+# 置顶成功 / 置顶掉了, 走起量后干预; 认不出的取值只告警、只报项目和篇数。
 import os, sys, json, subprocess
 import sync_feishu_notes_to_truth_vault as s
 TICKET, POSTHOC = s._CM_ROUTE_TICKET, s._CM_ROUTE_POSTHOC
@@ -95,7 +97,8 @@ assert json.loads(outs.pop()) == sorted([TICKET, POSTHOC]), "routes 必须排序
 n6, _, _ = s.transform_row(BASE, "r6", {"文案": "c", "状态": "爆贴", "评论状态": ["二次评论"]})
 assert rt(n6) == [POSTHOC], f"list 形态漏判(库里就是这个形态): {rt(n6)}"
 
-# ⑦ 未声明列路径(D-055 _undeclared) —— BJS/SPX 的「评论状态」就是未声明的
+# ⑦ 未声明列路径(D-055 _undeclared) —— 以前 BJS/SPX 的「评论状态」就走这条路 (现在两张表都声明了:
+#    SPX 早先, BJS 批 4 ⑦①); 新接的表、运营新加的同类列照样会先落 _undeclared
 M7 = dict(BASE); M7["project_specific_fields_to_raw_extra"] = []
 n7, _, und7 = s.transform_row(M7, "r7", {"文案": "c", "状态": "爆贴", "爆帖置顶评论": "x"})
 assert "爆帖置顶评论" in und7, f"前提不成立(该列应落入 undeclared): {und7}"
@@ -166,7 +169,7 @@ for v in ("9/15🍟", "08/27🍟", "已投流，等回收数据"):
 # ⑫b 🍟 也可能记在「关注情况」里(ANSHEN 2 行 + SPX 1 行, 占三列合计的 15%)
 n12b, _, _ = s.transform_row(M11f, "r12b", {"文案": "c", "状态": "爆贴", "关注情况": ["9/16🍟"]})
 assert f(n12b).get("paid_promoted") is True, f"关注情况里的 🍟 漏判: {f(n12b)}"
-# ⑫c 途鸽把投流记在 tier 源里(「关注后续流量」9 行, 7 行已进书架)。
+# ⑫c TUGE把投流记在 tier 源里(「关注后续流量」9 行, 7 行已进书架)。
 #     夹具用生产的形状: 「流量状态」是多选, 原值是 list —— 2026-10-29 生产 9 行的 _tier_source_raw
 #     全是 "['关注后续流量', '爆贴' …]" 这种 str(list)。D-133 起按元素精确匹配。
 n12c, _, _ = s.transform_row(BASE, "r12c", {"文案": "c", "状态": ["关注后续流量", "爆贴"]})
@@ -319,6 +322,7 @@ def _run14(rows, stored, read_ok=True, schema=None, argv_extra=()):
             setattr(s14, k, v)
         sys.argv = saved_argv
     st = json.loads(buf.getvalue().split("Done: ")[1].split("\n")[0])
+    cap["log"] = buf.getvalue()          # ⑰k 看告警里写了什么
     # 合成行没填曝光 / 互动等, 「要害字段整列空」那道闸每列各计一次错(D-056), 与本节无关, 扣掉再看
     return rc, st["errors"] - len(st["missing_capabilities"]), st, cap
 
@@ -541,7 +545,7 @@ assert _m["comment_maintained_seeded"] == 30, f"⑮i 这一轮多也记大的: {
 print("  ⑮ 工单列按行数减 (D-150): 20 行 80 放 / 60 剔 · 封顶 50 · 同一行的编号切开 · 数不出按 50 · "
       "空行 / 编号行 / 标签行不算 · 和维护情况取大 · 沿用时只往更挡合 ✓")
 
-# ⑯ 铺评工单列改名 (途鸽 11-25: 维护评论50条 → 维护评论, 那一晚被 ⑭ 这道闸挡红, 168 篇旗子沿用、没丢)。
+# ⑯ 铺评工单列改名 (TUGE 11-25: 维护评论50条 → 维护评论, 那一晚被 ⑭ 这道闸挡红, 168 篇旗子沿用、没丢)。
 #    新名字照旧名一样认 (同样按行数、封顶 50), 但「维护评论」太泛, 只在 mapping 声明了的表里认 (SPX 11-24 起也有一列
 #    未声明的「维护评论」, 先不认; 那张表有一道绊线, 见 ⑯p)。闸照旧逐列核「还在不在」(不按组: 另一个名字还在不等于数据
 #    还在); 改名那一晚在沿用那一步按篇放过 —— 这一篇这一轮已经按这张表认的另一个名字读到了格子 → 照这一轮现判的, 不沿用、
@@ -549,7 +553,7 @@ print("  ⑮ 工单列按行数减 (D-150): 20 行 80 放 / 60 剔 · 封顶 50 
 #    闸只看 mapping 声明了、代码也认的列: 只改 mapping (两个名字都换掉) 或只从 _CM_TICKET_COLS 摘名字, 跑的时候闸是哑的,
 #    拦这两种改法的是 ⑯ 开头钉 mapping 和名字的那两条断言 (CI)。
 #    反证 (每条实跑过, 结果记在 PR 说明里):
-#      Ⅰ 拿掉 _CM_TICKET_COLS 里的「维护评论」          → ⑯ 开头途鸽 mapping 那条红 (新名字认不出)
+#      Ⅰ 拿掉 _CM_TICKET_COLS 里的「维护评论」          → ⑯ 开头TUGE mapping 那条红 (新名字认不出)
 #      Ⅱ _CM_TICKET_SEEDED 不给「维护评论」封顶 50      → ⑯b 红 (已铺记不上, 不减)
 #      Ⅲ cm_ticket_cols 不看声明、全局认                → ⑯ 开头 SPX 那条红 (SPX 那 4 篇会被判成铺评工单)
 #      Ⅳ 这一轮返回过没有那一步按组核 (组里另一个名字返回过就算在) → ⑯e 红 (不读表结构和库); 放过 ⑯e 也在 ⑯l 红
@@ -559,7 +563,7 @@ print("  ⑮ 工单列按行数减 (D-150): 20 行 80 放 / 60 剔 · 封顶 50 
 #      Ⅶ 沿用那一步不按篇放过 (拿掉 ticket_read_here)   → ⑯e 红 (改名那一晚照样红、沿用库里的)
 #      Ⅷ 按篇放过时不看那个名字这一轮返回过没有         → ⑯m 红 (reason 是库里旧的, 不是这一轮读到的)
 #      Ⅸ transform_row 不看声明、整组都判               → ⑯d 红
-#      Ⅹ 途鸽的 mapping 摘掉「维护评论」                → ⑯ 开头途鸽 mapping 那条红
+#      Ⅹ TUGE的 mapping 摘掉「维护评论」                → ⑯ 开头TUGE mapping 那条红
 #      Ⅺ 按篇放过时不分列 (别的来源列也跟着放)          → ⑭J 红 (维护情况 改名、工单列这一轮读到了; ⑯n 是同一情形换成新名字)
 #      Ⅻ 绊线不看评论数扣掉行数过没过线                 → ⑯p 红 (SPX 那篇大爆会被报)
 #      ⅩⅢ 绊线拿掉                                      → ⑯p 红
@@ -569,12 +573,12 @@ print("  ⑮ 工单列按行数减 (D-150): 20 行 80 放 / 60 剔 · 封顶 50 
 OLD16, NEW16 = "维护评论50条", "维护评论"
 import _common
 _tuge16, _spx16 = _common.load_mapping("TUGE_phase1"), _common.load_mapping("SPX_phase1")
-assert s.cm_ticket_cols(_tuge16) == (OLD16, NEW16), f"⑯ 途鸽的 mapping 两个名字都要声明: {s.cm_ticket_cols(_tuge16)}"
-assert {OLD16, NEW16} <= set(s.risk_source_columns(_tuge16)), f"⑯ 途鸽两个名字都在闸的视野里: {s.risk_source_columns(_tuge16)}"
+assert s.cm_ticket_cols(_tuge16) == (OLD16, NEW16), f"⑯ TUGE的 mapping 两个名字都要声明: {s.cm_ticket_cols(_tuge16)}"
+assert {OLD16, NEW16} <= set(s.risk_source_columns(_tuge16)), f"⑯ TUGE两个名字都在闸的视野里: {s.risk_source_columns(_tuge16)}"
 assert s.cm_ticket_cols(_spx16) == (OLD16,) and not (set(s._CM_TICKET_COLS) & set(s.risk_source_columns(_spx16))), \
     "⑯ SPX 的「维护评论」还没定认不认 (只有 4 篇): 要认就在 SPX 的 mapping 里声明这一列, 并改这条断言"
 # 11-26 补: BJS_phase2 当晚绊线红了 (运营新开「维护评论」, 一篇 11-19 发布的爆评论 67、这一格 20 行, 67−20=47 不过线)。
-#   看过值 (6 篇、每格 13-20 行、一行约 30-46 字, 和途鸽同形) 之后在 BJS 的 mapping 里声明了 → 钉住, 别哪次改 mapping 摘掉
+#   看过值 (6 篇、每格 13-20 行、一行约 30-46 字, 和TUGE同形) 之后在 BJS 的 mapping 里声明了 → 钉住, 别哪次改 mapping 摘掉
 #   (摘了闸和 route ① 都不认它, 那篇爆回书架 / 通道 1 / L2 正例; 绊线只在 评论数 − 行数 < 50 时才兜得住)。用例见 ⑯q。
 _bjs16 = _common.load_mapping("BJS_phase2")
 assert s.cm_ticket_cols(_bjs16) == (OLD16, NEW16), f"⑯ BJS 的 mapping 要声明「维护评论」(11-26 看过值): {s.cm_ticket_cols(_bjs16)}"
@@ -764,4 +768,191 @@ print("  ⑯ 工单列改名 (维护评论50条 ↔ 维护评论): 两个名字�
       "两个都没了沿用 + 红 · 另一个名字空着 / 只有别的篇有格子照样沿用 + 红 · 只声明旧名时新名不算 · 别的来源列照旧 · "
       "没认的新名落在爆款上不过线就红 · BJS 声明了 (11-26): 67−20 的爆判铺评工单、绊线不响 (旗子摘掉也不响) ✓")
 
-print("comment_maintained 分来路 × synthetic 正交 × 维护情况取值 × 投流三态 × 减法重判 × 来源列消失 × 按行数减 × 工单列改名: all checks passed")
+# ⑰ linkcheck「置顶状态」→ 起量后干预 (批 4 ⑤, D-170 工程第 7 条; transform_row 的判据点 ⑧)。机器写的单选列, 取值
+#    置顶成功 / 置顶掉了 / 无置顶。只认 置顶成功 / 置顶掉了 (= linkcheck 的 PinStatus.ever_pinned); reason 是固定一句、不带取值;
+#    格子经 _cm_cell 读 (先顶层、再 _undeclared); 这一句接在 ③④⑤ 后面; tier / synthetic / 投流 / 下游挡不挡都不变;
+#    不进 risk_source_columns; 认不出的取值只告警 (只报项目和篇数), 不红。夹具全是编的。
+#    反证 (每条实跑过, 结果记在 PR 说明里):
+#      Ⅰ 只认 置顶成功                                   → ⑰a 红
+#      Ⅱ 改用 posthoc_done_labels / 非空即算              → ⑰b 红 (无置顶 被当成做过)
+#      Ⅲ 认不出时写 comment_maintained=false              → ⑰b 红
+#      Ⅳ 不拆单元素 list / 不去首尾空白                   → ⑰c 红
+#      Ⅴ 只读顶层                                         → ⑰d 红
+#      Ⅵ reason 带取值                                    → ⑰a 红 (reason 要一字不差; 拿掉那一半也在 ⑰e 红)
+#      Ⅶ 放到 ③④⑤ 前面                                   → ⑰g 红
+#      Ⅷ route 写成 铺评工单                              → ⑰a 红 (单看下游, ⑰i 两条也红); 常量改名 → ⑰i 红
+#      Ⅸ plan_pin_status_unrecognized 把 无置顶 / 空白也报 → ⑰j 红
+#      Ⅹ 「置顶状态」加进 risk_source_columns              → ⑰j 红
+#      Ⅺ 告警带 note_id 或格子里的字 / 计进 errors / dry-run 不查 → ⑰k 红
+#      Ⅻ reason 那一句里写进别的风控来源列的「列名」 (如「爆帖置顶评论」「维护情况」) → ⑰j 红
+#      ⅩⅢ 置顶顺手写 comment_maintained_seeded (或别的 comment_maintained* 键) → ⑰a 红
+import gate2_run
+PIN17, DONE17, NONE17 = s._CM_PIN_STATUS_COL, s._CM_PIN_STATUS_DONE, s._CM_PIN_STATUS_NONE
+assert PIN17 == "置顶状态" and set(DONE17) == {"置顶成功", "置顶掉了"} and NONE17 == ("无置顶",), (PIN17, DONE17, NONE17)
+WHY17 = f"[{POSTHOC}] {s._CM_PIN_STATUS_REASON}"
+M17 = dict(M13, project_specific_fields_to_raw_extra=[*M13["project_specific_fields_to_raw_extra"], PIN17])
+def _cm17(m, rid, row, tier_txt="爆贴"):
+    n, _, und = s.transform_row(m, rid, {"文案": "c", "状态": tier_txt, **row})
+    return n, und
+def _dump17(n):
+    return json.dumps(f(n), ensure_ascii=False, sort_keys=True)
+CMKEYS17 = {"comment_maintained", "comment_maintained_routes", "comment_maintained_reason"}
+def _cmkeys17(n):
+    return {k for k in f(n) if k.startswith("comment_maintained")}
+_hath17 = _common.load_mapping("HATHERINE_phase1")
+assert PIN17 in _hath17["project_specific_fields_to_raw_extra"], "⑰ 前提: HATHERINE 在 raw_extra 顶层声明了「置顶状态」"
+def _hath17_row(rid, **cells):
+    n, _, und = s.transform_row(_hath17, rid, {"笔记内容": "c", "流量状态": ["爆贴"], "实时数据.评论数": 80, **cells})
+    return n, und
+# a) 声明了的合成 mapping 和真的 HATHERINE_phase1: 成功、掉了 各自 → 只有 起量后干预, reason 就这一句;
+#    comment_maintained 这一族只写这三个键 (不写 comment_maintained_seeded: v1_22 / v1_32 拿它进投流视图)
+for v in DONE17:
+    n17, und17 = _cm17(M17, "r17a", {PIN17: v})
+    assert und17 == [] and (n17.get("raw_extra") or {}).get(PIN17) == v, f"⑰a 前提: 格子在顶层: {und17}"
+    assert f(n17).get("comment_maintained") is True and rt(n17) == [POSTHOC] and f(n17)["comment_maintained_reason"] == WHY17, \
+        f"⑰a 「{v}」该走起量后干预: {f(n17)}"
+    assert _cmkeys17(n17) == CMKEYS17, f"⑰a 「{v}」只该写这三个键: {sorted(_cmkeys17(n17))}"
+    n17h, und17h = _hath17_row("r17ah", **{PIN17: v})
+    assert und17h == [] and rt(n17h) == [POSTHOC] and f(n17h)["comment_maintained_reason"] == WHY17, f"⑰a HATHERINE「{v}」: {f(n17h)}"
+    assert _cmkeys17(n17h) == CMKEYS17, f"⑰a HATHERINE「{v}」只该写这三个键: {sorted(_cmkeys17(n17h))}"
+# b) 无置顶、空、只有空白、认不出的值、多个元素 → 不写 comment_maintained 这一族的键 (不是写 false)
+for v in ("无置顶", " 无置顶 ", ["无置顶"], "", " ", None, [], "置顶中", "置顶成功了", "置顶掉了吗", "成功", "控住后掉了",
+          ["置顶成功", "置顶掉了"], 1, True):
+    n17, _u = _cm17(M17, "r17b", {} if v is None else {PIN17: v})
+    assert not any(k.startswith("comment_maintained") for k in f(n17)), f"⑰b「置顶状态」= {v!r} 不该算干预: {f(n17)}"
+    n17h, _u = _hath17_row("r17bh", **({} if v is None else {PIN17: v}))
+    assert not any(k.startswith("comment_maintained") for k in f(n17h)), f"⑰b HATHERINE {v!r}: {f(n17h)}"
+# c) 单元素 list (字符串或 {text})、首尾空白 → 照认, 写出来的旗子和纯字符串的一字不差
+for v, base in ((["置顶成功"], "置顶成功"), ([{"text": "置顶成功"}], "置顶成功"), (" 置顶成功 ", "置顶成功"),
+                ([" 置顶掉了\n"], "置顶掉了"), ([{"text": "\t置顶掉了 ", "type": "text"}], "置顶掉了")):
+    n17, _u = _cm17(M17, "r17c", {PIN17: v})
+    assert rt(n17) == [POSTHOC] and _dump17(n17) == _dump17(_cm17(M17, "r17c", {PIN17: base})[0]), f"⑰c {v!r} 该照认: {f(n17)}"
+# d) 只在 _undeclared 里有这个键 (合成 mapping 不声明这一列) → 照认。真的 BJS_phase1 单独一条: 不管这张表把它声明在顶层
+#    还是留在 _undeclared, 都照认 (I-42 ① 会把 BJS1 的 linkcheck 列声明进顶层, 这一条两种都过)
+n17, und17 = _cm17(M13, "r17d", {PIN17: "置顶掉了"})
+rx17 = n17.get("raw_extra") or {}
+assert PIN17 in und17 and PIN17 not in rx17 and (rx17.get("_undeclared") or {}).get(PIN17) == "置顶掉了", \
+    f"⑰d 前提: 这一格只在 _undeclared 里: {und17} {rx17}"
+assert rt(n17) == [POSTHOC] and f(n17)["comment_maintained_reason"] == WHY17 and _cmkeys17(n17) == CMKEYS17, \
+    f"⑰d _undeclared 里的也要认: {f(n17)}"
+assert "comment_maintained" not in f(_cm17(M13, "r17d2", {PIN17: "无置顶"})[0]), "⑰d _undeclared 里的 无置顶 不算"
+_bjs1_17 = _common.load_mapping("BJS_phase1")
+for v, want in (("置顶成功", [POSTHOC]), ("置顶掉了", [POSTHOC]), ("无置顶", None)):
+    n17, _, und17 = s.transform_row(_bjs1_17, "r17db", {"笔记内容": "c", "流量状态": "爆帖", "实时数据.评论数": 80, PIN17: v})
+    rx17 = n17.get("raw_extra") or {}
+    assert (rx17.get(PIN17) or (rx17.get("_undeclared") or {}).get(PIN17)) == v, f"⑰d BJS1 的格子没落进 raw_extra: {rx17}"
+    assert rt(n17) == want, f"⑰d BJS1「{v}」该是 {want}: {f(n17)}"
+# e) 成功和掉了写出来的旗子逐字节一样 (同一篇在两个值之间来回, 库里 JSON 不跟着变); reason 里两个取值的原字都不出现
+for mk17 in (lambda v: _cm17(M17, "r17e", {PIN17: v, "评论状态": "二次评论"})[0],     # 顶层, 前面还有一句
+             lambda v: _cm17(M13, "r17e", {PIN17: v})[0],                         # _undeclared
+             lambda v: _hath17_row("r17e", **{PIN17: v})[0]):                     # 真的 HATHERINE
+    a17, b17 = mk17("置顶成功"), mk17("置顶掉了")
+    assert _dump17(a17) == _dump17(b17), f"⑰e 成功 / 掉了 的旗子要一字不差: {_dump17(a17)} / {_dump17(b17)}"
+    assert not any(v in f(a17)["comment_maintained_reason"] for v in (*DONE17, *NONE17)), f(a17)
+# f) 和「维护情况」关注 同在: routes 排好序, 已铺 20, 减法照旧 (75−20=55 → 铺评未跨线; 60−20=40 → 铺评工单, 下游照挡)
+n17, _u = _cm17(M17, "r17f", {"维护情况": ["关注"], "评论数": 75, PIN17: "置顶成功"})
+n17x, _u = _cm17(M17, "r17f", {"维护情况": ["关注"], "评论数": 75})
+assert rt(n17) == sorted([SEEDED_OK, POSTHOC]) and f(n17)["comment_maintained_seeded"] == 20, f"⑰f: {f(n17)}"
+assert rt(n17x) == [SEEDED_OK] and f(n17)["comment_maintained_reason"].endswith(f(n17x)["comment_maintained_reason"].split("; ")[-1]) \
+    and "75 − 已铺 20 = 55" in f(n17)["comment_maintained_reason"], f"⑰f 减法那一句不变: {f(n17)}"
+n17, _u = _cm17(M17, "r17f2", {"维护情况": ["关注"], "评论数": 60, PIN17: "置顶掉了"})
+assert rt(n17) == sorted([TICKET, POSTHOC]) and f(n17)["comment_maintained_seeded"] == 20, f"⑰f 60−20 照剔: {f(n17)}"
+assert ssll14.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": f(n17)}) == TICKET, "⑰f 铺评工单 照挡"
+# g) 和 ③④⑤ 同在: 这一句接在最后, 前面几句和没有置顶时一字不差 (已经标过的篇前面几句不动)
+row17g = {"爆帖控评置顶": "成功", "评论状态": "二次评论"}
+w17, _u = _cm17(M17, "r17g", {**row17g, PIN17: "置顶成功"}, tier_txt="爆贴 控评✅")
+wo17, _u = _cm17(M17, "r17g", row17g, tier_txt="爆贴 控评✅")
+assert f(w17)["comment_maintained_reason"] == f(wo17)["comment_maintained_reason"] + "; " + WHY17 and rt(w17) == rt(wo17) == [POSTHOC], \
+    f"⑰g 置顶那一句该接在 ③④⑤ 后面: {f(w17)['comment_maintained_reason']}"
+assert f(wo17)["comment_maintained_reason"].count("; ") == 2, f"⑰g 前提: 没置顶时有三句: {f(wo17)}"
+MP17g = dict(MP10, project_specific_fields_to_raw_extra=[*MP10["project_specific_fields_to_raw_extra"], PIN17])
+w17, _u = _cm17(MP17g, "r17g2", {"爆帖置顶评论": "第一条置顶", "评论状态": "改评发布", PIN17: "置顶掉了"})
+wo17, _u = _cm17(MP17g, "r17g2", {"爆帖置顶评论": "第一条置顶", "评论状态": "改评发布"})
+assert f(w17)["comment_maintained_reason"] == f(wo17)["comment_maintained_reason"] + "; " + WHY17, \
+    f"⑰g 置顶那一句也接在 ④ pinned_comment 后面: {f(w17)['comment_maintained_reason']}"
+# h) 有没有置顶, 整篇除了 comment_maintained 这一族和 raw_extra 里这一格, 别的一字不差 (tier / synthetic / 投流 …)
+def _strip17(n):
+    n = json.loads(json.dumps(n, ensure_ascii=False, default=str))
+    n["data_quality_flags"] = {k: v for k, v in (n.get("data_quality_flags") or {}).items() if not k.startswith("comment_maintained")}
+    rx = n.get("raw_extra") or {}
+    rx.pop(PIN17, None)
+    if isinstance(rx.get("_undeclared"), dict):
+        rx["_undeclared"].pop(PIN17, None)
+        if not rx["_undeclared"]:
+            rx.pop("_undeclared")           # 只有这一格的话, 没有它就不会有 _undeclared 这个键
+    return n
+for m17, tier17, row17 in ((M17, "爆贴", {}), (M17, "伪爆贴500", {}), (M17, "无水花", {"评论数": 3}), (M17, "关注后续流量", {}),
+                           (M17, "大爆", {"维护情况": ["9/15🍟"], "评论数": 120}), (M17, "爆贴", {"维护情况": ["准备投流"]}),
+                           (M13, "爆贴", {"维护情况": ["关注"], "评论数": 60})):
+    w17, _u = _cm17(m17, "r17h", {**row17, PIN17: "置顶成功"}, tier_txt=tier17)
+    wo17, _u = _cm17(m17, "r17h", row17, tier_txt=tier17)
+    assert _strip17(w17) == _strip17(wo17), f"⑰h 置顶只该加 起量后干预 这一路: {tier17} {row17}\n{_strip17(w17)}\n{_strip17(wo17)}"
+    assert w17.get("tier") == wo17.get("tier") and f(w17).get("synthetic") == f(wo17).get("synthetic") \
+        and f(w17).get("paid_promoted") == f(wo17).get("paid_promoted"), f"⑰h tier / synthetic / 投流 变了: {tier17}"
+# i) 下游: 通道 1 只认 铺评工单 → 照放; 闸二敏感性那一栏剔它 (维护:起量后干预)。route 写成 铺评工单 或改名都在这里红
+n17, _u = _hath17_row("r17i", **{PIN17: "置顶成功"})
+assert ssll14.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": f(n17)}) is None, "⑰i 置顶不该把爆款挡出通道 1"
+assert gate2_run.sensitivity_flags(f(n17)) == ["维护:起量后干预"], f"⑰i 闸二敏感性要剔它: {gate2_run.sensitivity_flags(f(n17))}"
+assert gate2_run.sensitivity_flags(f(_hath17_row("r17i2", **{PIN17: "无置顶"})[0])) == [], "⑰i 无置顶 不剔"
+# j) 认不出的取值: 只报有值、又不是 置顶成功 / 置顶掉了 / 无置顶 的篇 (顶层和 _undeclared 都看); 「置顶状态」不进来源列闸
+pend17 = []
+for i, v in enumerate(("置顶成功", "置顶掉了", "无置顶", " 无置顶 ", ["无置顶"], [{"text": "置顶掉了"}], "", " ", None,
+                       "置顶恢复中", ["置顶成功", "置顶掉了"], 5, {"text": "置顶成功"})):
+    pend17.append(_cm17(M17, f"j{i}", {} if v is None else {PIN17: v})[0])
+pend17.append(_cm17(M13, "ju1", {PIN17: "置顶恢复中"})[0])          # 只在 _undeclared 里
+pend17.append(_cm17(M13, "ju2", {PIN17: "无置顶"})[0])
+pend17 += [{"note_id": "TEST_CM_jx1"}, {"note_id": "TEST_CM_jx2", "raw_extra": None},
+           {"note_id": "TEST_CM_jx3", "raw_extra": {"_undeclared": "不是对象"}},
+           {"note_id": "TEST_CM_jx4", "raw_extra": {PIN17: "", "_undeclared": {PIN17: "置顶恢复中"}}}]
+got17 = s.plan_pin_status_unrecognized(pend17)
+assert got17 == ["TEST_CM_j9", "TEST_CM_j10", "TEST_CM_j11", "TEST_CM_j12", "TEST_CM_ju1", "TEST_CM_jx4"], f"⑰j 认不出的篇: {got17}"
+#    reason 那一句里也不能有任何风控来源列的「列名」: carry_risk_flags 按 risk_source_columns 给的子串认库里的 reason,
+#    写进去的话, 那一列哪天不见了, 只有置顶的篇也会被沿用旗子、红的时候还点错来源。子串取所有真 mapping 和本文件合成
+#    mapping 的 risk_source_columns, 再加上代码认的全部来源列 (还没有哪张表声明的也算)
+import glob as _glob17
+_files17 = [p for p in sorted(_glob17.glob("../mappings/*.yaml")) if not os.path.basename(p).startswith("_")]
+assert len(_files17) >= 10, f"⑰j 前提: 要在 scripts/ 下跑, 读到真的 mapping (现在 {len(_files17)} 张)"
+_needles17 = {f"「{c}」" for c in (*s._CM_TICKET_COLS, s._CM_MULTISELECT_COL, *s._CM_POSTHOC_COLS, *s.PAID_COLS)}
+_needles17.add(s._SYN_NOTE_STATUS_REASON)
+for _f17, _m17 in [*((p, _common.load_mapping(os.path.basename(p)[:-5])) for p in _files17),
+                   ("M13", M13), ("M17", M17), ("MP10", MP10), ("MP17g", MP17g)]:
+    _src17 = s.risk_source_columns(_m17)
+    assert PIN17 not in _src17, f"⑰j「置顶状态」不进来源列闸 (只影响闸二敏感性, 列没了不值得整轮红): {_f17}"
+    _needles17 |= {nd for _specs17 in _src17.values() for _fam17, nd in _specs17}
+assert {"「维护情况」", "「爆帖置顶评论」", "「维护评论」"} <= _needles17, f"⑰j 前提: 子串表要有这几个: {sorted(_needles17)}"
+_bad17 = sorted(nd for nd in _needles17 if nd in WHY17)
+assert not _bad17, f"⑰j reason 那一句里不许有风控来源列的「列名」(来源列消失那道闸按子串认 reason): {_bad17}"
+# k) main() 里: 认不出的只告警 —— 不计 errors、只报项目和篇数 (日志公开: 不写 note_id、不写格子里的字); dry-run 也查
+import contextlib
+rows17 = [("r1", {"流量状态": "爆贴", PIN17: "置顶恢复中"}), ("r2", {"流量状态": "无水花", PIN17: "无置顶"}),
+          ("r3", {"流量状态": "爆贴", PIN17: "置顶成功"}), ("r4", {"流量状态": "爆贴", "维护情况": ["✅"]})]
+for argv17 in ((), ("--dry-run",)):
+    _gha17 = os.environ.get("GITHUB_ACTIONS")
+    os.environ["GITHUB_ACTIONS"] = "true"
+    out17 = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out17):
+            rc, err, st, cap = _with16(["维护情况", PIN17], lambda: _run14(rows17, {}, schema=SCHEMA14 | {PIN17},
+                                                                            argv_extra=argv17))
+    finally:
+        if _gha17 is None:
+            os.environ.pop("GITHUB_ACTIONS", None)
+        else:
+            os.environ["GITHUB_ACTIONS"] = _gha17
+    assert st["pin_status_unrecognized"] == 1 and err == 0, f"⑰k 认不出的只告警、不红 {argv17}: err={err} {st}"
+    warn17 = [ln for ln in out17.getvalue().splitlines() if ln.startswith("::warning title=置顶状态取值认不出")]
+    log17 = [ln for ln in cap["log"].splitlines() if "置顶状态取值认不出" in ln]
+    assert len(warn17) == 1 and warn17[0].startswith("::warning title=置顶状态取值认不出 (T_CM14)::T_CM14: ") and " 1 篇" in warn17[0], \
+        f"⑰k 要一行 ::warning, 带项目和篇数 {argv17}: {out17.getvalue()!r}"
+    assert len(log17) == 1, f"⑰k 日志里一行: {cap['log']!r}"
+    for ln in (*warn17, *log17):
+        assert "T_CM14_r" not in ln and "r1" not in ln and "置顶恢复中" not in ln, f"⑰k 告警里不许有 note_id / 格子里的字: {ln}"
+    if not argv17:
+        assert cap["notes"]["T_CM14_r3"]["data_quality_flags"].get("comment_maintained_routes") == [POSTHOC] \
+            and "comment_maintained" not in cap["notes"]["T_CM14_r1"]["data_quality_flags"] \
+            and "comment_maintained" not in cap["notes"]["T_CM14_r2"]["data_quality_flags"], f"⑰k 只有 r3 是起量后干预: {cap['notes']}"
+print("  ⑰ linkcheck「置顶状态」(批 4 ⑤): 置顶成功 / 置顶掉了 → 起量后干预 · 无置顶 / 空 / 认不出的不算、不写 false · "
+      "单元素 list / 空白照认 · 顶层和 _undeclared 都认 (BJS1 两种都过) · 成功 / 掉了 旗子一字不差 · 减法照旧 · 接在 ③④⑤ 后面 · "
+      "只写三个键 · 别的旗子不变 · 通道 1 照放、闸二敏感性剔 · 不进来源列闸、reason 不带来源列名 · 认不出的只告警、只报篇数 ✓")
+
+print("comment_maintained 分来路 × synthetic 正交 × 维护情况取值 × 投流三态 × 减法重判 × 来源列消失 × 按行数减 × 工单列改名 × 置顶状态: all checks passed")

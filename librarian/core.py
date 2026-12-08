@@ -1341,7 +1341,8 @@ STATUS_DEGRADED = "degraded"      # LLM / 内部失败, 已降级返回空
 # 新策展的卡要等 features-sync (12:47 UTC) 抽完特征才有答案, 而策展在 daily-sync (02:17 UTC) —— 中间这段, 卡上
 # 不标命中不是因为没命中, 是还没答。之后答案进库不改 library_version, 所以这种「还没答」的结果不能进缓存
 # (codex review on #195)。只看最近 48 小时策展的卡: 老卡没答案就是永远没有 (10-16 实查 310 张里 2 张), 不能因为
-# 它们让整份缓存失效。
+# 它们让整份缓存失效。批准层 v4 起两个抽取器的答案是夜跑两步分开写的 (模型那一步 llm、下一步 code:v2, D-197),
+# 新卡可能只答了一半: 批准层 extractors 里每个抽取器都有答案, 才算答完。
 _ANSWER_GRACE_S = 48 * 3600
 
 
@@ -1360,17 +1361,22 @@ def _recently_curated(card: dict, now: float) -> bool:
 def _with_hits(sb, cards: list[dict], delivery: dict) -> tuple[list[dict], bool]:
     """冷路径: 给进了 shortlist 的卡标上命中了哪几条规律 (标签名)。返回 (卡, 这份命中能不能进缓存)。
     查库失败 → 不标, 不阻塞 (fail-open); 但调用方不许把这次的结果写缓存 —— 否则库恢复了, 同样的请求也一直
-    命中那份没标命中的选择 (codex review on #195)。新策展、还没抽特征的卡同理 (见 _ANSWER_GRACE_S)。"""
+    命中那份没标命中的选择 (codex review on #195)。新策展、还没抽完特征 (两个抽取器缺一个也算) 的卡同理 (见 _ANSWER_GRACE_S)。"""
     try:
         ids = [c.get("source_note_id") for c in cards if not X.is_external(c)]   # 外部卡不在 note 答案里
-        answers = P.fetch_answers(sb, ids, delivery)
+        by_x: dict = {}
+        answers = P.fetch_answers(sb, ids, delivery, by_extractor=by_x)
     except Exception:  # noqa: BLE001
         logger.warning("已验证规律命中查询失败, 这次卡上不标命中、结果不写缓存", exc_info=True)
         return cards, False
     hits = P.card_hits(answers, delivery)
     names = P.labels(delivery)
     now = time.time()
-    complete = not any(_recently_curated(c, now) and str(c.get("source_note_id")) not in answers
+    need = set((delivery.get("extractors") or {}).values())
+
+    def unanswered(nid: str) -> bool:
+        return nid not in answers or not need <= by_x.get(nid, set())
+    complete = not any(_recently_curated(c, now) and unanswered(str(c.get("source_note_id")))
                        for c in cards if not X.is_external(c))
     return [dict(c, validated_hits=[names[h] for h in hits.get(str(c.get("source_note_id")), [])]) for c in cards], complete
 

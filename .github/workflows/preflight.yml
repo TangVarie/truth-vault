@@ -4,9 +4,13 @@ name: Preflight mapping
 #   - 复用真 transform_row 投影全表: 会 upsert/quarantine 多少、哪些列没声明(D-021 整行丢)、
 #     品类是否合法、tier·intent 分布、方向是否全部命中 direction_decomposition。
 #   - 只读飞书(FEISHU_APP_ID/SECRET), 【不写 Supabase、不调 worker/LLM】。
+#   - sync_config.coords: db 的项目(W-69 起的新表)只读 truth_vault.feishu_sources 一张表取坐标; 日志里坐标只打后 4 位,
+#     读到的值先 ::add-mask::。Supabase 钥匙只给 Preflight 那一步。
 # 用法: Actions → Preflight mapping → Run workflow → 填项目全名(如 NRT_phase3)。
 # 退出码 1(有未声明列丢真内容 / 品类非法等阻断问题)→ workflow 红 = 该先改 mapping 再真跑。
-# 报告在本 job 日志里看。接表 SOP 第一步; 详见 docs/04 Step 7。
+# 报告在本 job 日志里看。仓库是公开的, 日志只打项目代号和个数: 品牌/产品名、record_id、表里的原值(状态取值、
+# 没命中的标、没拆解的方向、没声明的列名)都不打, 拿飞书表头和格子对着看; 本地跑才打原值。
+# 接表 SOP 第一步; 详见 docs/04 Step 7。
 
 on:
   workflow_dispatch:
@@ -24,8 +28,10 @@ on:
 jobs:
   preflight:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read      # 只 checkout; 这一 job 拿着 service_role 钥匙, GITHUB_TOKEN 不给写权限
     env:
-      # 只需飞书只读凭据 —— 不需要 SUPABASE / WORKER 任何 secret。
+      # 飞书只读凭据。不需要 WORKER / LLM 任何 secret; SUPABASE 只在 Preflight 那一步 (读坐标表)。
       FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
       FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
     steps:
@@ -52,4 +58,7 @@ jobs:
           # 经 env 传入(不把 ${{ }} 直接拼进 shell, 防注入)。
           PROJECT: ${{ github.event.inputs.project }}
           SHOW: ${{ github.event.inputs.show }}
+          # coords: db 的项目只读 truth_vault.feishu_sources (W-69); 老项目不连库。和 daily-sync 同一对 secret。
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python preflight_mapping.py "$PROJECT" --show "${SHOW:-8}"

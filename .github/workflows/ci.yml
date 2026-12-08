@@ -96,6 +96,8 @@ jobs:
             scripts/check_channel2_retired.py \
             scripts/check_tier_veto.py \
             scripts/check_column_audit_fixes.py \
+            scripts/check_audience_actual.py \
+            scripts/audience_parse_dryrun.py \
             scripts/check_tier_vocab.py \
             scripts/check_direction_switch.py \
             scripts/check_paid_boost.py \
@@ -124,8 +126,11 @@ jobs:
             scripts/check_content_layer.py \
             scripts/discover_feature_candidates.py \
             scripts/check_sync_watchdog.py \
+            scripts/nightly_gate.py \
+            scripts/check_nightly_timer.py \
             scripts/workbench_snapshot.py \
             scripts/check_workbench_snapshot.py \
+            scripts/check_console_pulse.py \
             scripts/check_phrase_dryrun_workflow.py \
             scripts/cover_match.py \
             scripts/check_cover_match.py \
@@ -143,6 +148,7 @@ jobs:
             onboarder/eval_wtg.py \
             worker/__init__.py \
             worker/app.py \
+            worker/nightly_timer.py \
             sanshengliubu-patches/import_truth_vault_baokuan.py
       - name: 本工作流里每个内联 python 块都有结束符 (防"守卫被静默吞掉")
         run: |
@@ -1809,6 +1815,9 @@ jobs:
                   f"引用方 {f} 没有写进模块注释 —— 注释与实际引用方必须一致 (TV-04)"
           print(f"TV-04: 引用方 {importers}; /console 干净; 注释与实际一致")
           PY
+      - name: "看板写作台灯 / 端口在线 (D-170 工程 8, AU-S7b) · 读不到新列照旧灯 / 只数三个心跳 / /board 不动"
+        working-directory: scripts
+        run: python check_console_pulse.py
       - name: on_demand 闸对【每一个】自动处理步骤都生效 (D-047)
         working-directory: scripts
         run: |
@@ -2077,19 +2086,19 @@ jobs:
 
           SPEC = {"default": "流量贴",
                   "rules": [{"direction": "产品贴",
-                             "require": ["西屋", "GT33"],
+                             "require": ["XIWU", "型号A"],
                              "unless": ["求推荐", "纠结"]}]}
 
           # ① 规则语义: require 是【任一命中】, unless 是【任一命中就作废】。
-          r = c.infer_direction_from_content("我家的西屋GT33用了三天", SPEC)
-          assert r["direction"] == "产品贴" and r["rule"] == 0 and r["matched"] == ["西屋", "GT33"], r
+          r = c.infer_direction_from_content("我家的XIWU型号A用了三天", SPEC)
+          assert r["direction"] == "产品贴" and r["rule"] == 0 and r["matched"] == ["XIWU", "型号A"], r
           # 点了名但还在纠结 → unless 作废这条规则 → 落 default。这一条是整套判据的
-          # 关键: 没买的人在正文里把 GT33 当候选款报价, 照样点名。
-          r = c.infer_direction_from_content("看了下西屋GT33七千, 纠结要不要买", SPEC)
+          # 关键: 没买的人在正文里把 型号A 当候选款报价, 照样点名。
+          r = c.infer_direction_from_content("看了下XIWU型号A七千, 纠结要不要买", SPEC)
           assert r["direction"] == "流量贴" and r["rule"] == "default", r
           assert c.infer_direction_from_content("求推荐一款按摩椅", SPEC)["direction"] == "流量贴"
           # 没配 spec / 正文为空 → 什么都不做(老项目行为必须一字不变)
-          assert c.infer_direction_from_content("西屋GT33", None) is None
+          assert c.infer_direction_from_content("XIWU型号A", None) is None
           assert c.infer_direction_from_content("", SPEC) is None
           assert c.infer_direction_from_content(None, SPEC) is None
           # default 都没给 → 宁可不判
@@ -2314,10 +2323,10 @@ jobs:
           #    同 TUGE 先例(运营定义的评论区蓝词)→ raw_extra。
           mp = c.load_mapping("OKMAN_phase1")
           row = {"文案": "正文", "反馈链接": {"link": "https://x", "text": "x"},
-                 "评论关键词": ["艾时达口溶膜", "快充口溶膜"]}
+                 "评论关键词": ["OKMAN口溶膜", "口溶膜"]}
           note, _, und = s.transform_row(mp, "rOK", row)
           assert und == [], f"OKMAN「评论关键词」还没声明, 整表照样隔离: {und}"
-          assert note["raw_extra"]["评论关键词"] == ["艾时达口溶膜", "快充口溶膜"], note.get("raw_extra")
+          assert note["raw_extra"]["评论关键词"] == ["OKMAN口溶膜", "口溶膜"], note.get("raw_extra")
           # 同一列在 TUGE 早有先例, 两张表口径必须一致
           assert "评论关键词" in c.load_mapping("TUGE_phase1")["project_specific_fields_to_raw_extra"]
 
@@ -2456,7 +2465,7 @@ jobs:
                   "反馈链接": {"link": "https://x", "text": "x"}, "方向": "D10-产品贴",
                   "流量状态": ["爆贴"], "曝光量": 100, "阅读量": 80, "互动量": 12,
                   "数据回收情况": "已回收", "观众分析": "性别分布：男性居多",
-                  "随贴评论": "评论", "蓝词字段": ["艾时达口溶膜"], "笔记状态": "已发布"}
+                  "随贴评论": "评论", "蓝词字段": ["OKMAN口溶膜"], "笔记状态": "已发布"}
           FILLED = ["raw_content", "publish_url", "publish_time", "account_id", "impressions",
                     "reads", "interactions", "tier", "content_format", "actual_audience_data",
                     "hit_blue_keywords", "data_quality_status", "intent"]
@@ -2605,7 +2614,7 @@ jobs:
         working-directory: scripts
         run: |
           python - <<'PY'
-          # 2026-09-10: 运营把 ANSHEN 飞书表里三列【就地改名】(同一张表 tblObopEQwBvMF41):
+          # 2026-09-10: 运营把 ANSHEN 飞书表里三列【就地改名】(同一张表 tblEXAMPLE000001):
           #   发布日期→发布时间 · 笔记链接→反馈链接 · 流量状况→流量状态
           # 旧名在飞书返回里一行都不剩, mapping 还指着旧名 → 268 行整表隔离。
           #
@@ -2696,8 +2705,8 @@ jobs:
           #    纯文本 URL 列(没有 link 键)照样收, 并且首尾空白要去掉 ——
           #    实测全库 5661 条 publish_url 里 738 条前后带空白, 带空格的 URL 下游用不了。
           note4, _, _ = s.transform_row(spx, "rSPX2", dict(
-              spx_row, 反馈链接=" http://xhslink.com/o/4syvukVmfI0 "))
-          assert note4["publish_url"] == "http://xhslink.com/o/4syvukVmfI0", (
+              spx_row, 反馈链接=" http://xhslink.com/o/ExAmPlE4Abc "))
+          assert note4["publish_url"] == "http://xhslink.com/o/ExAmPlE4Abc", (
               f"纯文本 URL 列没收好或首尾空白没去掉: {note4['publish_url']!r}")
           #    只有 text 没有 link 的字典(非 URL 类型的单元格映到了这一列)也得收住 ——
           #    只认 link 的话这类行会静默变 NULL。
@@ -3055,10 +3064,15 @@ jobs:
         run: python check_ingest_guards.py   # §1 未来日期 · §2/§2b 清空与没映上 · §3 翻转计划 · §4 挡只剥翻转篇 · §5 读库分批 · §6/§7 接线
       - name: 列体检 11-25 §3a (素人编号不进评论 · 蓝词字段 · 置顶待办不算干预 · 映射漂移)
         run: cd scripts && python check_column_audit_fixes.py
+      - name: D-169 ⑦ 观众分析解析不出留原文 / ANSHEN BJS1 同一解析 / B 族空跑只读 / audience_inferred_at (批 4 ⑩)
+        working-directory: scripts
+        run: python check_audience_actual.py
       - name: I-01 p1 (观察中 / 链接失效 规则 · preflight 没命中的标 · 爆贴门槛告警)
         run: cd scripts && python check_tier_vocab.py
       - name: I-17 (款式标忽略 · 抬不了清三列 · content_format 换回 essence · v1_33 = mapping)
         run: cd scripts && python check_direction_switch.py
+      - name: W-69 新表的飞书坐标不进仓库 (coords=db 读库 · 只打后 4 位 · add-mask · 守卫)
+        run: cd scripts && python check_mapping_coords.py && python check_feishu_sources.py
       - name: 批量 upsert 不许把没带的列冲成 NULL —— 同一请求里受保护列要么每行都带、要么都不带 (D-122, 10-20 夜跑冲掉 744 篇 content_format)
         working-directory: scripts
         run: python check_batch_upsert_columns.py   # 真 postgrest-py 请求 + MockTransport · §1 真 mapping 混方向批 · §2 整批翻转被挡 · §3 状态列整轮消失 · §4 镜像口径(名单外列整轮补 NULL, 稀疏格子) · §5 名单 · §6 反证 · §7 逐行兜底
@@ -5043,6 +5057,9 @@ jobs:
       - name: "看门狗自检 —— 每一种情形都得判对 (D-073; 加用例时别再往标题里写个数)"
         run: python scripts/check_sync_watchdog.py   # 都成功→绿 / 全失败→红 / cron 没触发→红 / 新上线→放行 / 查不动→红 / 还在跑→放行 / 季度过了日子没跑→红
 
+      - name: 夜跑定时器和夜跑闸 (S-26 / D-198)
+        run: python scripts/check_nightly_timer.py   # 假的 GitHub, 不联网; 闸的判法、定时器派不派、两个 workflow 的接线, nightly 和定时一样
+
       - name: 用时灯的分母要和 timeout 一致 + 看门狗要盯全每个定时 workflow (D-073)
         run: |
           python - <<'PY'
@@ -5138,7 +5155,7 @@ jobs:
                   defs.append((f, textwrap.dedent(m.group(0))))
           files = {f for f, _ in defs}
           # D-100 之后 daily-sync 的 essence / curate 直连中转站, 不再经 worker, 也就没有这份分类器;
-          # 只剩 features-sync 一份。以后哪一步再接 worker, 就把它的文件加回下面的 want。
+          # 只剩 features-sync 的 (模型那一步、D-197 的 code:v2 那一步各一份)。以后哪一步再接 worker, 就把它的文件加回下面的 want。
           assert len(defs) >= 1, (
               f"只找到 {len(defs)} 份 worker_fail_kind() —— 期望 features-sync 一份。"
               f"少了就是特征层那步不再做失败分类了, 或正则失配, 两种都不能放过。(找到的文件: {sorted(files)})"
@@ -6692,14 +6709,16 @@ jobs:
           [ "$got" = "1" ] || { echo "::error::anon 读也被撤了 —— 看板会瞎 (got=$got)"; exit 1; }
           echo "  ✓ REVOKE 后: 写被拒 · 读仍正常"
           psql -v ON_ERROR_STOP=1 -c "DROP VIEW public.v_dash_probe; DROP TABLE public._revoke_probe;"
-      - name: Apply workbench v1 工作台 (+ idempotency; 权限 / 五块 / 影子核对 / 打码, 夹具与反证 scripts/check_workbench_pg.sql, W-63)
+      - name: 看板脉搏 v7 (写作台灯 + 端口在线, D-170 工程 8 / AU-S7b; 两遍 + 夹具 36/72 小时边界)
+        run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_dash_pulse_v7_setup.sql -f schemas/dashboard_views_v7_pulse_desk.sql -f schemas/dashboard_views_v7_pulse_desk.sql -f scripts/check_dash_pulse_v7.sql
+      - name: Apply workbench v1 工作台 (+ idempotency; 权限 / 五块 / 影子核对 / 打码 / 块 6 帖子状态, 夹具与反证 scripts/check_workbench_pg.sql, W-63)
         # 放在造出 anon / authenticated 之后, v1.22 / v1.25 / v1.27 之后。末行 LIMIT 0 核看板要读的列都在。
         run: |
           psql -v ON_ERROR_STOP=1 -q -f schemas/workbench_v1.sql
           psql -v ON_ERROR_STOP=1 -q -f schemas/workbench_v1.sql
           for r in anon authenticated; do [ "$(psql -tAX -c "SELECT has_schema_privilege('$r','workbench','USAGE') OR has_function_privilege('$r','truth_vault.workbench_take_snapshot(date)','EXECUTE')")" = "f" ] || { echo "::error::$r 能进 workbench 或执行快照函数"; exit 1; }; done
           psql -v ON_ERROR_STOP=1 -q -f scripts/check_workbench_pg.sql
-          psql -v ON_ERROR_STOP=1 -c "SELECT day, project_id, b1, b2, b3a, b3b, b4, b5 FROM workbench.v_status LIMIT 0; SELECT account_code, name_hint, tier, downgrade, code_clash FROM workbench.v_accounts LIMIT 0; SELECT hint, w64, n_flag, n_unlabeled FROM workbench.v_content_counts LIMIT 0; SELECT note_code, plus_hints, unlabeled, body_empty FROM workbench.v_content_notes LIMIT 0; SELECT note_code, mid_rank, status, seeded_known FROM workbench.v_watch_24h LIMIT 0; SELECT note_code, impressions_72h, rank_in_project FROM workbench.v_watch_72h LIMIT 0; SELECT note_code, evening, weekend, same_acct_3d FROM workbench.v_exposure_hints LIMIT 0; SELECT event_code, comments_base, comments_d7_status FROM workbench.v_boost_curves LIMIT 0; SELECT block, grp, measure, n, n_yes, value FROM workbench.v_shadow_check LIMIT 0;"
+          psql -v ON_ERROR_STOP=1 -c "SELECT day, project_id, b1, b2, b3a, b3b, b4, b5, b6 FROM workbench.v_status LIMIT 0; SELECT account_code, name_hint, tier, downgrade, code_clash FROM workbench.v_accounts LIMIT 0; SELECT hint, w64, n_flag, n_unlabeled FROM workbench.v_content_counts LIMIT 0; SELECT note_code, plus_hints, unlabeled, body_empty FROM workbench.v_content_notes LIMIT 0; SELECT note_code, mid_rank, status, seeded_known FROM workbench.v_watch_24h LIMIT 0; SELECT note_code, impressions_72h, rank_in_project FROM workbench.v_watch_72h LIMIT 0; SELECT note_code, evening, weekend, same_acct_3d FROM workbench.v_exposure_hints LIMIT 0; SELECT event_code, comments_base, comments_d7_status FROM workbench.v_boost_curves LIMIT 0; SELECT block, grp, measure, n, n_yes, value FROM workbench.v_shadow_check LIMIT 0; SELECT note_code, seq, grp, states, publish_day FROM workbench.v_post_status LIMIT 0; SELECT kind, project_id, code, label, link FROM workbench.v_labels LIMIT 0;"
       - name: owner SQL v1_31 假评论 / v1_33 I-17 (各跑两遍, 夹具核删改和备份)
         run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_owner_sql_b2_setup.sql -f schemas/notes_v1_31_commenter_codes_cleanup.sql -f schemas/notes_v1_33_direction_switch_restore.sql -f scripts/check_owner_sql_b2.sql
       - name: Apply v1.29 input_sha (+ idempotency)
@@ -6723,6 +6742,14 @@ jobs:
           python3 scripts/check_on_demand_backfill_pg.py seed
           psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_36_on_demand_posthoc_backfill.sql
           python3 scripts/check_on_demand_backfill_pg.py check
+      - name: v1.37 蓝词命中变化 / v1.38 铺评网络 两个视图 (D-169 ⑤, I-41)
+        run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_37_blue_word_hits.sql -f schemas/notes_v1_37_blue_word_hits.sql -f scripts/check_blue_word_hits.sql -f schemas/notes_v1_38_commenter_network.sql -f schemas/notes_v1_38_commenter_network.sql -f scripts/check_commenter_network.sql
+      - name: owner SQL v1_39 I-42 关陈年隔离行 (跑两遍 / 数不对就停 / 照表注释回滚; 夹具 check_quarantine_close_i42.sql)
+        run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_quarantine_close_i42_setup.sql -f schemas/notes_v1_39_quarantine_close_i42.sql -f scripts/check_quarantine_close_i42.sql
+      - name: owner SQL v1_40 audience_inferred_at 回填 (D-169 ⑦; 跑两遍、备份、回滚; 夹具 check_audience_inferred_at_backfill*.sql)
+        run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_audience_inferred_at_backfill_setup.sql -f schemas/notes_v1_40_audience_inferred_at_backfill.sql -f scripts/check_audience_inferred_at_backfill.sql -f schemas/notes_v1_40_audience_inferred_at_backfill.sql -f scripts/check_audience_inferred_at_backfill.sql
+      - name: v1.41 新表的飞书坐标表 feishu_sources (W-69; 先模拟最坏默认授权, 跑两遍, 文件末尾自己核 RLS 和权限)
+        run: G="ALTER DEFAULT PRIVILEGES IN SCHEMA truth_vault"; psql -v ON_ERROR_STOP=1 -q -c "$G GRANT SELECT, INSERT ON TABLES TO anon, authenticated" -f schemas/notes_v1_41_feishu_sources.sql -f schemas/notes_v1_41_feishu_sources.sql -c "$G REVOKE SELECT, INSERT ON TABLES FROM anon, authenticated"
       - name: Verify rows + AU-F02b owner SQL on PG (batch 1)
         run: python3 scripts/check_verify_rows_pg.py
 

@@ -18,6 +18,15 @@ D-153 additions:
 F12 走真的 main() 和不打码的 StreamHandler: 文本在源头就干净, 不是靠 formatter 打码。
 F13 (复审补): code=0 可回包没有 data 等形状不对 → 报、整轮红、不对账, 不当空页 (老代码在这上面也是抛的)。
 F14 (复审补): 读超时、刷 token 不占次数、view_id 掩掉、log_id 不像 id 不写、5xx 带 code=0 不算成功。
+
+12-0x 补 (I-42 ④, check_onboarder_feishu_client): 接表用的 onboarder/clients.py 另有一份飞书客户端, 照 sync 这一套抄了
+(它在 Railway 上跑、刻意不 import 同步脚本, 所以是抄、不是共用)。O0 把它钉在 sync 上: 码表 / 等待上限 / 报错格式逐个相等,
+上面 F 的剧本两边各跑一遍、读到的行 / 报错 / page_token / 等的秒数逐项相等 —— 改了 sync 的重试规矩没抄过去就红。
+O1-O8 / O10 是 onboarder 自己那几个方法 (list_records / list_fields / list_tables / resolve_wiki_node) 上的断言, O11 换 token,
+O12 拿一眼假的 app_token / 节点 token / view_id / app_secret / app_id / 网址把每条报错路径扫一遍。它比 sync 多掩两样:
+知识库节点 token、飞书 msg 里夹带的网址; 换 token 失败也不带 AUTH_URL、掩掉 app_id。O13 (复审补): 镜像里没有
+scripts/secret_mask.py 时 onboarder/clients.py import 就失败, 不悄悄退回不打码。走 /onboard 那条公开路的端到端 (O9)
+要 fastapi, 在 check_onboarder_jobs.py。
 """
 from __future__ import annotations
 
@@ -28,7 +37,10 @@ import json
 import logging
 import os
 import pathlib
+import shutil
+import subprocess
 import sys
+import tempfile
 import traceback
 from unittest.mock import patch
 
@@ -175,9 +187,11 @@ def _pages(n_ok, *tail):
 
 
 class FakeFeishu:
-    """requests.get / requests.post / time.sleep 换成按脚本回的假货。每次 GET 记下 params / headers (当场拷贝: params 会被原地改)。"""
-    def __init__(self, script):
+    """requests.get / requests.post / time.sleep 换成按脚本回的假货。每次 GET 记下 params / headers (当场拷贝: params 会被原地改)。
+    posts (I-42 ④ 加): 换 token 的 POST 按这个脚本回; 不给 (或用完了) 就回一个好的 token。"""
+    def __init__(self, script, posts=()):
         self.script, self.calls, self.sleeps, self.posts = list(script), [], [], 0
+        self.post_script = list(posts)
     def get(self, url, headers=None, params=None, timeout=None):
         self.calls.append((url, dict(params or {}), dict(headers or {})))
         nxt = self.script.pop(0)
@@ -186,6 +200,11 @@ class FakeFeishu:
         return nxt
     def post(self, url, json=None, timeout=None):
         self.posts += 1
+        if self.post_script:
+            nxt = self.post_script.pop(0)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return nxt
         return FakeResp(200, dict(code=0, tenant_access_token='t-new', expire=7200))
     def big_sleeps(self):
         return [x for x in self.sleeps if x >= 1]        # 翻页之间那 0.1 秒不算
@@ -210,18 +229,20 @@ def _records():
     return list(_client().list_records(APP, TBL))
 
 
-def _fails(script, call=_records):
+def _fails(script, call=_records, exc_type=sync.FeishuAPIError, posts=(), also=()):
     """跑到抛 FeishuAPIError 为止 → (异常, str, FakeFeishu)。整段 traceback 里不许有 URL / app_token / page_token,
-    也不许挂着异常链 (requests 的异常文本里就是整条 URL)。"""
-    with FakeFeishu(script) as h:
+    也不许挂着异常链 (requests 的异常文本里就是整条 URL)。
+    exc_type / posts / also (I-42 ④ 加): onboarder 那份的 FeishuAPIError、换 token 的脚本、另外不许出现的字样。"""
+    with FakeFeishu(script, posts) as h:
         try:
             call()
-        except sync.FeishuAPIError as e:
+        except exc_type as e:
             exc = e
         else:
             raise AssertionError('该抛 FeishuAPIError, 没抛')
     text = ''.join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-    for bad in (APP, 'open.feishu.cn', 'page_token=', 'http', *({c[1].get('page_token') for c in h.calls} - {None})):
+    for bad in (APP, 'open.feishu.cn', 'page_token=', 'http', *also,
+                *({c[1].get('page_token') for c in h.calls} - {None})):
         assert bad not in text, f'报错里漏了 {bad!r}: {text[-400:]}'
     assert exc.__cause__ is None and exc.__suppress_context__, '异常链里会带着 requests 的原文 (URL)'
     return exc, str(exc), h
@@ -390,6 +411,328 @@ def check_feishu_client():
           'code=0 可回包没有 data 也报、不当空页 (F0-F14) ✓')
 
 
+# ── 12-0x 补 (I-42 ④): onboarder 那份飞书客户端照 sync 的 FeishuAPIError 抄了一份 ─────────────────────────────────
+# onboarder/clients.py 在 Railway 上跑, 刻意不 import 同步脚本, 所以是抄的一份。这里把它钉在 sync 上: O0 码表、报错格式、
+# 小函数逐个比, 再把上面 F 那一套剧本在两边各跑一遍、结果逐项比 (改了一边的重试规矩、没改另一边 → 红);
+# O1-O10 是 onboarder 自己那几个方法上的断言; O11 换 token; O12 拿一眼假的 app_token / 节点 token / view_id / app_secret /
+# 网址把每条报错路径扫一遍, 证明报错文本 (进 Railway 日志、进 /onboard 的 500 detail、进公开的 Actions 汇总) 里一个都没有。
+# 走 /onboard 那条公开路的端到端 (O9) 要 fastapi, 在 check_onboarder_jobs.py 里 (这一步跑在装 fastapi 之前)。
+NODE, VIEW, SECRET = 'wikcnSYNTHNODETOKEN0000001', 'vewSYNTH0001', 'synthAPPSECRET00000000000001'
+APPID = 'cli_synthAPPID00000001'
+HELP_URL = 'https://open.feishu.cn/app/cli_synthetic/auth?q=bitable:app&op_from=openapi'
+FeishuAuthURL = 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal'
+LEAK = (NODE, VIEW, SECRET, APPID, JWT, 'feishu.cn', 'open-apis', 'cli_synthetic')
+
+
+_ROOT = str(pathlib.Path(__file__).resolve().parents[1])
+
+
+def _oc():
+    if _ROOT not in sys.path:
+        sys.path.append(_ROOT)       # 仓库根 (onboarder 包、relay_failover), 放在 scripts/ 后面, 不盖住 scripts/ 里的模块
+    import onboarder.clients as oc
+    return oc
+
+
+def _oclient(cached=True):
+    c = _oc().FeishuClient(APPID, SECRET)
+    if cached:
+        c._token, c._expires_at = 't-old', 10 ** 12      # onboarder 用的是 _expires_at (sync 是 _token_expires_at)
+    return c
+
+
+def _orecords(**kw):
+    return list(_oclient().list_records(APP, TBL, **kw))
+
+
+def _ofails(script, call=_orecords, posts=()):
+    return _fails(script, call, exc_type=_oc().FeishuAPIError, posts=posts, also=LEAK)
+
+
+def _parity_scripts():
+    """上面 F1-F14 的剧本 (每次现做一份: FakeFeishu 会把它吃掉)。"""
+    tmo = requests.ReadTimeout(f'Read timed out. url: /open-apis/bitable/v1/apps/{APP}/tables/{TBL}/records')
+    leak = requests.ConnectionError(f'Max retries exceeded with url: /open-apis/bitable/v1/apps/{APP}/tables/{TBL}/records')
+    out = [
+        lambda: _pages(4, _err(400, 1254607, 'Data not ready, please try again later'), _ok(5, False)),
+        lambda: _pages(4, _err(400, 1254999), _ok(5, False)),
+        lambda: _pages(4, FakeResp(400, None), _ok(5, False)),
+        lambda: _pages(4, _err(400, 1254999), _err(400, 1254999)),
+        lambda: [_err(400, 1254607)] * 3,
+        lambda: [_err(429, 99991400, headers={'x-ogw-ratelimit-reset': '2'}), _ok(1, False)],
+        lambda: [_err(429, 99991400, headers={'x-ogw-ratelimit-reset': '999'}), _ok(1, False)],
+        lambda: [_err(429, 99991400, headers={'x-ogw-ratelimit-reset': '0'}), _ok(1, False)],
+        lambda: [_err(429, 99991400, headers={'x-ogw-ratelimit-reset': '-3'}), _ok(1, False)],
+        lambda: [_err(429, 99991400)] * 3,
+        lambda: [_err(400, 99991400), _ok(1, False)],
+        lambda: [_err(200, 1254290), _ok(1, False)],
+        lambda: [FakeResp(503), FakeResp(503), _ok(1, False)],
+        lambda: [FakeResp(503)] * 3,
+        lambda: [FakeResp(401, dict(code=99991663, msg='synthetic')), _ok(1, True, 'PT1'), _ok(2, False)],
+        lambda: [_err(400, 99991663), _ok(1, True, 'PT1'), _ok(2, False)],
+        lambda: [FakeResp(401, dict(code=99991663, msg='synthetic'))] * 2,
+        lambda: [leak, leak, leak],
+        lambda: [tmo, _ok(1, False)],
+        lambda: [tmo] * 3,
+        lambda: _pages(1, _err(400, 1254003, f'app_token {APP} wrong {JWT} page PT1 ' + 'z' * 500)),
+        lambda: [_err(400, 1254003, 'z' * 150 + JWT)],
+        lambda: [FakeResp(400), FakeResp(400)],
+        lambda: [FakeResp(503), FakeResp(401, dict(code=99991663, msg='synthetic')), FakeResp(503), _ok(1, False)],
+        lambda: [FakeResp(503, dict(code=0, msg='success', data=dict(items=[], has_more=False)))] * 3,
+    ]
+    for status, code in ((400, 1254302), (400, 1254040), (200, 1254030), (400, 99991672), (403, 91402), (404, 1254999),
+                         (200, 1254999)):
+        out.append(lambda status=status, code=code: [_err(status, code)])
+    for body in (dict(code=0, msg='success'), dict(code=0, msg='success', data=None),
+                 dict(code=0, msg='success', data=dict(items=None, has_more=True, page_token='PT1')),
+                 dict(code=0, msg='success', data=dict(items=[], has_more=True)),
+                 dict(code=0, msg='success', data=dict(items='x', has_more=False)),
+                 dict(code=0, msg='success', data=dict(items=None, has_more=False)), dict(code=0, msg='success', data={})):
+        out.append(lambda body=body: [FakeResp(200, body)])
+    for lid in ('LOG ID', 'LOGID\nforged line', 'x' * 65):
+        out.append(lambda lid=lid: [FakeResp(400, dict(code=1254003, msg='synthetic', error=dict(log_id=lid)))])
+    return out
+
+
+def _outcome(make_client, call, script):
+    """一个客户端跑一份剧本 → 可以拿来逐项比的结果: 读到几行 / 抛了什么 (类名、文本、属性), 每次 GET 带的 page_token 和
+    Authorization, 等了哪几秒, 换了几次 token。"""
+    with FakeFeishu(script) as h:
+        try:
+            got = ('ok', [i.get('record_id') or i.get('field_name') for i in call(make_client())])
+        except RuntimeError as e:          # 两份的 FeishuAPIError 都是 RuntimeError
+            got = ('err', type(e).__name__, str(e), e.status, e.code, e.msg, e.page, e.attempts, e.log_id, e.net)
+    return got, [(c[1].get('page_token'), c[1].get('view_id'), c[2].get('Authorization')) for c in h.calls], h.sleeps, h.posts
+
+
+def check_onboarder_feishu_client():
+    oc = _oc()
+    # O0 码表 / 等待上限 / msg 长度 / log_id 和 app 段的正则: 和 sync 逐个相等
+    for name in ('_FEISHU_TOKEN_CODES', '_FEISHU_RATE_CODES', '_FEISHU_TRANSIENT_CODES', '_FEISHU_NEVER_RETRY_CODES',
+                 '_RETRY_WAIT_CAP_S', '_HTTP400_MIN_WAIT_S', '_FEISHU_MSG_MAX'):
+        assert getattr(oc, name) == getattr(sync, name), f'O0 onboarder 的 {name} 和 sync 的不一样: 改一边要两边一起改'
+    for name in ('_FEISHU_LOGID_RE', '_FEISHU_APP_SEG_RE'):
+        a, b = getattr(oc, name), getattr(sync, name)
+        assert (a.pattern, a.flags) == (b.pattern, b.flags), f'O0 {name}'
+    # 同样的参数 → 同样的报错文本 (带页 / 不带页 / 网络错 / attempts=None / code 不知道)
+    for kw in (dict(status=400, code=1254999, msg='m', page=5, attempts=2, log_id='LOGID123'),
+               dict(status=200, code=0, msg='回包没有 data', page=1, attempts=None),
+               dict(page=3, attempts=3, net='ReadTimeout', log_id='LOGID123'),
+               dict(status=503, msg='(非 JSON 回包)', attempts=3), dict(status=401, msg='x', attempts=None)):
+        a, b = oc.FeishuAPIError('list_records', **kw), sync.FeishuAPIError('list_records', **kw)
+        assert str(a) == str(b) and isinstance(a, RuntimeError), f'O0 报错格式漂了:\n  {a}\n  {b}'
+    # 小函数: 同样的回包 → 同样的结果 (scrub 只比两边都该一样的输入; onboarder 多掩的两样见 O5 / O8)
+    url = f'https://open.feishu.cn/open-apis/bitable/v1/apps/{APP}/tables/{TBL}/records'
+    for body in (dict(code=0, data=dict(items=[1], has_more=True, page_token='PT9')), dict(code=0, data=dict(has_more=False)),
+                 dict(code=0), dict(code=0, data=dict(items=[], has_more=True))):
+        res = []
+        for mod in (sync, oc):
+            try:
+                res.append(mod._feishu_page(body, 'list_records', 2))
+            except RuntimeError as e:
+                res.append(str(e))
+        assert res[0] == res[1], f'O0 _feishu_page {body}: {res}'
+    for r in (_err(400, 1254003, f'{APP} {JWT} PT1 {VIEW} ' + 'z' * 300), FakeResp(400), FakeResp(200, dict(code=True, msg='')),
+              FakeResp(400, dict(code=1, msg='m'), {'X-Tt-Logid': 'HDRLOG1'}), FakeResp(400, [1, 2])):
+        params = dict(page_size=100, page_token='PT1', view_id=VIEW)
+        assert oc._feishu_reply(r, url, params) == sync._feishu_reply(r, url, params), f'O0 _feishu_reply {r._body}'
+    for hdr in ({}, {'x-ogw-ratelimit-reset': '7'}, {'x-ogw-ratelimit-reset': 'soon'}):
+        assert oc._ratelimit_reset_s(FakeResp(429, None, hdr)) == sync._ratelimit_reset_s(FakeResp(429, None, hdr))
+    # 行为: 上面 F1-F14 的剧本在两边各跑一遍, 读到的行 / 报错 / 每次 GET 的 page_token 和 token / 等的秒数 / 换 token 次数逐项相等
+    scripts = _parity_scripts()
+    for i, make in enumerate(scripts):
+        s_out = _outcome(_client, lambda c: c.list_records(APP, TBL), make())
+        o_out = _outcome(_oclient, lambda c: c.list_records(APP, TBL), make())
+        assert s_out == o_out, f'O0 剧本 #{i} 两边不一样 (sync 改了重试规矩、onboarder 没跟?):\n  sync {s_out}\n  onb  {o_out}'
+    # 读表结构那条路也比 (sync 的 list_field_names ↔ onboarder 的 list_fields), 带 view_id 的 list_records 也比
+    fields = lambda more, pt=None: FakeResp(200, dict(code=0, msg='success', data=dict(
+        items=[dict(field_name=f'f{pt}')], has_more=more, **({'page_token': pt} if more else {}))))
+    for make in (lambda: [fields(True, 'PT1'), fields(False)], lambda: [_err(400, 1254999)] * 2,
+                 lambda: [_err(400, 1254999), fields(False)], lambda: [FakeResp(200, dict(code=0, msg='success'))]):
+        s_out = _outcome(_client, lambda c: [dict(field_name=n) for n in sorted(c.list_field_names(APP, TBL))], make())
+        o_out = _outcome(_oclient, lambda c: sorted(c.list_fields(APP, TBL), key=lambda f: f['field_name']), make())
+        assert s_out == o_out, f'O0 list_fields 两边不一样:\n  sync {s_out}\n  onb  {o_out}'
+    for make in (lambda: [_err(400, 1254003, f'view {VIEW} not found')], lambda: [_ok(1, True, 'PT1'), _ok(2, False)]):
+        s_out = _outcome(_client, lambda c: c.list_records(APP, TBL, view_id=VIEW), make())
+        o_out = _outcome(_oclient, lambda c: c.list_records(APP, TBL, view_id=VIEW), make())
+        assert s_out == o_out, f'O0 view_id 两边不一样:\n  sync {s_out}\n  onb  {o_out}'
+
+    # O1 (同 F1): 前 4 页好的, 第 5 页 400 / 1254607, 同一个 page_token 再试就好了 → 10 行, 不重行, 等 3 秒
+    with FakeFeishu(_pages(4, _err(400, 1254607, 'Data not ready'), _ok(5, False))) as h:
+        items = _orecords()
+    assert len(items) == 10 and len({i['record_id'] for i in items}) == 10, f'O1 {len(items)}'
+    assert [c[1].get('page_token') for c in h.calls[-2:]] == ['PT4', 'PT4'] and len(h.calls) == 6, 'O1 同一个 page_token 重试'
+    assert h.big_sleeps() == [3], f'O1 HTTP 400 的重试至少等 3 秒: {h.sleeps}'
+    # O2 (同 F2 / F3): 没见过的 400 连着两次 → 报 (只试 2 次); 重试也一样错的 code → 一次就报; traceback 里没有 URL / token
+    exc, s, h = _ofails(_pages(4, _err(400, 1254999), _err(400, 1254999)))
+    for want in ('飞书 list_records 第 5 页失败', 'HTTP 400', 'code=1254999', 'msg=synthetic', '共试 2 次', 'log_id=LOGID123'):
+        assert want in s, f'O2 报错里要有 {want}: {s}'
+    assert len(h.calls) == 6 and isinstance(exc, oc.FeishuAPIError), (len(h.calls), type(exc))
+    for status, code in ((400, 1254302), (403, 91402), (200, 1254999), (400, 1254040)):
+        exc, s, h = _ofails([_err(status, code)])
+        assert len(h.calls) == 1 and not h.big_sleeps() and f'HTTP {status}' in s and f'code={code}' in s, f'O2 {status}/{code}: {s}'
+    # O3 HTTP 200、code 不是 0, 回包里别的字段带着 app_token → 报错有 code / msg, 没有那些字段 (不再把整个回包写进去)
+    exc, s, h = _ofails([FakeResp(200, dict(code=1254999, msg='synthetic', data=dict(app_token=APP, url=url), echo=APP))])
+    assert 'code=1254999' in s and 'msg=synthetic' in s and "'data'" not in s, f'O3: {s}'
+    # O4 (同 F4 / F7 / F8 / F9 / F14a,b): 429 按回包头等 (封顶 10); 5xx 退避 1 / 2; 401 刷一次 token、后面几页跟着用新 token;
+    #    刷过还 401 → 报, 不死循环; 断线 / 读超时只留类名
+    with FakeFeishu([_err(429, 99991400, headers={'x-ogw-ratelimit-reset': '999'}), _ok(1, False)]) as h:
+        _orecords()
+    assert h.big_sleeps() == [10], f'O4 429 封顶 10 秒: {h.sleeps}'
+    for reset in ('0', '-3'):        # 回包头说不用等 / 是负数 → 也至少等 1 秒, 不连着打 (复审补; O0 剧本里两边也比了)
+        with FakeFeishu([_err(429, 99991400, headers={'x-ogw-ratelimit-reset': reset}), _ok(1, False)]) as h:
+            _orecords()
+        assert h.sleeps == [1], f'O4 x-ogw-ratelimit-reset={reset} 也要至少等 1 秒: {h.sleeps}'
+    with FakeFeishu([FakeResp(503), FakeResp(503), _ok(1, False)]) as h:
+        assert len(_orecords()) == 2 and h.big_sleeps() == [1, 2], f'O4 5xx: {h.sleeps}'
+    with FakeFeishu([FakeResp(401, dict(code=99991663, msg='synthetic')), _ok(1, True, 'PT1'), _ok(2, False)]) as h:
+        assert len(_orecords()) == 4
+    assert h.posts == 1 and [c[2]['Authorization'] for c in h.calls] == ['Bearer t-old', 'Bearer t-new', 'Bearer t-new'], \
+        f'O4 刷一次 token、后面几页跟着用: {h.posts} {[c[2] for c in h.calls]}'
+    exc, s, h = _ofails([FakeResp(401, dict(code=99991663, msg='synthetic'))] * 2)
+    assert h.posts == 1 and len(h.calls) == 2 and 'HTTP 401' in s, (h.posts, len(h.calls), s)
+    for e in (requests.ConnectionError(f'Max retries exceeded with url: /open-apis/bitable/v1/apps/{APP}/tables/{TBL}/records'),
+              requests.ReadTimeout(f"HTTPSConnectionPool(host='open.feishu.cn'): Read timed out. url: {url}")):
+        exc, s, h = _ofails([e] * 3)
+        assert type(e).__name__ in s and h.big_sleeps() == [1, 2] and '共试 3 次' in s, (h.sleeps, s)
+    # O5 (同 F10 / F10b / F14c, 加 onboarder 多掩的网址): msg 里带着 app_token / page_token / view_id / JWT / 网址 →
+    #    <redacted> / ***REDACTED*** / <url>, 截到 200 字; 先掩再截
+    exc, s, h = _ofails(_pages(1, _err(400, 1254003, f'app_token {APP} wrong {JWT} page PT1 view {VIEW} see {HELP_URL} '
+                                                     f'and open.feishu.cn/document/x /open-apis/bitable/v1/apps/x ' + 'z' * 500)),
+                        lambda: _orecords(view_id=VIEW))
+    assert '***REDACTED***' in s and '<redacted>' in s and '<url>' in s and len(exc.msg) <= 200, (len(exc.msg), s)
+    exc, s, h = _ofails([_err(400, 1254003, 'z' * 150 + JWT)])
+    assert 'eyJ' not in s, f'O5 先截再掩: {s}'
+    exc, s, h = _ofails([_err(400, 1254003, 'z' * 170 + HELP_URL)])
+    assert '<url>' in s and 'http' not in s, f'O5 网址也要先掩再截: {s}'
+    # 网址不分大小写; 没写 scheme 的 Lark 域名 (larksuite.com / larkoffice.com) 也算 (复审补)
+    exc, s, h = _ofails([_err(400, 1254003, 'see HTTPS://OPEN.FEISHU.CN/app/CLI_SYNTH/auth, OPEN.FEISHU.CN/app/x, '
+                                             'open.larkoffice.com/app/cli_synth/auth and www.LarkSuite.com/x')])
+    assert s.count('<url>') == 4 and not any(w in s.lower() for w in ('feishu', 'lark', 'cli_synth')), f'O5 大小写 / Lark 域名: {s}'
+    # O6 (同 F13): code=0 可回包形状不对 → 报 (HTTP 200 · code=0), 不抛 KeyError、不当空页; 空表的最后一页照旧是空页
+    for body in (dict(code=0, msg='success'), dict(code=0, msg='success', data=None),
+                 dict(code=0, msg='success', data=dict(items=[], has_more=True)),
+                 dict(code=0, msg='success', data=dict(items='x', has_more=False))):
+        for call in (_orecords, lambda: _oclient().list_fields(APP, TBL), lambda: _oclient().list_tables(APP)):
+            exc, s, h = _ofails([FakeResp(200, body)], call)
+            assert len(h.calls) == 1 and 'HTTP 200' in s and 'code=0' in s and '共试' not in s, f'O6 {body}: {s}'
+    for data in (dict(items=None, has_more=False), dict(has_more=False), {}):
+        for call in (_orecords, lambda: _oclient().list_fields(APP, TBL), lambda: _oclient().list_tables(APP)):
+            with FakeFeishu([FakeResp(200, dict(code=0, msg='success', data=data))]):
+                assert call() == [], f'O6 空表 {data}'
+    # O7 list_fields / list_tables 翻页, 报错点名是哪个接口第几页
+    two = lambda key: [FakeResp(200, dict(code=0, msg='success', data=dict(items=[{key: 'a'}], has_more=True, page_token='PT1'))),
+                       FakeResp(200, dict(code=0, msg='success', data=dict(items=[{key: 'b'}], has_more=False)))]
+    with FakeFeishu(two('field_name')) as h:
+        assert [f['field_name'] for f in _oclient().list_fields(APP, TBL)] == ['a', 'b']
+    assert [c[1].get('page_token') for c in h.calls] == [None, 'PT1'] and '/fields' in h.calls[0][0], h.calls
+    with FakeFeishu(two('table_id')) as h:
+        assert [t['table_id'] for t in _oclient().list_tables(APP)] == ['a', 'b'] and h.calls[0][0].endswith('/tables')
+    for op, call in (('list_fields', lambda: _oclient().list_fields(APP, TBL)), ('list_tables', lambda: _oclient().list_tables(APP))):
+        exc, s, h = _ofails([_err(400, 1254999)] * 2, call)
+        assert f'飞书 {op} 第 1 页失败' in s and 'code=1254999' in s, s
+    # O8 读知识库节点: 好的回 obj_token; 飞书 msg 里带着节点 token → 掩掉; 不是多维表 → 报错里不写节点 token
+    node_ok = lambda t, tok: FakeResp(200, dict(code=0, msg='success', data=dict(node=dict(obj_type=t, obj_token=tok))))
+    with FakeFeishu([node_ok('bitable', 'bascnOBJ')]) as h:
+        assert _oclient().resolve_wiki_node(NODE) == 'bascnOBJ'
+    assert h.calls[0][1] == dict(token=NODE, obj_type='wiki'), h.calls
+    exc, s, h = _ofails([_err(400, 131005, f'node {NODE} not found, see {HELP_URL}')] * 2, lambda: _oclient().resolve_wiki_node(NODE))
+    assert '飞书 wiki get_node失败' in s and 'code=131005' in s and '<redacted>' in s, s
+    for t in ('docx', None, f'sheet {NODE}' + 'x' * 40):
+        with FakeFeishu([node_ok(t, 'doxcnOBJ')]):
+            try:
+                _oclient().resolve_wiki_node(NODE)
+            except RuntimeError as e:
+                assert NODE not in str(e) and '不是多维表' in str(e), f'O8 不是多维表的报错里带着节点 token: {e}'
+            else:
+                raise AssertionError('O8 不是多维表却没报')
+    # code=0 可回包没有 node / bitable 却没有 obj_token → FeishuAPIError (同 _feishu_page), 不当「不是多维表」
+    for body in (node_ok('bitable', None), FakeResp(200, dict(code=0, msg='ok', data=dict(node=[1]))),
+                 FakeResp(200, dict(code=0, msg='ok', data=[1])), FakeResp(200, dict(code=0, msg='ok'))):
+        exc, s, h = _ofails([body], lambda: _oclient().resolve_wiki_node(NODE))
+        assert 'HTTP 200 · code=0' in s and len(h.calls) == 1, f'O8 {body._body}: {s}'
+
+    # O10 源码: 拿到回包不再交给 requests 的状态检查, 也不再把整个回包写进报错
+    for fn in (oc.FeishuClient._ensure_token, oc.FeishuClient._get_with_retry, oc.FeishuClient._paged,
+               oc.FeishuClient.list_records, oc.FeishuClient.list_fields, oc.FeishuClient.list_tables,
+               oc.FeishuClient.resolve_wiki_node):
+        src = inspect.getsource(fn)
+        assert '.raise_for_status(' not in src and '{data}' not in src, f'O10 {fn.__name__} 又用回了 raise_for_status() / {{data}}'
+
+    # O11 换 token 失败 (sync 那份还是 raise_for_status, 报错里是 AUTH_URL): HTTP 错 / code 不是 0 / 没给 token / 断线 →
+    #     FeishuAPIError(auth), 没有网址, 也没有 app_secret; 列表中途 401 再去换 token 失败也一样
+    fresh = lambda: _oclient(cached=False).list_fields(APP, TBL)
+    for post in (FakeResp(500), FakeResp(200, dict(code=10014, msg=f'app secret {SECRET} invalid, see {HELP_URL}')),
+                 FakeResp(200, dict(code=10003, msg=f'app_id {APPID} not found')),       # 不在网址里的 app_id 也掩 (复审补)
+                 FakeResp(200, dict(code=0, msg='ok')), FakeResp(400, dict(code=99991663, msg='x', tenant_access_token='t')),
+                 requests.ConnectionError(f"HTTPSConnectionPool(host='open.feishu.cn'): Max retries exceeded with url: "
+                                          f"/open-apis/auth/v3/tenant_access_token/internal")):
+        exc, s, h = _ofails([], fresh, posts=[post])
+        assert s.startswith('飞书 auth失败: ') and not h.calls, f'O11 {s}'
+    exc, s, h = _ofails([FakeResp(401, dict(code=99991663, msg='synthetic'))], posts=[FakeResp(503)])
+    assert s.startswith('飞书 auth失败: HTTP 503') and h.posts == 1 and len(h.calls) == 1, s
+    with FakeFeishu([fields(False)]) as h:
+        assert len(_oclient(cached=False).list_fields(APP, TBL)) == 1 and h.posts == 1 and h.calls[0][2]['Authorization'] == 'Bearer t-new'
+
+    # O12 拿一眼假的标识扫一遍每条报错路径: 每个对外的方法 × 一组不怀好意的回包 —— 飞书把这次请求里的标识 (app_token /
+    #     page_token / view_id / 节点 token / app_secret) 原样回显在 msg 里, 外加 JWT 和网址; 别的字段、非 JSON 的原文、
+    #     requests 的异常文本里也塞着 → 整段 traceback 里一个都没有 (_fails 里查 APP / NODE / VIEW / SECRET / JWT / 网址)。
+    #     飞书只能回显请求里有的东西, 所以每个方法回显的是它自己那次请求的标识。
+    echo = {'list_records': f'{APP} {TBL} {VIEW} PT1', 'list_fields': f'{APP} {TBL} PT1', 'list_tables': f'{APP} PT1',
+            'wiki get_node': NODE, 'auth': f'{SECRET} {APPID}'}
+    def hostile(op):
+        m = f'{echo[op]} {JWT} {HELP_URL} {url} open.feishu.cn/document/x /open-apis/wiki/v2/spaces/get_node?token=x'
+        return [
+            lambda: [_err(400, 1254003, m)],
+            lambda: [FakeResp(403, dict(code=91402, msg=m, data=dict(echo=m), error=dict(log_id='LOGID9')))],
+            lambda: [FakeResp(404, None)] * 2,
+            lambda: [FakeResp(200, dict(code=1254999, msg=m, extra=m))],
+            lambda: [FakeResp(502, dict(code=1255040, msg=m))] * 3,
+            lambda: [requests.ConnectionError(m)] * 3,
+            lambda: [requests.ReadTimeout(m)] * 3,
+            lambda: [FakeResp(200, dict(code=0, msg=m, data=m))],
+        ]
+    calls = (('list_records', lambda: _orecords(view_id=VIEW)), ('list_fields', lambda: _oclient().list_fields(APP, TBL)),
+             ('list_tables', lambda: _oclient().list_tables(APP)), ('wiki get_node', lambda: _oclient().resolve_wiki_node(NODE)))
+    n = 0
+    for op, call in calls:
+        for make in hostile(op):
+            # 前面垫一页好的 (wiki 不翻页), 让 page_token 也进请求
+            exc, s, h = _ofails(make() if op == 'wiki get_node' else _pages(1, *make()), call)
+            assert s.startswith(f'飞书 {op}') and APP not in s and 'http' not in s, f'O12 {op}: {s}'
+            n += 1
+    m = f'{echo["auth"]} {JWT} {HELP_URL} {FeishuAuthURL}'
+    for post in (FakeResp(200, dict(code=10003, msg=m)), FakeResp(500, dict(code=1, msg=m, echo=m)), FakeResp(502, None),
+                 requests.ConnectionError(m)):
+        _ofails([], fresh, posts=[post])
+        n += 1
+
+    # O13 (复审补) 模块头那条规矩: 镜像里没有 scripts/secret_mask.py 时 onboarder/clients.py 在 import 时就失败 —— Railway 上
+    #     起不来、healthcheck 不过、留着上一版, 不会带着不打码的报错上线。拷一份 onboarder/ + relay_failover.py 到临时目录,
+    #     在另一个进程里 import (从那个目录起, 不带 PYTHONPATH, 碰不到这里的 scripts/): 不带 secret_mask.py → import 抛、原因点名
+    #     secret_mask; 带上 → import 成功、mask_secrets 真在打码 (对照组: 证明临时目录本身是能 import 的)。
+    #     防的是有人把载入器包进 try/except、载不到就退回原样返回的函数 —— 那样上面 O1-O12 照样全绿。
+    probe = 'import sys, onboarder.clients as c; print(c.mask_secrets(sys.argv[1]))'
+    env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'PYTHONSTARTUP', 'PYTHONHOME')}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        shutil.copytree(pathlib.Path(_ROOT) / 'onboarder', root / 'onboarder', ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copy2(pathlib.Path(_ROOT) / 'relay_failover.py', root)
+        run = lambda: subprocess.run([sys.executable, '-B', '-c', probe, f'x {JWT} y'], cwd=root, env=env,
+                                     capture_output=True, text=True, timeout=60)
+        r = run()
+        assert r.returncode != 0 and 'secret_mask' in r.stderr, \
+            f'O13 没有 scripts/secret_mask.py, onboarder.clients 却 import 成功了 (会带着不打码的报错上线): rc={r.returncode} {r.stdout[-200:]}'
+        (root / 'scripts').mkdir()
+        shutil.copy2(pathlib.Path(__file__).resolve().parent / 'secret_mask.py', root / 'scripts')
+        r = run()
+        assert r.returncode == 0 and r.stdout.startswith('x ') and JWT not in r.stdout, \
+            f'O13 对照组: 带上 secret_mask.py 应能 import、mask_secrets 应在打码: rc={r.returncode} {r.stderr[-300:]}'
+    print(f'  onboarder Feishu client: 码表 / 报错格式 / {len(scripts)} 份剧本和 sync 逐项相同 (O0) · 400 同一页再试 · 429 / 5xx / '
+          f'401 · 报错不带 URL / app_token / 节点 token / view_id / app_secret / app_id (O1-O8, O10-O11) · '
+          f'{n} 条报错路径假标识全扫过 (O12) · 没有 secret_mask.py 就 import 失败 (O13) ✓')
+
+
 def check_source_guards():
     """The parts of the removed COR-011 CI block that the behavioural test above cannot see."""
     src = inspect.getsource(sync.main)
@@ -508,6 +851,7 @@ def main():
             db.rpc('complete_note_sync',dict(p_run_id='older',p_note_ids=['AUDIT_a','AUDIT_bad'])).execute()
         assert 'AUDIT_bad' not in db.vanished(), 'a row observed by newer scan became falsely absent'
     check_feishu_client()
+    check_onboarder_feishu_client()
     check_source_guards()
     print('completed scan main: empty / partial / limit / later page / dry-run / rollback / recovery / '
           'missing migration = old path + one warning / transient begin error / metric failure / '

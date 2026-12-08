@@ -1,7 +1,7 @@
 # ════════════════════════════════════════════════════════════════════
-# HATHERINE_phase1 · 小韩痘痘贴 —— Onboarding 草稿(DRAFT · A 家族)
+# HATHERINE_phase1 · HATHERINE痘痘贴 —— Onboarding 草稿(DRAFT · A 家族)
 # ════════════════════════════════════════════════════════════════════
-# 产品: hatherine 痘痘贴(韩国品牌, Olive Young 热门款, 分场景型号)
+# 产品: HATHERINE 痘痘贴(韩国品牌, 韩妆店 热门款, 分场景型号)
 # 投放策略: 小红书素人铺量, 以产品功能说明/囤货方案/不破皮痘场景切入
 # 真实列名 / 方向取值 据 30 行样本 + 字段清单起草;
 # 待 preflight 拉全表校正(尤其 direction_decomposition 的真实组合取值)。
@@ -13,7 +13,7 @@ version: 1.0
 
 # ── 项目元数据 ──
 project_id: HATHERINE_phase1
-brand: hatherine                # [待确认] 小韩/hatherine, 品牌英文名
+brand: hatherine                # [待确认] 中文昵称/英文名, 品牌英文名
 product: 痘痘贴                 # [待确认] 分场景型号(粉色催熟/深蓝吸液/浅蓝76片日常)
 
 # 文案里【实际】会出现的写法(运营 2026-09-22 回填, Q3)。喂内容特征层的品牌词典:
@@ -74,7 +74,7 @@ field_mapping:
 # ════════════════════════════════════════════════════════════════════
 # 飞书「方向」8 种取值(全单选, 无组合):
 #   产品-全家桶×35 / 产品-76贴囤货×34 / 产品-功能说明×31 / 流量-不破皮痘×31 /
-#   产品-微针×27 / 产品-oly上架×19 / 流量-破皮痘×11 / 产品-对比×7
+#   产品-微针×27 / 产品-韩妆店上架×19 / 流量-破皮痘×11 / 产品-对比×7
 #
 # ⚠️ content_format / target_audience / user_pain_point 全标 [待确认],
 #    需策略 lead review(我按文案样本推的, 不是拍板)。
@@ -111,9 +111,9 @@ direction_decomposition:
     target_audience: ["通用"]       # [待确认]
     user_pain_point: 需要促进吸收的微针痘痘贴   # [待确认]
 
-  "产品-oly上架":                   # 19 条; Olive Young 上架/测评
+  "产品-oly上架":                   # 19 条; 韩妆店 上架/测评
     layer: P                          # 内容层 (D-140): 产品贴
-    content_format: 横评对比        # [待确认] OliveYoung 店内横评对比
+    content_format: 横评对比        # [待确认] 韩妆店 店内横评对比
     target_audience: ["通用"]       # [待确认]
     user_pain_point: Olive Young 里痘痘贴选择困难   # [待确认]
 
@@ -195,8 +195,8 @@ compliance:
     - "禁止绝对化表述(最好用/唯一/根治/100%)"
     - "禁止暗示替代医疗(严重痘痘需就医, 不能暗示贴片可替代)"
   blue_keyword_strategy:          # [待确认] 据蓝词字段实测 14 种选项起草
-    primary: ["hatherine", "hatherine痘痘贴"]
-    secondary: ["老虎痘痘贴", "痘痘贴", "小韩OY", "hatherine圆贴"]
+    primary: ["HATHERINE", "HATHERINE痘痘贴"]
+    secondary: ["竞品V痘痘贴", "痘痘贴", "HATHERINE", "HATHERINE圆贴"]
     avoid: []
 
 # ════════════════════════════════════════════════════════════════════
@@ -205,15 +205,15 @@ compliance:
 project_specific_fields_to_raw_extra:
   - 平台                          # 冗余列(全为「小红书」)
   - 起量时间                      # 本期 distinct=0; 保留前向 allowlist
-  - 拍摄记录                      # 素人拍摄批次(cc1/星星2/虎鲸鲸1 等)
+  - 拍摄记录                      # 素人拍摄批次(素人A1/素人B2/素人C1 等)
   - 笔记配图
   - 随贴评论配图
   - 备注列                        # 本期 distinct=0
   - 蓝词图片                      # 本期 distinct=0
   - 是否截图                      # 巡查截图标记(未截图×42)
-  - 评论关键词                    # 运营定义的评论区关键词(代/hatherine)
+  - 评论关键词                    # 运营定义的评论区关键词(代/HATHERINE)
   - 评论状态                      # 显示评论/没有显示
-  - 负面词                        # 竞品关键词监控(朵可丽/KKV/羽素/Snp 等 12 种)
+  - 负面词                        # 竞品关键词监控(竞品Q/rivalc/竞品R/rivald 等 12 种)
   - 负面状态                      # 无负面×158
   - 负面评论快照
   - 置顶状态                      # 无置顶×169
@@ -264,16 +264,16 @@ data_supplement_needed:
 onboarding_meta:
   onboarded_at: 2026-09-17
   onboarded_by: 接表 agent 起草(据 30 行样本 + 字段清单) + Claude 审(会话, 2026-09-17)
-  strategy_lead: Ziao / 周哥          # 方向拆解 8 条仍标 [待确认], 等策略 lead 过一遍
+  strategy_lead: owner / 策略 lead          # 方向拆解 8 条仍标 [待确认], 等策略 lead 过一遍
   notes: |
     DRAFT —— A 家族(有巡查/检查列), 结构近 WTG/OKMAN/TXQ/XIWU。
     特殊点:
-      1) 产品=hatherine 痘痘贴(韩国品牌, 分场景型号: 粉色催熟/深蓝吸液/浅蓝76片日常);
+      1) 产品=HATHERINE 痘痘贴(韩国品牌, 分场景型号: 粉色催熟/深蓝吸液/浅蓝76片日常);
       2) 无 intent 列(同 WTG 金标准, intent=null);
       3) 方向 8 种取值(全单选, 无组合), 分「产品」「流量」两大类;
-      4) 蓝词字段 14 种选项, 40 行有值, 集中在「hatherine」品牌名;
-      5) 负面词监控 12 种竞品(朵可丽/KKV/羽素/Snp/海龟爸爸/护妍/焕彩星星/OY/live/VT老虎/EasyDerm/are);
-      6) 评论关键词: 代/hatherine(运营定义的评论区植入词);
+      4) 蓝词字段 14 种选项, 40 行有值, 集中在「HATHERINE」品牌名;
+      5) 负面词监控 12 种竞品(竞品Q/rivalc/竞品R/rivald/竞品S/竞品T/竞品U/韩妆店/rivalg/竞品V/rivale/rivalh);
+      6) 评论关键词: 代/HATHERINE(运营定义的评论区植入词);
       7) 本期 tier 分布: 趴145/观察中23/评估中1, 无爆款(正常, 随投放积累);
       8) 互动数最高 11(中位 1), 典型早期铺量表;
       9) 内容列叫「笔记内容」(非「文案」); 指标列用「互动数」(非「互动量」)。
@@ -282,9 +282,9 @@ onboarding_meta:
       2) 未声明列 → 补进 raw_extra(否则 D-021 整行 quarantine);
       3) 「方向」真实取值全命中(8 种基础方向);
       4) tier 阈值 已废(D-062, 数值推断只看评论数);
-      5) 飞书坐标已按 owner 给的表链接填(base S72ObviZAa7P0AsueX1cpsYRnN6 / tblWIv6J2G3JW9Jv)。
+      5) 飞书坐标已按 owner 给的表链接填(base bascnEXAMPLE / tblEXAMPLE000005)。
     待策略 lead 拍板:
-      - brand 中文名(小韩 or hatherine or 其他)
+      - brand 中文名(中文昵称 or 英文名 or 其他)
       - product 准确表述(痘痘贴 or 分场景痘痘贴组合)
       - category(个护 or 医疗器械? 按产品本位定)
       - 8 个方向的 content_format/target_audience/user_pain_point

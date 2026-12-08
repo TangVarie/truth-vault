@@ -36,11 +36,11 @@
 
 | 层 | 是什么 | 例子 | 时间衰减 |
 |---|---|---|---|
-| **Surface 表层** | 字面表达:词汇、句式、平台话术、热点/明星引用 | "刷到郁可唯新综艺…" | **快**(半衰期 6 个月) |
+| **Surface 表层** | 字面表达:词汇、句式、平台话术、热点/明星引用 | "刷到某明星新综艺…" | **快**(半衰期 6 个月) |
 | **Essence 内核** | 触发反应的根本机制:情绪杠杆、人性原型 | "35+ 女性'不要被写成可怜样子'的自我形象焦虑" | **几乎不衰减**(半衰期 5 年)= **穿越周期** |
 | **Audience 受众** | 谁会共鸣:人群画像 | 30-45 中年女性 / 形象焦虑 | 中(半衰期 2.5 年) |
 
-**为什么分层**:两个 surface 完全不同的项目(力克雷戒烟 ↔ 花西子粉饼),essence 可以高度对称
+**为什么分层**:两个 surface 完全不同的项目(NRT戒烟 ↔ HXZ_FB),essence 可以高度对称
 ("自我形象焦虑 + 被他人评价"),从而**跨产品策略迁移**。这是飞轮复利的真正来源。详见 `docs/01`。
 
 ### 2.2 穿越周期:按层不同半衰期衰减(这条最容易被实现写错,见 §6)
@@ -186,7 +186,7 @@ flowchart TD
 
 ⚠️ **`tv-sync` 导入的副本和真稿在同一张 `draft_fingerprints` 里**，靠
 `aw:tv_note_links.match_kind='ingested'` 区分。算漏账率时不排除它们，读出来的数是假的
-（sportsix 有 438 行是导入副本、真稿 0 篇）。
+（SPX 有 438 行是导入副本、真稿 0 篇）。
 
 ## 3.4 技术栈
 
@@ -219,7 +219,7 @@ flowchart TD
 策展 pass + cron 已开)。详见 `CURRENT_STATE.md`。
 
 ### 阶段 D · 上线 + 加固期(NRT_2,2026-06-04/05)
-- **NRT_phase2(力克雷,第 2 个项目)上线** —— 飞轮**第一次有真实燃料**:27 篇真爆款进库 + 全同步 ssll +
+- **NRT_phase2(NRT,第 2 个项目)上线** —— 飞轮**第一次有真实燃料**:27 篇真爆款进库 + 全同步 ssll +
   全策展上架(书架 1→28 卡)。
 - NRT_2 上线**一口气炸出 9 个潜伏 bug,全部根治**(品类未决议 / sync 假绿 / intent list 崩 / quarantine 索引 /
   漏声明列 / curate 抽风 / 观众分析静默丢 / vocab 闭集 / tier_threshold_override)。详见 `docs/21` §4。
@@ -295,7 +295,7 @@ flowchart TD
 ## 8. 运行手册 / 文件地图
 
 详见 `docs/21` §8(文件地图)+ §9(运行手册速查)。最常用:
-- **接新表(已有 mapping)**:填 `sync_config` 坐标 → **`python scripts/preflight_mapping.py <项目全名>`(只读体检)** → 按报告改 mapping → PR → 合 → `Daily TV sync`(填**全名**,先 dry_run)→ 实跑 → `Backfill essence`(batch=12)。
+- **接新表(已有 mapping)**:`sync_config` 写 `coords: db`、坐标进库(docs/04 Step 2) → **`python scripts/preflight_mapping.py <项目全名>`(只读体检)** → 按报告改 mapping → PR → 合 → `Daily TV sync`(填**全名**,先 dry_run)→ 实跑 → `Backfill essence`(batch=12)。
 - **查飞轮状态**:`SELECT * FROM truth_vault.v_flywheel_sync_status;` · 书架厚度 `count(*) FROM flywheel_lesson_annotations`。
 
 ---

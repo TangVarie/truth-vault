@@ -77,14 +77,14 @@ score_drafts 的存档与交付不因参考分、规则提示而阻断；未检�
 ### A. 先确认#121实际部署
 
 aw Railway目标已由历史deployment7203205490确认：
-- project：8d2ffc90-ba7c-4e73-a7b3-248d85f0f4c3
-- production environment：e0a1aa51-d015-440d-9d67-a5c0b665bc42
-- [项目入口](https://railway.com/project/8d2ffc90-ba7c-4e73-a7b3-248d85f0f4c3?environmentId=e0a1aa51-d015-440d-9d67-a5c0b665bc42)
+- project：5ca1ab1e-0000-4000-8000-000000000010
+- production environment：5ca1ab1e-0000-4000-8000-000000000011
+- [项目入口](https://railway.com/project/5ca1ab1e-0000-4000-8000-000000000010?environmentId=5ca1ab1e-0000-4000-8000-000000000011)
 
 先识别deskcore web与tv-sync cron各自service ID，核实际commit、分支、config路径、watch规则和日志。web配置deskcore/railway.json；cron配置deskcore/railway.cron.json、UTC14:00（北京22:00）、tv-sync --all --write-tv。TV worker/librarian是另外的服务，不能拿web/Vercel状态代替。
 
 ~~~bash
-railway status --project 8d2ffc90-ba7c-4e73-a7b3-248d85f0f4c3 --environment e0a1aa51-d015-440d-9d67-a5c0b665bc42 --json
+railway status --project 5ca1ab1e-0000-4000-8000-000000000010 --environment 5ca1ab1e-0000-4000-8000-000000000011 --json
 curl --fail --silent --show-error https://autowriter-production.up.railway.app/health
 ~~~
 
@@ -98,7 +98,7 @@ curl --fail --silent --show-error https://autowriter-production.up.railway.app/h
 
 015取自**#117最终分支** migrations/015_rule_compiles.sql，必须早于#117部署：新缓存表主键(memory_id,sha)、result JSONB、memory外键ON DELETE CASCADE、仅服务使用、RLS开启；检查实际GRANT与RLS。迁移本身不需要旧缓存数据备份，因为本快照表尚不存在；若现在已存在，先核结构与权限，不覆盖同事的新工作。
 
-模板按原包 templates/PLAN.md §A：bjs.json、xiwu.json、hatherine.json、**tuge.json**。不要使用冲突备选tuge_published_block.json，也不要把SQL与CLI两路各跑一次。SQL备份后以旧default_params完全匹配作守卫，写JSON string内的delivery，保持其它字段。预期4行，话题配额8/5/4/5，Hatherine原有5个isolation_terms保留。私有拆分脚本templates-4.sql是有守卫回滚，不是下一个正向步骤。
+模板按原包 templates/PLAN.md §A：bjs.json、xiwu.json、HATHERINE.json、**tuge.json**。不要使用冲突备选tuge_published_block.json，也不要把SQL与CLI两路各跑一次。SQL备份后以旧default_params完全匹配作守卫，写JSON string内的delivery，保持其它字段。预期4行，话题配额8/5/4/5，HATHERINE原有5个isolation_terms保留。私有拆分脚本templates-4.sql是有守卫回滚，不是下一个正向步骤。
 
 模板先完成配置回读和已有合成验证；真实四项目交付验收仍须做，未验收前保留旧格式规则。#117发布可以在保留旧规则期间推进，不必为了撤规则制造假业务批次。
 
@@ -118,7 +118,7 @@ python -m deskcore.cli compile-rules --all
 每项目一批真实稿，回包delivery.text正确、problems合理；只读预演或合成稿不能代替这一步。按私有README继续：
 1. W28.md W1：先建立带RLS的插入日志，插3条hard退路，核文本摘要和归属；各项目open_project看得到退路。
 2. PLAN §B备份6条旧格式规则；真正退役使用 **W28.md的W2 DO**，它比旧PLAN多模板与退路守卫。只降candidate，不删。不要误跑拆分脚本format-rules-1.sql的旧版DO。
-3. 保留Hatherine D1–D7及拆分候选，本轮不顺手重录。
+3. 保留HATHERINE D1–D7及拆分候选，本轮不顺手重录。
 4. APPLY.sql只处理ec0b9bd6，先备份1条、核摘要/状态/严重性与模板守卫，再应用和回读；不把PAYLOADS里其它候选一起录。
 
 任何备份表已存在、预期行数不符或CAS不匹配，先查现在状态，不能drop备份、重建覆盖或强行继续。进度只把计数/id前缀写到OPEN-ITEMS的W-28/J-15。
@@ -167,7 +167,7 @@ python -m deskcore.cli tv-sync --all --write-tv
 **给接手人的私有补充包**：与本文件一同交付handoff-private-2026-10-22.tar.gz，包内README和SHA256SUMS解释来源/脚本映射；只有owner与接手人之间传，不上传GitHub、PR、仓库或公开存储。包不含密钥，包含原始ops-packets-2026-10-21.tar.gz及本轮整理的SQL与执行记录；不要把其中任何文件当成已执行回执。
 
 同一环境的原始路径：
-- /workspace/attachments/2e5b631b-3b5e-40a6-adf6-e2ea63e208f5/ops-packets-2026-10-21.tar.gz
+- /workspace/attachments/5ca1ab1e-0000-4000-8000-000000000012/ops-packets-2026-10-21.tar.gz
 - /workspace/attachments/ops-packets-2026-10-21/：原包解压目录
 - /workspace/operations/20261022/：STATUS.md、RAILWAY-EXECUTION.md及拆分脚本；**脚本都未执行过生产写入**
 - /workspace/worktrees/aw-117：功能工作树，fdeaa9f；其它handoff工作树只改文档。

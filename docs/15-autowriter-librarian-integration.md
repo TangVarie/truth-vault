@@ -175,7 +175,7 @@ curl -s {LIBRARIAN_URL}/health           # {"ok":true,...}
 # 发个 brief(带 key)
 curl -s -X POST {LIBRARIAN_URL}/librarian -H "X-Librarian-Key: <key>" \
   -H "Content-Type: application/json" \
-  -d '{"consumer":"autowriter","project_id":"x","brand":"waytogo","tactic":"经期场景","target_audience":"经期人群"}'
+  -d '{"consumer":"autowriter","project_id":"x","brand":"WTG","tactic":"经期场景","target_audience":"经期人群"}'
 # 现在期望 {"selected":[]}(空库)。接好后, 跑一个真 batch, 看 P2 是否在有料时出现该节。
 ```
 

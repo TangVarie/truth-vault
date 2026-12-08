@@ -11,6 +11,8 @@
 > (本地 / Railway,非 GH Actions)**。下文凡提"agent 循环 / in-process MCP 工具 /
 > GH Actions 触发",按此修正理解;架构细节以 `onboarder/README.md` 为准。
 
+> **新表别用它（12-07 加，W-69）**：新表的坐标不进仓库，mapping 只写 `coords: db`（见 docs/04 Step 2）。别把新表的链接或 app_token / table_id 填进 `onboard-table.yml`：它会把这些打进公开的 Actions 日志，还会把带坐标的草稿推到公开分支。
+
 ## 为什么存在
 
 接表（onboarding）是 Truth Vault 入数据的咽喉：每张飞书投放表要先形式化成一份
@@ -60,7 +62,7 @@ agent 干"梳理 + 闭集抽取 + 起草"，**判断权留给策略 lead**。
 | 维度 | 决策 | 说明 |
 |---|---|---|
 | **额度来源** | **复用中转站** | 跟 `librarian` 同一个池子（`ANTHROPIC_BASE_URL`），一本账。**不**用 Claude 订阅额度（见 §额度）。 |
-| **输入路径** | **飞书 API 自动拉** | 飞书 Bitable REST（镜像 `scripts` 的 `FeishuClient`）拉 fields + 样本行。凭证走 GitHub Secrets。 |
+| **输入路径** | **飞书 API 自动拉** | 飞书 Bitable REST 拉 fields + 样本行；出错和重试同 sync 的 `FeishuAPIError`（报错不带网址 / app_token，OPEN-ITEMS I-42 ④）。凭证走 GitHub Secrets。 |
 | 模型 | `claude-sonnet-5-5`（中转站已有） | 与 librarian 同款；难分析可临时上 Opus。 |
 | 触发 | GitHub Actions `workflow_dispatch` | 填 `project_id` + 飞书 `app_token` + `table_id`（拉新表两者都必需，缺一即配置错误，对齐 `sync_feishu_notes_to_truth_vault.py`）。 |
 | 审批 | agent 开 PR，人审 + merge | = 原则 1 的"人拍板"闸门。 |
@@ -68,7 +70,7 @@ agent 干"梳理 + 闭集抽取 + 起草"，**判断权留给策略 lead**。
 ## 输入 / 输出
 
 **输入**：飞书表标识（`feishu_app_token` + `feishu_table_id`，如 WTG 的
-`A2sybSE0pa5kcnsukAMcJ9TDngb` / `tbliiz1N4m9bCRx2`，已写在
+`bascnEXAMPLE02` / `tblEXAMPLE000002`，已写在
 `mappings/WTG_phase1.yaml`）。agent 拉两类数据：**① 字段元数据**（权威列名 + 单选/
 多选字段的【完整】选项）+ **② N 行文案样本**（默认 N=30，看正文）。
 
@@ -171,7 +173,7 @@ GitHub 里直接改、天然版本化可审计，且**就是原则 1 的人拍�
 
 ```
 onboarder/
-├── clients.py    飞书 Bitable REST（镜像 scripts FeishuClient）+ Supabase + Anthropic(中转站单次调用)
+├── clients.py    飞书 Bitable REST（出错和重试同 sync 的 FeishuAPIError，报错不带网址）+ Supabase + Anthropic(中转站单次调用)
 ├── vocab.py      受控词表闭集（8 content_format / 11 target_audience）+ 校验器（硬护栏）
 ├── corpus.py     加载 mappings/*.yaml + docs/03 家族指纹 → 起草用 few-shot 上下文
 ├── core.py       编排:确定性取数(字段/选项/全表 distinct/样本) + 单次 Anthropic 调用 → 草稿 + 校验 + 写盘

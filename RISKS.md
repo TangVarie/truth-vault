@@ -34,7 +34,7 @@
   3. `preflight_check` 运行时再核一次 (脚本启动, 无脏数据风险)
 - **缓解**: ssll 改列时必须同步五处（同 docs/09 末尾的"重命名 checklist"）。
   生产 dry-run 前先在 staging 上对账一次 ssll 真实 schema。
-- **Owner**: 工程师 (CI 守住 drift) + Ziao (协调 ssll 改 schema 时的通知)
+- **Owner**: 工程师 (CI 守住 drift) + owner (协调 ssll 改 schema 时的通知)
 
 ### R-002 · autowriter schema 迁移需要停机窗口 ✅ 已关闭 2026-05-22
 
@@ -49,7 +49,7 @@
   2. 提前 24 小时通知 autowriter 用户
   3. 按 RUNBOOK 跑 pg_dump → restore，再切 config.py 的 SUPABASE_URL
   4. 切完先 read-only 验证 30 分钟再放开写入
-- **Owner**: Ziao + autowriter 维护者 (协调窗口)
+- **Owner**: owner + autowriter 维护者 (协调窗口)
 - **关闭说明 (2026-05-22)**: autowriter 数据已迁到共享 Supabase
   (`kduysqedrclrfevrxiie`) 的 autowriter schema, 验证 40 projects / 3671 items
   / 4425 versions 完整. autowriter 维护者周知迁移完成 (走 007 fresh-install +
@@ -69,7 +69,7 @@
   2. 生产 cron / Actions 用 GitHub Secrets 注入
   3. 不要在错误日志里 echo 整个 key
   4. 怀疑泄露时立即在 Supabase Dashboard rotate key
-- **Owner**: 工程师 (代码层) + Ziao (密钥保管)
+- **Owner**: 工程师 (代码层) + owner (密钥保管)
 
 ### R-004 · Anthropic API 预算超支 / API key 失效
 
@@ -85,7 +85,7 @@
   2. 在 Anthropic console 设硬 spending cap
   3. 按项目分批跑 (NUC → HXZ → RIO ...), 每批之间 review
   4. ESSENCE_MODEL 默认 sonnet (¥0.2/条), opus 仅用于高分歧重标
-- **Owner**: Ziao (预算批准) + 工程师 (--limit 控制)
+- **Owner**: owner (预算批准) + 工程师 (--limit 控制)
 
 ---
 
@@ -127,7 +127,7 @@
   列，但 autowriter UI 没有页面让用户 review
 - **后果**: 负例候选积压在 DB 里，没人确认 → 永远不会变成 example_label='negative'
   → autowriter build_system_prompt 拿不到负例
-- **缓解**: 脚本写明候选数 + 类型，让 Ziao 用 Supabase Dashboard SQL 临时
+- **缓解**: 脚本写明候选数 + 类型，让 owner 用 Supabase Dashboard SQL 临时
   review (`SELECT id, ... FROM autowriter.items WHERE example_label_proposal IS NOT NULL`)
   + 写一次性 UPDATE 升级。长期还是要前端
 - **Owner**: 前端 (待补)
@@ -137,15 +137,15 @@
 
 ### R-009 · NRT_2 / NRT_3 category (处方药 vs OTC) — ✅ 已决议 (2026-06-04)
 
-- **是什么**: 这两个 mapping yaml 原写 `category: 处方药`，但力克雷 NRT
+- **是什么**: 这两个 mapping yaml 原写 `category: 处方药`，但NRT
   系列在国内按 OTC 销售
 - **后果（若不改）**: TV 通道 1 sync 写到 ssll `category = '处方药'`, ssll 检索时
   这两个项目会和真正的处方药混在一起，污染 vibe_rewriter 的样本池
-- **决议**: 策略 lead Ziao 确认按 **`OTC药`** 入库。NRT_phase2 / NRT_phase3 的
+- **决议**: 策略 lead owner 确认按 **`OTC药`** 入库。NRT_phase2 / NRT_phase3 的
   `category` 已改为 `OTC药`，docs/05 §9 同步标记。在 NRT_2 sync 真正启用前完成，
   **未发生污染**。（注:`compliance.base_template` 仍保守用 `处方药` 红线,与 ssll
   归类的 `category` 是两回事;若要放宽合规模板再单独评估。）
-- **Owner**: Ziao + 周哥
+- **Owner**: owner + 策略 lead
 
 ### R-010 · 飞书 OpenAPI rate limit (50 QPS)
 
@@ -323,7 +323,7 @@
   4. 在 AutoWriter UI 把那个 item 设 `needs_revision`,
      跑 `sync_autowriter_decisions_to_prepublish.py`, 验证 `prepublish_evaluations`
      里出现对应 row, 重跑 → race_skipped=1
-- **Owner**: 工程师 (脚本) + Ziao (准 staging Supabase 实例 + 真实用户 JWT)
+- **Owner**: 工程师 (脚本) + owner (准 staging Supabase 实例 + 真实用户 JWT)
 
 ### R-022 · sanshengliubu vibe_rewriter 没用 DB 样本, 飞轮闭环漏 [audit 2026-05-22 deep-dive P0] ✅ 已关闭 2026-05-22 (ssll PR #27 + #28 都已合)
 
@@ -569,7 +569,7 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 
 | secret | TV Actions | TV Railway worker | TV Railway librarian | TV Railway onboarder | aw Railway deskcore / tv-sync | Jev Railway judge | Jev Actions | linkcheck (Actions refresh + Railway) | Vercel dashboard | 写手机器 (MCP) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `SUPABASE_SERVICE_ROLE_KEY` | ✓ daily-sync · features-sync · backfill-features · backfill-essence · feature-discovery · first-image-sync · first-image-trial · gate2-run · recurate-lessons · workbench-snapshot · phrase-dryrun · cover-match (12 个 workflow, 仍是 1 个 repo secret; phrase-dryrun 是 W-62 干跑, cover-match 是多图帖封面比对 (D-187), 都是手动点、只读, 钥匙只给跑脚本那一步) | ✓ | ✓ | ✓ | ✓ (`db.py` / `deskcore/app.py`) | ✓ (write=true 写账本) | ✓ external-corpus · backfill-comments · comment-gate-eval · cover-pilot | — | ⚠️ 历史配置, 应换 anon 后删 | — |
+| `SUPABASE_SERVICE_ROLE_KEY` | ✓ daily-sync · features-sync · backfill-features · backfill-essence · feature-discovery · first-image-sync · first-image-trial · gate2-run · recurate-lessons · workbench-snapshot · phrase-dryrun · cover-match · audience-dryrun · preflight (14 个 workflow, 仍是 1 个 repo secret; phrase-dryrun 是 W-62 干跑, cover-match 是多图帖封面比对 (D-187), audience-dryrun 是 B 族观众分析空跑解析 (批 4 ⑩b), preflight 只读新表的坐标表 truth_vault.feishu_sources (W-69), 都是手动点、只读, 钥匙只给跑脚本那一步) | ✓ | ✓ | ✓ | ✓ (`db.py` / `deskcore/app.py`) | ✓ (write=true 写账本) | ✓ external-corpus · backfill-comments · comment-gate-eval · cover-pilot | — | ⚠️ 历史配置, 应换 anon 后删 | — |
 | `SUPABASE_ANON_KEY` | — | — | — | — | — | — | — | — | ✓ 只读 `v_dash_*` | — |
 | `ANTHROPIC_API_KEY` + `ANTHROPIC_BASE_URL` (中转站) | ✓ gateway-probe · **daily-sync / backfill-essence / recurate-lessons (D-100 起 essence / curate 直跑)** · feature-discovery · first-image-sync · first-image-trial | ✓ features (essence / curate 端点 D-100 起没有调用方) | ✓ 冷路径馆员 | ✓ | ✓ deskcore (蒸馏 / 校准) | ✓ `loop.py` 修改单 (另有 `MOONSHOT_API_KEY`) | — | — | — | — |
 | `ANTHROPIC_BASE_URL_BACKUP` + `ANTHROPIC_API_KEY_BACKUP` (备用中转站, **可选**, D-148; 两个都配才启用, 地址也放 secret) | ✓ gateway-probe (`target`) · daily-sync / backfill-essence / recurate-lessons / feature-discovery / first-image-trial | ✓ features (子进程继承) | ✓ | ✓ | — (deskcore 不调中转站; Streamlit / `worker.py` 重新开时加) | ✓ `loop.py` 规则编译 | — | — | — | — |
@@ -585,14 +585,15 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 | `DESKCORE_KEYS` / `DESKCORE_API_KEY` | — | — | — | — | 🔑 | — | — | — | — | ✓ 每个写手一把 |
 | `JUDGE_API_KEY` | — | — | — | — | ✓ (调用方 `judge_client`) | 🔑 | — | — | — | — |
 | `JUDGE_WRITER_API_KEYS` (Jev 发给写手机器的 key, 逗号分隔可多把; 只够 `/banks` 和 `/judge_draft`) | — | — | — | — | — | 🔑 | — | — | — | 10-09 起写手不拿 (写作台用管理钥匙转发); judge `/health` 3 把, 给跑 `judge.mcp_server` 的内部机器; 有没有人用看不出, 批 4 加按角色的请求计数, 两周后读 (S-21 ②, 11-29) |
-| `TYPESAFE_API_KEY` (Jev) | — | — | — | — | — | ✓ | ✓ external-corpus · backfill-comments · comment-gate-eval | — | — | ⚠️ `judge/mcp_server.py` 带到写手机器 (A-09, owner 决定) |
+| `TYPESAFE_API_KEY` (Jev) | — | — | — | — | — | ✓ | ✓ external-corpus · backfill-comments · comment-gate-eval | — | — | 10-09 起写手机器不带 (A-09); 内部机器设 `JUDGE_ALLOW_LOCAL_JEV=1` 跑 `judge/mcp_server.py` 的本地评论工具时仍要本机带 (`judge/mcp_server.py:37-39`); 12-28 读 S-21 ② 时一起定退不退 (OPEN-ITEMS S-21 12-04 补) |
 | `TIKHUB_API_KEY` | — | — | — | — | — | — | ✓ external-corpus · cover-pilot | ✓ refresh + Railway | — | — |
 | `SOCIALDATAX_API_KEY` (linkcheck 的第二个数据源) | — | — | — | — | — | — | — | ✓ refresh + Railway | — | — |
 | `RAILWAY_PROJECT_TOKEN` / `RAILWAY_API_TOKEN` (linkcheck 面板管自己的定时服务; 可选) | — | — | — | — | — | — | — | ✓ Railway 面板 | — | — |
-| `GITHUB_TOKEN` (自动) | ✓ sync-watchdog · workbench-snapshot (只读夜跑和本 workflow 的运行记录) · phrase-dryrun (写成 `github.token`, 只在下一行那把没配时给检出 aw 用) | — | — | — | — | — | — | — | — | — |
+| `GITHUB_TOKEN` (自动) | ✓ sync-watchdog · workbench-snapshot (只读夜跑和本 workflow 的运行记录) · daily-sync · features-sync (最前面的 gate job, 只读本 workflow 的运行记录, D-198) · phrase-dryrun (写成 `github.token`, 只在下一行那把没配时给检出 aw 用) | — | — | — | — | — | — | — | — | — |
+| `TV_NIGHTLY_DISPATCH_TOKEN` (**可选**, 12-04 加, S-26 / D-198; fine-grained, 只对 truth-vault、只给 Actions 读写; 配了 tv-worker 才按点派夜跑, 没配一切照旧) | — (不进 Actions) | ✓ Railway 变量 (启动时读一次就从进程环境里删掉, 子进程不继承; `/health` 只回状态词。**留着的风险**: 进程启动时的原始环境块删不掉, 同一个用户的进程 (含 `_run` 起的脚本) 读 `/proc/<worker 的 pid>/environ` 还读得到) | — | — | — | — | — | — | — | — |
 | `AW_READ_TOKEN` (**可选**, 12-02 加, 转私有的前置, OPEN-ITEMS S-25; 只读 (Contents: Read-only)、只对 autowriter 一个库; 没配时退回本仓自带的 `github.token`, aw 还公开就照旧拉得到; aw 转私有之前要配上) | ✓ phrase-dryrun (只在检出 aw 那一步的 `with.token`, 不留凭证, 后面的步骤拿不到; 守卫 `scripts/check_phrase_dryrun_workflow.py` §2 钉死写法) | — | — | — | — | — | — | — | — | — |
 
-- **轮换 SOP (照矩阵走, 一行一行勾)**: ① Supabase 控制台生成新 service_role → ② 按列更新 TV Actions 12 个
+- **轮换 SOP (照矩阵走, 一行一行勾)**: ① Supabase 控制台生成新 service_role → ② 按列更新 TV Actions 14 个
   workflow 共用的 repo secret (1 处)、TV Railway 3 服务、aw Railway 2 服务、Jev Railway 1 服务、Jev Actions
   repo secret (1 处, 4 个 workflow 共用)。换飞书或 TikHub 的钥匙时, ② 还要换 **linkcheck 的 Actions secret 和 Railway 服务**
   (飞书: TV Actions + TV Railway onboarder + linkcheck 两处 + aw Railway deskcore 的 `DESKCORE_FEISHU_*` (W-71, 配了才有); TikHub: Jev Actions + linkcheck 两处), 漏了 linkcheck
@@ -600,6 +601,8 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
   `/health` 验证 → ⑤ 作废旧钥匙 → ⑥ 当晚看 sync-watchdog (B-10 起缺 secret 会红, 换错也会红)。
   `AW_READ_TOKEN` 只有 TV 这一处 repo secret: 到期或要换时在 GitHub 新建一把同样只读、只对 autowriter 的, 换掉这一个 secret,
   下一次点 phrase-dryrun 看检出 aw 那一步绿 (配了但过期, 那一步会红、不会退回)。
+  `TV_NIGHTLY_DISPATCH_TOKEN` 只有 tv-worker 这一处 Railway 变量: 到期前新建一把同样权限的, 换掉变量 (会重新部署 worker,
+  挑 features-sync 没在跑的时候), 看 `/health` 的 `nightly_timer` 不是 `token_rejected` (D-198)。
 - **不在矩阵里的令牌**: 四库合并闸门 `scripts/codex_gate.py` 读 PR 用的是跑它的人本机环境里的 `GH_TOKEN` (没有就用 `GITHUB_TOKEN`),
   只读即可, 不是 Actions secret, 不进这张表; 没设就不带登录 (只读得到公开仓)。12-02 起才会带上 (S-25)。
 - **挡不住什么**: 矩阵是手抄的。TV 自己的 workflow 有 CI 守卫 `scripts/check_secret_matrix.py` (11-25 起): 用到的

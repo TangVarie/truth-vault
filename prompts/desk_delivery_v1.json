@@ -4,30 +4,27 @@
     "馆员（librarian/patterns.py）读它：gate2_run 和库里最新一轮闸二对不上时整份不下发（fail-closed）。",
     "闸二重跑（G-12）后这份要按新一轮结论重过一遍、升 version，不自动沿用。version 2（2026-10-26，D-127）：「正文抛问题」移进 suppressed。",
     "version 3（2026-10-30，D-134）：「品牌别硬插」指令照常下发，但 examples=false：不给卡标命中、馆员不偏着借（「后20%」八成是品牌词只在连写话题标签的残渣里，正文没提品牌，G-20 / G-24）。examples 缺省 = true。",
+    "version 4（D-197，G-24 PR-2）：gate2_run 指向 code:v2 那一轮闸二，extractors.code 换成 code:v2（整体换，不按题映射：同一天的对照跑和 v2 跑里其余 6 道代码题没有一行翻状态，D-179 第 5 条）；馆员按这两个抽取器的答案给卡算命中。",
+    "version 4 按那一轮的行照 D-116 重过一遍：下发的三条不变，证据换成那一轮的数（CI 核 OR / 区间 / 大项目和行对得上）；那一轮（12-05）新变成 validated 的 body_len_bucket <100、body_question_marks 0 进 suppressed；emoji_bucket 0 在那一轮又是 validated，照 owner 10-16 的 G-02 ④ 照旧压着；title_is_question 是 12-03 那一轮是 validated、12-05 那一轮是 no_signal，不在表里（D-197「12-05 补」）。",
+    "version 4「品牌别硬插」examples 打开：D-179 第 5、6 条三样都满足（撤回条件过；前20% / 中间 / 进标题三行在 v2 跑里仍是方向为负的 validated；两跑都没有占位题报警）。数在 D-179「12-03 补」「12-05 补」和 D-197。",
     "follow.any_of: 卡的源笔记有其中任一取值就算「命中」；follow.none_of: 一个都没有、且 requires 里的题都答过，才算命中（「别这么写」的规律）；",
     "follow.skip_if: 有其中任一取值的卡不是这条规律的例子，不算命中（none_of 规律里 requires 题被压着的取值必须列在这里，免得从后门下发）。",
     "CI（scripts/check_desk_delivery.py）核：每个取值在闸二产物里都是 validated、版本对得上；新发现（hypothesis ?）必须有 owner 批准；",
-    "闸二 validated 的取值要么在 patterns 里、要么在 suppressed 里，不许静默漏掉；题库原话来源的指令必须和题库逐字一致；aw_instruction=never 的永不出现。"
+    "闸二 validated 的取值要么在 patterns 里、要么在 suppressed 里，不许静默漏掉；题库原话来源的指令必须和题库逐字一致；aw_instruction=never 的永不出现；",
+    "extractors 要和 gate2_run 那一轮报告头上的抽取器一样；代码抽取器不是 code:v1 时，夜跑 features-sync 要另写这个抽取器的行。",
+    "version 5（2026-12-07，D-199 第 5 条）：owner 撤下「结尾问读者」，从 patterns 移进 suppressed；gate2_run、extractors、其余两条下发的和原来压着的 7 条一字不改。写手自己记的规则（record_rule）不受影响。 suppressed 里 body_question_marks >=2 那条理由末句「由那两条覆盖」写于 D-127，现在下发的只剩「真实求助」一条。"
   ],
-  "version": 3,
-  "gate2_run": "gate2-20261010",
+  "version": 5,
+  "gate2_run": "gate2-20261205-codev2",
   "bank_version": "fq-v0.1",
   "bank_sha256": "ba0f570c47d594ca4dad571c5a9f5d06da51861b041ba364c3a915220b985ddd",
-  "extractors": {"llm": "llm:claude-sonnet-5-5", "code": "code:v1"},
+  "extractors": {"llm": "llm:claude-sonnet-5-5", "code": "code:v2"},
   "patterns": [
-    {
-      "id": "ending_asks_reader",
-      "label": "结尾问读者",
-      "instruction": "结尾留一个读者能直接回答的问题。",
-      "evidence": "项目内爆的几率约 2.1 倍（OR 2.11，95% CI 1.55–2.87），5 个大项目 4 个同向",
-      "follow": {"any_of": [["ending_asks_reader", "是"]]},
-      "source": "bank"
-    },
     {
       "id": "asks_for_help",
       "label": "真实求助",
       "instruction": "用一个真实的求助问题组织全篇。",
-      "evidence": "项目内爆的几率约 2.3 倍（OR 2.31，95% CI 1.68–3.17），5 个大项目全部同向",
+      "evidence": "项目内爆的几率约 1.9 倍（OR 1.91，95% CI 1.44–2.54），4 个大项目全部同向",
       "follow": {"any_of": [["asks_for_help", "是"]]},
       "source": "bank"
     },
@@ -35,19 +32,21 @@
       "id": "brand_placement",
       "label": "品牌别硬插",
       "instruction": "需要露出品牌时，别写进标题、别开头就点名、别在正文中段硬插，先把问题和经历讲清楚再带出来。",
-      "evidence": "品牌名进标题 OR 0.25、开头就出现 OR 0.27、正文中段才第一次出现 OR 0.30，都是项目内爆的几率明显更低",
+      "evidence": "品牌名进标题 OR 0.38、开头就出现 OR 0.26、正文中段才第一次出现 OR 0.42，都是项目内爆的几率明显更低",
       "follow": {"none_of": [["brand_in_title", "是"], ["brand_first_position", "前20%"], ["brand_first_position", "中间"]],
                  "requires": ["brand_first_position"], "skip_if": [["brand_first_position", "未出现"]]},
-      "examples": false,
-      "examples_off_why": "D-134（2026-10-30）：brand_first_position=后20% 的 199 篇里 162 篇的品牌词只出现在话题标签里（code:v1 去不干净连写标签 #A#B#C，残渣留在正文末尾，G-20 / G-24），这些卡正文其实没提品牌；标成命中会让馆员偏着借不提品牌的卡，等于从后门下发 owner 压着的「未出现」。指令本身（别进标题、别开头点名、别中段硬插）不受影响，照常下发。修好切法、重抽这道题之后再开",
+      "examples": true,
       "source": "owner 2026-10-16 G-02 ③ 按 B + 预注册 −（D-116）"
     }
   ],
   "suppressed": [
     {"value": ["brand_first_position", "未出现"], "why": "owner 2026-10-16 G-02 ② 按 B：「不提品牌」和客户露出要求冲突，品牌词典漏别名也会抬高这一档"},
-    {"value": ["emoji_bucket", "0"], "why": "owner 2026-10-16 G-02 ④：分层后方向不稳，外部样本无差别"},
-    {"value": ["emoji_bucket", "1-3"], "why": "owner 2026-10-16 G-02 ⑤：同上"},
+    {"value": ["emoji_bucket", "0"], "why": "owner 2026-10-16 G-02 ④：分层后方向不稳，外部样本无差别。12-03 那一轮是 no_signal、拿掉过；12-05 那一轮又是 validated（v2 跑 OR 1.46，1.05–2.03，q 0.087，对照跑也是 validated，变的是标签，不是 code:v2），照 owner 原来的决定压着（D-197「12-05 补」）"},
+    {"value": ["emoji_bucket", "1-3"], "why": "owner 2026-10-16 G-02 ⑤：emoji 按产品角色分层后方向不稳（产品为主的那层反过来），外部样本上看不出差别，不下发"},
     {"value": ["efficacy_promise", "是"], "why": "aw_instruction=never：合规观察项，永不下发（docs/28 §4.2）"},
-    {"value": ["body_question_marks", ">=2"], "why": "owner 2026-10-26 撤下（D-127）：控制「结尾问读者 / 真实求助」后项目内 OR 1.13（0.82–1.54）、控制产品角色后 1.29（0.95–1.75），都没有独立作用；1 个问号和 2 个效应一样，「两个以上」没依据；代码只数问号，反问、自问自答的小标题也算。要的「读者能接住的问题」由那两条覆盖"}
+    {"value": ["body_question_marks", ">=2"], "why": "owner 2026-10-26 撤下（D-127）：控制「结尾问读者 / 真实求助」后项目内 OR 1.13（0.82–1.54）、控制产品角色后 1.29（0.95–1.75），都没有独立作用；1 个问号和 2 个效应一样，「两个以上」没依据；代码只数问号，反问、自问自答的小标题也算。要的「读者能接住的问题」由那两条覆盖"},
+    {"value": ["body_question_marks", "0"], "why": "新发现、方向未预设，owner 看过再下发（D-197）：「正文一个问号都没有」是 ≥2 个问号那一行的另一面（12-05 v2 跑 OR 0.44，0.33–0.60；对照跑 0.44），D-127 已经查过问号控制「结尾问读者 / 真实求助」之后没有独立作用，不另发一条「别不提问」。gate2-20261010 是 no_signal，同一天的对照跑（code:v1）也是 validated：变的是标签，不是 code:v2"},
+    {"value": ["body_len_bucket", "<100"], "why": "新发现、方向未预设，owner 看过再下发（D-179 第 5 条：这一轮新变成 validated 的 body_len_bucket 先进这里，要下发另记 D）：正文不到 100 字 12-05 v2 跑 OR 1.63（1.09–2.44），q 0.065，对照跑 q 0.092，都贴着 0.10 的线，有支持的大项目只有 3 个、2 个同向；短正文多半是图多字少的帖型，没控制过帖型。gate2-20261010 是 no_signal，对照跑也是 validated：变的是标签"},
+    {"value": ["ending_asks_reader", "是"], "why": "owner 2026-12-07 撤下（D-199 第 5 条）：「结尾问读者撤掉，除非写手又加上；其他照旧」。12-05 v2 那一轮它仍是 validated（OR 1.89，1.43–2.50，4 个大项目 3 个同向），工程原建议先不撤（D-197）；撤的是下发和给卡标命中，闸二的行不动。写手自己用 record_rule 记的规则照常生效，写作台没有检查会因为稿子结尾问读者而报"}
   ]
 }

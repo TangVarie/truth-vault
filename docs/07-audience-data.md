@@ -8,13 +8,13 @@
 
 Schema v1 包含 `actual_audience_data` 字段（[02-schema-v1.md](02-schema-v1.md)），用来存小红书蒲公英 / 创作中心后台拉到的真实观众数据。这个文档定义如何接入这些数据、怎么和 LLM 推断的 audience profile 对齐。
 
-> Ziao 提到现在就能拉蒲公英数据，这是 Truth Vault 的一个独特价值杠杆 —— 大多数 AI 营销工具拿不到，只有自己投放的 agency 能拉到。
+> owner 提到现在就能拉蒲公英数据，这是 Truth Vault 的一个独特价值杠杆 —— 大多数 AI 营销工具拿不到，只有自己投放的 agency 能拉到。
 
 ---
 
 ## 蒲公英能拉到什么
 
-按 Ziao 的反馈，浅层观众数据可拉的字段：
+按 owner 的反馈，浅层观众数据可拉的字段：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -106,6 +106,19 @@ Schema v1 包含 `actual_audience_data` 字段（[02-schema-v1.md](02-schema-v1.
 ### 方式 C · 飞书表中转（中期方案）
 
 如果团队已经把蒲公英数据回填到飞书表里，那 Truth Vault 直接从飞书同步即可，无需单独流程。
+
+**现状（批 4 ⑩a，D-169 ⑦）**：飞书「观众分析」列在 mapping 里映 `_audience_raw`，夜跑同步用
+`_common.parse_audience_analysis` 确定性解析（；分段、：分键值，百分比归一成分数，性别键是 female / male）：
+
+- 解析得出 → `notes.actual_audience_data`（原文在它的 `_raw` 里，截到 500 字）+ `audience_actual_synced_at`；
+- 解析不出、格子又不是空的（包括只剩模板没填数的「性别分布：；年龄分布：」）→ 归一后的原文留在
+  `raw_extra._audience_raw`，不写 `actual_audience_data`；以前这一路什么都不存，原文就丢了（列体检 11-25 §3b #1）；
+- 空格子 → 什么都不写。`raw_extra` 每晚整份重写，哪天一格解析得出来了，旧的 `_audience_raw` 自然没了。
+
+ANSHEN_phase1 / BJS_phase1 批 4 起也这么走（以前按原列名留在 `raw_extra['观众分析']`）。B 族 5 个按需项目
+（HXZ_FB / HXZ_QD / NRT_phase2 / NRT_phase3 / NUC_phase1）飞书表连不上，原文只在库里的 `raw_extra['观众分析']`，
+mapping 不动；同一个解析函数在这批原文上能解出多少，用只读的 `audience-dryrun.yml` 数（只出计数）。
+守卫：`scripts/check_audience_actual.py`。
 
 ---
 
@@ -202,7 +215,7 @@ GROUP BY p.category;
 
 ## 蒲公英数据账号清单（下一步要做的事 #4）
 
-这是 [CURRENT_STATE.md](../CURRENT_STATE.md) 列出的 #4 任务。Ziao + 投放执行同事整理一张表：
+这是 [CURRENT_STATE.md](../CURRENT_STATE.md) 列出的 #4 任务。owner + 投放执行同事整理一张表：
 
 | 项目 | 平台账号 | 蒲公英权限 | 可拉字段 | 数据格式 |
 |---|---|---|---|---|
@@ -247,6 +260,6 @@ GROUP BY p.category;
 
 ## 下一步
 
-1. **完成账号清单**（任务 #4）—— Ziao + 投放执行
+1. **完成账号清单**（任务 #4）—— owner + 投放执行
 2. **试拉一个项目数据** —— 推荐 NUC_1（先做最干净的）
 3. **校准闭环验证** —— 看 LLM 推断 vs 真实数据的 disagreement

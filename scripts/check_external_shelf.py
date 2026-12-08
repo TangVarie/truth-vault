@@ -5,7 +5,7 @@ check_external_shelf.py —— 外部参考书架 (D-117 ②, D-138; prompts/ext
   §1 配置: D-138 的值 (评论 ≥20、发出 ≤90 天、每次至少 1 张最多 2 张、每品类给模型看 6 张)、一个品牌不许挂两个品类、
      品牌 → 品类整张表钉死 (写作台 aw deskcore/priors.py 的 EXT_CATEGORY_BY_PROJECT 照抄这张, 那边也钉着同一张);
      「至少 1 张」8 个品类都管 (D-140: 遮挡按篇做, 不靠公开名单), 但只塞摘录遮过的卡
-  §2 同品类: 只看 brief 的品牌 / 项目名 (项目定位里顺嘴提到「戒烟」不算), 大小写不敏感; 西屋 / Hatherine / 百健士三个新品类
+  §2 同品类: 只看 brief 的品牌 / 项目名 (项目定位里顺嘴提到「戒烟」不算), 大小写不敏感; XIWU / HATHERINE / BJS三个新品类
   §3 达标: 发帖时间从 note_id 解; 抓到时发出 3–90 天、最近 45 天抓到; 评论够; 日均评论 (分母至少 3 天) 不低于同品类中位数;
      不像广告 + 没点到我们登记的品牌; D-140 起带产品的也收 (has_product 不再挡); Jev 功效题答「是」的不收、没答的也不收
   §4 排序和卡面: 品类内按日均评论从高到低、中位数算全体 (带产品 / 评论少的也算); rank_score 是百分位; 卡上有抓到时
@@ -64,7 +64,7 @@ BRAND_TABLE = {
     "鼻炎": ["雷诺考特"],
     "运动补给": ["sportsix"],
     "术后营养": ["大象集团", "nucare"],
-    "求职留学": ["途鸽", "路觅"],          # 路觅 12-01 owner 定挂这里 (D-189 补, W-69 ①)
+    "求职留学": ["途鸽", "路觅"],          # LUMI 12-01 owner 定挂这里 (D-189 补, W-69 ①)
     "家居家电": ["西屋"],
     "个护": ["hatherine"],
     "藻油": ["百健士"],
@@ -105,7 +105,7 @@ def s1_config() -> None:
         for patch in ({"min_external": 3}, {"max_age_days": 2}, {"min_external_categories": ["没登记的品类"]},
                       {"min_external_categories": "戒烟"}):
             bad.write_text(json.dumps({**CFG, **patch}), encoding="utf-8")
-            assert X.load_config(bad) is None and X.shelf_for(None, {"brand": "途鸽"}, path=bad) == [], \
+            assert X.load_config(bad) is None and X.shelf_for(None, {"brand": "TUGE"}, path=bad) == [], \
                 f"配置不合理 ({patch}) 就整份不用, 不给外部卡"
             X._cache.pop(str(bad), None)
         # 没写 min_external_categories = 哪个品类都不强塞 (新配置默认安全)
@@ -127,17 +127,17 @@ def s2_match() -> None:
     assert f(brand="雷诺考特") == ["鼻炎"]
     assert f(brand="sportsix") == f(brand="SPORTSIX") == ["运动补给"]
     assert f(brand="途", project_name="途鸽D-4情绪价值与社会化") == ["求职留学"]
-    assert f(brand="唐小轻", project_name="唐小轻-流量-家庭叙事", system_prompt="爸爸戒烟那年…") == [], \
+    assert f(brand="TXQ", project_name="TXQ-流量-家庭叙事", system_prompt="爸爸戒烟那年…") == [], \
         "只看品牌 / 项目名: 项目定位里提到戒烟不等于做戒烟品类"
     assert f(brand="RIO") == [] and f() == []
     # D-138: 写作台在用的三个项目 (品牌 / 项目名照写作台 projects 表的写法)
     assert f(brand="西屋", project_name="西屋911gt") == f(brand="西屋", project_name="西屋911GT") == ["家居家电"]
     assert f(brand="Hatherine", project_name="Hatherine痘痘贴") == f(brand="hatherine", project_name="hatherine-D3") == ["个护"]
     assert f(brand="百健士", project_name="百健士成人藻油") == f(brand="百健士", project_name="百健士-藻油") == ["藻油"]
-    assert f(brand="岸深", project_name="岸深-冲牙器") == [], "TV 里同是个护的别的品牌没登记, 不给 (Jev 个护抓的是另一类帖)"
-    # 12-01 owner「挂求职留学」(D-189 补, W-69 ①): 路觅借到的是求职留学那一类帖 (Jev 抓的关键词没改, 不是申诉帖)
+    assert f(brand="ANSHEN", project_name="ANSHEN-口腔个护产品") == [], "TV 里同是个护的别的品牌没登记, 不给 (Jev 个护抓的是另一类帖)"
+    # 12-01 owner「挂求职留学」(D-189 补, W-69 ①): LUMI借到的是求职留学那一类帖 (Jev 抓的关键词没改, 不是申诉帖)
     assert f(brand="路觅", project_name="路觅-澳洲申诉") == ["求职留学"]
-    print("  §2 同品类: 只看品牌 / 项目名、大小写不敏感、西屋 / Hatherine / 百健士 / 路觅 ✓")
+    print("  §2 同品类: 只看品牌 / 项目名、大小写不敏感、XIWU / HATHERINE / BJS / LUMI ✓")
 
 
 def s3_qualifies() -> None:
@@ -182,7 +182,7 @@ def s3_qualifies() -> None:
           "没点我们登记的品牌 / 功效题答「否」才收、没答不收 ✓")
 
 
-CARD = {"source_note_id": "n1", "tier": "爆", "brand": "雷诺考特", "category": "OTC药", "rank_score": 1.0,
+CARD = {"source_note_id": "n1", "tier": "爆", "brand": "LNKT", "category": "OTC药", "rank_score": 1.0,
         "curated_at": "2026-10-01", "is_curated": True, "hook_type": "h", "structure": "s",
         "why_it_worked": "w", "transferable_tactic": "t", "raw_excerpt": "e", "synthetic": False}
 
@@ -571,7 +571,7 @@ def s6_end_to_end() -> None:
     stored: list = []
     core.put_cache = lambda s, key, brief, lib_v, sel, **kw: keys.append(key) or stored.append(sel)
     asked: list = []
-    P.fetch_answers = lambda s, ids, d: asked.append(list(ids)) or {}
+    P.fetch_answers = lambda s, ids, d, **kw: asked.append(list(ids)) or {}
     pick: list = [E[0], E[1], "n1", E[2]]
 
     def llm(prompt, model, *, system=None, **kw):
@@ -855,12 +855,12 @@ def s8_untrusted_text() -> None:
 
 
 def s9_shelf_state() -> None:
-    """D-189: 回包里的 external_shelf —— 品牌在不在书架上。写作台照它跟模型说清没有外部卡是因为没登记品类 (11-30 路觅那场
-    模型说成了「库里没有外采卡」)。反证: shelf_state 不看 explore → 第一条红; 改成只看 brand → 途鸽 D-4 那条红;
+    """D-189: 回包里的 external_shelf —— 品牌在不在书架上。写作台照它跟模型说清没有外部卡是因为没登记品类 (11-30 LUMI那场
+    模型说成了「库里没有外采卡」)。反证: shelf_state 不看 explore → 第一条红; 改成只看 brand → TUGE D-4 那条红;
     app 里只在选卡成功时加 → 崩了那条红。"""
     assert (X.SHELF_REGISTERED, X.SHELF_UNREGISTERED, X.SHELF_OFF) == ("registered", "unregistered", "off"), \
         "回包里的这三个词是和写作台的契约 (aw librarian_client.EXTERNAL_SHELF_STATES 照字认), 改了两边一起改"
-    assert X.shelf_state({"brand": "途鸽"}) is None and X.shelf_state(None) is None, \
+    assert X.shelf_state({"brand": "TUGE"}) is None and X.shelf_state(None) is None, \
         "不带 explore 的老消费方本来就不给外部卡, 不说书架的事"
     for arm in (False, True):
         assert X.shelf_state({"brand": "途鸽", "explore": arm}) == X.SHELF_REGISTERED, "两臂一样"
@@ -869,9 +869,9 @@ def s9_shelf_state() -> None:
     assert X.shelf_state({"brand": "某没登记的品牌", "project_name": "某没登记的品牌-新方向", "explore": False}) \
         == X.SHELF_UNREGISTERED, "没登记品类的品牌 → unregistered"
     assert X.shelf_state({"brand": "路觅", "project_name": "路觅-澳洲申诉", "explore": False}) == X.SHELF_REGISTERED, \
-        "路觅 12-01 挂进了求职留学 (D-189 补): 11-30 那场就是因为它没登记"
+        "LUMI 12-01 挂进了求职留学 (D-189 补): 11-30 那场就是因为它没登记"
     missing = ROOT / "prompts" / "no_such_shelf_config.json"
-    assert X.shelf_state({"brand": "途鸽", "explore": False}, path=missing) == X.SHELF_OFF, "配置读不了 → off"
+    assert X.shelf_state({"brand": "TUGE", "explore": False}, path=missing) == X.SHELF_OFF, "配置读不了 → off"
 
     try:
         from fastapi.testclient import TestClient
@@ -939,7 +939,7 @@ def s10_internal_category() -> None:
     assert CFG["internal_category"] == ALIAS_TABLE, f"internal_category 变了 (W-62 窗口里冻结, D-191): {CFG['internal_category']}"
     assert any("internal_category" in line and "D-038 §6.1" in line for line in CFG["_comment"]), "配置里要写明这张表只做词表对齐"
     # 反证: 守卫本身要咬得住
-    for patch, why in (({"戒烟": "OTC"}, "不在受控词表"), ({"戒烟": ["OTC药"]}, "列表"), ({"戒烟": "力克雷"}, "品牌"),
+    for patch, why in (({"戒烟": "OTC"}, "不在受控词表"), ({"戒烟": ["OTC药"]}, "列表"), ({"戒烟": "NRT"}, "品牌"),
                        ({"新品类": "教育"}, "多了键"), ({"戒烟": "其他"}, "其他")):
         bad_cfg = {**CFG, "internal_category": {**CFG["internal_category"], **patch}}
         assert alias_problems(bad_cfg, vocab), f"改坏 ({why}) 守卫要红"

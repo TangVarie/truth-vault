@@ -17,9 +17,8 @@ sync_feishu_notes_to_truth_vault.py
 
 mapping yaml 必须包含 sync_config 段提供飞书表定位:
     sync_config:
-      feishu_app_token: bascnXXXXXXXXXXXXX
-      feishu_table_id:  tblXXXXXXXXXX
-      feishu_view_id:   vewXXXXXXXXXX   # 可选；不填用 default view
+      coords: db        # 新表: 坐标从 truth_vault.feishu_sources 读 (docs/04 Step 2), 不进仓库
+    老的 19 份 mapping 照旧写 feishu_app_token / feishu_table_id / feishu_view_id 字面值。
 
 幂等性:
     note_id 是 PRIMARY KEY (= f"{project_id}_{feishu_record_id}")，
@@ -40,6 +39,7 @@ import json
 import os
 import re
 import sys
+import traceback
 import uuid
 import time
 from collections import Counter
@@ -58,6 +58,9 @@ from _common import (
     ensure_account_exists,
     ensure_project_exists,
     extract_tier,
+    FeishuCoordsNotReady,
+    FeishuCoordsReadError,
+    feishu_tail,
     fetch_all_pages,
     get_supabase_client,
     infer_direction_from_content,
@@ -77,10 +80,12 @@ from _common import (
     fetch_acknowledged_quarantine,
     quarantine_record,
     resolve_feishu_tables,
+    scrub_feishu_coords,
     setup_logger,
     skip_on_demand_on_cron,
     update_project_date_range,
     warn_missing_migration_once,
+    _audience_text,
     _direction_key,
     effective_direction_key,
     _iso_now,
@@ -123,6 +128,7 @@ _HTTP400_MIN_WAIT_S = 3
 _FEISHU_MSG_MAX = 200
 _FEISHU_LOGID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _FEISHU_APP_SEG_RE = re.compile(r"/apps/([^/?#]+)")
+_FEISHU_TABLE_SEG_RE = re.compile(r"/tables/([^/?#]+)")
 
 
 class FeishuAPIError(RuntimeError):
@@ -168,11 +174,13 @@ def _feishu_page(data: dict, op: str, page: int) -> tuple[list, bool, str | None
 
 
 def _feishu_scrub(text: str, url: str, params: dict) -> str:
-    """飞书回的 msg 里可能带着请求里的标识: 先 mask_secrets, 再把 URL 里 /apps/<app_token> 那一段、page_token、
-    view_id 换成 <redacted>。截断要在这之后(先截再掩, 截了一半的密钥就认不出来了)。"""
+    """飞书回的 msg 里可能带着请求里的标识: 先 mask_secrets, 再把 URL 里 /apps/<app_token>、/tables/<table_id> 那两段、
+    page_token、view_id 换成 <redacted>。截断要在这之后(先截再掩, 截了一半的密钥就认不出来了)。"""
     text = mask_secrets(text)
     m = _FEISHU_APP_SEG_RE.search(url or "")
-    for tok in ((m.group(1) if m else None), params.get("page_token"), params.get("view_id")):
+    t = _FEISHU_TABLE_SEG_RE.search(url or "")
+    for tok in ((m.group(1) if m else None), (t.group(1) if t else None),
+                params.get("page_token"), params.get("view_id")):
         if isinstance(tok, str) and tok:
             text = text.replace(tok, "<redacted>")
     return text
@@ -487,13 +495,13 @@ _COMMENT_MAINTAINED_STATUS = ("改评发布", "二次评论", "改评显示")
 # ① 铺评工单列: 列存在且非空即算 —— 这类列本身就是"给这条铺了多少评论"的工单。
 #   2026-09-22 摘掉「评论铺设情况」(A1): 它是 RIO 的列, 22 行的取值是
 #   「回收数据通过✅」17 /「已回收」3 /「已完成」2 —— 是【数据回收状态】不是评论文案
-#   (对比途鸽同类列值长度中位 1253 字符 = 50 条评论正文)。运营 2026-09-17 也确认
-#   "只有途鸽的表单涉及维护评论50条, 其他不会如此大量做评论"。
+#   (对比TUGE同类列值长度中位 1253 字符 = 50 条评论正文)。运营 2026-09-17 也确认
+#   "只有TUGE的表单涉及维护评论50条, 其他不会如此大量做评论"。
 #   误判代价实测: 它把 RIO_phase1_recvgbrQYP7KEh(tier=爆、互动量 408、已有经验卡标注)
 #   同时踢出了 L2 正例和书架。
 #   ⚠️ 挡不住什么(D-051): 如果以后真有别的项目开一列叫「评论铺设情况」并往里填评论
 #   文案, 这条判据认不出来 —— 新列要进 _CM_TICKET_COLS 得先看值。
-#   2026-11-26 加「维护评论」: 途鸽 11-25 把「维护评论50条」改名成「维护评论」(那一晚被风控来源列闸挡红, 旗子没丢)。
+#   2026-11-26 加「维护评论」: TUGE 11-25 把「维护评论50条」改名成「维护评论」(那一晚被风控来源列闸挡红, 旗子没丢)。
 #   加之前先看了值(同 RIO 那次的教训): 新列 184 篇有值, 库里 168 篇旗子来自旧列的全都在新列有值, 129 篇旧 reason
 #   写的行数里 128 篇和新列的行数一样; 每格中位约 20 行、一行一条、平均每行约 30 字, 和旧列一个样 → 纯改名, 同样封顶 50。
 #   但「维护评论」这个名字太泛, 别的项目同名列不一定是铺的评论正文: 它只在 mapping 把它声明进 raw_extra 时才认
@@ -502,15 +510,15 @@ _COMMENT_MAINTAINED_STATUS = ("改评发布", "二次评论", "改评显示")
 #   不认的代价今天是零(3 篇趴, 那篇大爆扣掉行数仍过线), 但没人会回头看: 所以有一道绊线(undeclared_ticket_on_positive,
 #   main() 里风控来源列闸后面) —— 不认「维护评论」的表里, 未声明的「维护评论」有值、tier 是 爆/大爆、又没被别的路挡、
 #   评论数扣掉它的行数不过爆线 → 整轮红、点名这几篇。红了就由工程在那张表的 mapping 里声明这一列(运营不用做什么),
-#   再在 check_comment_maintained.py ⑯ 开头给那张表加一条钉(同途鸽 / BJS)。
+#   再在 check_comment_maintained.py ⑯ 开头给那张表加一条钉(同TUGE / BJS)。
 #   11-26 补: 当晚绊线照设计在 BJS_phase2 红了一次 —— 运营新开了一列「维护评论」, 一篇 11-19 发布的爆评论 67、这一格
-#   20 行, 67−20=47 不过线。先看了值: 6 篇有格子(1 爆 5 趴)、每格 13-20 行、一行约 30-46 字、一行一条, 和途鸽同形 →
+#   20 行, 67−20=47 不过线。先看了值: 6 篇有格子(1 爆 5 趴)、每格 13-20 行、一行约 30-46 字、一行一条, 和TUGE同形 →
 #   在 BJS_phase2 的 mapping 里声明了这一列(引擎当铺评工单列认, 那篇爆按 铺评工单 挡); ⑯ 开头钉了 BJS。
 #   SPX_phase1 照旧不声明(那篇大爆 152−19 仍过线, 认不认都放), 由绊线看着。
 #   旧名照旧全局认(含未声明), 行为不变。
 #   ⚠️ 再改名: 新名字先进这里(看过值)和 _CM_TICKET_SEEDED, 再在 mapping 里声明; 旧名字别从 mapping 摘。只改 mapping
 #   (两个名字都换成代码不认的第三个名字)或只从这里摘名字, 跑的时候闸是哑的(它只看 mapping 声明了、这里也认的列),
-#   拦这两种改法的是 CI: check_comment_maintained.py ⑯ 开头钉住了途鸽 / BJS 的 mapping 和这里的名字。
+#   拦这两种改法的是 CI: check_comment_maintained.py ⑯ 开头钉住了TUGE / BJS 的 mapping 和这里的名字。
 _CM_TICKET_COLS = ("维护评论50条", "维护评论")
 _CM_TICKET_DECLARED_ONLY = ("维护评论",)
 # 已铺条数 = 这一格里的评论行数, 封顶这个数; 数不出行数时也按这个数 (D-150, owner 2026-11-10「贴几条就是发了几条」)。
@@ -526,7 +534,7 @@ def cm_ticket_cols(mapping: dict) -> tuple[str, ...]:
 
 
 # 一行按空白切出这么多段 → 这一行不是一条评论, 是好几条用空格接成的一长串, 数不出条数 (D-150)。
-# 11-10 生产: 途鸽这一列 4,629 个非空行, 正常的行最多 7 段; 一长串的 35 行每行 29–65 段
+# 11-10 生产: TUGE这一列 4,629 个非空行, 正常的行最多 7 段; 一长串的 35 行每行 29–65 段
 # (601–1,249 字, 一格约 50 条); 8–28 段的行一行都没有。按换行硬数, 整格就这一行的算 1 条,
 # 会放出 6 篇其实铺了约 50 条的 (爆 5、风控 1)。
 _CM_LINE_MAX_PIECES = 10
@@ -667,10 +675,38 @@ _CM_POSTHOC_COLS = ("爆帖控评置顶", "爆帖置顶评论")
 # 判据本体 (posthoc_done_labels 和它的两个正则 _CM_POSTHOC_PENDING_RE / _CM_POSTHOC_SPLIT_RE) 11-25 原样挪进 _common:
 # 闸二副题库的敏感性重跑判「置顶」也用同一个函数 (G-25, D-128 11-25 补), 两边口径不会漂开。
 
+# ⑧ linkcheck 的「置顶状态」单选列 (批 4 ⑤, D-170 工程第 7 条): 我们自己的置顶评论还在不在, 机器写的。
+#   置顶成功 = 这一轮评论第一页有我们的置顶; 置顶掉了 = 成功过、现在没了 (掉了之后一直是「置顶掉了」, 不退回「无置顶」);
+#   无置顶 = 从来没成功过。抖音行和没看到评论页的空壳轮 linkcheck 不写这一列。
+#   置顶成功 / 置顶掉了 = 做过置顶 → 起量后干预, 同「爆帖置顶评论」(D-062)。这两个值就是 linkcheck 的
+#   PinStatus.ever_pinned (linkcheck xhsearch/config.py 的 PinStatus)。
+#   ⚠️ 按值精确认, 不用 posthoc_done_labels: 那个函数只去掉「待…」「等…」「…无法…」, 「无置顶」会被它当成做过。
+#   ⚠️ reason 是固定的一句, 不带取值 (两个取值的原字也都不出现): 同一篇会在 成功 ↔ 掉了 之间来回 (audit_log 里两个方向
+#   都有几十次), 带取值的话每翻一次库里的 JSON 就变一次。这一句里也不能出现别的风控来源列的「列名」(来源列消失那道闸
+#   按「列名」子串认 reason; check_comment_maintained.py ⑰j 钉住)。
+#   这一列不进 risk_source_columns: 它只影响闸二敏感性那一栏 (只报告), 列没了就是这一路不判了, 不值得整轮红。
+#   认不出的取值 (linkcheck 加了新值) 每晚打一行 ::warning, 只报篇数, 不挡 (见 plan_pin_status_unrecognized)。
+_CM_PIN_STATUS_COL = "置顶状态"
+_CM_PIN_STATUS_DONE = ("置顶成功", "置顶掉了")
+_CM_PIN_STATUS_NONE = ("无置顶",)
+_CM_PIN_STATUS_REASON = "linkcheck「置顶状态」记过置顶 (这一轮还在或已经掉了) = 起量后做的置顶"
+
+
+def pin_status_value(cell: Any) -> Optional[str]:
+    """「置顶状态」一格 → 取值 (去掉首尾空白)。单选回字符串; 也认只有一个元素的 list (元素是字符串或 {text})。
+    别的形状 (多个元素、数字、字典…) → None。"""
+    if isinstance(cell, list):
+        if len(cell) != 1:
+            return None
+        cell = cell[0]
+        if isinstance(cell, dict):
+            cell = cell.get("text")
+    return cell.strip() if isinstance(cell, str) else None
+
 # ── 投流标记(2026-09-22 运营回填件确认「关注后续流量」是投流标记)─────────────
 # 运营 2026-09-22: 🍟 = 做了小红书的薯条投流, 前面的日期是投流日期;
 #                  「维护情况」留空 = 没有做维护 → 有这一列的表, 无值可判 false。
-# 实测投流标记散在【三处】且互不重叠(共 20 行): 维护情况 8 · 关注情况 3 · 途鸽的
+# 实测投流标记散在【三处】且互不重叠(共 20 行): 维护情况 8 · 关注情况 3 · TUGE的
 # tier 源含「关注后续流量」9。只读「维护情况」漏 12/20 = 60%。
 # ⚠️ 判据按【数组元素】匹配, 不扫整个 raw_extra —— 全 blob 扫 🍟 会误收 RIO 的账号昵称
 # 带 🍟 的账号昵称、ANSHEN / XIWU_phase2 的评论区快照、NUC 的正文。
@@ -1504,6 +1540,32 @@ def plan_threshold_mismatch(pending_notes: list[dict], current: dict[str, Option
     return out
 
 
+# ── 「置顶状态」取值认不出 (批 4 ⑤): 只告警, 不挡、不计 errors ─────────────────────────────────────
+# transform_row 的判据点 ⑧ 只认 置顶成功 / 置顶掉了。linkcheck 哪天加了新值或改了写法, 这一路会静默不判 (只影响闸二
+# 敏感性那一栏)。所以这一晚格子有值、又不是 置顶成功 / 置顶掉了 / 无置顶 的篇, 数出来打一行 ::warning。
+# 日志是公开的 (TV 仓库公开): 只报项目和篇数, 不报 note_id、不报格子里的字; 要看是哪几篇用 MCP 只读查库。
+def plan_pin_status_unrecognized(pending_notes: list[dict]) -> list[str]:
+    """「置顶状态」有值、但认不出的篇的 note_id (纯函数)。格子和判据点 ⑧ 一样读: 先 raw_extra 顶层, 再 _undeclared。
+    只有空白的不算有值。"""
+    known = (*_CM_PIN_STATUS_DONE, *_CM_PIN_STATUS_NONE)
+    out: list[str] = []
+    for n in pending_notes:
+        rx = n.get("raw_extra") or {}
+        if not isinstance(rx, dict):
+            continue
+        cell = rx.get(_CM_PIN_STATUS_COL)
+        if cell in (None, "", []):
+            und = rx.get("_undeclared")
+            cell = und.get(_CM_PIN_STATUS_COL) if isinstance(und, dict) else None
+        if cell in (None, "", []):
+            continue
+        v = pin_status_value(cell)
+        if v == "" or v in known:
+            continue
+        out.append(n.get("note_id"))
+    return out
+
+
 def apply_tier_flip_block(pending_notes: list[dict], plan: dict) -> int:
     """被挡的篇: 从 payload 里拿掉 tier / tier_source(upsert 保留库值), 打旗子记下本想写成什么。回改了几篇。"""
     blocked = set(plan["flips"])
@@ -1531,14 +1593,14 @@ def apply_tier_flip_block(pending_notes: list[dict], plan: dict) -> int:
 # → 那几篇这一族的键沿用库里的值、整轮红。列还在(哪怕这一格空了, 哪怕整列的格子都空了)照常重算, 运营清标记照样
 # 清得掉。飞书 list_records 不返回空格子: 运营清掉一列里最后一个标记之后, 这一列一行都不会返回, 和改名长得一样,
 # 所以「一行都没返回」之后再拿表结构核一次(table_field_names, 只在这条路上调); 表结构读不到 → 按不见了处理。
-# 铺评工单列有过两个名字(维护评论50条 → 维护评论, 途鸽 11-25 改名): 「还在不在」照旧【逐列】核(这一轮返回过 / 表结构里
+# 铺评工单列有过两个名字(维护评论50条 → 维护评论, TUGE 11-25 改名): 「还在不在」照旧【逐列】核(这一轮返回过 / 表结构里
 # 有), 不按组 —— 组里另一个名字还在, 不等于数据还在: 它可能是空的、或者只有别的篇有格子(改成代码不认的名字、又有人按
 # 旧配置再建了一列空的, 都会这样)。按组核会把闸哑掉, 旗子按一列空格子重算、被静默清掉。改为在沿用那一步按【篇】看:
 # 工单列不见了, 而这一篇这一轮已经按这张表认的另一个名字读到了格子(现判的 reason 里有 铺评工单列「…」, 且那个名字这一轮
 # 返回过) → 这篇是按同一批格子现判的, 不沿用; 库里旗子点名不见了那一列、这一轮又没按认得的名字读到格子的篇 → 照旧沿用 + 红。
-# 代价: 声明了的两个名字有一个不在表里的那几晚, 每晚多读一次飞书表结构和一次库里旗子(途鸽改名之后就是这样)。
+# 代价: 声明了的两个名字有一个不在表里的那几晚, 每晚多读一次飞书表结构和一次库里旗子(TUGE改名之后就是这样)。
 # 闸只看 mapping 声明了、代码也认的列: 只改 mapping(两个名字都换成代码不认的)或只从 _CM_TICKET_COLS 摘名字, 跑的时候
-# 闸是哑的; 拦这两种改法的是 CI(check_comment_maintained.py ⑯ 开头钉住途鸽 / BJS 的 mapping 和 _CM_TICKET_COLS)。只换掉一个名字
+# 闸是哑的; 拦这两种改法的是 CI(check_comment_maintained.py ⑯ 开头钉住TUGE / BJS 的 mapping 和 _CM_TICKET_COLS)。只换掉一个名字
 # (另一个还声明着)闸照样红。
 _SYN_NOTE_STATUS_REASON = "笔记状态含「关注」"
 _RISK_FLAG_FAMILIES = ("synthetic", "comment_maintained", "paid_promoted")
@@ -1573,7 +1635,7 @@ def table_field_names(fs, specs: list[dict]) -> set[str] | None:
         for sp in specs:
             names |= set(fs.list_field_names(sp["app_token"], sp["table_id"], sp.get("view_id")))
     except Exception as exc:  # noqa: BLE001
-        logger.warning("风控来源列闸: 读飞书表结构失败(%s), 按列不见了处理", exc)
+        logger.warning("风控来源列闸: 读飞书表结构失败(%s), 按列不见了处理", scrub_feishu_coords(str(exc), specs))
         return None
     return names
 
@@ -2043,17 +2105,27 @@ def transform_row(
             note["tier"] = "爆"
             note["tier_source"] = "数值推断"
 
-    # ── 观众分析 → actual_audience_data (WTG · 确定性解析, 不用 LLM) ──
+    # ── 观众分析 → actual_audience_data (确定性解析, 不用 LLM) ──
     # 飞书「观众分析」列映射成 _audience_raw 时, 解析半结构化文本
     # ("性别分布：男4%女96%；年龄分布：...；阅读时长：12.5秒") 进 JSONB.
+    # 解析不出 (None) 而格子不是空的 → 归一后的原文留在 raw_extra._audience_raw (批 4 ⑩a, D-169 ⑦)。以前这一路什么都不存,
+    # 原文就丢了 (列体检 11-25 §3b #1)。只剩模板没填数的格子 (「性别分布：；年龄分布：」) 也留: 规则就是「解析不出、又不是空的」。
+    # 解析成功的不另存: actual_audience_data._raw 里已经有原文 (截到 500 字; 12-01 生产最长的格子 250 字)。
+    # 不管解没解出来都算消费掉, 免得收尾的 leftover 把没归一的富文本 list 原样塞进 raw_extra。
+    # raw_extra 每轮整份重写: 哪天这一格解析得出来了, 旧的 _audience_raw 就没了, 不会两边都有。
+    # 守卫: scripts/check_audience_actual.py §2 §3。
     if "_audience_raw" in intermediates:
         # parse_audience_analysis 内部已把 list/dict(富文本多段)归一成【；分段文本】再解析
         # (见 _common._audience_text: 段空串拼接、保住 ；分段, 不像 _direction_key 用逗号连)——
-        # 飞书把「观众分析」返回成富文本 list 时也不再静默丢数据(codex PR#59)。
+        # 飞书把「观众分析」返回成富文本 list 时也不再静默丢数据(codex PR#59)。留原文走同一个归一。
         parsed_audience = parse_audience_analysis(intermediates["_audience_raw"])
         if parsed_audience:
             note["actual_audience_data"] = parsed_audience
             note["audience_actual_synced_at"] = _iso_now()
+        else:
+            aud_text = _audience_text(intermediates["_audience_raw"]).strip()
+            if aud_text:
+                note.setdefault("raw_extra", {})["_audience_raw"] = aud_text
         consumed_intermediates.add("_audience_raw")
 
     # ── 伪爆贴标记(synthetic)= 运营人工判定的"假爆款", 指标不可信 → 【最高优先级】不算爆款 ──
@@ -2099,7 +2171,7 @@ def transform_row(
         note["data_quality_flags"] = flags
 
     # ── 评论区人工干预标记(见文件头 _COMMENT_MAINTAINED_* 三个常量的判据)──────────
-    # 【六处判据点 / 两条 route】任一成立即为 true(2026-09-22 更正: 此前写"三路信号",
+    # 【七处判据点 / 两条 route】任一成立即为 true(2026-09-22 更正: 此前写"三路信号",
     # 与代码对不上, 照它数来路会漏掉 pinned_comment 和 _CM_POSTHOC_COLS)。判据点是:
     #   ① tier 源含「控评」          → route ②
     #   ② _CM_TICKET_COLS 列非空      → route ①
@@ -2107,6 +2179,7 @@ def transform_row(
     #   ④ typed 列 pinned_comment 非空 → route ②
     #   ⑤ 「评论状态」含后验干预取值   → route ②
     #   ⑥ 「维护情况」按取值分路       → route ① 或 ②(2026-09-22 新增)
+    #   ⑧ linkcheck「置顶状态」= 置顶成功 / 置顶掉了 → route ②(批 4 ⑤ 新增; ⑦ 是下面的减法, 不是判据点)
     # ⚠️ 挡不住什么(D-051): 挡不住只在别的列里记铺评的表。判据点 ⑥ 上线前,
     # BJS/ANSHEN 有 14 行 爆/大爆 运营自己标了「关注」(=已铺20条)而 TV 一行都没标,
     # 14 行已推 ssll、14 行在书架、11 行在 L2 正例。
@@ -2124,9 +2197,9 @@ def transform_row(
     if tier_src_seen and _COMMENT_MAINTAINED_TIER_RE.search(tier_src_str):
         _cm_hit(_CM_ROUTE_POSTHOC, "tier 源标注「控评」")
     _re_all = note.get("raw_extra") or {}
-    # 未声明列被 D-055 收在 raw_extra._undeclared 下 —— 同一个信号在 BJS/SPX 走这条路
-    # (「评论状态」在这两张表未声明), 在另外 11 张表走 raw_extra 顶层。两处都要看,
-    # 否则同一个运营动作会因为"这张表声明没声明"而时有时无。
+    # 未声明列被 D-055 收在 raw_extra._undeclared 下, 声明了的在 raw_extra 顶层。「评论状态」以前在
+    # BJS/SPX 没声明、走 _undeclared; 现在两张表都声明了 (SPX 早先, BJS 批 4 ⑦①), 但新接的表、运营新加的
+    # 同类列照样会先落 _undeclared。两处都要看, 否则同一个运营动作会因为"这张表声明没声明"而时有时无。
     _re_und = _re_all.get("_undeclared") or {}
 
     def _cm_cell(col: str):
@@ -2134,7 +2207,7 @@ def transform_row(
         return v if v not in (None, "", []) else _re_und.get(col)
 
     cm_seeded = 0          # 运营自己铺进去、且【计入评论数】的条数(2026-09-22 确认)
-    for _col in cm_ticket_cols(mapping):   # 「维护评论」只在声明了的表里认 (途鸽 11-25 改名, 见 _CM_TICKET_COLS)
+    for _col in cm_ticket_cols(mapping):   # 「维护评论」只在声明了的表里认 (TUGE 11-25 改名, 见 _CM_TICKET_COLS)
         _cell = _cm_cell(_col)
         if _cell not in (None, "", []):
             # 已铺 = 这一格里的行数, 封顶 50; 数不出按 50 (D-150)。说明写进 reason, 人能对着格子核。
@@ -2177,6 +2250,10 @@ def transform_row(
             if _hit in _cstat_s:
                 _cm_hit(_CM_ROUTE_POSTHOC, f"评论状态「{_hit}」= 起量后的二次干预")
                 break
+    # ⑧ linkcheck「置顶状态」(批 4 ⑤): 只认 置顶成功 / 置顶掉了 这两个值, 「无置顶」、空、认不出的都不算 (常量旁边有说明)。
+    #    格子经 _cm_cell 读, 先顶层、再 _undeclared。放在 ③④⑤ 之后: 这一句接在 reason 最后, 已经标过的篇前面几句不动。
+    if pin_status_value(_cm_cell(_CM_PIN_STATUS_COL)) in _CM_PIN_STATUS_DONE:
+        _cm_hit(_CM_ROUTE_POSTHOC, _CM_PIN_STATUS_REASON)
     # ⑦ 减法重判 (owner 2026-09-23, D-084 B1): 运营确认铺进去的评论【计入】评论数, 那就直接减 ——
     #    评论数 − 已铺条数 仍 ≥ 爆线(_COMMENT_TIER_BAO) 的, 是扣掉铺评也过线的真赢家, 不按铺评工单剔,
     #    改记 route「铺评未跨线」(信息性: 书架 / L2 / 通道 1 只认「铺评工单」, 所以一律放行; seeded
@@ -2885,7 +2962,19 @@ def main() -> int:
 
     # ── 解析要同步的飞书表(支持单表 legacy + 多表 sync_config.tables → 同一 project 合并)──
     # 多表: 同一期多张飞书表都写进 mapping['project_id'](如 RIO 同期两表); 共用 field_mapping。
-    specs = resolve_feishu_tables(sync_config)
+    # coords: db (W-69) 的项目从 truth_vault.feishu_sources 取坐标。表没建 / 0 行 = 还没接入 (D-153): 一行, 跳过, exit 0;
+    # 读库出错 (连不上 / 超时 / 没权限 …) 或值格式不对 = 出错: 一行, exit 2 (和老项目撞上库的毛病一样红, 别悄悄漏一晚)。
+    try:
+        specs = resolve_feishu_tables(sync_config, args.project_id, get_supabase_client)
+    except FeishuCoordsNotReady as exc:
+        logger.warning("%s", exc)
+        return 0
+    except FeishuCoordsReadError as exc:
+        logger.error("%s", exc)
+        return 2
+    except ValueError as exc:
+        logger.error("project %s 的 sync_config 写错了: %s", args.project_id, exc)
+        return 2
     half       = [sp for sp in specs if bool(sp["app_token"]) != bool(sp["table_id"])]
     configured = [sp for sp in specs if sp["app_token"] and sp["table_id"]]
     if half:
@@ -2962,6 +3051,8 @@ def main() -> int:
              "lineage_id_invalid": 0,
              # I-01 第 1 部分: 这一晚新升 爆 / 大爆 但评论数不到 50 / 100 的篇 (只告警)
              "tier_threshold_mismatch": 0,
+             # 批 4 ⑤: 「置顶状态」有值、但不是 置顶成功 / 置顶掉了 / 无置顶 的篇 (只告警)
+             "pin_status_unrecognized": 0,
              # I-17: 方向格清空送 None 的篇 / content_format 换回 essence 的 / 推不出 essence 的 /
              # 读库或 audit_log 失败、这一轮不写 raw_extra 留到下一轮再判的 (红)
              "profile_cleared_direction_cell": 0, "content_format_restored": 0, "content_format_not_restored": 0,
@@ -3028,9 +3119,11 @@ def main() -> int:
                 #    exit code)的同一个形状, 第三次出现了。(codex review)
                 # 11-26 补: FeishuAPIError 的文本已经是干净的「HTTP … · code=… · msg=…」(没有 URL), 不再带 traceback;
                 # 别的异常照旧带 traceback。下面两行计数一个字没改(check_sync_runs.py 钉着 full_scan 的判据)。
-                logger.error("飞书表抓取失败 table_id=%s: %s", _sp["table_id"], exc,
-                             exc_info=not isinstance(exc, FeishuAPIError))
-                fetch_failed.append(_sp["table_id"])
+                # W-69: 表标识只打后 4 位; 别的异常的 traceback 里要是带着 URL, 坐标也换成后 4 位。
+                detail = str(exc) if isinstance(exc, FeishuAPIError) else traceback.format_exc()
+                logger.error("飞书表抓取失败 table_id=%s: %s", feishu_tail(_sp["table_id"]),
+                             scrub_feishu_coords(detail, configured))
+                fetch_failed.append(feishu_tail(_sp["table_id"]))
                 stats["errors"] += 1
 
     # ── 「已知待办」名单(D-053, owner 2026-09-04)────────────────────────
@@ -3262,7 +3355,7 @@ def main() -> int:
     #
     # 判据不能只看"这一轮有没有出现"。飞书 list_records 不返回空字段, 所以一列
     # 【一直是空的】和【被删/改名了】在 API 层长得一模一样 —— 而常空的核心列是常态:
-    # 实测 ANSHEN 的 曝光/阅读/互动/观众分析/蓝词 全 0, LNKT 的 reads 全 0, TGV 的
+    # 实测 ANSHEN 的 曝光/阅读/互动/观众分析/蓝词 全 0 (9 月; 批 4 起 ANSHEN 的观众分析也映 _audience_raw), LNKT 的 reads 全 0, TGV 的
     # 曝光阅读全 0 …… 只看"没出现"就报, 十几个项目天天误报, 正是这套东西一直在治的病。
     #
     # 所以再加一个条件: 【它以前填过吗】。库里就有答案, 不用新 API 也不用维护白名单 ——
@@ -3402,6 +3495,17 @@ def main() -> int:
             if os.environ.get("GITHUB_ACTIONS") == "true":
                 print(f"::warning title=爆贴门槛对不上 ({mapping['project_id']})::{msg}", flush=True)
 
+    # ── 「置顶状态」取值认不出 (批 4 ⑤): 只告警, 不挡、不计 errors; 不读库, dry-run 也查。只报项目和篇数 ──────────
+    pin_odd = plan_pin_status_unrecognized(pending_notes)
+    stats["pin_status_unrecognized"] = len(pin_odd)
+    if pin_odd:
+        msg = (f"{mapping['project_id']}: 这一轮有 {len(pin_odd)} 篇的「{_CM_PIN_STATUS_COL}」不是 "
+               f"{' / '.join((*_CM_PIN_STATUS_DONE, *_CM_PIN_STATUS_NONE))}, 起量后干预那一路 (判据点 ⑧) 不认它们。"
+               f"多半是 linkcheck 加了新取值或改了写法: 用 MCP 只读查是哪几个值, 再决定认不认。只告警, 别的照写。")
+        logger.warning("【置顶状态取值认不出】%s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=置顶状态取值认不出 ({mapping['project_id']})::{msg}", flush=True)
+
     # ── 风控旗子的来源列整轮不见了 (外部评审 11-04 F01) ─────────────────────────────
     # 放在所有写旗子的步骤(清空 / 翻转挡)之后、upsert 之前: 只换这一族的键, 别的键照这一轮。
     # 列都在 → 什么都不读、什么都不改(正常路径不变)。
@@ -3487,7 +3591,7 @@ def main() -> int:
         msg = (f"{mapping['project_id']}: 这张表没声明「{'、'.join(_CM_TICKET_DECLARED_ONLY)}」(引擎不当铺评工单列认), "
                f"可它在 {len(tripped)} 篇 爆/大爆 上有值, 扣掉这一格的行数评论数不过爆线 —— 认了就该挡, 现在没挡、会进书架 / "
                f"通道 1 / L2 正例: {tripped[:10]}。工程在这张表的 mapping 里声明这一列(运营不用做什么), "
-               f"先看值, 再在 check_comment_maintained.py ⑯ 开头给这张表加一条钉(同途鸽 / BJS)")
+               f"先看值, 再在 check_comment_maintained.py ⑯ 开头给这张表加一条钉(同TUGE / BJS)")
         logger.error("【未声明的铺评列落在爆款上】%s", msg)
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::error title=未声明的铺评列落在爆款上 ({mapping['project_id']})::{msg}", flush=True)

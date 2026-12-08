@@ -292,6 +292,9 @@ def draft(
     except Exception as exc:  # noqa: BLE001
         # 不降级到样本列:list_fields 是【权威列清单】的唯一来源,失败时退回样本列会漏掉
         # 空列/稀有取值 → 出 D-021 校验 → 真导入时 quarantine。宁可快速失败,让人修权限。
+        # 飞书那边的错, exc 是 clients.FeishuAPIError (I-42 ④, 同 sync 的 TV#313): 文本是
+        # 「飞书 list_fields 第 N 页失败: HTTP … · code=… · msg=…」, 不带网址 / app_token; 它是 raise … from None,
+        # 下面 from exc 的链上也没有 requests 的原文。这段文本会进 /onboard 的 500 detail 和公开的 Actions 汇总。
         raise RuntimeError(
             f"list_fields 失败({exc})—— 飞书 bot 需要对该表的【字段读权限】"
             "(表在知识库里的话,还要把 bot 加进该知识库)。"

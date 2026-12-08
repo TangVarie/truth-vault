@@ -8,6 +8,7 @@ import { getDashboardData } from "@/lib/dashboard-data";
 import { cnNum, comma, consoleLabel } from "@/config/showcase";
 import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
+import type { PortState } from "@/lib/dashboard-data";
 
 /** /console = 内部座舱(登录后)· BOLD BLOCKS · 含策略机理。数据全来自真库聚合视图。 */
 export const metadata: Metadata = { robots: { index: false, follow: false }, title: "内部座舱 · BYWOOD" };
@@ -36,6 +37,16 @@ const css = `
 
 // 实时监测条里事件流的内部叫法(对外看板用组件自带的对外说法, 见 components/LiveMonitor.tsx)
 const MONITOR_LABELS = { parse: "essence 解析", hit: "命中检测", reflow: "ssll 回流", snapshot: "指标快照", lend: "autowriter·馆员" };
+
+// 端口状态 → 颜色和字 (颜色之外再给一个字, 不只靠颜色分; AU-S7b: 36 小时内在线、36–72 小时陈旧、更久红)
+const STATE_COLOR: Record<PortState, string> = { online: LIME, stale: OLIVE, down: CORAL, none: MUTE };
+const STATE_WORD: Record<PortState, string> = { online: "在线", stale: "陈旧", down: "掉线", none: "无信号" };
+// "2026-06-06 06:46:28.1" / ISO → "06-06 06:46" (和 app/board/page.tsx 的 tsFmt 一样; 不从 /board 引, TV-04)
+function tsFmt(s: string | null | undefined): string {
+  if (!s) return "—";
+  const [date = "", time = ""] = s.replace("T", " ").split(/[ .]/);
+  return date.length >= 10 && time.length >= 5 ? `${date.slice(5)} ${time.slice(0, 5)}` : "—";
+}
 
 type Row = { label: string; n: number; rate: number };
 function HitList({ title, sub, items, color, className }: { title: string; sub: string; items: Row[]; color: string; className: string }) {
@@ -85,7 +96,10 @@ export default async function ConsolePage() {
   const vIdx = new Map(valence.map((v) => [`${v.valence}|${v.intensity}`, v]));
   const vMax = Math.max(...valence.map((v) => v.hit_rate), 1);
 
-  const livePorts = [
+  // 端口条。看板脉搏视图读得到 v7 的新列 (pulse.v7, owner 跑了 schemas/dashboard_views_v7_pulse_desk.sql) 就按三个夜跑心跳判在线;
+  // 读不到就原样用旧灯 (6 个端口、x/7)。D-170 工程第 8 条 / AU-S7b。scripts/check_console_pulse.py §3 按下面的锚点注释逐字核, 改这里先改它。
+  // [console-ports:legacy:begin]
+  const legacyPorts = [
     { name: "飞书投放表", color: LIME, val: `已接入 ${comma(pulse?.feishu_n ?? o.notes)} 条` },
     { name: "ssll 资产库", color: LIME, val: `已回流 ${comma(pulse?.ssll_n ?? 0)} 条` },
     { name: "指标快照", color: LIME, val: `${comma(pulse?.snaps_n ?? 0)} 快照` },
@@ -93,10 +107,31 @@ export default async function ConsolePage() {
     { name: "命中检测", color: CORAL, val: `${comma(o.baokuanReal)} 爆款判级` },
     { name: "autowriter · 馆员", color: LIME, val: `${comma(o.cards)} 经验卡可借` },
   ];
-  const onlinePorts = [pulse?.feishu_n, pulse?.ssll_n, pulse?.snaps_n, pulse?.annotated_n, o.baokuanReal, o.cards].filter((x) => (x ?? 0) > 0).length;
+  const legacyOnline = [pulse?.feishu_n, pulse?.ssll_n, pulse?.snaps_n, pulse?.annotated_n, o.baokuanReal, o.cards].filter((x) => (x ?? 0) > 0).length;
+  const legacyTotal = 7;
+  // [console-ports:legacy:end]
+  // [console-ports:v7:begin]
+  // 只判三个每晚都写的心跳 (写作台对照、飞书同步扫完、指标快照); essence / ssll 有新帖才动, 灰色不判 (essence 那一格 LiveMonitor 显示标注进度, ssll 显示最近一次的时间)。
+  // 命中检测不进这一条 (它没有「在不在跑」的信号, 数字在上面「验证级爆款」); LiveMonitor 只显示前 5 个端口。
+  const v7 = pulse?.v7 ?? null;
+  const v7Ports = v7
+    ? [
+        { name: "写作台", color: STATE_COLOR[v7.desk_state], val: `${STATE_WORD[v7.desk_state]} ${tsFmt(v7.desk_sync_last)} · 血缘 ${comma(v7.desk_lineage_n)} 篇` },
+        { name: "飞书投放表", color: STATE_COLOR[v7.sync_run_state], val: `${STATE_WORD[v7.sync_run_state]} ${tsFmt(v7.sync_run_last)} · ${comma(pulse?.feishu_n ?? o.notes)} 条` },
+        { name: "指标快照", color: STATE_COLOR[v7.snaps_state], val: `${STATE_WORD[v7.snaps_state]} ${tsFmt(pulse?.snaps_last)} · ${comma(pulse?.snaps_n ?? 0)} 快照` },
+        { name: "essence 解析", kind: "parse" as const, color: MUTE, val: `已标注 ${comma(pulse?.annotated_n ?? o.essence)}/${comma(o.notes)}` },
+        { name: "ssll 资产库", color: MUTE, val: `最近 ${tsFmt(pulse?.ssll_last)} · ${comma(pulse?.ssll_n ?? 0)} 条` },
+      ]
+    : [];
+  const heartbeat = v7 ? [v7.desk_state, v7.sync_run_state, v7.snaps_state] : [];
+  // [console-ports:v7:end]
+  const livePorts = v7 ? v7Ports : legacyPorts;
+  const onlinePorts = v7 ? heartbeat.filter((s) => s === "online").length : legacyOnline;
+  const portsTotal = v7 ? heartbeat.length : legacyTotal;
   const vitals = [
     { k: "命中率", v: hitRate + "%" }, { k: "内容资产", v: comma(o.notes) }, { k: "验证级爆款", v: comma(o.baokuanReal) },
     { k: "情绪杠杆", v: comma(o.levers) }, { k: "受众维度", v: comma(o.audiences) },
+    ...(v7 ? [{ k: "经验卡", v: comma(o.cards) }] : []),
   ];
 
   return (
@@ -132,7 +167,7 @@ export default async function ConsolePage() {
               </div>
             </div>
           </section>
-          <section className="s12 ct" style={{ padding: "18px 22px" }}><LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={7} live={false} labels={MONITOR_LABELS} /></section>
+          <section className="s12 ct" style={{ padding: "18px 22px" }}><LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={portsTotal} live={false} labels={MONITOR_LABELS} /></section>
 
           {/* ── 挖掘 ── */}
           <div id="挖掘" className="s12 canchor" style={{ height: 0 }} />

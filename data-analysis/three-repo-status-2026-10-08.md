@@ -271,6 +271,6 @@ TV 侧前置（切法修复 + 1,210 条旧行清理）9/27 已做完，Jev 侧 `
 3. 部署后 `curl $JUDGE_URL/health`：要看到 `auth.mode: "key"`、`jev_key: true`、`write_enabled: true`、`mock: false`。
 4. deskcore（autowriter 的 Railway 服务）加 `JUDGE_URL`（第 1 步的公网地址，不带尾斜杠）与 `JUDGE_API_KEY`（同第 2 步）。改变量自动重部署。
 5. `curl $DESKCORE_URL/health | jq .config.judge` → `configured: true`。
-6. **`tv_project_map` 缺口**（10-08 实查近 30 天有稿的项目）：RIO轻享 4 个 aw 项目（129 版）和 hatherine-QNA流量帖（10 版）**没接 tv-map，一篇都不会发**。`python -m deskcore.cli tv-map` 把它们映到 `RIO_phase1` / `HATHERINE_phase1`（判定只要映射行在；`ingest_target` 另议）。
+6. **`tv_project_map` 缺口**（10-08 实查近 30 天有稿的项目）：RIO 4 个 aw 项目（129 版）和 HATHERINE-QNA流量帖（10 版）**没接 tv-map，一篇都不会发**。`python -m deskcore.cli tv-map` 把它们映到 `RIO_phase1` / `HATHERINE_phase1`（判定只要映射行在；`ingest_target` 另议）。
 7. 处方药：OKMAN 两个项目按 `data_policy.yaml` 一律 403（设计如此），合同确认后加进 `rx_cleared`。
 8. 随手 commit 一篇 → 返回 `judge.summary {"ok": 1}`；TV `select count(*) from truth_vault.note_feature_answers where subject_type = 'aw_version'` 从 0 变非 0。做到这步告诉我，我来核账本行与 `batch_metrics`，两周后按 §3.8 重定 `JUDGE_TIMEOUT_SEC`。

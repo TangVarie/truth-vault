@@ -1,5 +1,5 @@
 # ════════════════════════════════════════════════════════════════════
-# NRT_phase2 · 力克雷第 2 期 Mapping Configuration · DRAFT v1
+# NRT_phase2 Mapping Configuration · DRAFT v1
 # ════════════════════════════════════════════════════════════════════
 #
 # 基于 NRT_2 真实数据 1056 行，21 种方向取值
@@ -12,7 +12,7 @@ project_id: NRT_phase2
 brand: 力克雷
 product: NRT 系列戒烟产品（咀嚼胶/喷雾/戒烟贴）
 # 文案里【实际】会出现的写法(运营 2026-10-22 回填, I-12; 见 data-analysis/ops-answers-2026-10-22.md 第 1 条)。
-# 喂内容特征层的品牌词典(feature_bank.brand_dictionary), 匹配不分大小写。「力克雷」已是 brand 不重复列;
+# 喂内容特征层的品牌词典(feature_bank.brand_dictionary), 匹配不分大小写。「NRT」已是 brand 不重复列;
 # 运营原文「NRT烟碱替代疗法」列了两次, 去一份。替烟口香糖这类通用说法照录(两期都是自家帖)。
 brand_aliases:
   - NRT疗法
@@ -30,7 +30,7 @@ brand_aliases:
   - 不硬戒的烟碱过渡
   - nicorette贴片
   - 力克雷戒烟
-category: OTC药   # 2026-06-04 R-009 决议(策略 lead Ziao):力克雷 NRT 尼古丁贴片/咀嚼片国内按 OTC 销售
+category: OTC药   # 2026-06-04 R-009 决议(策略 lead owner):NRT 尼古丁贴片/咀嚼片国内按 OTC 销售
 platform: xiaohongshu
 schema_family: B
 start_date: null
@@ -283,7 +283,7 @@ compliance:
     - "禁止'根治''治愈'等绝对化表达"
     - "禁止暗示替代医疗"
   blue_keyword_strategy:
-    primary: ["力克雷", "NRT 疗法", "尼古丁替代疗法"]
+    primary: ["NRT", "NRT 疗法", "尼古丁替代疗法"]
     secondary: ["戒烟科学方法", "尼古丁戒断"]
     avoid: ["处方药", "治疗", "治愈"]
 
@@ -343,8 +343,8 @@ sync_config:
 
 onboarding_meta:
   onboarded_at: 2026-05-18
-  onboarded_by: Ziao + Claude (Session #3)
-  strategy_lead: Ziao
+  onboarded_by: owner + Claude (Session #3)
+  strategy_lead: owner
   notes: |
     Session #3 同时完成 NRT_2 和 NRT_3 方向拆解。
     NRT_2 比 NRT_3 独有"隐形烟渍"方向（11 条总，含组合）。

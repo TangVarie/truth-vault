@@ -162,7 +162,7 @@ def registered_brands_for(brief: dict, cfg: dict) -> list[str]:
 
 
 # 这次请求的品牌在不在书架上 (D-189, 2026-11-30)。写作台那边借卡回包里只有卡, 没有外部卡时模型分不出「这个项目没登记品类,
-# 永远借不到」和「这次没挑到」—— 11-30 路觅那场 (DSH, 品牌没登记) 模型就跟写手说成了「库里没有外采卡」。现在 /librarian
+# 永远借不到」和「这次没挑到」—— 11-30 LUMI那场 (DSH, 品牌没登记) 模型就跟写手说成了「库里没有外采卡」。现在 /librarian
 # 回包多一个 external_shelf, 写作台照它补一句话 (aw deskcore core.EXTERNAL_SHELF_NOTES)。只说这三种, 不带品类名、不带品牌。
 SHELF_REGISTERED = "registered"       # 品牌 / 项目名对得上某个品类 (这次有没有外部卡另说: 品类里还没帖、模型没挑都可能没有)
 SHELF_UNREGISTERED = "unregistered"   # 一个品类都对不上: 这个项目借卡永远没有外部卡, 要负责人登记品类

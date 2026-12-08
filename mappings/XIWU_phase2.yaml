@@ -1,12 +1,12 @@
 # ════════════════════════════════════════════════════════════════════
-# XIWU_phase2 · 西屋 911GT —— 接表草稿(A 家族, 2026-10-19)
+# XIWU_phase2 · XIWU 型号B —— 接表草稿(A 家族, 2026-10-19)
 # ════════════════════════════════════════════════════════════════════
-# 写作台项目「西屋911gt」(9-30 建)的发布表。owner 10-19 给的表链接:
-#   base P0YbbWpIUa6PsBsPi9pcApGknLf(和 XIWU_phase1 同一个 base)/ table tblcfQMfcUIh86NC / view vewHwaAcuq
+# 写作台项目「XIWU型号B」(9-30 建)的发布表。owner 10-19 给的表链接:
+#   base bascnEXAMPLE14(和 XIWU_phase1 同一个 base)/ table tblEXAMPLE000021 / view vewEXAMPL2
 # 起草方法: 接表 agent 9-17 之后两次都没跑通, 这次不走 LLM 起草 —— 同一个 base、同一拨运营,
 # 先照 XIWU_phase1 的列结构起草, 再用 Preflight(只读飞书)对真表校正列名 / 方向 / tier 取值。
-# 10-19 首次入库(71 篇, 10-07 ~ 10-18 发布)后看了真实文案: 产品是西屋 911GT 按摩椅(15999 档),
-# 71 篇全部写按摩、绝大多数点名西屋 / 911GT, 主要拿来和另一家旗舰款比。下面的方向口径和合规按这个定。
+# 10-19 首次入库(71 篇, 10-07 ~ 10-18 发布)后看了真实文案: 产品是XIWU 型号B 按摩椅(15999 档),
+# 71 篇全部写按摩、绝大多数点名XIWU / 型号B, 主要拿来和另一家旗舰款比。下面的方向口径和合规按这个定。
 # ════════════════════════════════════════════════════════════════════
 
 version: 1.0
@@ -210,8 +210,8 @@ onboarding_meta:
   onboarded_at: 2026-10-19
   onboarded_by: Claude(照 XIWU_phase1 结构起草 + Preflight 校正)
   notes: |
-    写作台项目「西屋911gt」(autowriter projects.id 64366f9a-8a4a-4ccf-828a-3bfa351c8dcc)的 TV 侧。
-    10-19: 首次实跑入库 71 篇(0 错误), tv_project_map 已加 XIWU_phase2 → 西屋911gt(ingest_target),
+    写作台项目「XIWU型号B」(autowriter projects.id 5ca1ab1e-0000-4000-8000-000000000013)的 TV 侧。
+    10-19: 首次实跑入库 71 篇(0 错误), tv_project_map 已加 XIWU_phase2 → XIWU型号B(ingest_target),
     sync_interval 翻 daily。W-25。
 
 sync_config:

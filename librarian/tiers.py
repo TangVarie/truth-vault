@@ -310,7 +310,7 @@ def provenance(rel: str, ctx: Ctx) -> str:
 
 
 def _matches(a: str, b: str) -> bool:
-    """两个品牌写法互相包含 (按 X._term_regex, 不分大小写): 「大象」和「大象集团」算同一家。"""
+    """两个品牌写法互相包含 (按 X._term_regex, 不分大小写): 「甲牌」和「甲牌集团」算同一家。"""
     return bool(a and b and (re.search(X._term_regex(a), b, flags=re.I) or re.search(X._term_regex(b), a, flags=re.I)))
 
 

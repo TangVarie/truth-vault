@@ -127,21 +127,21 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 | 项目 | 品牌 | 品类 | 笔记 | 爆款 | 夜间 cron |
 |---|---|---|---|---|---|
 | RIO_phase1 | RIO | 酒类 | 802 | 32 | ✅ |
-| WTG_phase1 | waytogo | 个护 | 724 | 3 | ✅ |
-| NUC_phase1 | 大象集团 | 保健品 | 657 | 85 | on_demand（已停更） |
-| NRT_phase3 | 力克雷 | OTC药 | 598 | 44 | on_demand（已停更） |
-| NRT_phase2 | 力克雷 | OTC药 | 499 | 42 | on_demand（已停更） |
-| SPX_phase1 | SPORTSIX | 保健品 | 488 | 29 | ✅ |
-| LNKT_phase1 | 雷诺考特 | OTC药 | 374 | 1 | ✅（唯一抖音表） |
+| WTG_phase1 | WTG | 个护 | 724 | 3 | ✅ |
+| NUC_phase1 | NUC | 保健品 | 657 | 85 | on_demand（已停更） |
+| NRT_phase3 | NRT | OTC药 | 598 | 44 | on_demand（已停更） |
+| NRT_phase2 | NRT | OTC药 | 499 | 42 | on_demand（已停更） |
+| SPX_phase1 | SPX | 保健品 | 488 | 29 | ✅ |
+| LNKT_phase1 | LNKT | OTC药 | 374 | 1 | ✅（唯一抖音表） |
 | OKMAN_phase1 | OKMAN | 处方药 | 346 | 37 | ✅ |
-| XIWU_phase1 | 西屋 | 家居家电 | 301 | 11 | ✅ |
-| HXZ_QD | 花西子 | 美妆 | 202 | 6 | on_demand |
-| ANSHEN_phase1 | 岸深 | 个护 | 199 | 2 | ✅ |
-| HXZ_FB | 花西子 | 美妆 | 192 | 15 | on_demand |
-| BJS_phase1 | 百健士 | 保健品 | 182 | 4 | ✅ |
+| XIWU_phase1 | XIWU | 家居家电 | 301 | 11 | ✅ |
+| HXZ_QD | HXZ | 美妆 | 202 | 6 | on_demand |
+| ANSHEN_phase1 | ANSHEN | 个护 | 199 | 2 | ✅ |
+| HXZ_FB | HXZ | 美妆 | 192 | 15 | on_demand |
+| BJS_phase1 | BJS | 保健品 | 182 | 4 | ✅ |
 | TGV_phase1 | TGV | 保健品 | 144 | 14 | on_demand（已停更） |
-| TXQ_phase1 | 唐小轻 | 食品饮料 | 127 | 9 | on_demand |
-| TUGE_phase1 | 途鸽 | 教育 | 114 | 39 | ✅ |
+| TXQ_phase1 | TXQ | 食品饮料 | 127 | 9 | on_demand |
+| TUGE_phase1 | TUGE | 教育 | 114 | 39 | ✅ |
 
 > `on_demand` = 夜间 cron 跳过（D-047），要手动 `workflow_dispatch` 才跑。
 > "已停更" = 源表最后一条笔记超过 3 个月，不再指望有新数据。
@@ -294,7 +294,7 @@ truth-vault/
 | [data-analysis/signal-definitions.md](data-analysis/signal-definitions.md) | **信号定义与标签污染实测**（9/16，读 L2 之前先读这个） |
 | [data-analysis/l2-labels-v1-vs-v2-2026-09-19.md](data-analysis/l2-labels-v1-vs-v2-2026-09-19.md) | L2 正负例口径落成视图 `v_l2_labels` 的新旧差异 + 分档表重算（9/19，D-067） |
 | [data-analysis/ops-request-2026-09-16.md](data-analysis/ops-request-2026-09-16.md) | 给运营的补数清单（6 个问题 + 8 列，可直接转发） |
-| [data-analysis/ops-request-2026-09-19.md](data-analysis/ops-request-2026-09-19.md) | 给运营的第二份问卷（内容特征层开工前 6 件事，附 .docx 可直接转发；D-065 续） |
+| [data-analysis/ops-request-2026-09-19.md](data-analysis/ops-request-2026-09-19.md) | 给运营的第二份问卷（内容特征层开工前 6 件事，原来附的 .docx 已于 12-08 删除，以这份 md 为准；D-065 续） |
 
 ## 现在在哪 / 下一步
 
@@ -321,7 +321,7 @@ truth-vault/
 
 ## 项目维护者
 
-- **策略 / 决策**: Ziao
+- **策略 / 决策**: owner
 - **开发**: 待定
 - **AI 协作**: Claude (Anthropic) 通过多个会话窗口持续协作
 

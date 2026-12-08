@@ -1,5 +1,5 @@
 # ════════════════════════════════════════════════════════════════════
-# 花西子粉饼 · HXZ_FB —— Onboarding 草稿(DRAFT)
+# HXZ_FB —— Onboarding 草稿(DRAFT)
 # ════════════════════════════════════════════════════════════════════
 # ⚠️ 本草稿【沿用同 app 的 HXZ_QD(气垫)结构】作起点(同品牌/同运营模板, 列大概率接近),
 #    但 field_mapping / direction_decomposition / 未声明列 的真实取值需用 preflight 拉【粉饼表】校正:
@@ -20,7 +20,7 @@ product: 粉饼
 # feature_bank.py 把 projects.brand + product + 笔记 target_blue_keywords + 这一项合并,
 # 用来答 brand_in_title / brand_first_position / withholds_product_name 几道题。
 # ⚠️ 守卫 no_brand_dict 只在词典【为空】时触发, 挡不住「词典非空但一个词都匹配不上」。
-# ⚠️ 同 HXZ_QD: 正文 0 行写过「花西子」。
+# ⚠️ 同 HXZ_QD: 正文 0 行写过「HXZ」。
 brand_aliases:
   - 好气色粉饼
 category: 美妆                  # ✓ 在 projects_category_check 闭集内(同 HXZ_QD)
@@ -58,9 +58,9 @@ intent_mapping:
   科普贴: educational
 
 # ── 方向拆解 ── [沿用 HXZ_QD 的 7 方向作起点;粉饼真实「方向」取值以 preflight 为准重写]
-# ⚠️ 粉饼方向可能与气垫不同(如更偏 年龄/经济 —— docs/05 前例"55岁求好用又实惠的粉饼")。
+# ⚠️ 粉饼方向可能与气垫不同(如更偏 年龄/经济 —— docs/05 前例(转述): 中年用户求平价好用的粉饼)。
 # content_format / target_audience 受 docs/05 v0.2 闭集约束(format 8 值 / audience 11 值);
-# 标 [待review]/[待细化], 人群一律先给 ["通用"](按 D-010 不臆造人群), 待策略 lead(Ziao/周哥)定。
+# 标 [待review]/[待细化], 人群一律先给 ["通用"](按 D-010 不臆造人群), 待策略 lead(owner/策略 lead)定。
 direction_decomposition:
   "妆效问题":
     content_format: 直给推荐          # [待review]
@@ -123,7 +123,7 @@ compliance:
     - "功效宣称需可备案/可证实,禁绝对化(最/第一/100%)"
     - "禁医疗化表述(治疗/修复屏障等需谨慎)"
   blue_keyword_strategy:
-    primary: []                  # 待策略 lead 填(如 花西子粉饼 / 控油粉饼)
+    primary: []                  # 待策略 lead 填(如 HXZ_FB / 控油粉饼)
     secondary: []
     avoid: []
 
@@ -162,7 +162,7 @@ sync_config:
 onboarding_meta:
   onboarded_at: 2026-06-08
   onboarded_by: (待填)
-  strategy_lead: Ziao / 周哥
+  strategy_lead: owner / 策略 lead
   notes: |
     DRAFT —— 沿用 HXZ_QD(气垫, 同 app)结构作起点, 待 preflight 拉【粉饼表】校正:
     1) 跑 preflight(Actions → Preflight mapping → HXZ_FB, show=50)拉真表, 据报告:

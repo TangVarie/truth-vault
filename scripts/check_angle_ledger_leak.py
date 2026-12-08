@@ -82,8 +82,8 @@ from datetime import datetime, timedelta, timezone
 DEFAULT_WINDOW_DAYS = 7
 # 「稿子不带坐标」那一行提示的下限: 低于它不提。一次发牌 2-5 张、当场只写一两篇是正常节奏。
 MIN_DRAFTS = 5
-# 判据 C 的下限: 一周对不回 >= 10 篇且对上 <= 2 篇才喊。10-12 那周 sportsix 补录 12 / 对上 18、
-# 百健士 15 / 19, 这种"一部分对不回写作台"的不喊; 途鸽 22 / 0、Hatherine 23 / 1 喊。
+# 判据 C 的下限: 一周对不回 >= 10 篇且对上 <= 2 篇才喊。10-12 那周 SPX 补录 12 / 对上 18、
+# BJS 15 / 19, 这种"一部分对不回写作台"的不喊; TUGE 22 / 0、HATHERINE 23 / 1 喊。
 MIN_UNCAUGHT = 10
 MAX_CAUGHT = 2
 CHECK_C_BASE_DAYS = 7          # 上面两个下限是按 7 天定的; --window-days 14 就各乘 2(codex review on TV#205)
@@ -413,7 +413,7 @@ def gather(sb, since_iso: str) -> dict:
     by_project: dict[str, dict] = {}
 
     def slot(pid):
-        # ⚠️ 按 **project_id** 聚合, 名字只作显示(codex review on #143): 项目名不唯一(「百健士-藻油」与「百健士藻油」),
+        # ⚠️ 按 **project_id** 聚合, 名字只作显示(codex review on #143): 项目名不唯一(「BJS-藻油」与「BJS藻油」),
         # 拿名字当键会把两个不相干的 UUID 并成一格。
         key = pid or "?"
         return by_project.setdefault(
@@ -611,9 +611,9 @@ def selftest() -> int:
                 "links": links, "used": set(used), "snapshots": snaps}
 
     # ── 判据 A 撤了(D-132): 发了牌、一张没销、一篇稿都没有 —— 不喊, 退出码 0 ─────────────────
-    rc, out = run({"by_project": {"b1": P(24, 0, 0, 0, name="百健士成人藻油")}, "ingested_skipped": 0})
+    rc, out = run({"by_project": {"b1": P(24, 0, 0, 0, name="BJS成人藻油")}, "ingested_skipped": 0})
     assert rc == 0 and "抽完没写" not in out and "::warning" not in out, out
-    assert "百健士成人藻油" in out and "没销的不算问题" in out, "台账表照样列出来"
+    assert "BJS成人藻油" in out and "没销的不算问题" in out, "台账表照样列出来"
     # 以前的判据 B: 稿子够数、一篇不带坐标 → 只报一行, 不进退出码
     rc, out = run({"by_project": {"p7": P(20, 0, 10, 0, name="D2")}, "ingested_skipped": 0}, gha=True)
     assert rc == 0 and "D2: 发牌 20、稿子 10 篇, 没有一篇带 angle_key" in out, out
@@ -625,7 +625,7 @@ def selftest() -> int:
     same_name = {"idA": P(12, 0, 3, 0, name="重名"), "idB": P(12, 0, 3, 0, name="重名")}
     assert unattributed(same_name) == [], "两个同名项目各 3 篇, 谁都不该被提(按 id 不按名字)"
 
-    # ── 判据 C: 10-12 那周的真实形状(途鸽 22 / 0 写作台零动静、Hatherine 23 / 1、sportsix 12 / 18), 018 没跑 ──────
+    # ── 判据 C: 10-12 那周的真实形状(TUGE 22 / 0 写作台零动静、HATHERINE 23 / 1、SPX 12 / 18), 018 没跑 ──────
     week = pub({"TUGE": L(ing=22), "HATH": L(caught=1, ing=23), "SPX": L(caught=18, ing=12)})
     desk = {"h1": P(21, 1, 1, 1), "s1": P(33, 33, 33, 33)}
     got = {h["project"]: h["kind"] for h in verdicts_publish(desk, week)}
@@ -835,7 +835,7 @@ def selftest() -> int:
               "notes": NOTES, "tv_note_links": LINKS + [{"version_id": f"vi{i}", "match_kind": INGESTED_KIND,
                                                           "note_id": f"x{i}"} for i in range(8)],
               "angle_ledger": LEDGER, "draft_fingerprints": FPS,
-              "projects": [{"id": "d1", "name": "途鸽"}],
+              "projects": [{"id": "d1", "name": "TUGE"}],
               # h1 存过档(写作台的 batch), 底稿过了 60 天删光了也还算用过; ingest 的 batch 不算
               "batches": [{"id": "b1", "project_id": "h1", "params->>source": "deskcore"},
                           {"id": "b2", "project_id": "d2", "params->>source": "ingest"}]}
@@ -974,7 +974,7 @@ def selftest() -> int:
         # ── gather: 台账表排除补录副本(反证: 不排除, 8 条副本会被当成 8 篇不带坐标的稿) ────────────
         st = gather(SB(), "2026-10-12T00:00:00")
         assert ("match_kind", INGESTED_KIND) in eq_seen, "没有按 match_kind=ingested 过滤"
-        assert st["ingested_skipped"] == 8 and st["by_project"]["d1"] == P(1, 1, 1, 1, name="途鸽"), st
+        assert st["ingested_skipped"] == 8 and st["by_project"]["d1"] == P(1, 1, 1, 1, name="TUGE"), st
 
         # main 接线: 两份数都取、哨兵行在
         fake.get_supabase_client = lambda: object()

@@ -1,21 +1,21 @@
 # BJS_phase1 策略 review brief
 
 ## 项目背景
-- **品牌产品**: 百健士儿童藻油(DHA+叶黄素复配配方)
-- **投放特点**: 澳洲昆士兰藻田来源,强调 AMAG 9298 认证编号,主打藻源 DHA + 叶黄素组合
+- **品牌产品**: BJS儿童藻油(DHA+叶黄素复配配方)
+- **投放特点**: 澳洲昆士兰藻田来源,强调 某原料编号 认证编号,主打藻源 DHA + 叶黄素组合
 - **样本规模**: 43 行,全部已发布,42 行无水花 + 1 行「无水花 / 爆贴」多选
 
 ## 需要拍板的项(按优先级)
 
 ### ① 元数据 [必须]
 **草稿**:
-- brand: 百健士
+- brand: BJS
 - product: 儿童藻油
 - category: 保健品
 
-**理由**: 文案样本中品牌名明确为「百健士」,产品为儿童藻油(DHA+叶黄素复配),属保健品范畴。
+**理由**: 文案样本中品牌名明确为「BJS」,产品为儿童藻油(DHA+叶黄素复配),属保健品范畴。
 
-**先例**: NUC_phase1 同为保健品(Nucare 全营养液体),走保健品合规模板。
+**先例**: NUC_phase1 同为保健品(NUC 全营养液体),走保健品合规模板。
 
 ---
 
@@ -74,14 +74,14 @@ custom_red_flags:
   - "涉及儿童营养时禁暗示'提高智商''治疗疾病'"
 
 blue_keyword_strategy:
-  primary: [百健士, SPORTSIX, 儿童藻油, DHA, 叶黄素]
-  secondary: [藻源DHA, Informed Sport认证, AMAG 9298]
+  primary: [BJS, SPX, 儿童藻油, DHA, 叶黄素]
+  secondary: [藻源DHA, Informed Sport认证, 某原料编号]
 ```
 
 **理由**: 
 - 保健品走标准合规模板(禁治疗宣称/禁绝对化)
-- 文案中高频出现 AMAG 9298 认证编号、澳洲昆士兰藻田来源作为信任背书
-- 蓝词字段有 7 种选项(sportsix/能量胶/SPORTSIX能量胶/SPORTSIX/SPORTSIX液体性/Informed Sport认证/Informed Sport),但样本中 0 行有值
+- 文案中高频出现 某原料编号 认证编号、澳洲昆士兰藻田来源作为信任背书
+- 蓝词字段有 7 种选项(SPX（大小写两种）/能量胶/SPX能量胶/SPX液体性/Informed Sport认证/Informed Sport),但样本中 0 行有值
 
 **先例**: 
 - NUC_phase1(保健品)走「禁直接功效承诺」「禁'治疗''治愈''根治'」

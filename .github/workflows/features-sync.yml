@@ -15,7 +15,14 @@
 # 全库回填 (闸二前一次性灌满) 仍走 backfill-features.yml (手动触发)。
 #
 # ⚠️ GitHub 定时任务只从【默认分支】的 workflow 文件触发 —— 本文件合并进 main 后 cron 才开始跑。
+#
+# 2026-12-04 (S-26, D-198): GitHub 的定时晚到 20–26 小时、还在越来越晚。tv-worker 里的定时器 (worker/nightly_timer.py)
+# 按点 (12:47 UTC) 派一趟 workflow_dispatch, 只带 nightly=true; 这一趟和定时那一趟一模一样 (TV_SCHEDULED_RUN=true,
+# 缺 secret 判红)。下面的 cron 留着兜底: 最前面的 gate job (scripts/nightly_gate.py) 看到 nightly 已经入了库, 晚到的
+# 定时那一趟就不跑。没配令牌时没有 nightly, 一切照旧。手动点别勾 nightly。
 name: Features sync (content feature layer · docs/28 D-070)
+# nightly 那一趟的标题是「Features sync (nightly)」, 别的照旧是 workflow 的名字 (scripts/nightly_gate.py 的 NIGHTLY_SUFFIX)。
+run-name: ${{ inputs.nightly && 'Features sync (nightly)' || github.workflow }}
 
 on:
   workflow_dispatch:
@@ -32,6 +39,10 @@ on:
         description: "覆盖每项目每轮上限 (默认取 repo variable FEATURE_LIMIT, 再默认 24; D-089). 留空 = 用默认"
         type: string
         default: ""
+      nightly:
+        description: "只给 tv-worker 的夜跑定时器用 (S-26 / D-198), 手动别勾: 勾了就按定时那一趟跑, 带了别的输入直接判红"
+        type: boolean
+        default: false
   schedule:
     # 12:47 UTC = 20:47 北京时间 —— 故意挑在【一天的另一头】, 不是把它挪到夜跑后面几十分钟。
     # 理由: GitHub 的 cron 实际起跑时间会漂 (9-20 那趟 02:17 的排程 07:43 才起跑), 所以"排在
@@ -48,7 +59,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # S-26 / D-198: 先定这一趟要不要真跑 (判法在 scripts/nightly_gate.py, 和 daily-sync 同一个)。手动点的照跑; 按格子认
+  # (12:47 UTC 起的 24 小时): 定时那一趟, 同一格的 nightly 已经入库或还没跑完就不跑; nightly 那一趟, 同一格的定时或
+  # nightly 已经入库就不跑。
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read      # 只读本 workflow 的运行记录
+      contents: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/nightly_gate.py
+          sparse-checkout-cone-mode: false
+      - name: 这一趟要不要真跑 (S-26 / D-198)
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATE_INPUTS: ${{ toJSON(inputs) }}
+        run: python3 scripts/nightly_gate.py features-sync.yml
+
   features:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     # 观测: 90 篇 / 35min (FEATURE_LIMIT=12 × 在跑项目)。180min ≈ 5x 观测上限 —— 留出把
     # FEATURE_LIMIT 调大的余地, 同时兜住 worker 挂死 (GitHub 默认 360min 会白烧 6h runner)。
@@ -74,7 +110,8 @@ jobs:
       PROJECT_FILTER: ${{ github.event.inputs.project }}
       # schedule 触发时为 'true' → 跳过 sync_interval=on_demand 的【未启用】项目 (D-047,
       # 与入库 / essence / 策展 同一道闸)。显式 Run workflow → 'false' → 照常跑。
-      TV_SCHEDULED_RUN: ${{ github.event_name == 'schedule' }}
+      # tv-worker 派的 nightly 那一趟 (S-26 / D-198) 也是 'true', 下面检查 secret 那一步也读它。
+      TV_SCHEDULED_RUN: ${{ github.event_name == 'schedule' || inputs.nightly == true }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -92,12 +129,12 @@ jobs:
         id: check
         run: |
           # 定时跑缺 secret 必须红(D-090): 跳过 = 零抽取 + conclusion=success, 看门狗照样绿。
-          # 手动 / push 触发保留优雅跳过。
+          # 手动 / push 触发保留优雅跳过。nightly 那一趟 (TV_SCHEDULED_RUN=true, D-198) 和定时一样红。
           missing=""
           { [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; } && missing="$missing SUPABASE_URL/KEY"
           [ -z "$WORKER_URL" ] && missing="$missing WORKER_URL"
           if [ -n "$missing" ]; then
-            if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ "${{ github.event_name }}" = "schedule" ] || [ "${TV_SCHEDULED_RUN:-}" = "true" ]; then
               echo "::error::missing on a scheduled run:$missing — feature extraction would silently do nothing. Fix repo secrets."
               exit 1
             fi
@@ -218,7 +255,7 @@ jobs:
                 continue
               fi
               if [ "$code" = "502" ] && [ "$curl_rc" = "0" ]; then
-                # 边缘超时: worker 多半还在后台把这一批跑完(9-22 岸深那 3 篇就是这么落库的)。
+                # 边缘超时: worker 多半还在后台把这一批跑完(9-22 ANSHEN那 3 篇就是这么落库的)。
                 # 预算照扣(不重复要这几篇), 继续本项目; 下一个请求撞到锁会走上面的 409 等待。
                 echo "::warning::features $p 批次在边缘 502 (worker 可能仍在后台完成), 继续本项目。"
                 budget=$((budget - batch))
@@ -301,3 +338,95 @@ jobs:
             echo "Investigate: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             exit 1
           fi
+
+      # ── G-24 · 新帖的 code:v2 (D-179「批准层切 v4 之前, 夜跑也要给新帖写 code:v2 的行」; D-197) ─────────────────
+      # 批准层 v4 让馆员按 code:v2 的答案给卡算「品牌别硬插」的命中; 上面那一步的模型跑只顺带写 code:v1 (配 code:v2 会被
+      # worker 拒: 一篇两套)。这里给同一批项目另跑一遍只有代码题的 code:v2: 不调模型、¥0、一篇毫秒级, 只插新键
+      # (extractor=code:v2), 不碰 code:v1 的行、不写 note_features。和 backfill-features 的 code_extractor=code:v2 同一套:
+      # 计数带 --code-only --extractor code:v2, 请求体带 code_only + code_extractor, 每个 200 都要 worker 回显 code_extractor
+      # (旧版 worker 会吞掉这个键、按 code:v1 跑, 计数永远不降)。
+      # 和上面那一步分开跑: 模型那一步红了 (中转站挂了) 这一步照跑, 两件事不相干; 这一步红只说明新帖的 code:v2 没写上。
+      # 409 (worker 同一个脚本同一时刻只跑一个, 比如 backfill 在跑) 等一会儿再试; 失败分类同模型那一步的 worker_fail_kind
+      # (curl 超时 / 断开、409、502～504 只告警, 下一晚接着写, 幂等; 别的 curl 错 (DNS / 连不上) 和别的 HTTP 码 → 红)。
+      # 写没写上看 worker 自己的 Done ok: 有待写、200 了 Done ok=0 (或读不出) → 红; Done ok>0 而待写没降多半是同时有
+      # daily-sync 入了新帖, 只告警接着写。worker 没回显 / ok=false → 红。守卫: check_code_extractor_v2.py §5c (bash 真跑)、
+      # check_desk_delivery.py §8 (批准层读的代码抽取器夜跑要写)。
+      - name: "G-24 · 新帖的 code:v2 代码题 (不调模型, ¥0; D-179 / D-197)"
+        id: features_sync_code_v2
+        if: ${{ !cancelled() && steps.check.outcome == 'success' && steps.check.outputs.skip != 'true' }}
+        working-directory: scripts
+        run: |
+          V2_BATCH=100        # 每请求篇数, 同 backfill-features code_only 的上限
+          V2_REQ_MAX=10       # 每个项目每晚最多 10 批 (1,000 篇); 平时一天新帖几十篇, 多出来的下一晚接着写
+          V2_WAIT_SEC=60
+          V2_WAIT_MAX=5
+          V2_DRY=false
+          [ "${{ github.event.inputs.dry_run }}" = "true" ] && V2_DRY=true
+          worker_fail_kind() {  # $1=curl_rc $2=http_code → echo transient|systemic (同模型那一步; ci.yml 每一份都测)
+            case "$1" in
+              28|52|56|18) echo transient; return ;;
+              0) : ;;
+              *) echo systemic; return ;;
+            esac
+            case "$2" in 409|502|503|504) echo transient ;; *) echo systemic ;; esac
+          }
+          v2_fail=0; v2_ok=0; v2_projects=0
+          for f in ../mappings/*.yaml; do
+            p=$(basename "$f" .yaml)
+            [ "$p" = "_template" ] && continue
+            [ -n "$PROJECT_FILTER" ] && [ "$p" != "$PROJECT_FILTER" ] && continue
+            # on_demand 闸 (D-047): 和上面那一步同一道, code:v1 也是这么写的; on_demand 项目补跑走 backfill-features。
+            rc=0; python skip_on_cron.py "$p" || rc=$?
+            [ "$rc" = "0" ] && continue
+            sent=0; waits=0; prev=""; prev_ok=""
+            while [ "$sent" -lt "$V2_REQ_MAX" ]; do
+              rem=$(python count_unannotated_features.py "$p" --code-only --extractor code:v2 2>/dev/null) || rem="?"
+              case "$rem" in ''|*[!0-9]*) echo "::warning::code:v2 $p 待写篇数查不了 (收到 '$rem'), 这一晚跳过, 下一晚接着写"; break;; esac
+              [ "$rem" = "0" ] && break
+              if [ -n "$prev" ] && [ "$rem" -ge "$prev" ]; then
+                echo "::warning::code:v2 $p 上一批写了 $prev_ok 篇, 待写却是 $rem 篇 (上一批前 $prev 篇): 多半是同时入了新帖, 接着写"
+              fi
+              if v2_code=$(curl -sS -w '%{http_code}' -o /tmp/feat_v2.json --max-time 300 \
+                -X POST "${WORKER_URL%/}/annotate-features" \
+                -H "X-Worker-Key: $WORKER_API_KEY" -H 'content-type: application/json' \
+                -d "{\"project\":\"$p\",\"limit\":${V2_BATCH},\"code_only\":true,\"code_extractor\":\"code:v2\",\"dry_run\":$V2_DRY}"); then
+                v2_rc=0
+              else
+                v2_rc=$?; v2_code=000
+              fi
+              if [ "$v2_code" = "409" ] && [ "$waits" -lt "$V2_WAIT_MAX" ]; then
+                waits=$((waits + 1)); echo "  ⏳ code:v2 $p 409: worker 锁被占着, 等 ${V2_WAIT_SEC}s 再试 ($waits/$V2_WAIT_MAX)"
+                sleep "$V2_WAIT_SEC"; continue
+              fi
+              if [ "$v2_rc" != "0" ] || [ "$v2_code" != "200" ]; then
+                if [ "$(worker_fail_kind "$v2_rc" "$v2_code")" = "transient" ]; then
+                  echo "::warning::code:v2 $p 瞬时失败 (curl_rc=$v2_rc HTTP $v2_code), 下一晚接着写"; break
+                fi
+                echo "::error::code:v2 $p curl_rc=$v2_rc HTTP $v2_code —— 配置 / 连通 / 鉴权 / worker 拒了请求, 查 Railway worker 日志"
+                if [ "$v2_rc" = "0" ]; then jq -r '.detail // .stderr_tail // ""' /tmp/feat_v2.json 2>/dev/null | tail -4 || true; fi
+                v2_fail=$((v2_fail + 1)); break
+              fi
+              v2_echo=$(jq -r '.code_extractor // empty' /tmp/feat_v2.json 2>/dev/null || true)
+              if [ "$v2_echo" != "code:v2" ]; then
+                echo "::error::code:v2 $p: worker 没回显 code_extractor=code:v2 (收到 '${v2_echo:-空}') —— 旧版 worker 会按 code:v1 跑, 停"
+                v2_fail=$((v2_fail + 1)); break
+              fi
+              if [ "$(jq -r '.ok // false' /tmp/feat_v2.json 2>/dev/null || echo false)" != "true" ]; then
+                echo "::error::code:v2 $p 这一批没成 (ok=false, 代码题不调模型, 不是瞬时)"
+                jq -r '.stderr_tail // ""' /tmp/feat_v2.json 2>/dev/null | tail -6 || true
+                v2_fail=$((v2_fail + 1)); break
+              fi
+              v2_done=$(jq -r '.stdout_tail // ""' /tmp/feat_v2.json 2>/dev/null | grep -o 'Done: .*' | tail -1 | sed 's/^Done: //' | jq -r '.ok // empty' 2>/dev/null || true)
+              case "$v2_done" in ''|*[!0-9]*) v2_done="";; esac
+              echo "  code:v2 $p 待写 $rem 篇 · 这一批 HTTP 200 · Done ok=${v2_done:-读不出}"
+              if [ "${v2_done:-0}" = "0" ]; then
+                echo "::error::code:v2 $p 待写 $rem 篇, 这一批 200 了 worker 却一篇没写上 (Done ok=${v2_done:-读不出}) —— 写不进去, 查 Railway worker 日志"
+                v2_fail=$((v2_fail + 1)); break
+              fi
+              sent=$((sent + 1)); v2_ok=$((v2_ok + 1)); prev=$rem; prev_ok=$v2_done; waits=0
+              if [ "$V2_DRY" = "true" ]; then break; fi     # dry_run 不写库, 待写不会降, 一个项目探一批就够
+            done
+            if [ "$sent" -gt 0 ]; then v2_projects=$((v2_projects + 1)); fi
+          done
+          echo "  code:v2 本轮: $v2_projects 个项目写了 $v2_ok 批, 红 $v2_fail 个"
+          [ "$v2_fail" = "0" ] || { echo "::error::code:v2 有 $v2_fail 个项目没写上 (见上); 批准层 v4 的「品牌别硬插」在这些项目的新卡上标不上命中"; exit 1; }

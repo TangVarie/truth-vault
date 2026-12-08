@@ -44,7 +44,7 @@ PR #10..#14 都已合并). 但飞轮**还没真正闭环** — sanshengliubu 的
 - [ ] 读 `docs/01-architecture.md` (15 分钟) — 三层架构论证
 - [ ] **读 `RISKS.md`** (10 分钟) — 部署前 blocker (R-001~R-004 必须在你拿凭证前知道)
 - [ ] 跳读 `DECISIONS.md` (重点看 D-024 / D-028 / D-034 / D-035)
-- [ ] **反向陈述当前理解给 Ziao 确认**
+- [ ] **反向陈述当前理解给 owner 确认**
 
 ### Day 2 · 本地 sandbox
 
@@ -62,7 +62,7 @@ PR #10..#14 都已合并). 但飞轮**还没真正闭环** — sanshengliubu 的
 
 ### Day 3-4 · 拿凭证 + 接入共享 Supabase
 
-- [ ] 找 Ziao 要：
+- [ ] 找 owner 要：
   - [ ] 共享 Supabase project 的 URL + service_role key
   - [ ] 飞书 app_id / app_secret (用于读多维表)
   - [ ] Anthropic API key (用于 essence 标注 LLM pass)
@@ -106,14 +106,14 @@ PR #10..#14 都已合并). 但飞轮**还没真正闭环** — sanshengliubu 的
 
 | 需要的东西 | 找谁 | 备注 |
 |---|---|---|
-| 共享 Supabase 凭证 | Ziao | service_role key 不要进任何前端 |
-| 飞书 app_id/app_secret | Ziao | 飞书开放平台 → 应用凭证 |
-| Anthropic API key | Ziao | 按预算控制 `--limit` |
-| autowriter 维护权限 | 待补 (问 Ziao) | 场景 A 需要停机迁移 |
-| 蓝词 / category 词表新增 | Ziao + 周哥 | 见 docs/05-controlled-vocab.md |
-| NRT_2/3 category 决议 (处方药 vs OTC) | Ziao + 周哥 | NUC pilot 之后讨论 |
-| Sprint scope 调整 | Ziao | 任何动 D-001~D-035 决策的事 |
-| 词表 v0.3 升级 | Ziao + 周哥 | 见 DECISIONS.md 词表演化规则 |
+| 共享 Supabase 凭证 | owner | service_role key 不要进任何前端 |
+| 飞书 app_id/app_secret | owner | 飞书开放平台 → 应用凭证 |
+| Anthropic API key | owner | 按预算控制 `--limit` |
+| autowriter 维护权限 | 待补 (问 owner) | 场景 A 需要停机迁移 |
+| 蓝词 / category 词表新增 | owner + 策略 lead | 见 docs/05-controlled-vocab.md |
+| NRT_2/3 category 决议 (处方药 vs OTC) | owner + 策略 lead | NUC pilot 之后讨论 |
+| Sprint scope 调整 | owner | 任何动 D-001~D-035 决策的事 |
+| 词表 v0.3 升级 | owner + 策略 lead | 见 DECISIONS.md 词表演化规则 |
 
 **升级路径**：脚本 bug / 文档错别字 → 直接 PR；架构调整 / 决策推翻 →
 先在 DECISIONS.md 加一条新决策再改代码。
@@ -130,7 +130,7 @@ PR #10..#14 都已合并). 但飞轮**还没真正闭环** — sanshengliubu 的
 - 飞书 API 凭证没批
 - 没有人在真实数据上跑过 dry-run
 
-工程上无 blocker，业务上需要 Ziao 拍板 + 工程师拿凭证。
+工程上无 blocker，业务上需要 owner 拍板 + 工程师拿凭证。
 
 ### Q: 我能改 schema 吗？
 

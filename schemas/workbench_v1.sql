@@ -4,11 +4,17 @@
 --   ① schema workbench                        放工作台的一切。不加进 Supabase 的 Exposed schemas (PostgREST 碰不到)。
 --   ② 表 workbench.mask_salt                   一行, 打码的盐。值在库里随机生成, 不进文件。谁都不给授权, 只有视图属主读得到。
 --   ③ 表 workbench.snapshot_runs               每个北京日一行: 快照时刻、规则版本、每个活跃项目的数据截至和每块的计数、状态词。
---   ④ 表 workbench.snapshot_items              当天五块的每一行 (带内部的 note_id / account_id, 给影子核对接后来的结果)。不出库。
+--   ④ 表 workbench.snapshot_items              当天五块和块 6 的每一行 (带内部的 note_id / account_id, 给影子核对接后来的结果)。不出库。
 --   ⑤ 表 workbench.snapshot_outcomes           发布满 7 天、满 14 天的帖各记一笔 (docs/35 第 2.0.1 节)。
 --   ⑥ 函数 truth_vault.workbench_take_snapshot 按 docs/35 第 2 节的规则算当天五块, 写进 ③④⑤; 同一天重跑就替换当天; 删 90 天前的。
---   ⑦ 九个视图 workbench.v_*                   看板读的那一面: 只出打过码的列 (8 位码、名字提示), 不出 account_id / note_id / 链接 / 正文。
---   ⑧ 角色 tv_workbench_ro                     看板服务端读视图的身份。建成没有密码; 只给 workbench 的 USAGE 和九个视图的 SELECT。
+--                                              顺带算块 6「帖子状态」(12-07, docs/35 第 2.6 节): 只给人看, 不进影子核对, 不改五块。
+--   ⑦ 十个视图 workbench.v_*                   看板读的那一面: 只出打过码的列 (8 位码、名字提示), 不出 account_id / note_id / 链接 / 正文。
+--                                              (12-07 加了第十个只出码的 v_post_status, 块 6)
+--      第十一个视图 workbench.v_labels (12-07)  owner 看的名字: 唯一出原值的视图。码 → account_id 原样 / 帖子「【标题】」那一行
+--                                              (到行尾或「【正文】」为止, ≤24 字) 和过了白名单的小红书链接; 只认最近一份快照
+--                                              (security_barrier, 外面加的条件套不出范围以外的); 不出 note_id、正文。
+--   ⑧ 角色 tv_workbench_ro                     看板服务端读视图的身份。建成没有密码; 只给 workbench 的 USAGE 和十一个视图的 SELECT。
+--      收回名字只要一句: REVOKE SELECT ON workbench.v_labels FROM tv_workbench_ro;  (页面退回只显示码; 再整份重跑这份 SQL 会再授上)
 --
 -- 谁能用:
 --   · 四张表开行级安全、没有策略; PUBLIC / anon / authenticated / tv_workbench_ro 都没有授权。
@@ -17,7 +23,7 @@
 --   · tv_workbench_ro 不加进 authenticator (PostgREST 切不到它), 不给 truth_vault 的 USAGE。
 --
 -- 怎么跑: owner 在 Supabase SQL editor 整份跑一次。可以重跑 (表 IF NOT EXISTS, 函数和视图 CREATE OR REPLACE, 盐只在没有时生成,
---   角色只在没有时建, 权限和注释覆盖写)。要在 v1.12 (comments_count)、v1.13 (答案表)、v1.22 (投流证据)、v1.25 (同步记录)、
+--   角色只在没有时建, 权限和注释覆盖写; snapshot_items 的块名 CHECK 先 DROP IF EXISTS 再加, 老表也放宽)。要在 v1.12 (comments_count)、v1.13 (答案表)、v1.22 (投流证据)、v1.25 (同步记录)、
 --   v1.27 (评论来源) 之后跑; 生产都已经跑过。
 -- 跑完之后 owner 还要做三件 (docs/35 第 4 节): 给 tv_workbench_ro 设密码、Vercel 加 WORKBENCH_DATABASE_URL、
 --   Vercel 加 WORKBENCH_PASSWORD。
@@ -68,11 +74,11 @@ COMMENT ON TABLE workbench.snapshot_runs IS
     '工作台快照, 每个北京日一行 (workbench v1)。projects = 每个活跃项目一项: 数据截至 (最近一次跑完的同步)、近 30 天几篇、'
     '最近一篇的日期、曝光中位数, 和 b1..b5 每块的计数与状态词 (为什么空)。同一天重跑就整行替换。';
 
--- ── ④ 当天五块的每一行 ─────────────────────────────────────────────────
+-- ── ④ 当天五块 (和块 6) 的每一行 ───────────────────────────────────────
 CREATE TABLE IF NOT EXISTS workbench.snapshot_items (
     day        DATE NOT NULL REFERENCES workbench.snapshot_runs(day) ON DELETE CASCADE,
     block      TEXT NOT NULL CHECK (block IN ('accounts', 'content_counts', 'content_notes', 'watch_24h', 'watch_72h',
-                                              'exposure_hints', 'boost_curves')),
+                                              'exposure_hints', 'boost_curves', 'post_status')),
     project_id TEXT NOT NULL,
     item_key   TEXT NOT NULL,
     note_id    TEXT,
@@ -81,6 +87,12 @@ CREATE TABLE IF NOT EXISTS workbench.snapshot_items (
     PRIMARY KEY (day, block, project_id, item_key)
 );
 CREATE INDEX IF NOT EXISTS idx_wb_items_note ON workbench.snapshot_items (note_id) WHERE note_id IS NOT NULL;
+-- 块名的 CHECK: 表已经在 (生产 11-25 建的) 时上面那句不动它, 这里放宽。名字是 Postgres 给列上 CHECK 起的
+--   snapshot_items_block_check (这张表从来只有这一个 CHECK, 本机按 12-07 之前那一版建表核过)。两句都能重跑。
+ALTER TABLE workbench.snapshot_items DROP CONSTRAINT IF EXISTS snapshot_items_block_check;
+ALTER TABLE workbench.snapshot_items ADD CONSTRAINT snapshot_items_block_check
+    CHECK (block IN ('accounts', 'content_counts', 'content_notes', 'watch_24h', 'watch_72h',
+                     'exposure_hints', 'boost_curves', 'post_status'));
 ALTER TABLE workbench.snapshot_items ENABLE ROW LEVEL SECURITY;
 COMMENT ON TABLE workbench.snapshot_items IS
     '工作台快照的每一行 (workbench v1)。item_key 是内部键 (账号 / 帖 / 写法 / 投流事件), note_id、account_id 是原值: '
@@ -143,6 +155,7 @@ DECLARE
     c_same_acct_days CONSTANT INT     := 3;     -- 块 4: 同项目同账号, 另一篇在本篇前 3 天到当天之间
     c_boost_days     CONSTANT INT     := 30;    -- 块 5: 近 30 天 (含今天) 投过流的事件
     c_keep_days      CONSTANT INT     := 90;    -- 快照留 90 天
+    c_post_list_max  CONSTANT INT     := 5;     -- 块 6: 每个项目最多列 5 行 (块 6 只给人看、不进影子核对, 改它不用升 c_rule_version)
     v_d0       DATE := coalesce(p_day, (now() AT TIME ZONE 'Asia/Shanghai')::date);
     v_t0       TIMESTAMPTZ := clock_timestamp();
     v_first    DATE;
@@ -160,7 +173,7 @@ BEGIN
     DELETE FROM workbench.snapshot_runs WHERE day < v_d0 - c_keep_days;
     DELETE FROM workbench.snapshot_outcomes WHERE recorded_day < v_d0 - c_keep_days;
 
-    DROP TABLE IF EXISTS pg_temp.wb_nb, pg_temp.wb_active, pg_temp.wb_lab, pg_temp.wb_seed, pg_temp.wb_s24, pg_temp.wb_s72;
+    DROP TABLE IF EXISTS pg_temp.wb_nb, pg_temp.wb_active, pg_temp.wb_lab, pg_temp.wb_seed, pg_temp.wb_s24, pg_temp.wb_s72, pg_temp.wb_ps;
 
     -- 帖的底表: 北京日期 = (publish_time + 8h)::date; 爆 = 爆 / 大爆, 趴 = 趴, 其他不算已定级
     CREATE TEMP TABLE wb_nb ON COMMIT DROP AS
@@ -546,6 +559,58 @@ BEGIN
     JOIN pg_temp.wb_active a ON a.project_id = e.project_id
     WHERE e.boost_date > v_d0 - c_boost_days AND e.boost_date <= v_d0;
 
+    -- ══ 块 6 · 帖子状态 (12-07; docs/35 第 2.6 节) ═══════════════════════
+    -- 只给人看: 不进影子核对 (v_shadow_check 不读它), 不改五块的任何一行, 所以规则版本不升。
+    -- 口径和监控面板日报一样 (linkcheck xhsearch/summary.py report_flags), 两边只差时间: TV 夜跑同步一次, 面板是现在的。
+    --   · 只数勾着「是否巡查」的行, 按表行数 (不按帖去重)。勾没勾照面板的 feishu.read_bool: JSON true, 或字串 true / 1 / 是
+    --     (不分大小写); false、否、没有这一格都不算。发布时间不限 (面板也不看; 传了 p_day 也不卡: 读的是同步进来的现值,
+    --     拍不回那一天); 飞书里已经删了的行 (v_notes_vanished) 不算。
+    --   · 流量状态 = raw_extra 的 _tier_source_raw (夜跑存的多选原值, Python 列表的写法), 用 tv_pyrepr_elements 拆成选项、
+    --     整项比: 「链接失效」「风控中」「爆贴」「大爆」。「爆帖预备」「伪爆贴500」这种只是含这几个字的不算。
+    --     选项前后的空格去掉再比 (TV 拆选项一向这样); 面板不去, 只有选项名本身前后带空格时两边会差。
+    --   · 置顶状态 = raw_extra 的「置顶状态」原值 (置顶成功 / 置顶掉了 / 无置顶)。两格没声明时在 _undeclared 里, 一起读。
+    --   · 读不到就是 NULL (页面写「待核实」), 不当 0: 本项目勾着巡查的行里一行都没有这一格, 这一格的计数全是 NULL。
+    -- 列出来的行按组排: 置顶掉了 → 爆了没上置顶 (爆贴或大爆、置顶状态 = 无置顶) → 链接失效 → 风控中; 一行只进最前面那一组,
+    --   组里发布日期新的在前。只存前 c_post_list_max 行, 一共几行记在 b6.listed。不记账号。
+    CREATE TEMP TABLE wb_ps ON COMMIT DROP AS
+    WITH t AS (
+        -- 先按「是否巡查」筛, 再拆流量状态 (只拆勾着的行; 快照经 PostgREST 调, 每次 8 秒上限)
+        SELECT n.note_id, n.project_id, n.publish_time,
+               n.raw_extra ? '_tier_source_raw' AS has_tags,
+               ARRAY(SELECT e.txt FROM truth_vault.tv_pyrepr_elements(n.raw_extra ->> '_tier_source_raw') e) AS tags,
+               pc.cell IS NOT NULL AS has_pin, pc.cell #>> '{}' AS pin
+        FROM truth_vault.notes n
+        JOIN pg_temp.wb_active a ON a.project_id = n.project_id
+        CROSS JOIN LATERAL (SELECT coalesce(n.raw_extra -> '置顶状态', n.raw_extra -> '_undeclared' -> '置顶状态') AS cell) pc
+        WHERE lower(coalesce(n.raw_extra -> '是否巡查', n.raw_extra -> '_undeclared' -> '是否巡查') #>> '{}') IN ('true', '1', '是')
+          AND NOT EXISTS (SELECT 1 FROM truth_vault.v_notes_vanished v WHERE v.note_id = n.note_id)
+    ), u AS (
+        SELECT t.*, t.tags && ARRAY['爆贴', '大爆'] AS hot FROM t
+    )
+    SELECT u.*,
+           CASE WHEN u.pin = '置顶掉了' THEN 1
+                WHEN u.hot AND u.pin = '无置顶' THEN 2
+                WHEN '链接失效' = ANY(u.tags) THEN 3
+                WHEN '风控中' = ANY(u.tags) THEN 4 END AS grp,
+           array_remove(ARRAY[
+               CASE WHEN u.pin = '置顶掉了' THEN '置顶掉了' END,
+               CASE WHEN '爆贴' = ANY(u.tags) THEN '爆贴' END,
+               CASE WHEN '大爆' = ANY(u.tags) THEN '大爆' END,
+               CASE WHEN u.hot AND u.pin = '无置顶' THEN '没上置顶' END,
+               CASE WHEN '链接失效' = ANY(u.tags) THEN '链接失效' END,
+               CASE WHEN '风控中' = ANY(u.tags) THEN '风控中' END]::text[], NULL) AS states
+    FROM u;
+
+    INSERT INTO workbench.snapshot_items (day, block, project_id, item_key, note_id, data)
+    SELECT v_d0, 'post_status', x.project_id, x.note_id, x.note_id,
+           jsonb_build_object('rank', x.rk, 'publish_day', (x.publish_time + interval '8 hours')::date,
+                              'grp', (ARRAY['置顶掉了', '爆了没上置顶', '链接失效', '风控中'])[x.grp],
+                              'states', to_jsonb(x.states))
+    FROM (SELECT p.*, row_number() OVER (PARTITION BY p.project_id
+                                         ORDER BY p.grp, p.publish_time DESC NULLS LAST, p.note_id) AS rk
+          FROM pg_temp.wb_ps p WHERE p.grp IS NOT NULL) x
+    WHERE x.rk <= c_post_list_max;
+
     -- ══ 影子核对: 满 7 天、满 14 天各记一笔 ══════════════════════════════
     -- 只记影子期能用上的帖: 发布日不早于第一份快照前 14 天, 也不早于 30 天前。已经记过的不动。
     SELECT min(r.day) INTO v_first FROM workbench.snapshot_runs r;
@@ -597,7 +662,7 @@ BEGIN
                    'project_id', a.project_id, 'platform', a.platform, 'posts_30d', a.posts_30d,
                    'last_post_day', a.last_post_day, 'data_as_of', a.data_as_of,
                    'median_impressions', round(a.median_impressions::numeric),
-                   'b1', b1.j, 'b2', b2.j, 'b3a', b3a.j, 'b3b', b3b.j, 'b4', b4.j, 'b5', b5.j) AS j
+                   'b1', b1.j, 'b2', b2.j, 'b3a', b3a.j, 'b3b', b3b.j, 'b4', b4.j, 'b5', b5.j, 'b6', b6.j) AS j
         FROM pg_temp.wb_active a
         CROSS JOIN LATERAL (
             SELECT jsonb_build_object(
@@ -733,6 +798,42 @@ BEGIN
             FROM workbench.snapshot_items i
             WHERE i.day = v_d0 AND i.block = 'boost_curves' AND i.project_id = a.project_id
         ) b5
+        CROSS JOIN LATERAL (
+            -- 块 6: 读不到的格是 NULL (不是 0)。爆贴、大爆那几行 (hot_rows, 两个都打了的算一行) 按置顶状态分四种, 加起来是 hot_rows
+            SELECT jsonb_build_object(
+                       'patrolled', c.patrolled,
+                       'hot', c.hot, 'super_hot', c.super_hot, 'hot_rows', c.hot_rows,
+                       'hot_pin_ok', c.hot_pin_ok, 'hot_pin_none', c.hot_pin_none, 'hot_pin_lost', c.hot_pin_lost,
+                       'hot_pin_unknown', c.hot_pin_unknown,
+                       'pin_lost', c.pin_lost, 'link_dead', c.link_dead, 'risk', c.risk, 'listed', c.listed,
+                       'status', CASE WHEN c.patrolled = 0 THEN '没有勾「是否巡查」的行'
+                                      WHEN c.hot IS NULL AND c.pin_lost IS NULL THEN '流量状态、置顶状态都没有值'
+                                      WHEN c.listed > 0 THEN '有'
+                                      -- 只有一格读不到: 读得到的那几样说没有, 读不到的那几样写待核实 (不说「没有」)
+                                      WHEN c.hot IS NULL THEN '没有置顶掉了的行；流量状态没有值，爆了没上置顶、链接失效、风控中待核实'
+                                      WHEN c.pin_lost IS NULL THEN '没有链接失效、风控中的行；置顶状态没有值，置顶掉了、爆了没上置顶待核实'
+                                      ELSE '没有置顶掉了、爆了没上置顶、链接失效、风控中的行' END) AS j
+            FROM (
+                SELECT count(*) AS patrolled,
+                       count(*) FILTER (WHERE p.grp IS NOT NULL) AS listed,
+                       CASE WHEN bool_or(p.has_tags) THEN count(*) FILTER (WHERE '爆贴' = ANY(p.tags)) END AS hot,
+                       CASE WHEN bool_or(p.has_tags) THEN count(*) FILTER (WHERE '大爆' = ANY(p.tags)) END AS super_hot,
+                       CASE WHEN bool_or(p.has_tags) THEN count(*) FILTER (WHERE p.hot) END AS hot_rows,
+                       CASE WHEN bool_or(p.has_tags) THEN count(*) FILTER (WHERE '链接失效' = ANY(p.tags)) END AS link_dead,
+                       CASE WHEN bool_or(p.has_tags) THEN count(*) FILTER (WHERE '风控中' = ANY(p.tags)) END AS risk,
+                       CASE WHEN bool_or(p.has_pin) THEN count(*) FILTER (WHERE p.pin = '置顶掉了') END AS pin_lost,
+                       CASE WHEN bool_or(p.has_tags) AND bool_or(p.has_pin)
+                            THEN count(*) FILTER (WHERE p.hot AND p.pin = '置顶成功') END AS hot_pin_ok,
+                       CASE WHEN bool_or(p.has_tags) AND bool_or(p.has_pin)
+                            THEN count(*) FILTER (WHERE p.hot AND p.pin = '无置顶') END AS hot_pin_none,
+                       CASE WHEN bool_or(p.has_tags) AND bool_or(p.has_pin)
+                            THEN count(*) FILTER (WHERE p.hot AND p.pin = '置顶掉了') END AS hot_pin_lost,
+                       CASE WHEN bool_or(p.has_tags) AND bool_or(p.has_pin)
+                            THEN count(*) FILTER (WHERE p.hot AND p.pin IS DISTINCT FROM '置顶成功'
+                                                  AND p.pin IS DISTINCT FROM '无置顶' AND p.pin IS DISTINCT FROM '置顶掉了') END AS hot_pin_unknown
+                FROM pg_temp.wb_ps p WHERE p.project_id = a.project_id
+            ) c
+        ) b6
     ) x;
 
     UPDATE workbench.snapshot_runs
@@ -753,12 +854,12 @@ END
 $fn$;
 
 COMMENT ON FUNCTION truth_vault.workbench_take_snapshot(DATE) IS
-    '工作台每天的快照 (workbench v1, docs/35 第 2、4 节)。按北京今天算五块, 写进 workbench.snapshot_*; 同一天重跑就替换当天; '
+    '工作台每天的快照 (workbench v1, docs/35 第 2、4 节)。按北京今天算五块和块 6 帖子状态, 写进 workbench.snapshot_*; 同一天重跑就替换当天; '
     '顺带给满 7 天、满 14 天的帖各记一笔; 删 90 天前的快照。只有 service_role 能执行。p_day 只给 CI 的合成数据用, 真跑不传。'
     '返回值只有计数。';
 
 
--- ── ⑦ 看板读的九个视图 (只出打过码的列) ─────────────────────────────────
+-- ── ⑦ 看板读的十个视图 (只出打过码的列; 第十个 v_post_status 是 12-07 加的块 6) ─────
 -- 码 = sha256(盐 ‖ 'a:' ‖ account_id) / sha256(盐 ‖ 'n:' ‖ note_id) 的前 8 位十六进制; 投流事件用 'e:'。
 -- 视图属主读盐和快照表; 读视图的人 (tv_workbench_ro) 碰不到它们。全部只看最近一份快照。
 
@@ -777,7 +878,8 @@ SELECT l.day, l.taken_at, l.took_ms, l.rule_version, g.n_days, g.first_day,
        (p.j ->> 'last_post_day')::date AS last_post_day,
        (p.j ->> 'data_as_of')::timestamptz AS data_as_of,
        (p.j ->> 'median_impressions')::numeric AS median_impressions,
-       p.j -> 'b1' AS b1, p.j -> 'b2' AS b2, p.j -> 'b3a' AS b3a, p.j -> 'b3b' AS b3b, p.j -> 'b4' AS b4, p.j -> 'b5' AS b5
+       p.j -> 'b1' AS b1, p.j -> 'b2' AS b2, p.j -> 'b3a' AS b3a, p.j -> 'b3b' AS b3b, p.j -> 'b4' AS b4, p.j -> 'b5' AS b5,
+       p.j -> 'b6' AS b6   -- 12-07 加在最后 (CREATE OR REPLACE VIEW 只许往后加列); 这之前拍的快照里是 NULL
 FROM last l
 CROSS JOIN agg g
 LEFT JOIN LATERAL jsonb_array_elements(l.projects) WITH ORDINALITY AS p(j, ord) ON TRUE;
@@ -914,6 +1016,19 @@ CROSS JOIN workbench.mask_salt s
 WHERE i.day = (SELECT max(r.day) FROM workbench.snapshot_runs r)
   AND i.block = 'boost_curves';
 
+-- 块 6 帖子状态 (12-07): 每个项目最多 5 行 (快照只存这么多), 一共几行和计数在 v_status.b6。只出码, 不出账号。
+CREATE OR REPLACE VIEW workbench.v_post_status WITH (security_invoker = false) AS
+SELECT i.project_id,
+       left(encode(sha256(s.salt || convert_to('n:' || i.note_id, 'UTF8')), 'hex'), 8) AS note_code,
+       (i.data ->> 'rank')::int AS seq,
+       i.data ->> 'grp' AS grp,
+       ARRAY(SELECT jsonb_array_elements_text(i.data -> 'states')) AS states,
+       (i.data ->> 'publish_day')::date AS publish_day
+FROM workbench.snapshot_items i
+CROSS JOIN workbench.mask_salt s
+WHERE i.day = (SELECT max(r.day) FROM workbench.snapshot_runs r)
+  AND i.block = 'post_status';
+
 -- 影子核对: 全部项目合在一起, 只有计数。每篇帖在同一块只算第一次出现那天; n 只数结果知道的 (缺的不当「没过」)。
 -- 晚记: 满 7 / 14 天之后 1 天内记上的算准时; 再晚的 (多是第一份快照那天补记的) 数是晚几天的, 看什么那一列带「（晚记…）」单独数。
 CREATE OR REPLACE VIEW workbench.v_shadow_check WITH (security_invoker = false) AS
@@ -1020,6 +1135,45 @@ FROM auc_in ai
 LEFT JOIN auc au ON au.project_id = ai.project_id AND au.rule_version = ai.rule_version AND au.lt = ai.lt
 GROUP BY ai.project_id, ai.rule_version, ai.lt;
 
+-- ── ⑦b owner 看的名字 (W-63 第 2 步, 12-07; docs/35 第 3.3 节) ──────────────────
+-- 唯一出原值的视图: 最近一份快照里出现的号和帖, 通常每个 (项目, 码) 一行 (8 位码撞了时一码两行)。码和上面十个视图同一个公式、同一个盐。
+--   帖取最近一份快照里所有块的 note_id, 块 6 (v_post_status) 列出来的帖也在里面。
+--   账号 (kind a): label = account_id 原样; 块 1 只算 listed 的号 (和 v_accounts 一样)。
+--   帖 (kind n): label = raw_content 开头「【标题】」后面、到这一行行尾或「【正文】」为止的字, 最多 24 个字 (不取正文):
+--   【标题】后面这一行是空的就是 NULL, 不往下一行找 (下一行多半是正文)。link = 只认 xhslink / www.xiaohongshu.com、
+--   路径只有字母数字和 / _ . - 的链接, 别的 (含 javascript:) 一律 NULL。标签实时接 notes, 不是快照那一刻的。
+-- security_barrier: 读的人在外面加的条件 (比如故意报错的类型转换 label::int) 排在视图自己的过滤 (最近一天、listed、
+--   接快照里的帖) 之后算, 套不出范围以外的号、标题和链接。去掉它, 报错信息就能把 notes 里任何一篇的标题行带出来。
+-- 十个视图照旧只出码。收回: REVOKE SELECT ON workbench.v_labels FROM tv_workbench_ro;
+CREATE OR REPLACE VIEW workbench.v_labels WITH (security_invoker = false, security_barrier = true) AS
+WITH d AS (SELECT max(r.day) AS day FROM workbench.snapshot_runs r),
+acc AS (
+    SELECT DISTINCT i.project_id, i.account_id
+    FROM workbench.snapshot_items i JOIN d ON i.day = d.day
+    WHERE i.account_id IS NOT NULL
+      AND (i.block <> 'accounts' OR (i.data ->> 'listed')::boolean)
+),
+nt AS (
+    SELECT DISTINCT i.project_id, i.note_id
+    FROM workbench.snapshot_items i JOIN d ON i.day = d.day
+    WHERE i.note_id IS NOT NULL
+)
+SELECT 'a'::text AS kind, a.project_id,
+       left(encode(sha256(s.salt || convert_to('a:' || a.account_id, 'UTF8')), 'hex'), 8) AS code,
+       a.account_id AS label,
+       NULL::text AS link
+FROM acc a CROSS JOIN workbench.mask_salt s
+UNION ALL
+SELECT 'n', t.project_id,
+       left(encode(sha256(s.salt || convert_to('n:' || t.note_id, 'UTF8')), 'hex'), 8),
+       nullif(left(btrim(split_part(split_part(substring(n.raw_content from '^\s*【标题】([^\n]*)'), '【正文】', 1), E'\r', 1),
+                         E' \t　'), 24), ''),
+       CASE WHEN n.publish_url ~ '^https?://(xhslink\.(cn|com)|www\.xiaohongshu\.com)/[A-Za-z0-9/_.-]+$'
+            THEN n.publish_url END
+FROM nt t
+JOIN truth_vault.notes n ON n.note_id = t.note_id
+CROSS JOIN workbench.mask_salt s;
+
 
 -- ── ⑧ 读视图的角色, 和全部权限 ──────────────────────────────────────────
 DO $$
@@ -1034,7 +1188,8 @@ ALTER ROLE tv_workbench_ro SET default_transaction_read_only = on;
 ALTER ROLE tv_workbench_ro SET statement_timeout = '8s';
 ALTER ROLE tv_workbench_ro SET search_path = workbench;
 COMMENT ON ROLE tv_workbench_ro IS
-    '工作台看板服务端读视图的身份 (workbench v1, docs/35 第 3 节)。只有 workbench 的 USAGE 和九个 v_* 视图的 SELECT; '
+    '工作台看板服务端读视图的身份 (workbench v1, docs/35 第 3 节)。只有 workbench 的 USAGE 和十一个 v_* 视图的 SELECT: '
+    '十个只出码; v_labels 是唯一出原值的 (账号原样、【标题】行、小红书链接), 收回用一句 REVOKE SELECT ON workbench.v_labels FROM tv_workbench_ro; '
     '不在 authenticator 里, 没有 truth_vault 的 USAGE。密码只在 Vercel 的 WORKBENCH_DATABASE_URL 里。';
 
 -- 先全收, 再只给该给的
@@ -1059,10 +1214,10 @@ END $$;
 GRANT USAGE ON SCHEMA workbench TO tv_workbench_ro;
 GRANT SELECT ON workbench.v_status, workbench.v_accounts, workbench.v_content_counts, workbench.v_content_notes,
                 workbench.v_watch_24h, workbench.v_watch_72h, workbench.v_exposure_hints, workbench.v_boost_curves,
-                workbench.v_shadow_check
+                workbench.v_shadow_check, workbench.v_post_status, workbench.v_labels
     TO tv_workbench_ro;
 
-COMMENT ON VIEW workbench.v_status IS '最近一份快照: 每个活跃项目一行, 带 b1..b5 每块的计数和状态词 (为什么空)。没有快照时 0 行。';
+COMMENT ON VIEW workbench.v_status IS '最近一份快照: 每个活跃项目一行, 带 b1..b5 每块和 b6 帖子状态的计数和状态词 (为什么空)。没有快照时 0 行。';
 COMMENT ON VIEW workbench.v_accounts IS '块 1 账号底子: 只列 listed 的号 (一档全部、二档近 90 天发过帖的前 50 个)。账号码 8 位, 名字提示是首字加 **。';
 COMMENT ON VIEW workbench.v_content_counts IS '块 2 写法提示的本项目计数表: 每种写法一行, 有 / 没有 / 没标; w64 是 W-64 的倍数原文。';
 COMMENT ON VIEW workbench.v_content_notes IS '块 2 近 14 天每篇: 加分、减分写法和没标的维度; body_empty = 抽特征那一次正文是空的 (四道答案题都按没标算)。';
@@ -1070,6 +1225,14 @@ COMMENT ON VIEW workbench.v_watch_24h IS '块 3a 24 小时评论数: 近 5 天�
 COMMENT ON VIEW workbench.v_watch_72h IS '块 3b 「72h」曝光排序: 快照实际在第 4–5 天; 只看当时曝光还没过中位数的。';
 COMMENT ON VIEW workbench.v_exposure_hints IS '块 4 曝光提示: 近 14 天每篇三条发布前提示; NULL = 不知道 (不当成「没有」)。';
 COMMENT ON VIEW workbench.v_boost_curves IS '块 5 投流前后: 近 30 天每个事件一行; NULL 是缺, 画线时断开。没有效果结论。';
+COMMENT ON VIEW workbench.v_post_status IS
+    '块 6 帖子状态 (12-07, docs/35 第 2.6 节): 每个项目勾着「是否巡查」的行里值得看的, 按 置顶掉了 → 爆了没上置顶 → 链接失效 → 风控中、'
+    '组里新发的在前, 最多 5 行; 计数和一共几行在 v_status.b6。口径和监控面板日报一样, 数是 TV 夜跑同步那一刻的。只给人看, 不进影子核对。';
 COMMENT ON VIEW workbench.v_shadow_check IS '影子核对, 只有计数: 每块每组 n (结果知道的) 和 n_yes; 3b 的 value 是项目内排序能力 (AUC)。满了之后晚 2 天以上才记的, measure 带「晚记」单独数。';
+COMMENT ON VIEW workbench.v_labels IS
+    'owner 看的名字 (W-63 第 2 步, docs/35 第 3.3 节)。上面十个视图只出码; 这是唯一出原值的视图: 最近一份快照里通常每个 (项目, 码) 一行 '
+    '(码撞了时一码两行), 账号 = account_id 原样, 帖 = raw_content 里「【标题】」那一行 (到行尾或「【正文】」为止, ≤24 字; 这一行空就是 NULL) '
+    '和过了白名单的小红书链接 (别的是 NULL)。不出 note_id、正文。security_barrier: 外面加的条件套不出最近一天以外的。'
+    '影子期只给 owner; 收回用一句 REVOKE SELECT ON workbench.v_labels FROM tv_workbench_ro; (再整份重跑这份 SQL 会再授上)。';
 
 COMMIT;

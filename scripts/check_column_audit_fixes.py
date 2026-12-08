@@ -12,6 +12,10 @@
      待置顶 / 待做评论 / 待安排贴主自评(回复) / 等解封后控评 / 素人退出无法回收 不算「起量后干预」。
   §4 映射漂移 (§3a #7): SPX 声明「数据整理」不再是「数据汇总」; HATHERINE / TUGE 用新名「下次检查时间」;
      TUGE 不再声明已删的「点赞数」「收藏数」; linkcheck 写的那批列在各表都声明了, 不再落 _undeclared。
+     批 4 (I-42 ①, D-175 第 4 条): BJS_phase1 剩下的 19 列 linkcheck 列也声明进 raw_extra (只留痕)。强形式: 一行带齐
+     BJS1 声明的 20 列 + 「观众分析」+ 正文, transform_row 出来 und 是空的、raw_extra 里没有 _undeclared、也没有「观众分析」
+     这个键 (批 4 ⑩a 起它映 _audience_raw)。BJS1 的「阅读量」「曝光量」只留痕: 不进 field_mapping, 「数据整理」和这两列
+     对不上时指标照「数据整理」解析。「上次评论数」「最近检查时间」哪张表都不许映 typed 列。
   §5 「评论关键词」的注释不再写成「运营定义的蓝词」(§3a #6)。
 
 反证 (改坏之后必须变红):
@@ -21,6 +25,11 @@
   ④ posthoc_done_labels 不滤待办 (_common._CM_POSTHOC_PENDING_RE 永不命中) → §3 待办那几条红 (本文件 §3 末尾实跑这条反证;
      11-25 判据本体挪进 _common, 同步脚本和闸二敏感性重跑共用, G-25)
   ⑤ SPX 改回「数据汇总」                                        → §4 红
+  ⑥ BJS_phase1.yaml 删掉 19 列里的任意一列                      → §4 红 (「没声明进 raw_extra, 还会落 _undeclared」)
+  ⑦ 强形式那一行多带一列没声明的 linkcheck 列                   → §4 红 (本文件 §4 实跑这条: 真的落进 _undeclared, 不是只比单子)
+  ⑧ BJS_phase1 加「阅读量: reads」或「曝光量: impressions」      → §4 红 (断言 + 行为: reads / impressions 读成了那一列)
+  ⑨ 随便哪张表把「上次评论数」映成 comments_count              → §4 NEVER_TYPED 红
+  ⑩ BJS_phase1 把「观众分析」放回 raw_extra 单子                → §4 强形式红 (raw_extra 里又出现「观众分析」)
 
 跑法: cd scripts && python check_column_audit_fixes.py
 """
@@ -148,9 +157,13 @@ def check_posthoc_pending() -> None:
 
 # ── §4 映射漂移 ─────────────────────────────────────────────────────────────
 # (项目, 列): linkcheck 写的、11-25 生产里落在 _undeclared 的列 (列体检 §3a #7)。只声明进 raw_extra, 不映 typed 列。
+# 「观众分析」批 4 ⑩a 起在 ANSHEN / BJS1 都映 _audience_raw, 不再列在这里 (守卫在 check_audience_actual.py §3)。
+BJS1_LINKCHECK = ("上次评论数", "最近检查时间", "已确认存活", "排队刷新", "是否巡查", "巡查状态", "连续失败次数", "诊断信息",
+                  "评论状态", "置顶状态", "评论区快照", "评论关键词", "负面状态", "负面评论快照", "负面词", "平台",
+                  "是否截图", "阅读量", "曝光量")     # I-42 ① (批 4): 12-01 只读, 182 篇 _undeclared 里就是这 19 个键
 DECLARE = {
-    "ANSHEN_phase1": ("作品ID", "整理状态", "整理时评论数", "整理时互动数", "互动数", "观众分析"),
-    "BJS_phase1": ("互动数", "观众分析"),
+    "ANSHEN_phase1": ("作品ID", "整理状态", "整理时评论数", "整理时互动数", "互动数"),
+    "BJS_phase1": ("互动数", *BJS1_LINKCHECK),
     "BJS_phase2": ("评估基线时间", "评估基线评论数"),
     "HATHERINE_phase1": ("下次检查时间", "作品ID", "整理状态", "整理时评论数", "整理时互动数", "蓝词来源",
                          "评估基线时间", "评估基线评论数"),
@@ -162,7 +175,10 @@ DECLARE = {
 GONE = {"SPX_phase1": ("数据汇总",), "HATHERINE_phase1": ("下次巡查时间",),
         "TUGE_phase1": ("下次巡查时间", "点赞数", "收藏数")}
 # 这些列只当留痕, 永远不映 typed 列 (评估基线评论数 / 整理时评论数 不是评论数; 下次检查时间 是 Excel 序列日)
-NEVER_TYPED = ("评估基线评论数", "整理时评论数", "下次检查时间", "下次巡查时间", "限流前评论数")
+NEVER_TYPED = ("评估基线评论数", "整理时评论数", "下次检查时间", "下次巡查时间", "限流前评论数",
+               "上次评论数", "最近检查时间")      # 批 4 I-42 ①: 上一轮的评论数快照 / 巡查时刻, 都不是它们看着像的那一列
+# BJS_phase1 的这两列只留痕: 指标走「数据整理」(metrics_from_kv_text); 12-01 只读核对两边每篇都相等, 但口径不换 (D-175 第 4 条)
+BJS1_NOT_TYPED = ("阅读量", "曝光量")
 
 
 def check_mapping_drift() -> None:
@@ -189,8 +205,45 @@ def check_mapping_drift() -> None:
         fm = c.load_mapping(f.stem)["field_mapping"]
         bad = [col for col in NEVER_TYPED if col in fm]
         assert not bad, f"§4 {f.stem}: {bad} 只能留痕, 不能映 typed 列 / 中间量"
+    strong = check_bjs1_strong_form()
     print(f"  §4 映射漂移: {n} 个 (项目, 列) 声明进 raw_extra、不再落 _undeclared; 旧名 / 已删的列不再声明; "
-          "基线评论数 / 下次检查时间 这类列哪张表都没映 typed 列 ✓")
+          "基线评论数 / 下次检查时间 / 上次评论数 / 最近检查时间 这类列哪张表都没映 typed 列; "
+          f"BJS1 强形式 {strong} 列一行进来 und 空、没有 _undeclared、没有「观众分析」键 (多带一列没声明的就红); "
+          "BJS1 的 阅读量 / 曝光量 只留痕, 指标照「数据整理」 ✓")
+
+
+def check_bjs1_strong_form() -> int:
+    """I-42 ① 的强形式: 不只比单子, 真的跑一行 transform_row 看 _undeclared 没了。返回这一行带了几列。"""
+    m = c.load_mapping("BJS_phase1")
+    fm = m["field_mapping"]
+    cols = DECLARE["BJS_phase1"]
+    assert len(cols) == 20 and len(set(cols)) == 20, f"§4 BJS1 应声明 互动数 + 19 列 linkcheck 列: {cols}"
+    tmpl = "性别分布：；年龄分布：；城市分布："                         # 解析不出、又不是空的 → raw_extra._audience_raw
+    row = {"笔记内容": "正文", **{col: "x" for col in cols}, "观众分析": tmpl}
+    note, _, und = engine.transform_row(m, "r", row)
+    rx = note.get("raw_extra") or {}
+    assert und == [], f"§4 BJS1 强形式: 还有列落 _undeclared: {und}"
+    assert "_undeclared" not in rx, f"§4 BJS1 强形式: raw_extra 里还有 _undeclared: {rx.get('_undeclared')}"
+    assert "观众分析" not in rx, "§4 BJS1 强形式: 「观众分析」不该再按原列名进 raw_extra (批 4 ⑩a 起映 _audience_raw)"
+    assert rx.get("_audience_raw") == tmpl, f"§4 BJS1 强形式: 解析不出的观众分析原文应留在 _audience_raw: {rx.get('_audience_raw')!r}"
+    assert all(rx.get(col) == "x" for col in cols), "§4 BJS1 强形式: 声明的列没落到 raw_extra 顶层"
+    # 反证 ⑦: 多带一列没声明的 linkcheck 列 → 真的落进 _undeclared (这一节看的是结果, 不是只比单子)
+    extra = "下次检查时间"
+    assert extra not in fm and extra not in (m.get("project_specific_fields_to_raw_extra") or []), "§4 反证前提: 这一列 BJS1 没声明"
+    note2, _, und2 = engine.transform_row(m, "r", {**row, extra: "x"})
+    assert und2 == [extra] and (note2.get("raw_extra") or {}).get("_undeclared") == {extra: "x"}, \
+        f"§4 反证没变红: 没声明的列应落 _undeclared: {und2}"
+    # 阅读量 / 曝光量 只留痕
+    bad = [col for col in BJS1_NOT_TYPED if col in fm]
+    assert not bad, f"§4 BJS1 的 {bad} 只留痕, 指标走「数据整理」(metrics_from_kv_text), 不许进 field_mapping"
+    kv = {"笔记内容": "正文", "数据整理": "曝光量：107；阅读量：7；互动量：1", "阅读量": 999, "曝光量": 888}
+    note3, metric3, und3 = engine.transform_row(m, "r", kv)
+    rx3 = note3.get("raw_extra") or {}
+    assert (note3.get("reads"), note3.get("impressions"), note3.get("interactions")) == (7, 107, 1), \
+        f"§4 BJS1 指标应照「数据整理」解析, 不读 阅读量 / 曝光量 两列: {note3.get('reads')}, {note3.get('impressions')}"
+    assert (metric3 or {}).get("reads") == 7 and (metric3 or {}).get("impressions") == 107, f"§4 BJS1 指标快照: {metric3}"
+    assert rx3.get("阅读量") == 999 and rx3.get("曝光量") == 888 and und3 == [], f"§4 BJS1 两列原值留在 raw_extra: {rx3}"
+    return len(row)
 
 
 # ── §5 「评论关键词」注释 ─────────────────────────────────────────────────────
@@ -200,7 +253,7 @@ _WRONG_KEYWORD_NOTE = re.compile(r"评论关键词.*(?:定义的评论区蓝词|
 
 def check_keyword_comments() -> None:
     assert _WRONG_KEYWORD_NOTE.search("  - 评论关键词            # 运营定义的评论区蓝词 —— 同 TUGE 先例")
-    assert _WRONG_KEYWORD_NOTE.search("      9) 评论关键词列(多选: 途鸽/途鸽求职)= 运营定义的蓝词;")
+    assert _WRONG_KEYWORD_NOTE.search("      9) 评论关键词列(多选: TUGE/TUGE求职)= 运营定义的蓝词;")
     bad = []
     for f in sorted((ROOT / "mappings").glob("*.yaml")):
         for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):

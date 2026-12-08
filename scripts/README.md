@@ -172,6 +172,25 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #         (2,003 篇)。synthetic / paid_promoted 要的格子不在库里, 写不了 (文件头写了)。先整份备份 data_quality_flags / raw_extra
 #         (2,005 篇); 期望数写死, 库里对不上就停、什么都不改。
 #         不是同步的前置。可重跑 (第二遍 0 行变化; 夹具 check_on_demand_backfill_pg.py / check_on_demand_backfill.py)。
+#   - schemas/notes_v1_37_blue_word_hits.sql → 新视图 v_blue_word_hits / v_blue_word_hits_weekly (D-169 ⑤): 从「蓝词来源」拆出每个蓝词
+#         第一次被巡查找到的时刻 (北京时间)、那时发了几天、那时的档, 和每个项目每周新找到的篇数。只加视图, 不动表, 不是同步的前置,
+#         只给 service_role (蓝词里可能有竞品名)。只依赖 notes; 可重跑 (夹具 check_blue_word_hits.sql); 跑完对照 verify #114 / #115。
+#   - schemas/notes_v1_38_commenter_network.sql → 新视图 v_commenter_network (I-41): 素人编号 → 本项目发帖号, 只在同一项目里对;
+#         只加视图, 不动表, 不是同步的前置, 只给 service_role (带账号编号)。要在 v1_36 之后; 可重跑 (夹具 check_commenter_network.sql);
+#         跑完对照 verify #116。
+#   - schemas/notes_v1_39_quarantine_close_i42.sql → 数据清理 (owner 跑一次, I-42 ②): 隔离表里 D-055 (09-11) 之前因为没声明的列
+#         「下次巡查时间」整行隔离、一直 pending 的 139 行 (ANSHEN_phase1 69、TUGE_phase1 70), 先备份 4 个审阅列再标 resolved +
+#         'owner (via I-42)' (同 I-03)。同一记录的 missing_required 行不碰。期望数写死, 库里对不上就停、什么都不改。
+#         不是同步的前置 (没有代码读 pending 的隔离行)。备份表 backup_quarantine_i42_20261208 先登记 (docs/backup-registry.md、
+#         verify #92), 登记的 PR 合了再跑。可重跑 (第二遍 0 行变化; 回滚在备份表注释里; 夹具 check_quarantine_close_i42.sql)。
+#   - schemas/notes_v1_40_audience_inferred_at_backfill.sql → 数据回填 (owner 跑一次, 批 4 ⑩c, D-169 ⑦): 人群画像非空、
+#         audience_inferred_at 还空着的篇填成 essence_annotated_at (12-01 约 7.5k 篇; 之后 essence 写人群时自己盖戳)。先备份
+#         note_id 和原值; 回填那一段同一个事务里关掉审计 / updated_at 触发器 (同 v1_23), 期间别的会话写 notes 要等 (读不受影响)。
+#         在代码合并、过了一晚 essence 之后跑; 避开 daily-sync、features-sync 和 14:00 UTC 写作台 tv-sync。不是同步的前置。
+#         可重跑 (第二遍 0 行变化; 夹具 check_audience_inferred_at_backfill_setup.sql / check_audience_inferred_at_backfill.sql); 跑完看 verify #117。
+#   - schemas/notes_v1_41_feishu_sources.sql → 新表的飞书坐标存库 (W-69): 表 truth_vault.feishu_sources, 一个项目一张飞书表一行;
+#         mapping 写 sync_config.coords: db 的项目从这里取, 老的 19 份不读它。RLS 开、service_role 只读、anon / authenticated 没有,
+#         文件末尾自己核。不是同步的前置 (没跑时 coords: db 的项目打一行、按没接入跳过)。可重跑。坐标由 owner 用本地 SQL 填, 不进仓库。
 #   - autowriter-migrations/001_create_autowriter_schema.sql → 把 autowriter 表从 public 迁到 autowriter schema
 #   - autowriter-migrations/002_add_external_source.sql     → items 加 (external_source, external_source_id) 列
 #         + per-user partial UNIQUE (user_id, external_source, external_source_id) WHERE external_source IS NOT NULL.
@@ -190,11 +209,13 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #   - schemas/security_revoke_anon_write_public_tables.sql → 收 anon / authenticated 对 5 张 public 表的写权限
 #   - schemas/dashboard_views_v6_timeseries.sql      → 看板月度时间序列和发帖热力
 #   - schemas/security_revoke_anon_write_dash_views.sql → 收 anon / authenticated 对 v_dash_* 的写权限 (读保留)
+#   - schemas/dashboard_views_v7_pulse_desk.sql      → 看板「系统脉搏」第 7 版: 写作台那盏灯 + 端口在线按三个夜跑心跳判 (D-170 工程第 8 条 / AU-S7b);
+#                                                     要先有 notes_v1_25 和 aw 迁移 009 / 020; CREATE OR REPLACE, 不多一个视图 (还是 18 个)
 #   - schemas/workbench_v1.sql                       → 工作台私有 schema (W-63, docs/35 §9; 影子期只给 owner 看)
 #   - schemas/security_rls_public_ssll_tables.sql    → 5 张 public 三省六部表开 RLS、收 anon 读 (2026-10-09 已跑, D-101)
 #   - schemas/security_drop_ssll_authenticated_read.sql → 删登录用户的只读策略并收授权 (2026-11-16 已跑, S-16 / D-154)
 #   生产上现在应有: v_dash_* 视图 18 个; anon 在 public 下没有写权限; 5 张三省六部表 RLS 都开着。
-#   跑完对照 verify_supabase_state.sql #105 / #106 / #107。
+#   跑完对照 verify_supabase_state.sql #105 / #106 / #107 / #113。
 #
 # 文件命名 (只记录, 不改名; 改名会让已经跑过的记录对不上):
 #   - 三种写法并存: notes_v1_<N>_<主题>.sql (truth_vault 的迁移, N 递增)、dashboard_views_v<N>[_<主题>].sql (看板视图)、

@@ -201,7 +201,7 @@ sync 脚本按字段类型走不同解析路径，选错类型会让数据切错
 
 ### 1. 建表
 飞书 → 工作台 → 多维表格 → 新建。命名建议 `<品牌>_<phase>_seeding`
-（例 `Nucare_phase1_seeding`）。
+（例 `NUC_phase1_seeding`）。
 
 ### 2. 加列
 照上面的表逐列加，**注意字段类型**（单选/多选/数字/日期/文本，建后别随便改 ——
@@ -231,11 +231,10 @@ https://xxx.feishu.cn/base/bascnXXXXXXXX?table=tblYYYYYYYY&view=vewZZZZZZZZ
 ```yaml
 sync_config:
   source_type: feishu_api
-  feishu_app_token: bascnXXXXXXXX
-  feishu_table_id: tblYYYYYYYY
-  feishu_view_id: vewZZZZZZZZ      # 可选，留空读全表
+  coords: db                       # 坐标不写在这里
   sync_interval: on_demand
 ```
+app_token / table_id / view_id 由 owner 用本地 SQL 填进 `truth_vault.feishu_sources`，不进仓库（见 docs/04 Step 2）。
 
 ### 7. dry-run 测
 ```bash

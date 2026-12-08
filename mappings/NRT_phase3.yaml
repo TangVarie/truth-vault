@@ -1,8 +1,8 @@
 # ════════════════════════════════════════════════════════════════════
-# NRT_phase3 · 力克雷第 3 期 Mapping Configuration · DRAFT v1
+# NRT_phase3 Mapping Configuration · DRAFT v1
 # ════════════════════════════════════════════════════════════════════
 #
-# 在 Session #3 中由 Ziao 拍方向拆解策略，基于 NRT_3 真实数据 1162 行的分布
+# 在 Session #3 中由 owner 拍方向拆解策略，基于 NRT_3 真实数据 1162 行的分布
 # 17 种方向取值，3 个独立维度（身份/产品形式/内容方向）
 # 实际数据已验证 intent 与方向类型的对应关系
 #
@@ -14,7 +14,7 @@ project_id: NRT_phase3
 brand: 力克雷
 product: NRT 系列戒烟产品（咀嚼胶/喷雾/戒烟贴）
 # 文案里【实际】会出现的写法(运营 2026-10-22 回填, I-12; 见 data-analysis/ops-answers-2026-10-22.md 第 1 条)。
-# 喂内容特征层的品牌词典(feature_bank.brand_dictionary), 匹配不分大小写。「力克雷」已是 brand 不重复列;
+# 喂内容特征层的品牌词典(feature_bank.brand_dictionary), 匹配不分大小写。「NRT」已是 brand 不重复列;
 # 运营原文「NRT烟碱替代疗法」列了两次, 去一份。替烟口香糖这类通用说法照录(两期都是自家帖)。
 brand_aliases:
   - NRT疗法
@@ -32,7 +32,7 @@ brand_aliases:
   - 不硬戒的烟碱过渡
   - nicorette贴片
   - 力克雷戒烟
-category: OTC药   # 2026-06-04 R-009 决议(策略 lead Ziao):力克雷 NRT 尼古丁贴片/咀嚼片国内按 OTC 销售
+category: OTC药   # 2026-06-04 R-009 决议(策略 lead owner):NRT 尼古丁贴片/咀嚼片国内按 OTC 销售
 platform: xiaohongshu
 schema_family: B
 start_date: null  # 待项目经理补
@@ -268,7 +268,7 @@ compliance:
     - "禁止暗示替代医疗"
     - "NRT 处方药身份必须合规"
   blue_keyword_strategy:
-    primary: ["力克雷", "NRT 疗法", "尼古丁替代疗法"]
+    primary: ["NRT", "NRT 疗法", "尼古丁替代疗法"]
     secondary: ["戒烟科学方法", "尼古丁戒断"]
     avoid: ["处方药", "治疗", "治愈"]
 
@@ -314,7 +314,7 @@ project_specific_fields_to_raw_extra:
 sync_config:
   source_type: feishu_api
   feishu_app_token: IKDabbT7HascF5szHrRciBe0ndg   # NRT_3 表标识 (非密钥). 与 NRT_phase2/NUC_phase1 同一飞书 Base, 仅 table_id 不同
-  feishu_table_id: tblGm8wymtA4Accg               # NRT_3 表标识 (非密钥). ⚠️ 不是 NRT_2 的 tblD33LZSDTOLCb8
+  feishu_table_id: tblGm8wymtA4Accg               # NRT_3 表标识 (非密钥). ⚠️ 不是 NRT_2 的 tblEXAMPLE000010
   feishu_view_id: null              # 留空 = 读全表 (机器人需已授权为协作者; 同 Base 的 NRT_2 已通, 协作权天然满足)
   # 2026-06-05: preflight 绿 + 显式 Daily TV sync 实跑验证通过(598 入库 / 25 爆款全 →ssll / 15 经验卡)
   #   → 翻 daily 入夜间 cron(每天自动标 50 essence, 约 11 天 drain 完剩余 548)。
@@ -327,8 +327,8 @@ sync_config:
 
 onboarding_meta:
   onboarded_at: 2026-05-18
-  onboarded_by: Ziao + Claude (Session #3)
-  strategy_lead: Ziao
+  onboarded_by: owner + Claude (Session #3)
+  strategy_lead: owner
   notes: |
     Session #3 完成 NRT_3 方向拆解。基于 NRT_3 真实 1162 行数据归纳。
     

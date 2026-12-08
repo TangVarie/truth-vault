@@ -10,7 +10,7 @@
 2026-05-29 连生产库（`kduysqedrclrfevrxiie`）核对的地面真相：
 
 - `truth_vault.notes` 已有 **682 行**（ingest 通了，ClientOptions 修复生效）。
-- 但**只 onboard 了 `WTG_phase1`（waytogo 个护洗护）一个项目**；tier 分布
+- 但**只 onboard 了 `WTG_phase1`（WTG 个护洗护）一个项目**；tier 分布
   `趴 658 / 风控 19 / 未知 3 / 预备 1 / 爆 1 / 大爆 0 / 参考 0`。
 - **下游同步全 0**：`synced_to_ssll=0`、`synced_to_aw=0`，`public.reference_samples`
   与 `autowriter.items` 里来自 TV 的行都是 0。
@@ -109,7 +109,7 @@ WHERE note_id = 'WTG_phase1_recvjACT8ep3bt';   -- 换成实际 note_id
 先在 autowriter 找到目标项目 id：
 
 ```sql
--- 在 autowriter 里挑一个对应 waytogo 个护洗护的项目（或先在 autowriter 建一个）
+-- 在 autowriter 里挑一个对应 WTG 个护洗护的项目（或先在 autowriter 建一个）
 SELECT id, name, owner_id FROM autowriter.projects ORDER BY created_at DESC;
 ```
 

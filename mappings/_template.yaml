@@ -51,7 +51,7 @@ title_extraction: markers
 
 # 品牌词 / 产品词补充 (可选, 运营 Q3 回来后填): brand_in_title / brand_first_position 的词典 =
 # projects.brand + product + 笔记 target_blue_keywords + 这里的别名。正式名文案里不用时在这补口语写法。
-# brand_aliases: [锐澳, RIO轻享]
+# brand_aliases: [示例品牌中文名, 示例品牌产品线名]
 
 field_mapping:
   # ── 标识 ──
@@ -103,6 +103,9 @@ field_mapping:
   
   # ── 数据健康度（仅 A 家族）──
   数据回收情况: data_quality_status
+
+  # ── 后台人群 ──
+  观众分析: _audience_raw                # 解析得出的进 actual_audience_data; 解析不出、格子不空 → 原文留 raw_extra._audience_raw (批 4 ⑩a)
 
 # ════════════════════════════════════════════════════════════════════
 # Intent 映射 [REQUIRED if has _intent_raw]
@@ -261,7 +264,6 @@ project_specific_fields_to_raw_extra:
   - 是否留存
   - 理论金额结算
   - 数据汇总
-  - 观众分析
   - 巡查状态
   - 最近检查时间                  # linkcheck 最近一次【去查】的时刻; 查失败的轮次也推进, 不是评论数量到的时刻
   - 评论区快照                    # linkcheck 写的评论区第一页 (文字, 每条截到 40 字); 评论同步读它 (D-155)
@@ -306,21 +308,16 @@ sync_config:
   # 真实 sync 脚本（truth-vault/scripts/sync_feishu_notes_to_truth_vault.py）
   # 走 feishu_api 路径。manual_xlsx 路径不在自动 sync 脚本范围内。
   source_type: feishu_api               # feishu_api / manual_xlsx
-  feishu_app_token: null                # 飞书表 app_token, 例 bascnXXXXX
-  feishu_table_id: null                 # 飞书表 table_id, 例 tblXXXXX
-  feishu_view_id: null                  # 可选
-  # ── 多表合并 [OPTIONAL] ──────────────────────────────────────────────
-  # 同一 project 要合并【多张飞书表】(如同一期分两张表)时, 改用 tables: 列表(与上面单表
-  # 的 feishu_app_token/table_id 二选一; 填了 tables 就以 tables 为准)。两表都写进本
-  # project_id, note_id={project_id}_{record} 仍唯一, 看板只出一条战线。各表【共用】本
-  # mapping 的 field_mapping/raw_extra → 列结构须一致(对每张表都 preflight, 见 RIO_phase1)。
-  # tables:
-  #   - feishu_app_token: bascnAAAA
-  #     feishu_table_id: tblAAAA
-  #     feishu_view_id: null
-  #   - feishu_app_token: bascnBBBB        # 可为另一个 base(机器人须是该 base 协作者)
-  #     feishu_table_id: tblBBBB
-  #     feishu_view_id: null
+  # ── 飞书坐标 (W-69, 12-07 起) ─────────────────────────────────────────
+  # 新表只写 coords: db。表的 app_token / table_id / view_id 不进仓库 (仓库是公开的):
+  # owner 在 Supabase SQL editor 填进 truth_vault.feishu_sources (或 owner 点头后工程跑),
+  # 一张飞书表一行。insert 语句放本地 SQL 文件, 不进任何仓库, 见 docs/04 Step 2。
+  # 同一 project 合并多张飞书表 (如同一期分两张表) = 这个项目在表里填多行; 各表【共用】本 mapping 的
+  # field_mapping/raw_extra → 列结构须一致 (对每张表都 preflight, 见 RIO_phase1)。
+  # 别把表链接填进「接表 agent」(onboard-table.yml): 它会把链接打进公开的 Actions 日志。
+  # 老的 19 份 mapping 照旧写 feishu_app_token / feishu_table_id 或 tables: 列表; 新的不许
+  # (CI 守卫 scripts/check_mapping_coords.py)。coords: db 和这几个键同时写是配置错。
+  coords: db
   # sync_interval: on_demand = 夜间 cron【不碰】(安全默认, 接表填坐标后先 preflight + 显式跑验证,
   #   验证 OK 再改 daily 才进夜间 cron, PR#67)。daily = 每日 02:00 cron 自动同步。
   sync_interval: on_demand              # on_demand(默认, cron 跳过) / daily(进夜间 cron) / weekly
@@ -332,6 +329,6 @@ sync_config:
 onboarding_meta:
   onboarded_at: 2026-XX-XX
   onboarded_by: 项目经理姓名
-  strategy_lead: Ziao / 周哥
+  strategy_lead: owner / 策略 lead
   notes: |
     Onboarding 过程中的备忘 / 边界情况说明 / 待澄清问题

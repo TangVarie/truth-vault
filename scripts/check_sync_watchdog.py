@@ -31,6 +31,12 @@ def run_with(responses, error=None, code_src=None, states=None):
         def read(self): return json.dumps(self.payload).encode()
     def fake_urlopen(req, timeout=None):
         url = req.full_url if hasattr(req, "full_url") else str(req)
+        jm = re.search(r"/actions/runs/(\d+)/jobs", url)
+        if jm:                                              # D-198: 某一趟的 job (看入库那一步跑没跑)
+            if isinstance(error, dict) and "jobs" in error:
+                raise RuntimeError(error["jobs"])
+            run = next(r for rs in responses.values() for r in rs if str(r["id"]) == jm.group(1))
+            return FakeResp({"jobs": INGESTED if run["_jobs"] is None else run["_jobs"]})
         name = url.split("/workflows/")[1].split("/runs")[0]
         # error 可以是 str(所有都报错) 或 {workflow: 消息}(只打指定的那个)。
         # 上一版只支持"所有都报错", 于是【一个验成了 + 另一个 403】这种最要紧的
@@ -46,7 +52,8 @@ def run_with(responses, error=None, code_src=None, states=None):
             return FakeResp({"state": st})
         if name not in responses:
             raise RuntimeError("HTTP Error 404: Not Found")
-        return FakeResp({"workflow_runs": responses[name]})
+        ev = re.search(r"[?&]event=(\w+)", url)            # 和 GitHub 一样按 event 过滤
+        return FakeResp({"workflow_runs": [r for r in responses[name] if not ev or r["event"] == ev.group(1)]})
     import urllib.request as ur
     ns = {"__name__": "__main__"}
     buf = io.StringIO(); code = 0
@@ -64,9 +71,21 @@ def run_with(responses, error=None, code_src=None, states=None):
         os.environ.clear(); os.environ.update(old)
     return code, buf.getvalue()
 
-def mkrun(hours_ago, conclusion, status="completed"):
-    return {"run_started_at": now(hours_ago), "conclusion": conclusion,
-            "status": status, "html_url": "http://x"}
+_ids = iter(range(1000, 10 ** 6))
+def mkrun(hours_ago, conclusion, status="completed", event="schedule", title="Daily TV sync", jobs=None):
+    """jobs=None: 入库那一步跑了 (INGESTED)。event="nightly": tv-worker 派的那一趟 (D-198)。"""
+    if event == "nightly":
+        event, title = "workflow_dispatch", title + ng.NIGHTLY_SUFFIX
+    return {"id": next(_ids), "event": event, "display_title": title, "created_at": now(hours_ago),
+            "run_started_at": now(hours_ago), "conclusion": conclusion,
+            "status": status, "html_url": "http://x", "_jobs": jobs}
+import sys
+sys.path.insert(0, "scripts")
+import nightly_gate as ng
+INGESTED = [{"steps": [{"name": s, "conclusion": "success"} for s in ng.INGEST_STEP.values()]}]
+NO_OP = [{"name": "gate", "steps": [{"name": "这一趟要不要真跑 (S-26 / D-198)", "conclusion": "success"}]},
+         {"name": "sync", "conclusion": "skipped", "steps": []}]            # 闸说不跑的那一趟: 整趟绿、入库那一步没有
+NEVER_RAN = [{"steps": []}]
 BOTH = ["daily-sync.yml", "features-sync.yml"]
 
 # ① 两趟都有近期成功 → 绿
@@ -197,6 +216,28 @@ assert code == 1 and "一趟 schedule 都没有" in out and WB_WF in out, f"⑭b
 code, out = run_with({**both_ok, WB_WF: [mkrun(9, "success")]})
 assert code == 0 and f"({WB_WF}): OK" in out, f"⑭c 兜底定时跑完了该绿: {code} {out}"
 
+# ⑮ D-198: daily-sync / features-sync 也数 tv-worker 派的 nightly 那一趟; 闸说不跑的那一趟 (绿的、入库那一步没跑) 不算。
+DS = "daily-sync.yml"
+feat_ok = {"features-sync.yml": [mkrun(5, "success")]}
+code, out = run_with({DS: [mkrun(3, "success", jobs=NO_OP), mkrun(20, "success", event="nightly")], **feat_ok})
+assert code == 0 and f"({DS}): OK" in out, f"⑮a nightly 入了库、晚到的定时闸说不跑 → 绿: {code} {out}"
+code, out = run_with({DS: [mkrun(20, "success", event="nightly")], **feat_ok})
+assert code == 0 and f"({DS}): OK" in out, f"⑮b 只有 nightly 也算: {code} {out}"
+code, out = run_with({DS: [mkrun(3, "success", jobs=NO_OP), mkrun(40, "success", event="nightly")], **feat_ok})
+assert code == 1 and "一趟 schedule 都没有" in out, f"⑮c 窗口里只有闸说不跑的那一趟 = 没跑: {code} {out}"
+code, out = run_with({DS: [mkrun(3, "success", jobs=NO_OP), mkrun(20, "cancelled", event="nightly", jobs=NEVER_RAN)],
+                      **feat_ok})
+assert code == 1 and "没有一趟成功" in out, f"⑮d nightly 被挤掉、定时闸说不跑 → 红: {code} {out}"
+code, out = run_with({DS: [mkrun(5, "success", event="workflow_dispatch"), mkrun(72, "success")], **feat_ok})
+assert code == 1 and "一趟 schedule 都没有" in out, f"⑮e 手动点的 (标题不带 nightly) 不算: {code} {out}"
+code, out = run_with({DS: [mkrun(5, "success")], "features-sync.yml": [mkrun(4, "success", jobs=NO_OP)]})
+assert code == 1 and "features-sync.yml" in out, f"⑮f features-sync 也不认闸说不跑的那一趟: {code} {out}"
+code, out = run_with({DS: [mkrun(5, "success")], **feat_ok}, error={"jobs": "HTTP Error 403: Forbidden"})
+assert code == 1 and "看门狗这一趟对它是瞎的" in out, f"⑮g 读不到 job 不许当成没问题: {code} {out}"
+code, out = run_with({DS: [mkrun(5, "success")], **feat_ok, WB_WF: [mkrun(9, "success")]})
+assert code == 0 and f"({WB_WF}): OK" in out, f"⑮h 没有 nightly 时和以前一样: {code} {out}"
+
 print("  ✓ 看门狗自检: 都成功→绿 / 全失败或取消→红 / cron 没触发→红 / 新上线→放行 /"
       " API 查不动→红 / 还在跑→放行 / 一个都没验成→红 / 在跑+失败→照报失败 /"
-      " pending→当没跑完 / 单个 403 不被别人验成掩盖 / 在跑的不算验过 / 季度过了日子没跑→红 / 首图、工作台快照手动停用→放行")
+      " pending→当没跑完 / 单个 403 不被别人验成掩盖 / 在跑的不算验过 / 季度过了日子没跑→红 / 首图、工作台快照手动停用→放行 /"
+      " nightly 算、闸说不跑的不算 (D-198)")

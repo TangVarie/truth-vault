@@ -13,13 +13,13 @@
   §5 爆贴门槛对不上: 这一晚新升 爆 / 大爆、档来自 爆贴 / 大爆 标、评论数不到 50 / 100 → 列出来; 诊断信息带「保留高档位」、
      伪爆、库里本来就是 爆 / 大爆、数值推断、没有评论数的 → 不列。
   §6 接线: 门槛检查在翻转闸之后、upsert 之前, 只告警, 不计 errors。
-  §7 新档位 × 途鸽那道绊线 (undeclared_ticket_on_positive, 只看没被挡的 爆 / 大爆; 11-26 随 main 合进来): 绊线跟着档位走。
+  §7 新档位 × TUGE那道绊线 (undeclared_ticket_on_positive, 只看没被挡的 爆 / 大爆; 11-26 随 main 合进来): 绊线跟着档位走。
      评论数 16 (不到 50, 不数值推断): 真 mapping 上 ['爆贴','链接失效'] / ['大爆','链接失效'] 仍是正例、绊线照看;
      删除 / 未知 不看; 否决位挡下的 风控 不看; HATHERINE ['爆贴','疑似限流'] 11-25 起不再被否决成 风控 → 成了没挡的 爆,
-     绊线要看得见; 单独 ['疑似限流'] 合并前是 风控, 现在是空档, 都不看; 声明了的途鸽走铺评工单, 不报。
+     绊线要看得见; 单独 ['疑似限流'] 合并前是 风控, 现在是空档, 都不看; 声明了的TUGE走铺评工单, 不报。
      评论数 80 (≥50, 数值推断): ['链接失效'] 是 删除、不推回 爆, 绊线不看 (合并前是数值推断的 爆、绊线看);
      ['观察中'] 未知 → 数值推断成 爆, 绊线照看; HATHERINE ['疑似限流'] 合并前是 风控、不看, 现在空档 → 数值推断成 爆, 绊线看。
-  §8 途鸽运营标「爆贴预备」(I-46, 2026-12-03) → 未知, 不再落到「爆贴」判成 爆: 同格有别的标由它定档, 只有它自己时评论数说了算。
+  §8 TUGE运营标「爆贴预备」(I-46, 2026-12-03) → 未知, 不再落到「爆贴」判成 爆: 同格有别的标由它定档, 只有它自己时评论数说了算。
 
 反证 (改坏之后必须变红):
   ① 拿掉 SPX 的 观察中 规则                → §1 红
@@ -28,7 +28,7 @@
   ④ preflight 把没命中的标放进 blocking     → §4 退出码那条红
   ⑤ 绊线只认 爆 (漏了 大爆), 或把 删除 / 未知 也当正例 → §7 红
   ⑥ 绊线跳过数值推断的 爆 (tier_source='数值推断'), 或数值推断把 删除 也推回 爆 → §7 评论数 80 那几条红
-  ⑦ 拿掉途鸽的「爆贴预备」规则             → §8 红 (本文件 §8 末尾实跑这条反证)
+  ⑦ 拿掉TUGE的「爆贴预备」规则             → §8 红 (本文件 §8 末尾实跑这条反证)
 
 跑法: cd scripts && python check_tier_vocab.py
 """
@@ -120,11 +120,13 @@ class _FakeFeishu:
         yield from self.RECORDS
 
 
-def _run_preflight(records: list[dict]) -> tuple[int, str]:
+def _run_preflight(records: list[dict], public: bool = False) -> tuple[int, str]:
+    """public=True 照 Actions 里那样跑 (GITHUB_ACTIONS=true, 日志公开); 默认按本地跑, CI 自己的环境变量不算数。"""
     saved_fs, saved_env, saved_argv = pf.FeishuClient, dict(os.environ), sys.argv
     _FakeFeishu.RECORDS = records
     pf.FeishuClient = _FakeFeishu
-    os.environ.update({"FEISHU_APP_ID": "x", "FEISHU_APP_SECRET": "y"})
+    os.environ.pop("GITHUB_ACTIONS", None)
+    os.environ.update({"FEISHU_APP_ID": "x", "FEISHU_APP_SECRET": "y", **({"GITHUB_ACTIONS": "true"} if public else {})})
     sys.argv = ["preflight_mapping.py", "SPX_phase1"]
     buf = io.StringIO()
     try:
@@ -149,8 +151,15 @@ def check_preflight_unmatched() -> None:
     assert "没命中任何规则" in out and "新出现的标" in out, out[-800:]
     rc2, out2 = _run_preflight([rec[2]])
     assert rc2 == 0 and "没命中任何规则" not in out2, "§4 全都命中时不该告警"
+    # 公开日志 (Actions): 只打个数, 不打表里的原值、品牌名、record_id。
+    rc3, out3 = _run_preflight(rec, public=True)
+    assert rc3 == 0 and "2 个标没命中任何规则, 共 1 种" in out3, out3[-800:]
+    brand = str(c.load_mapping("SPX_phase1").get("brand") or "")
+    leaked = [n for n, v in (("没命中的标", "新出现的标"), ("tier 源取值", "无水花"), ("record_id", "r1"),
+                             ("品牌", brand)) if v and v in out3]
+    assert not leaked, f"§4 公开日志里出现了: {leaked}"   # 只打是哪一样, 不打值
     assert pf.status_unmatched_warning(s["status_unmatched"]) and not pf.status_unmatched_warning(type(s["status_unmatched"])())
-    print("  §4 preflight: 状态格里没命中的标列进提醒, 退出码仍是 0; 全命中不提醒 ✓")
+    print("  §4 preflight: 状态格里没命中的标列进提醒, 退出码仍是 0; 全命中不提醒; 公开日志只打个数 ✓")
 
 
 # ── §5 爆贴门槛对不上 ──────────────────────────────────────────────────────
@@ -203,11 +212,11 @@ def check_wiring() -> None:
     print("  §6 接线: 翻转闸之后、upsert 之前, 只 ::warning 不计 errors ✓")
 
 
-# ── §7 新档位 × 途鸽绊线 ────────────────────────────────────────────────────
+# ── §7 新档位 × TUGE绊线 ────────────────────────────────────────────────────
 def check_tripwire_tiers() -> None:
     cell20 = "\n".join(f"{i}. 评论{i}" for i in range(1, 21))      # 20 行, 评论数 16 → 16−20 不过线
     cell50 = "\n".join(f"{i}. 评论{i}" for i in range(1, 51))      # 50 行, 评论数 80 → 80−50 = 30 不过线
-    cases = [   # (表, 流量状态, 评论数, 档位, tier_source, 绊线报几篇)。SPX / HATHERINE 没声明「维护评论」, 途鸽声明了
+    cases = [   # (表, 流量状态, 评论数, 档位, tier_source, 绊线报几篇)。SPX / HATHERINE 没声明「维护评论」, TUGE声明了
         ("SPX_phase1", ["爆贴", "链接失效"], 16, "爆", "状态字段", 1),
         ("SPX_phase1", ["大爆", "链接失效"], 16, "大爆", "状态字段", 1),
         ("SPX_phase1", ["链接失效"], 16, "删除", "状态字段", 0),
@@ -229,11 +238,11 @@ def check_tripwire_tiers() -> None:
         got = engine.undeclared_ticket_on_positive(m, [note])
         assert note.get("tier") == want and len(got) == trips, f"§7 {pid} {status} 评论数 {cc} → {note.get('tier')} 绊线 {got}, 应为 {want} / {trips}"
         assert src is None or note.get("tier_source") == src, f"§7 {pid} {status} 评论数 {cc}: tier_source {note.get('tier_source')}, 应为 {src}"
-    print(f"  §7 新档位 × 途鸽绊线: {len(cases)} 个形状 (链接失效带热度标照报、删除 / 未知 / 风控不报、HATHERINE 疑似限流放出来的爆照报; "
+    print(f"  §7 新档位 × TUGE绊线: {len(cases)} 个形状 (链接失效带热度标照报、删除 / 未知 / 风控不报、HATHERINE 疑似限流放出来的爆照报; "
           "评论数 80: 删除不推回爆、不报, 未知和 HATHERINE 疑似限流数值推断成爆、照报) ✓")
 
 
-# ── §8 途鸽运营标「爆贴预备」不是爆 (I-46) ─────────────────────────────────
+# ── §8 TUGE运营标「爆贴预备」不是爆 (I-46) ─────────────────────────────────
 def check_prep_label() -> None:
     cases = [(["爆贴预备"], "未知"), (["爆贴预备", "无水花"], "趴"),    # 第二个是 11 月那篇的形状
              (["爆贴预备", "评估中"], "评估中"), (["爆贴预备", "爆贴"], "爆"), (["爆贴预备", "大爆"], "大爆")]
@@ -249,7 +258,7 @@ def check_prep_label() -> None:
     # 反证: 拿掉这条规则, 就落回「爆贴」判成 爆
     rules = [r for r in m["tier_extraction"]["rules"] if "爆贴预备" not in (r.get("match_contains") or [])]
     assert c.extract_tier(["爆贴预备"], rules) == "爆", "§8 反证没变红"
-    print(f"  §8 途鸽「爆贴预备」: {len(cases)} 个形状不判成 爆; 只有它自己时评论数 30 / 80 / 120 → 未知 / 爆 / 大爆; "
+    print(f"  §8 TUGE「爆贴预备」: {len(cases)} 个形状不判成 爆; 只有它自己时评论数 30 / 80 / 120 → 未知 / 爆 / 大爆; "
           "拿掉规则就判成 爆 (反证) ✓")
 
 
