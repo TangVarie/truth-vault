@@ -72,7 +72,7 @@ BJ = timezone(timedelta(hours=8))             # 北京时间, 没有夏令时
 MIDNIGHT_MARGIN = timedelta(minutes=2)        # 拍之前离北京零点不到这么久就不拍: 函数按库里的钟 (now()) 定哪一天
 REQUIRED_ENV = ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
 EVENTS = {"workflow_run": "夜跑跑完之后那一趟", "schedule": "兜底定时", "workflow_dispatch": "手动"}
-# 函数回的每块行数 → 人话。键是 workbench.snapshot_items.block 的 CHECK 里那七个 (守卫钉着)。
+# 函数回的每块行数 → 人话。键是 workbench.snapshot_items.block 的 CHECK 里那八个 (守卫钉着)。
 BLOCKS = {
     "accounts": "账号底子",
     "content_counts": "写法提示·计数表",
@@ -81,6 +81,7 @@ BLOCKS = {
     "watch_72h": "值得盯·「72h」曝光",
     "exposure_hints": "曝光提示",
     "boost_curves": "投流前后",
+    "post_status": "帖子状态",
 }
 TIMEOUT_CODE = "57014"                        # PostgREST 每条请求 8 秒的上限 (authenticator 的 statement_timeout)
 _CODE = re.compile(r"[A-Z0-9]{3,10}")
