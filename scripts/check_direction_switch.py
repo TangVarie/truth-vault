@@ -109,7 +109,7 @@ def check_untouched() -> None:
     n = _tr(nuc, {"方向": sub})
     assert not any(k in n for k in CLEAR), f"§3 子方向归 essence, 三个键都不该出现: {[k for k in CLEAR if k in n]}"
     xiwu = c.load_mapping("XIWU_phase1")
-    n = _tr(xiwu, {"方向": "已发布", "笔记内容": "西屋 GT33 用了一个月, 厨房终于清爽了"})
+    n = _tr(xiwu, {"方向": "已发布", "笔记内容": "XIWU 型号A 用了一个月, 厨房终于清爽了"})
     assert n["raw_extra"].get("_direction_inferred"), "§3 前提: 这一条要走正文推断"
     lifted = xiwu["direction_decomposition"][n["raw_extra"]["_direction_inferred"]["direction"]]
     assert n.get("target_audience") == lifted.get("target_audience") and n.get("target_audience") is not None, \
@@ -261,7 +261,7 @@ NEW_HATH = ("流量-长痘提问", "产品-线下铺货", "流量-隐形体面",
             "流量-痘贴吸脓效果", "流量-对比图", "流量-医院就诊", "流量-拉踩")
 
 
-def check_hatherine() -> None:
+def check_HATHERINE() -> None:
     m = c.load_mapping("HATHERINE_phase1")
     dd = m["direction_decomposition"]
     for name in NEW_HATH:
@@ -704,7 +704,7 @@ def main() -> int:
     check_untouched()
     check_cleared_cell()
     check_restore()
-    check_hatherine()
+    check_HATHERINE()
     check_sql_parity()
     check_wiring()
     check_read_failure_retry()

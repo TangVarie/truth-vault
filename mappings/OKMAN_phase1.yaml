@@ -1,7 +1,7 @@
 # ════════════════════════════════════════════════════════════════════
 # OKMAN · OKMAN_phase1 —— Onboarding 草稿(DRAFT · A 家族)
 # ════════════════════════════════════════════════════════════════════
-# 产品: 西地那非口溶膜(男性健康 OTC/处方药, 品牌 OKMAN/艾时达/科伦)
+# 产品: OKMAN口溶膜(男性健康 OTC/处方药, 品牌 OKMAN/系列名/厂家名)
 # 投放策略: 小红书素人铺量, 以情感/两性场景切入, 评论区引导产品认知
 # 真实列名 / 方向取值 / 未声明列 已据 preflight 样本(202 行)起草, 待 preflight 实跑校正。
 # ════════════════════════════════════════════════════════════════════
@@ -17,16 +17,16 @@ product: 西地那非口溶膜          # 策略 lead 定(2026-07-20)
 # feature_bank.py 把 projects.brand + product + 笔记 target_blue_keywords + 这一项合并,
 # 用来答 brand_in_title / brand_first_position / withholds_product_name 几道题。
 # ⚠️ 守卫 no_brand_dict 只在词典【为空】时触发, 挡不住「词典非空但一个词都匹配不上」。
-# ⚠️ 运营这一格与语料对不上, 已列入待问: 文案实写「小超人【快充】口溶膜」
-#   (「小超人口溶膜」只有 4 行); 另有「艾时达」52 行(比 OKMAN 自己的 20 行还多)运营没提。
-#   确认前【不】把艾时达写进来 —— 它也可能是竞品对比里提到的名字, 猜错直接污染 brand_in_title。
+# ⚠️ 运营这一格与语料对不上, 已列入待问: 文案实写「OKMAN口溶膜」
+#   (「OKMAN口溶膜」只有 4 行); 另有系列名 52 行(比 OKMAN 自己的 20 行还多)运营没提。
+#   确认前【不】把这个系列名写进来 —— 它也可能是竞品对比里提到的名字, 猜错直接污染 brand_in_title。
 brand_aliases:
   - okman口溶膜
   - 科伦口溶膜
   - 小超人口溶膜
   - 快充小片
   - 艾时达                      # owner 拍板 2026-09-23 (D-084 Q14): 自家产品/系列名, 语料 52 行, 比「OKMAN」本身还多
-category: 处方药                # 策略 lead 定(2026-07-20): 西地那非=Rx, 走处方药级合规
+category: 处方药                # 策略 lead 定(2026-07-20): OKMAN=Rx, 走处方药级合规
 platform: xiaohongshu
 schema_family: A               # A 家族工作流列(巡查状态/最近检查时间/数据回收情况/是否巡查)在 field schema 存在但本期均空(preflight 报"声明了但表里无数据", 正常, 保留作前向 allowlist)
 start_date: auto_from_publish_time_min
@@ -156,15 +156,15 @@ tier_extraction:
 compliance:
   base_template: 处方药              # 策略 lead 定(2026-07-20): 处方药级合规
   custom_red_flags:                  # 策略 lead 定(2026-07-20): 按草稿
-    - "禁止直接出现'西地那非'药名(需用暗语/品牌名替代)"
+    - "禁止直接出现药品通用名(需用暗语/品牌名替代)"
     - "禁止剂量数字(mg)出现在正文(仅评论区可提)"
     - "禁止'治疗ED''壮阳''伟哥'等直接医疗/违禁表述"
     - "禁止向未成年人暗示"
     - "禁止绝对化功效承诺('根治''永久'等)"
     - "内容需以情感/生活场景为主, 产品露出控制在评论区"
   blue_keyword_strategy:
-    primary: ["艾时达口溶膜", "西地那非口溶膜", "快充口溶膜"]    # 策略 lead 定(2026-07-20): 按草稿
-    secondary: ["okman口溶膜", "小超人口溶膜", "科伦西地那非"]   # 策略 lead 定: 按草稿
+    primary: ["OKMAN口溶膜"]    # 策略 lead 定(2026-07-20): 按草稿
+    secondary: ["okman口溶膜", "OKMAN口溶膜", "OKMAN"]   # 策略 lead 定: 按草稿
     avoid: ["伟哥", "壮阳", "治疗", "ED"]                       # 策略 lead 定: 按草稿
 
 # ── 项目专属字段(进 raw_extra) ──
@@ -196,12 +196,12 @@ data_supplement_needed:
 # ── Sync 配置 ── (飞书坐标待用户提供)
 onboarding_meta:
   onboarded_at: 2026-07-20
-  onboarded_by: 接表 agent 起草 + 结构审校; 策略判断项由策略 lead Ziao 拍板(2026-07-20)
-  strategy_lead: Ziao / 周哥
+  onboarded_by: 接表 agent 起草 + 结构审校; 策略判断项由策略 lead owner 拍板(2026-07-20)
+  strategy_lead: owner / 策略 lead
   notes: |
     DRAFT —— A 家族(有巡查/检查/数据回收列), 结构近 WTG/RIO 表1。
     特殊点:
-      1) 产品=西地那非口溶膜(男性健康处方药), 合规要求极高;
+      1) 产品=OKMAN口溶膜(男性健康处方药), 合规要求极高;
       2) 无 intent 列(同 WTG 金标准, intent=null);
       3) 方向 11 种全单选(无多选组合), 含「测试版」早期方向;
       4) 流量状态含非标值「小爆」「蓝词」(其它表没有) → tier 规则已特殊映射;
@@ -212,7 +212,7 @@ onboarding_meta:
       - 全 202 行都入库(有正文), 0 占位丢失; intent 空(符合预期); 伪爆贴标记 0
       - tier: 趴140/风控43/爆15/大爆3/未知1 → 爆+大爆(燃料)=18
       - ⚠️ 6 列声明但本期无数据: 巡查状态/是否巡查/最近检查时间/已确认存活/数据回收情况/父记录(保留作前向 allowlist)
-    策略 lead(Ziao)决策已定(2026-07-20): ①category=处方药 ②brand=OKMAN·product=西地那非口溶膜
+    策略 lead(owner)决策已定(2026-07-20): ①category=处方药 ②brand=OKMAN·product=OKMAN口溶膜
       ③人群统一 年轻男性+中年男性(D6=伴侣家人) ④「真实体验与求问」不拆 sub_directions
       ⑤小爆→爆·蓝词→参考 ⑥阈值 爆100/大爆1000 ⑦「测试版」7 条→excluded_directions ⑧合规红线+蓝词按草稿。
     autowriter 映射不需配(D-038 通道2 退役)。

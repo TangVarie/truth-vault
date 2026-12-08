@@ -84,7 +84,7 @@ GitHub Action 写文件 → 推 onboarder/draft-<id> 分支 → 打印开 PR 链
 
 - 结构 **~95% 对金标准**:schema_family ✓、方向名(B 风格)✓、tier_extraction.source ✓、阈值存在 ✓、`[待确认]` 覆盖 ✓、校验 0 error / 0 漏列。
 - 已知差距(`eval_wtg --against` 给的):4 列被塞 raw_extra(应是 typed):`爆帖置顶评论→pinned_comment`、`数据回收情况→data_quality_status`、`观众分析→_audience_raw`、`笔记状态→synthetic`。前 3 由 corpus 修复覆盖(§7-0 注意分家族条件);`笔记状态` 是 WTG 独有。
-- 判断项待人审:`贴全面时代`(实为竞品**全棉时代**,agent 把"棉"看成"面")、阈值偏高(P99≈46 但设 100)、方向六少了 月子/差旅/经期 sub。
+- 判断项待人审:`贴竞品P`(竞品P 的名字被 agent 认错了一个字)、阈值偏高(P99≈46 但设 100)、方向六少了 月子/差旅/经期 sub。
 
 ---
 

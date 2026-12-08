@@ -1,7 +1,7 @@
 # ════════════════════════════════════════════════════════════════════
-# SPX_phase1 · SPORTSIX 能量胶 —— Onboarding 草稿(DRAFT)
+# SPX_phase1 · SPX 能量胶 —— Onboarding 草稿(DRAFT)
 # ════════════════════════════════════════════════════════════════════
-# 产品: SPORTSIX 能量胶(韩国运动营养品牌,液体能量补给)
+# 产品: SPX 能量胶(韩国运动营养品牌,液体能量补给)
 # 投放策略: 小红书素人铺量,以运动场景(跑步/骑行/健身/冲浪等)切入,
 #          强调液体形态便捷性 + 不伤胃 + 快速补能
 # 样本 30 行(294 总行):提问贴 139 / 好物分享-产品贴 103 / 抖音 50
@@ -12,8 +12,8 @@ version: 1.0
 # ── 项目元数据 ──
 project_id: SPX_phase1
 # 定稿 2026-08-30(依据 244 行入库文案 + 36 行真实蓝词取值)。
-# brand 保留英文原名: 蓝词列实测取值全是英文(SPORTSIX / sportsix / SPORTSIX能量胶 /
-# SPORTSIX液体性 / SPORTSIX的PRO版), 文案里也没有出现过任何中文品牌名 → 没有中文名可用。
+# brand 保留英文原名: 蓝词列实测取值全是英文(SPX(大小写两种) / SPX能量胶 /
+# SPX液体性 / SPX的PRO版), 文案里也没有出现过任何中文品牌名 → 没有中文名可用。
 # category 保持 保健品: 运动营养(能量胶/HBCD/电解质)按保健品档合规, 不按食品饮料 ——
 # 文案反复出现 Informed Sport 反兴奋剂认证、成分表、赛前补给剂量, 是功能性宣称语境。
 brand: SPORTSIX
@@ -54,7 +54,7 @@ field_mapping:
   互动数: interactions            # 2026-10-13 新列名；两列同时出现时按映射顺序以新名为准（含0/空值）
   观众分析: _audience_raw          # → actual_audience_data(sync 确定性解析;93 行有值)
   随贴评论: _comment_text          # → comments 表(Phase2 LLM 解析)
-  蓝词字段: hit_blue_keywords      # → notes.hit_blue_keywords(12 种取值,SPORTSIX/能量胶/Informed Sport认证)
+  蓝词字段: hit_blue_keywords      # → notes.hit_blue_keywords(12 种取值,SPX/能量胶/Informed Sport认证)
   笔记状态: _note_status_raw       # 工作流状态(非 tier 源;检测伪爆贴)
 
 # ── intent ──
@@ -69,7 +69,7 @@ field_mapping:
 #    (非阻断), 届时看真实文案再建 —— 这条路本来就是设计好的反馈闸。
 #
 # 人群维持「通用」是【结论不是占位】: 244 行覆盖 跑马/骑行/篮球/滑板/CrossFit/HYROX/
-# 徒步/健身, 性别与年龄都不集中(既有"退伍十一年的体能教练"也有"减脂期"), 受控闭集里
+# 徒步/健身, 性别与年龄都不集中(既有退伍多年的体能教练(转述), 也有"减脂期"), 受控闭集里
 # 没有"运动人群"这一档, 硬塞 年轻男性/年轻女性 就是 D-010 说的臆造。
 direction_decomposition:
 
@@ -83,9 +83,9 @@ direction_decomposition:
 
   "好物分享-产品贴":                # 103 条
     layer: P                          # 内容层 (D-140): 产品贴
-    # 起草稿按方向名推的「直给推荐」不对。随机抽 7 条标题: 感谢继科让HYROX小伙伴重视补给 /
-    # 用军体训练的眼光看张继科输在哪 / 打了半年篮球为什么第三节总是跑不动 / 球球各大厂家
-    # 都按这个标准设计包装(掏胶掏不出来) / CrossFit的Murph连做两遍 / 跑马也会被能量胶甜到崩溃
+    # 起草稿按方向名推的「直给推荐」不对。随机抽 7 条标题(转述): 名人带动 HYROX 圈重视补给 /
+    # 用体能训练的眼光复盘一场名人比赛 / 打球到第三节总跑不动 / 希望厂家
+    # 改进包装(胶挤不干净) / CrossFit 高强度训练连做两遍 / 跑马时能量胶太甜
     # —— 全是【把产品放进一次具体训练或赛事里】讲, 不是摆参数推荐 → 场景植入。
     content_format: 场景植入
     target_audience: ["通用"]
@@ -140,14 +140,14 @@ compliance:
     - "Informed Sport 认证可提及,但需确保真实性"
     - "禁向未成年人营销运动补给"
     - "描述赛中肠胃反应(反胃/胀气/渗透压)时只讲自身体验, 禁宣称缓解或改善肠胃功能"
-  # 定稿 2026-08-30: 与百健士那张不同, 本表蓝词列【真有值】—— 244 行里 36 行命中,
-  # 实测取值 11 种: SPORTSIX / sportsix / SPORTSIX能量胶 / SPORTSIX液体性 /
-  # SPORTSIX的PRO版 / SPORTSIX常规款 / Informed Sport / Informed Sport认证 /
+  # 定稿 2026-08-30: 与BJS那张不同, 本表蓝词列【真有值】—— 244 行里 36 行命中,
+  # 实测取值 11 种: SPX(大小写两种) / SPX能量胶 / SPX液体性 /
+  # SPX的PRO版 / SPX常规款 / Informed Sport / Informed Sport认证 /
   # Informed Sport官网 / Informed Sport反兴奋剂认证 / 能量胶。
   # 起草稿的 primary 三个词与实测完全吻合, 予以确认; secondary 里的「液体能量胶」
   # 「运动补给」实测未出现, 但属于合理的次级词, 保留。
   blue_keyword_strategy:
-    primary: ["SPORTSIX", "SPORTSIX能量胶", "Informed Sport认证"]
+    primary: ["SPX", "SPX能量胶", "Informed Sport认证"]
     secondary: ["能量胶", "液体能量胶", "运动补给"]
     avoid: []
 
@@ -248,14 +248,14 @@ onboarding_meta:
       3) 「方向」3 种取值 → direction_decomposition 已按样本起草,待策略 lead 确认
          content_format / target_audience / user_pain_point;
       4) tier 阈值 爆50/大爆200 按样本保守推荐,入库后复核;
-      5) brand=SPORTSIX / product=能量胶 / category=保健品 待策略 lead 确认;
+      5) brand=SPX / product=能量胶 / category=保健品 待策略 lead 确认;
       6) preflight 干净 → PR → 显式 Daily TV sync(dry_run → 实跑)→ backfill essence。
     特殊点:
-      - 产品=SPORTSIX 能量胶(韩国运动营养,液体形态,区别传统胶状);
+      - 产品=SPX 能量胶(韩国运动营养,液体形态,区别传统胶状);
       - 无 intent 列(同 WTG 金标准,intent=null);
       - 方向 3 种(提问贴主力 139 条 / 好物分享-产品贴 103 / 抖音 50);
       - 流量状态含非标值「蓝词」「伪爆帖500」「伪20评」(其它表少见)→ tier 规则已特殊映射;
-      - 蓝词字段有值(样本 30 行中 5 行),12 种选项(SPORTSIX/Informed Sport 认证等);
+      - 蓝词字段有值(样本 30 行中 5 行),12 种选项(SPX/Informed Sport 认证等);
       - 观众分析格式与 WTG 一致(可解析),93 行有值(全表 294 行)。
     autowriter 映射不需配(D-038 通道2 退役)。
 

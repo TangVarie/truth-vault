@@ -4,7 +4,7 @@
 
 Essence 层和 Audience 层的标注必须基于**闭集词表**。LLM 自由表达跨样本不可比，跨项目无法对比。这个文档定义所有受控词表的当前版本。
 
-**词表版本**: v0.2 (Ziao review 后定稿)
+**词表版本**: v0.2 (owner review 后定稿)
 **最后更新**: 2026-05-18
 **v0.1 → v0.2 变更**: 见文末"版本变更日志"
 
@@ -161,8 +161,8 @@ Essence 层和 Audience 层的标注必须基于**闭集词表**。LLM 自由表
 | `high` | 强烈情绪触发，有"破防"感 |
 
 参考标尺：
-- 力克雷"相亲被嫌弃一身烟味后我彻底醒了" → high
-- 力克雷"NRT有用吗？" → low
+- NRT"相亲被嫌弃一身烟味后我彻底醒了" → high
+- NRT"NRT有用吗？" → low
 - HXZ_FB "55 岁了，求好用又实惠的粉饼" → medium
 
 ---
@@ -439,10 +439,10 @@ SHORT_TERM_DEPS = {
 
 | Reviewer | Review 时间 | 状态 |
 |---|---|---|
-| Ziao | 2026-05-18 | ✅ 已 review，v0.2 finalized |
-| 周哥 | 待定 | ⬜ 可选二次 review |
+| owner | 2026-05-18 | ✅ 已 review，v0.2 finalized |
+| 策略 lead | 待定 | ⬜ 可选二次 review |
 
-v0.2 可投入使用。如果周哥后续 review 提出修改，将升级到 v0.3。
+v0.2 可投入使用。如果策略 lead后续 review 提出修改，将升级到 v0.3。
 
 ---
 
@@ -469,7 +469,7 @@ v0.2 可投入使用。如果周哥后续 review 提出修改，将升级到 v0.
 | `教育` | 课程/培训/教辅 | 教育 |
 | `其他` | 兜底 | 其他 |
 
-> ✅ **已决议（2026-06-04 · RISKS R-009）**: NRT_phase2 / NRT_phase3 按 `OTC药` 入库（策略 lead Ziao 确认；力克雷品牌的尼古丁贴片/咀嚼片在中国按 OTC 销售）。两份 mapping 的 `category` 已改为 `OTC药`，在 NRT_2 sync 启用前完成，未发生 ssll 样本池污染；vocab 词表本身不预设这个判断。
+> ✅ **已决议（2026-06-04 · RISKS R-009）**: NRT_phase2 / NRT_phase3 按 `OTC药` 入库（策略 lead owner 确认；NRT品牌的尼古丁贴片/咀嚼片在中国按 OTC 销售）。两份 mapping 的 `category` 已改为 `OTC药`，在 NRT_2 sync 启用前完成，未发生 ssll 样本池污染；vocab 词表本身不预设这个判断。
 
 **双重归属处理**（如 Sudocrem 既是 `个护` 又涉及 `母婴`）: 主类别取 `category`，次要类别走 `target_audience` 字段标注。不允许在 `category` 字段写复合值（如"个护/母婴"），会破坏 sanshengliubu 的 platform+category 检索。
 

@@ -24,7 +24,7 @@ Railway 10-21 公告：环境变量被未授权访问，部分被解密；全平
 - TV#213 已过最终 head 复审与 CI、合并为 24c6bc1。S-11 门禁修复已进默认分支；I-18 仍需核 Railway worker 部署，Vercel Production deployment 不能代替 worker 证明。
 - aw#121 对 #115 同一最终提交875bfca完成明确无未解决意见审查，CI39718161474通过，03:44 UTC合并为7042cebc；GitHub自动将原#115标记merged，讨论保留。
 - aw#117 已改base到默认分支并同步，最终head fdeaa9f审查completed/false、0未解决线程、CI39718629002通过；完整依赖全量1905 passed / 6既有xfailed / 0 skipped。仍需先确认#121实际部署、迁移015及关闭自动补编，再合并。
-- 03:47 UTC写作台生产仍为 f0044905bda1、协议 5ea3b14e1f37；迁移 015、模板、规则备份及应用未执行。四个模板 SQL 与文件归一化一致，不采用途鸽冲突备选。
+- 03:47 UTC写作台生产仍为 f0044905bda1、协议 5ea3b14e1f37；迁移 015、模板、规则备份及应用未执行。四个模板 SQL 与文件归一化一致，不采用TUGE冲突备选。
 - 昨晚 tv-sync 验收未过：BJS / SPX 原有 65 / 50 条仍 rev0，含尚无差异行的真匹配后分别待补 82 / 65；最新 link 更新停在 10-20。需 Railway 日志确认原因。
 - 10-22 馆员冷借 24 个样本：p50 15.4 秒 / p95 21.8 秒，超 60 秒 0，超 22 秒 2，空结果 0。较原基线改善，不据此贸然换模型。
 - 用户选择通过环境配置补齐 Railway 与写作台身份；环境 readiness 尚未显示就绪。先推进不依赖身份的工作。
@@ -85,14 +85,14 @@ Railway 10-21 公告：环境变量被未授权访问，部分被解密；全平
 
 ### aw#115 部署之后的数据操作（一步一步来，每步先备份）
 
-1. 4 个项目设交付模板：百健士、西屋911gt、Hatherine、途鸽。途鸽用「照规则原样」那版。
+1. 4 个项目设交付模板：BJS、XIWU型号B、HATHERINE、TUGE。TUGE用「照规则原样」那版。
 2. 看一批真实稿子。
 3. W-28：插 3 条硬的退路规则，撤 6 条交付格式规则。
 4. 只给规则 `ec0b9bd6` 加代码检查。
 
 另外两点：
 
-- Hatherine 的 `a6f0075c` / `b1f17f57` 要等 D1–D7 重录。
+- HATHERINE 的 `a6f0075c` / `b1f17f57` 要等 D1–D7 重录。
 - 计划、SQL 和逐条规则的处理里有客户的规则原文，**不进 GitHub**。10-21 已作为文件包 `ops-packets-2026-10-21.tar.gz` 发给 owner（发了两次），接手向 owner 要，照包里 `README.md` 的顺序做。
 
 ### I-16 / D-123 收尾（SQL 在 [docs/d122-repair/](docs/d122-repair/README.md)）
@@ -186,7 +186,7 @@ Railway 10-21 公告：环境变量被未授权访问，部分被解密；全平
 - 10-15只读健康核验：Jev真实服务为`https://judge-production-601c.up.railway.app`，`ok=true/mock=false/auth.required=true/writer_keys=2/comment_tools_enabled=false`。旧`judge-production.up.railway.app`不是该服务。
 - deskcore为`https://autowriter-production.up.railway.app`；核对到代码`487403b75fb0`、协议`3fdff2c0b985`、24工具、3把鉴权key、匿名关闭、judge configured且shadow。health能证明配置，不能代替带鉴权端到端验收。
 - W-19生产根项目的`isolation_terms`已CAS更新并回读：痘痘贴、祛痘、去痘、抑痘、76片；保留其余default_params并兼容jsonb字符串形式，其他项目未改。旧值本地备份。
-- 用生产回读配置跑本地已合代码：5词均拒且0写入、正常西屋规则允许。此项用fake库，**没有完成真实带鉴权线上拒写探针**。入稿语义归属仍是影子提示，不升硬闸。
+- 用生产回读配置跑本地已合代码：5词均拒且0写入、正常XIWU规则允许。此项用fake库，**没有完成真实带鉴权线上拒写探针**。入稿语义归属仍是影子提示，不升硬闸。
 - 10-15健康另有真实待办：7日角度149发出/73消费，漏账51%，2项目超线；这是W-06，不能因顶层`ok=true`称业务全健康。
 
 ### 4. 每日同步故障与恢复

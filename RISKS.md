@@ -34,7 +34,7 @@
   3. `preflight_check` 运行时再核一次 (脚本启动, 无脏数据风险)
 - **缓解**: ssll 改列时必须同步五处（同 docs/09 末尾的"重命名 checklist"）。
   生产 dry-run 前先在 staging 上对账一次 ssll 真实 schema。
-- **Owner**: 工程师 (CI 守住 drift) + Ziao (协调 ssll 改 schema 时的通知)
+- **Owner**: 工程师 (CI 守住 drift) + owner (协调 ssll 改 schema 时的通知)
 
 ### R-002 · autowriter schema 迁移需要停机窗口 ✅ 已关闭 2026-05-22
 
@@ -49,7 +49,7 @@
   2. 提前 24 小时通知 autowriter 用户
   3. 按 RUNBOOK 跑 pg_dump → restore，再切 config.py 的 SUPABASE_URL
   4. 切完先 read-only 验证 30 分钟再放开写入
-- **Owner**: Ziao + autowriter 维护者 (协调窗口)
+- **Owner**: owner + autowriter 维护者 (协调窗口)
 - **关闭说明 (2026-05-22)**: autowriter 数据已迁到共享 Supabase
   (`kduysqedrclrfevrxiie`) 的 autowriter schema, 验证 40 projects / 3671 items
   / 4425 versions 完整. autowriter 维护者周知迁移完成 (走 007 fresh-install +
@@ -69,7 +69,7 @@
   2. 生产 cron / Actions 用 GitHub Secrets 注入
   3. 不要在错误日志里 echo 整个 key
   4. 怀疑泄露时立即在 Supabase Dashboard rotate key
-- **Owner**: 工程师 (代码层) + Ziao (密钥保管)
+- **Owner**: 工程师 (代码层) + owner (密钥保管)
 
 ### R-004 · Anthropic API 预算超支 / API key 失效
 
@@ -85,7 +85,7 @@
   2. 在 Anthropic console 设硬 spending cap
   3. 按项目分批跑 (NUC → HXZ → RIO ...), 每批之间 review
   4. ESSENCE_MODEL 默认 sonnet (¥0.2/条), opus 仅用于高分歧重标
-- **Owner**: Ziao (预算批准) + 工程师 (--limit 控制)
+- **Owner**: owner (预算批准) + 工程师 (--limit 控制)
 
 ---
 
@@ -127,7 +127,7 @@
   列，但 autowriter UI 没有页面让用户 review
 - **后果**: 负例候选积压在 DB 里，没人确认 → 永远不会变成 example_label='negative'
   → autowriter build_system_prompt 拿不到负例
-- **缓解**: 脚本写明候选数 + 类型，让 Ziao 用 Supabase Dashboard SQL 临时
+- **缓解**: 脚本写明候选数 + 类型，让 owner 用 Supabase Dashboard SQL 临时
   review (`SELECT id, ... FROM autowriter.items WHERE example_label_proposal IS NOT NULL`)
   + 写一次性 UPDATE 升级。长期还是要前端
 - **Owner**: 前端 (待补)
@@ -137,15 +137,15 @@
 
 ### R-009 · NRT_2 / NRT_3 category (处方药 vs OTC) — ✅ 已决议 (2026-06-04)
 
-- **是什么**: 这两个 mapping yaml 原写 `category: 处方药`，但力克雷 NRT
+- **是什么**: 这两个 mapping yaml 原写 `category: 处方药`，但NRT
   系列在国内按 OTC 销售
 - **后果（若不改）**: TV 通道 1 sync 写到 ssll `category = '处方药'`, ssll 检索时
   这两个项目会和真正的处方药混在一起，污染 vibe_rewriter 的样本池
-- **决议**: 策略 lead Ziao 确认按 **`OTC药`** 入库。NRT_phase2 / NRT_phase3 的
+- **决议**: 策略 lead owner 确认按 **`OTC药`** 入库。NRT_phase2 / NRT_phase3 的
   `category` 已改为 `OTC药`，docs/05 §9 同步标记。在 NRT_2 sync 真正启用前完成，
   **未发生污染**。（注:`compliance.base_template` 仍保守用 `处方药` 红线,与 ssll
   归类的 `category` 是两回事;若要放宽合规模板再单独评估。）
-- **Owner**: Ziao + 周哥
+- **Owner**: owner + 策略 lead
 
 ### R-010 · 飞书 OpenAPI rate limit (50 QPS)
 
@@ -323,7 +323,7 @@
   4. 在 AutoWriter UI 把那个 item 设 `needs_revision`,
      跑 `sync_autowriter_decisions_to_prepublish.py`, 验证 `prepublish_evaluations`
      里出现对应 row, 重跑 → race_skipped=1
-- **Owner**: 工程师 (脚本) + Ziao (准 staging Supabase 实例 + 真实用户 JWT)
+- **Owner**: 工程师 (脚本) + owner (准 staging Supabase 实例 + 真实用户 JWT)
 
 ### R-022 · sanshengliubu vibe_rewriter 没用 DB 样本, 飞轮闭环漏 [audit 2026-05-22 deep-dive P0] ✅ 已关闭 2026-05-22 (ssll PR #27 + #28 都已合)
 

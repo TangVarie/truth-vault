@@ -8,13 +8,13 @@
 
 Schema v1 包含 `actual_audience_data` 字段（[02-schema-v1.md](02-schema-v1.md)），用来存小红书蒲公英 / 创作中心后台拉到的真实观众数据。这个文档定义如何接入这些数据、怎么和 LLM 推断的 audience profile 对齐。
 
-> Ziao 提到现在就能拉蒲公英数据，这是 Truth Vault 的一个独特价值杠杆 —— 大多数 AI 营销工具拿不到，只有自己投放的 agency 能拉到。
+> owner 提到现在就能拉蒲公英数据，这是 Truth Vault 的一个独特价值杠杆 —— 大多数 AI 营销工具拿不到，只有自己投放的 agency 能拉到。
 
 ---
 
 ## 蒲公英能拉到什么
 
-按 Ziao 的反馈，浅层观众数据可拉的字段：
+按 owner 的反馈，浅层观众数据可拉的字段：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -215,7 +215,7 @@ GROUP BY p.category;
 
 ## 蒲公英数据账号清单（下一步要做的事 #4）
 
-这是 [CURRENT_STATE.md](../CURRENT_STATE.md) 列出的 #4 任务。Ziao + 投放执行同事整理一张表：
+这是 [CURRENT_STATE.md](../CURRENT_STATE.md) 列出的 #4 任务。owner + 投放执行同事整理一张表：
 
 | 项目 | 平台账号 | 蒲公英权限 | 可拉字段 | 数据格式 |
 |---|---|---|---|---|
@@ -260,6 +260,6 @@ GROUP BY p.category;
 
 ## 下一步
 
-1. **完成账号清单**（任务 #4）—— Ziao + 投放执行
+1. **完成账号清单**（任务 #4）—— owner + 投放执行
 2. **试拉一个项目数据** —— 推荐 NUC_1（先做最干净的）
 3. **校准闭环验证** —— 看 LLM 推断 vs 真实数据的 disagreement

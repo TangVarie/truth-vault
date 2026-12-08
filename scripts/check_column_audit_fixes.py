@@ -253,7 +253,7 @@ _WRONG_KEYWORD_NOTE = re.compile(r"评论关键词.*(?:定义的评论区蓝词|
 
 def check_keyword_comments() -> None:
     assert _WRONG_KEYWORD_NOTE.search("  - 评论关键词            # 运营定义的评论区蓝词 —— 同 TUGE 先例")
-    assert _WRONG_KEYWORD_NOTE.search("      9) 评论关键词列(多选: 途鸽/途鸽求职)= 运营定义的蓝词;")
+    assert _WRONG_KEYWORD_NOTE.search("      9) 评论关键词列(多选: TUGE/TUGE求职)= 运营定义的蓝词;")
     bad = []
     for f in sorted((ROOT / "mappings").glob("*.yaml")):
         for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):

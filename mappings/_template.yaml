@@ -51,7 +51,7 @@ title_extraction: markers
 
 # 品牌词 / 产品词补充 (可选, 运营 Q3 回来后填): brand_in_title / brand_first_position 的词典 =
 # projects.brand + product + 笔记 target_blue_keywords + 这里的别名。正式名文案里不用时在这补口语写法。
-# brand_aliases: [锐澳, RIO轻享]
+# brand_aliases: [示例品牌中文名, 示例品牌产品线名]
 
 field_mapping:
   # ── 标识 ──
@@ -329,6 +329,6 @@ sync_config:
 onboarding_meta:
   onboarded_at: 2026-XX-XX
   onboarded_by: 项目经理姓名
-  strategy_lead: Ziao / 周哥
+  strategy_lead: owner / 策略 lead
   notes: |
     Onboarding 过程中的备忘 / 边界情况说明 / 待澄清问题

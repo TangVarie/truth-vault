@@ -14,8 +14,8 @@
 version: 1.0
 
 project_id: TGV_phase1
-brand: TGV                       # 运营 2026-10-22(I-12): TGV = the good vitamin, 文案一般写「TGV不哭糖」或 TGV 相关
-product: TGV不哭糖                 # owner 拍板 2026-09-23 (D-084 A12): 语料写的是「TGV不哭糖」(23 行), 登记的「维他命」0 行命中; 生产 projects 表同日已改
+brand: TGV                       # 运营 2026-10-22(I-12): TGV 是英文全名的缩写, 文案一般写「TGV」加产品名或 TGV 相关
+product: TGV不哭糖                 # owner 拍板 2026-09-23 (D-084 A12): 语料写的是「TGV」(23 行), 登记的「维他命」0 行命中; 生产 projects 表同日已改
 brand_aliases:
   - 维他命                       # 原登记名, 留作别名 (D-084 A12)
   - the good vitamin             # TGV 全称 (运营 2026-10-22, I-12)
@@ -120,10 +120,10 @@ sync_config:
 onboarding_meta:
   onboarded_at: 2026-06-08
   onboarded_by: (待填)
-  strategy_lead: Ziao / 周哥
+  strategy_lead: owner / 策略 lead
   notes: |
     DRAFT(discovery)。早期 C 家族表, 实际结构异于文档 TGV_1 模板。
-    待 preflight 拉【活表 tblRkIj4TS6rDGah】校正:
+    待 preflight 拉【活表 tblEXAMPLE000017】校正:
       1) 真实列对齐(导出≠全量, 活表可能多列/有 笔记阶段 值);
       2) 确认 tier 标注到底在哪(笔记阶段 活表是否有值 / 新爆等标在别处);
       3) 互动指标如何落库(是否映 interactions 支持数值推断)、品类(保健品/母婴)、品牌名;

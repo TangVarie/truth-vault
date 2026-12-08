@@ -120,7 +120,7 @@ Streamlit UI:
 - 1k+ 单项目 / 3k+ 跨项目
 - 当前已超过 —— 跨项目 3,400 条
 - 按 intent 分组后样本量分别约 2,500 条 (traffic) + 900 条 (conversion)
-- 但有些品类样本太少（如清森河谷只有 QSHG_1 一期），单项目精度受限
+- 但有些品类样本太少（如QSHG只有 QSHG_1 一期），单项目精度受限
 
 ### 为什么必须分轨
 
@@ -396,8 +396,8 @@ CREATE TABLE experiments (
 
 | 阶段 | 工程师人月 | 关键人 |
 |---|---|---|
-| 1 | 1 backend × 2 月 | Ziao + 周哥（策略） |
-| 2 | 1 ML × 2 月 | Ziao（监督） |
+| 1 | 1 backend × 2 月 | owner + 策略 lead（策略） |
+| 2 | 1 ML × 2 月 | owner（监督） |
 | 3 | 1 ML × 3-4 月 | 需要懂 BERT/stacking 的工程师 |
 | 4 | 1 ML 研究型 × 6 月 | 需要懂因果推断的人 |
 

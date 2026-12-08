@@ -81,7 +81,7 @@ audience_layer:
 
 ```
 项目元数据:
-  - product: Nucare 全营养液体
+  - product: NUC 全营养液体
   - category: 保健品
   - target_blue_keywords: 特医全营养食品, 流质营养餐
   - direction: 任何手术后恢复相关
@@ -482,7 +482,7 @@ WHERE data_quality_flags @> '[{"severity": "high"}]'::jsonb;
 
 ## 下一步
 
-1. Ziao + 周哥完成 [05-controlled-vocab.md](05-controlled-vocab.md) review
+1. owner + 策略 lead完成 [05-controlled-vocab.md](05-controlled-vocab.md) review
 2. Finalize [../prompts/essence_annotator.md](../prompts/essence_annotator.md)
 3. 跑 30 条样本 pilot，看输出质量
 4. 跑全量 3,400 条

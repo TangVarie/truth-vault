@@ -854,7 +854,7 @@ def infer_direction_from_content(
         default: 流量贴                     # 所有 rules 都不命中时的落点
         rules:
           - direction: 产品贴
-            require: ["西屋", "GT33"]       # 【任一】命中 → 这条规则的正向条件成立
+            require: ["XIWU", "型号A"]       # 【任一】命中 → 这条规则的正向条件成立
             unless:  ["求推荐", "纠结"]      # 【任一】命中 → 这条规则作废, 继续看下一条
 
     返回 {"direction": ..., "by": "正文推断", "rule": <序号或 "default">,
@@ -1107,7 +1107,7 @@ OPS_DATE_COL = "维护时间"
 OPS_EFFECT_COL = "维护效果"
 PAID_DATED_RE = re.compile(r"^([0-9]{1,2})/([0-9]{1,2}) *🍟$")          # 「9/15🍟」= 9 月 15 日投的薯条
 PAID_UNDATED_EXACT = ("已投流，等回收数据",)                              # 全角逗号, 整格就这一个值
-PAID_TIER_EXACT = ("关注后续流量",)                                       # 途鸽 tier 源多选里的一个选项
+PAID_TIER_EXACT = ("关注后续流量",)                                       # TUGE tier 源多选里的一个选项
 PAID_MARKER_LIKE_RE = re.compile(r"🍟|投流|薯条|关注后续流量")            # 像标记但上面都不是 → 认不出
 OPS_EFFECT_NUMERIC_RE = re.compile(r"^[0-9]+(\.[0-9]+)?$")              # 「维护效果」纯数字才配得上来源 B
 PAID_ELEM_WS = " \t\r\n"                                                 # 元素首尾去掉的空白 (SQL: E' \t\r\n')

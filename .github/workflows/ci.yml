@@ -2086,19 +2086,19 @@ jobs:
 
           SPEC = {"default": "流量贴",
                   "rules": [{"direction": "产品贴",
-                             "require": ["西屋", "GT33"],
+                             "require": ["XIWU", "型号A"],
                              "unless": ["求推荐", "纠结"]}]}
 
           # ① 规则语义: require 是【任一命中】, unless 是【任一命中就作废】。
-          r = c.infer_direction_from_content("我家的西屋GT33用了三天", SPEC)
-          assert r["direction"] == "产品贴" and r["rule"] == 0 and r["matched"] == ["西屋", "GT33"], r
+          r = c.infer_direction_from_content("我家的XIWU型号A用了三天", SPEC)
+          assert r["direction"] == "产品贴" and r["rule"] == 0 and r["matched"] == ["XIWU", "型号A"], r
           # 点了名但还在纠结 → unless 作废这条规则 → 落 default。这一条是整套判据的
-          # 关键: 没买的人在正文里把 GT33 当候选款报价, 照样点名。
-          r = c.infer_direction_from_content("看了下西屋GT33七千, 纠结要不要买", SPEC)
+          # 关键: 没买的人在正文里把 型号A 当候选款报价, 照样点名。
+          r = c.infer_direction_from_content("看了下XIWU型号A七千, 纠结要不要买", SPEC)
           assert r["direction"] == "流量贴" and r["rule"] == "default", r
           assert c.infer_direction_from_content("求推荐一款按摩椅", SPEC)["direction"] == "流量贴"
           # 没配 spec / 正文为空 → 什么都不做(老项目行为必须一字不变)
-          assert c.infer_direction_from_content("西屋GT33", None) is None
+          assert c.infer_direction_from_content("XIWU型号A", None) is None
           assert c.infer_direction_from_content("", SPEC) is None
           assert c.infer_direction_from_content(None, SPEC) is None
           # default 都没给 → 宁可不判
@@ -2323,10 +2323,10 @@ jobs:
           #    同 TUGE 先例(运营定义的评论区蓝词)→ raw_extra。
           mp = c.load_mapping("OKMAN_phase1")
           row = {"文案": "正文", "反馈链接": {"link": "https://x", "text": "x"},
-                 "评论关键词": ["艾时达口溶膜", "快充口溶膜"]}
+                 "评论关键词": ["OKMAN口溶膜", "口溶膜"]}
           note, _, und = s.transform_row(mp, "rOK", row)
           assert und == [], f"OKMAN「评论关键词」还没声明, 整表照样隔离: {und}"
-          assert note["raw_extra"]["评论关键词"] == ["艾时达口溶膜", "快充口溶膜"], note.get("raw_extra")
+          assert note["raw_extra"]["评论关键词"] == ["OKMAN口溶膜", "口溶膜"], note.get("raw_extra")
           # 同一列在 TUGE 早有先例, 两张表口径必须一致
           assert "评论关键词" in c.load_mapping("TUGE_phase1")["project_specific_fields_to_raw_extra"]
 
@@ -2465,7 +2465,7 @@ jobs:
                   "反馈链接": {"link": "https://x", "text": "x"}, "方向": "D10-产品贴",
                   "流量状态": ["爆贴"], "曝光量": 100, "阅读量": 80, "互动量": 12,
                   "数据回收情况": "已回收", "观众分析": "性别分布：男性居多",
-                  "随贴评论": "评论", "蓝词字段": ["艾时达口溶膜"], "笔记状态": "已发布"}
+                  "随贴评论": "评论", "蓝词字段": ["OKMAN口溶膜"], "笔记状态": "已发布"}
           FILLED = ["raw_content", "publish_url", "publish_time", "account_id", "impressions",
                     "reads", "interactions", "tier", "content_format", "actual_audience_data",
                     "hit_blue_keywords", "data_quality_status", "intent"]
@@ -2614,7 +2614,7 @@ jobs:
         working-directory: scripts
         run: |
           python - <<'PY'
-          # 2026-09-10: 运营把 ANSHEN 飞书表里三列【就地改名】(同一张表 tblObopEQwBvMF41):
+          # 2026-09-10: 运营把 ANSHEN 飞书表里三列【就地改名】(同一张表 tblEXAMPLE000001):
           #   发布日期→发布时间 · 笔记链接→反馈链接 · 流量状况→流量状态
           # 旧名在飞书返回里一行都不剩, mapping 还指着旧名 → 268 行整表隔离。
           #
@@ -2705,8 +2705,8 @@ jobs:
           #    纯文本 URL 列(没有 link 键)照样收, 并且首尾空白要去掉 ——
           #    实测全库 5661 条 publish_url 里 738 条前后带空白, 带空格的 URL 下游用不了。
           note4, _, _ = s.transform_row(spx, "rSPX2", dict(
-              spx_row, 反馈链接=" http://xhslink.com/o/4syvukVmfI0 "))
-          assert note4["publish_url"] == "http://xhslink.com/o/4syvukVmfI0", (
+              spx_row, 反馈链接=" http://xhslink.com/o/ExAmPlE4Abc "))
+          assert note4["publish_url"] == "http://xhslink.com/o/ExAmPlE4Abc", (
               f"纯文本 URL 列没收好或首尾空白没去掉: {note4['publish_url']!r}")
           #    只有 text 没有 link 的字典(非 URL 类型的单元格映到了这一列)也得收住 ——
           #    只认 link 的话这类行会静默变 NULL。
