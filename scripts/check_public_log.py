@@ -22,7 +22,7 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
      dry-run 也会走到, 而 dry-run 一行不写, 公开日志不指去库里查、只指本地跑 (12-08 复审); 风控来源列那条另给 preflight。
   §3 写库失败: 23514 (details 带整行) 打进 accounts / notes (含留列的新篇) / metric_snapshots 三条批写和读库一篇、
      探内容层, 公开日志只有 APIError code=23514 和个数。
-  §3b 读失败: main 里换成假的那几个读库 / 读飞书表结构的函数拿真的直接调, 公开日志只有类名 + code。
+  §3b 读失败: main 里换成假的那几个读库 / 读飞书表结构的函数 (含 _common 读已认领隔离行那个) 拿真的直接调, 公开日志只有类名 + code。
   §4 没接住的异常: install_public_excepthook 只打类名 + code, 退出码照旧 1; 三个脚本入口都装了 (子进程真跑)。
   §5 评论 main() --dry-run: 找不到了的评论、整条清空、巡查评论格认不出只打个数; 「源被清空」对账读库失败只打类名 + code
      (退出码照旧 1, Done 行 notes_source_cleared=-1); comment_order 写失败的异常文字不带 note_id。
@@ -47,10 +47,12 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   ⑪ 评论「源被清空」对账失败改回只写 logger.exception          → §5 红
   ⑫ preflight 读飞书出错改回公开也打 traceback.format_exc()   → §7 红
   ⑬ 稿件 ID 格 / 绊线那两行 dry-run 时改回「名单在库里 … 私下查」 → §2 红
+  ⑭ _common.fetch_acknowledged_quarantine 的 exc_for_log(exc) 改回 exc → §3b 红
 本守卫单独跑、把改动 (_common + 三个脚本 + preflight, 12-08 复审后共 109 段) 逐段反向打回去, 除了只动注释 / 文档的段,
-仍是绿的只剩三处, 都另有钉: begin_sync_run 出错那行 (check_sync_runs, GITHUB_ACTIONS=true 那遍才红, CI 上就是这样跑的)、
-接父行正文那行 INFO (check_ingest_guards; check_sync_runs 钉不住)、_common.fetch_acknowledged_quarantine
-(见 §3b, 读库失败先撞 NameError)。沿用以前继承那句 INFO 以前也在这里漏着 (§1 把继承名单换成了空的), §1c 补上。
+仍是绿的只剩两处, 都另有钉: begin_sync_run 出错那行 (check_sync_runs, GITHUB_ACTIONS=true 那遍才红, CI 上就是这样跑的)、
+接父行正文那行 INFO (check_ingest_guards; check_sync_runs 钉不住)。_common.fetch_acknowledged_quarantine 那行以前也是绿的
+(读库失败先撞 NameError, 走不到打印), 12-08 修了 NameError 之后 §3b 补上 (⑭)。
+沿用以前继承那句 INFO 以前也在这里漏着 (§1 把继承名单换成了空的), §1c 补上。
 
 跑法: cd scripts && python check_public_log.py
 """
@@ -411,7 +413,8 @@ def check_write_failures() -> None:
 # ── §3b 读库 / 读飞书失败 ────────────────────────────────────────────────────────────────────────
 def check_read_failures() -> None:
     """main 里这几个读的函数都换成了假的 (§1), 这里拿真的直接调, 库和飞书都报错。
-    _common.fetch_acknowledged_quarantine 不在这里: _common 里没有 logger, 它读库失败时先撞 NameError, 走不到打印那一行 (另记)。"""
+    _common.fetch_acknowledged_quarantine 的那行不走三个脚本的 logger: _common 的 logger 没挂 handler, 走 logging.lastResort
+    打到 stderr (_run 收着)。"""
     mapping = c.load_mapping(PID)
     nid = f"{PID}_rec_fake_001"
 
@@ -432,8 +435,8 @@ def check_read_failures() -> None:
                 engine._current_tiers(sb, PID, [nid]), engine.stored_flags_batch(sb, PID, [nid]),
                 sorted(engine._failed_rows_already_in_db(sb, PID, {"rec_fake_001"})),
                 engine.table_field_names(_FieldsFail(), [{"app_token": "app_fake", "table_id": TBL, "view_id": None}]),
-                len(kept), gated)
-    rp, rl, _, _ = _both(
+                len(kept), gated, c.fetch_acknowledged_quarantine(sb, PID))
+    rp, rl, _, tl = _both(
         "§3b 读失败", go,
         public_must=("读取 SPX_phase1 以前继承过的抖音行失败(APIError code=23514)", "核心列消失检测: 读 notes 失败(APIError code=23514)",
                      "读库里的方向失败 (APIError code=23514)", "读 audit_log 失败 (APIError code=23514)",
@@ -441,10 +444,13 @@ def check_read_failures() -> None:
                      "风控来源列闸: 读 notes.data_quality_flags 失败(APIError code=23514)",
                      "对账前置检查: 读 notes 失败(APIError code=23514)",
                      "风控来源列闸: 读飞书表结构失败(FeishuAPIError code=1254045 · 飞书 list_fields 第 1 页 · HTTP 400)",
-                     "读不出 SPX_phase1 的 mapping(ValueError)"),
+                     "读不出 SPX_phase1 的 mapping(ValueError)", "读取 SPX_phase1 的已认领隔离行失败(APIError code=23514)"),
         local_must=("Failing row contains", f"yaml 读不出: {CELL}", "msg=FieldNameNotFound: FAKECOL_zz91", "log_id=FAKECELL_logid_02"))
-    assert rp == rl and rp == ({}, [], None, None, None, None, [nid], None, 1, {}), f"§3b 两遍的结果不一样或不对: 公开 {rp} · 本地 {rl}"
-    print("  §3b 读失败: 继承 / 核心列 / 方向 / audit_log / tier / 风控旗子 / 对账前置 / 飞书表结构 / 通道 1 读 mapping "
+    assert rp == rl and rp == ({}, [], None, None, None, None, [nid], None, 1, {}, set()), \
+        f"§3b 两遍的结果不一样或不对: 公开 {rp} · 本地 {rl}"
+    ack = [ln for ln in tl.splitlines() if "的已认领隔离行失败" in ln]
+    assert ack and "Failing row contains" in ack[0], "§3b 本地跑: 读已认领隔离行失败那行该照旧带报错正文 (守卫空转了?)"
+    print("  §3b 读失败: 继承 / 核心列 / 方向 / audit_log / tier / 风控旗子 / 对账前置 / 飞书表结构 / 通道 1 读 mapping / 已认领隔离行 "
           "公开日志只有类名 + code ✓")
 
 
