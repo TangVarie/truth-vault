@@ -14,7 +14,7 @@
 --                                              PUBLIC 能执行的函数): 给它 LOGIN 之前, 要只读核一遍生产上 PUBLIC 能碰到什么。
 --
 -- 谁能用:
---   · 表开行级安全、没有策略; PUBLIC / anon / authenticated / service_role / tv_strategy_rw 对表都没有授权。
+--   · 表开行级安全、没有策略; PUBLIC / anon / authenticated / service_role / tv_strategy_rw 对表都没有授权 (表级、列级都没有)。
 --     视图以属主身份读表 (属主不受行级安全限制), 所以 tv_strategy_rw 只能经视图读、经函数写。
 --   · anon / authenticated / service_role 连 schema 的 USAGE 都没有: 就算有人把 strategy 加进 Exposed schemas, 也是 42501。
 --   · 写作台 (autowriter) 不经 service_role 读: aw 迁移 026 的 deskcore_strategy_current 以属主身份读 v_current,
@@ -385,6 +385,20 @@ BEGIN
     ) s;
     IF obj IS NOT NULL THEN
         RAISE EXCEPTION '授权白名单以外的授权: %', obj;
+    END IF;
+    -- 列级授权和行级安全策略: 上面的 relacl 只是表级。v_history 是能自动写的视图, 谁拿到它一列的 INSERT, 就能以视图属主的身份
+    --   直接往 versions 里插 (不经 append_version: 不查字数、不排队、不限每天 20 版, created_at 还能往前填); 表上一条 policy 也一样开口子。
+    --   这份一条列级授权、一条 policy 都不建。重跑时上面的 REVOKE ALL 会连带收掉名单里那几个角色的列级授权; 名单外角色的、和 policy, 在这里报错停下
+    SELECT string_agg(x, '; ') INTO obj FROM (
+        SELECT a.attrelid::regclass::text || '.' || a.attname || ' → '
+               || CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(g.grantee) END || ' ' || g.privilege_type AS x
+          FROM pg_attribute a, aclexplode(a.attacl) g
+         WHERE a.attrelid IN ('strategy.versions'::regclass, 'strategy.v_current'::regclass, 'strategy.v_history'::regclass)
+        UNION ALL
+        SELECT 'policy ' || p.polname FROM pg_policy p WHERE p.polrelid = 'strategy.versions'::regclass
+    ) s;
+    IF obj IS NOT NULL THEN
+        RAISE EXCEPTION '列级授权或行级安全策略 (这份一条都不建): %', obj;
     END IF;
     IF NOT has_schema_privilege(v_rw, 'strategy'::regnamespace, 'USAGE')
        OR NOT has_table_privilege(v_rw, 'strategy.v_current', 'SELECT')

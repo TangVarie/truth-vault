@@ -3,6 +3,7 @@
 -- 全是合成数据: 项目 FAKE_strat1 … FAKE_strat5、FAKE_strat_lock (品牌、产品都是 FAKE, 品类「其他」), 作者都叫 ci, 链接都是 example.invalid。
 --   项目那几行在事务外插、提交 (ON CONFLICT DO NOTHING; 后面 ci.yml 两路并发要用 FAKE_strat_lock); 其余全在一个事务里, 末尾 ROLLBACK,
 --   之后再核 strategy.versions 里 FAKE_strat% 的行数和开头一样 (表只能新增, 夹具要是提交了就删不掉)。
+--   因为项目那几行是提交的, 开头先核库名 (tv_ci* / tv_repair / tv_full_ci, 同 check_dash_pulse_v7_setup.sql): 连的不是一次性的 CI 库就停, 一行不写。
 -- 「今天」= 临时表 t_today 里的北京日期, 和函数、视图一样按 Asia/Shanghai 从 now() 算。整份一个事务, now() 不动, 跨北京零点也不会时红时绿。
 -- 会话时区故意拨到 Etc/GMT+12: CI 和生产的时区都是 UTC, 一天里有 16 个小时 CURRENT_DATE 恰好等于北京日期,
 --   函数或视图改用 CURRENT_DATE / 会话时区的话这里多半还是绿的; 拨到 UTC-12 以后, 一天里有 20 个小时日期差一天, G 会红。
@@ -13,8 +14,10 @@
 --      tv_strategy_rw 就报错」的临时函数, 再调 append_version。search_path 是 pg_catalog, pg_temp 时函数体用的是 pg_catalog 的类型, 过;
 --      只写 '' 时 DATE / TEXT 被临时 domain 顶替, 那个临时函数以 postgres 的身份跑, 报错 → 红。然后 ROLLBACK。
 --   A 权限 (只看目录): anon / authenticated / service_role / tv_workbench_ro 没有 strategy 的 USAGE; 谁都没有 strategy.versions 的授权
---     (包括 tv_strategy_rw); tv_strategy_rw 在 strategy 里正好是 schema 的 USAGE、两个视图的 SELECT、append_version 的 EXECUTE 这四条
---     (没有 refuse_change 的 EXECUTE, 没有 v_history 的增删改); PUBLIC 不能执行 strategy 里任何函数; 两个函数的属主都是表的属主;
+--     (包括 tv_strategy_rw; 表级、列级都没有); tv_strategy_rw 在 strategy 里正好是 schema 的 USAGE、两个视图的 SELECT、append_version 的
+--     EXECUTE 这四条 (没有 refuse_change 的 EXECUTE, 没有两个视图的增改, 列级的也没有); 三个关系上一条列级授权都没有, 表上一条 policy
+--     都没有 (列级 INSERT 打在 v_history 上, 拿到的人能以视图属主的身份绕过 append_version 直接写); PUBLIC 不能执行 strategy 里任何函数;
+--     两个函数的属主都是表的属主;
 --     tv_strategy_rw 是 NOINHERIT、NOBYPASSRLS、不是超级用户、连接上限 3、正好四个默认设置、不在任何角色里。
 --   B anon / authenticated / service_role (SET ROLE): 读 v_current、v_history、versions, 调 append_version, 全都 42501。
 --   C tv_strategy_rw: FAKE_strat1 连存三版拿到 1、2、3 (第一版今天生效、只给链接; 第二版后天生效、只给原文; 第三版今天生效、
@@ -42,11 +45,22 @@
 --   去掉查 truth_vault.projects 那一段 → E 红 (FAKE_nope 过了);
 --   报错消息带出项目代号或内容 (比如 SV404 那句加回 v_code) → E 红 (LEAKMARK);
 --   search_path 改回 '' → 文件自检先 RAISE; 自检里那一句也去掉 → A0 红 (临时函数以 postgres 的身份跑);
---   文件里加 GRANT USAGE ON SCHEMA strategy TO anon、或去掉 REVOKE ... ALL FUNCTIONS ... FROM PUBLIC → 文件自检 RAISE (这一步在跑夹具之前就红)。
+--   文件里加 GRANT USAGE ON SCHEMA strategy TO anon、或去掉 REVOKE ... ALL FUNCTIONS ... FROM PUBLIC → 文件自检 RAISE (这一步在跑夹具之前就红);
+--   文件的 GRANT 后面加 GRANT INSERT (change_note) ON strategy.v_history TO tv_strategy_rw、或 CREATE POLICY ... ON strategy.versions
+--     → 文件自检 RAISE; 自检里那一段也去掉 → A 红。名单外的角色拿列级授权、表上有 policy (重跑收不掉的两种): ci.yml 里每次都试, 自检必须报错。
 
 \set QUIET on
+\set ON_ERROR_STOP on
 SET client_min_messages = warning;
 SET TimeZone = 'Etc/GMT+12';
+
+-- 只在一次性的 CI 库上跑: 下面合成项目那几行是提交的 (并发那一步要用), 连错库 (比如 PG* 还指着生产) 会留在 truth_vault.projects 里
+DO $$
+BEGIN
+    IF NOT (current_database() LIKE 'tv\_ci%' OR current_database() IN ('tv_repair', 'tv_full_ci')) THEN
+        RAISE EXCEPTION '策略夹具只在一次性的 CI 库上跑, 现在连的是 %: 停, 什么都没改', current_database();
+    END IF;
+END $$;
 
 -- ═══ 准备 (事务外, 提交): 合成项目 ═══════════════════════════════════════
 INSERT INTO truth_vault.projects (project_id, brand, product, category) VALUES
@@ -114,17 +128,34 @@ BEGIN
             END IF;
             IF has_table_privilege(r, 'strategy.versions', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
                OR has_table_privilege(r, 'strategy.v_current', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
-               OR has_table_privilege(r, 'strategy.v_history', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
-                RAISE EXCEPTION 'A: % 对 strategy 的表或视图有权限', r;
+               OR has_table_privilege(r, 'strategy.v_history', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+               -- has_table_privilege 只看表级; 列级的另问 (v_history 一列的 INSERT 就能以视图属主的身份写进 versions)
+               OR has_any_column_privilege(r, 'strategy.versions', 'SELECT, INSERT, UPDATE, REFERENCES')
+               OR has_any_column_privilege(r, 'strategy.v_current', 'SELECT, INSERT, UPDATE, REFERENCES')
+               OR has_any_column_privilege(r, 'strategy.v_history', 'SELECT, INSERT, UPDATE, REFERENCES') THEN
+                RAISE EXCEPTION 'A: % 对 strategy 的表或视图有权限 (表级或列级)', r;
             END IF;
         END IF;
     END LOOP;
-    -- 表上除了属主自己, 谁的授权都没有
+    -- 表上除了属主自己, 谁的授权都没有 (表级、列级都没有)
     SELECT string_agg(pg_get_userbyid(a.grantee) || ' ' || a.privilege_type, ', ') INTO got
       FROM pg_class c, aclexplode(c.relacl) a
      WHERE c.oid = 'strategy.versions'::regclass AND a.grantee <> c.relowner;
-    IF got IS NOT NULL OR has_table_privilege(v_rw, 'strategy.versions', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
+    IF got IS NOT NULL
+       OR has_table_privilege(v_rw, 'strategy.versions', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+       OR has_any_column_privilege(v_rw, 'strategy.versions', 'SELECT, INSERT, UPDATE, REFERENCES') THEN
         RAISE EXCEPTION 'A: strategy.versions 上有属主以外的授权: %', coalesce(got, 'tv_strategy_rw');
+    END IF;
+    -- 三个关系上一条列级授权都没有, 表上一条 policy 都没有 (开行级安全、没有策略)
+    SELECT string_agg(x, ', ') INTO got FROM (
+        SELECT a.attrelid::regclass::text || '.' || a.attname || ':' || pg_get_userbyid(g.grantee) || ' ' || g.privilege_type AS x
+          FROM pg_attribute a, aclexplode(a.attacl) g
+         WHERE a.attrelid IN ('strategy.versions'::regclass, 'strategy.v_current'::regclass, 'strategy.v_history'::regclass)
+        UNION ALL
+        SELECT 'policy ' || p.polname FROM pg_policy p WHERE p.polrelid = 'strategy.versions'::regclass
+    ) s;
+    IF got IS NOT NULL THEN
+        RAISE EXCEPTION 'A: strategy 里有列级授权或 policy: %', got;
     END IF;
     -- tv_strategy_rw 在 strategy 里正好这四条
     SELECT string_agg(x, ' | ' ORDER BY x) INTO got FROM (
@@ -142,8 +173,10 @@ BEGIN
     END IF;
     IF has_function_privilege(v_rw, 'strategy.refuse_change()', 'EXECUTE')
        OR has_table_privilege(v_rw, 'strategy.v_history', 'INSERT, UPDATE, DELETE, TRUNCATE')
+       OR has_any_column_privilege(v_rw, 'strategy.v_history', 'INSERT, UPDATE, REFERENCES')
+       OR has_any_column_privilege(v_rw, 'strategy.v_current', 'INSERT, UPDATE, REFERENCES')
        OR has_schema_privilege(v_rw, 'strategy', 'CREATE') THEN
-        RAISE EXCEPTION 'A: tv_strategy_rw 能执行 refuse_change、能改 v_history 或能在 strategy 里建东西';
+        RAISE EXCEPTION 'A: tv_strategy_rw 能执行 refuse_change、能改 v_history / v_current (表级或列级) 或能在 strategy 里建东西';
     END IF;
     SELECT string_agg(p.proname, ', ') INTO got
       FROM pg_proc p WHERE p.pronamespace = 'strategy'::regnamespace AND has_function_privilege('public', p.oid, 'EXECUTE');
