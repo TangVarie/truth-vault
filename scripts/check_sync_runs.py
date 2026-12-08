@@ -54,12 +54,16 @@ class Query:
         self.db, self.table = db, table
     def __getattr__(self, name):
         return lambda *a, **k: self
+    def execute(self):
+        if self.table in self.db.fail_reads:
+            raise RuntimeError('synthetic statement timeout')
+        return self
 
 
 class Database:
     def __init__(self):
         self.runs, self.notes, self.presence = {}, {}, {}
-        self.fail_writes = set()
+        self.fail_writes, self.fail_reads = set(), set()
         self.fail_begin = self.fail_complete = False   # fail_begin: False | 'missing' | 'transient'
         self.legacy_reads = 0
     def schema(self, name):
@@ -114,8 +118,9 @@ LAST_LOG = ['']
 
 
 def run(db, ids, *args, fetch_fail=False, fail_records=(), metrics=(0, []), accounts=(), feishu=None,
-        app_token='synthetic'):
-    """feishu / app_token (11-26 补): 传真的 sync.FeishuClient 和一个假 app_token, 看报错进日志时带不带它。"""
+        app_token='synthetic', ack=lambda *a: set()):
+    """feishu / app_token (11-26 补): 传真的 sync.FeishuClient 和一个假 app_token, 看报错进日志时带不带它。
+    ack (12-08 补): 换掉 fetch_acknowledged_quarantine 的那个; 传真的进去, 它就读 db。"""
     class Feishu:
         def __init__(self, *a): pass
         def list_records(self, *a):
@@ -131,7 +136,7 @@ def run(db, ids, *args, fetch_fail=False, fail_records=(), metrics=(0, []), acco
         return dict(note_id='AUDIT_'+record_id, project_id='AUDIT', raw_content='synthetic'), None, []
     mocks = dict(FeishuClient=feishu or Feishu, get_supabase_client=lambda: db,
                  load_mapping=lambda _: mapping, assert_db_schema_ready=lambda _: None,
-                 ensure_project_exists=lambda *a: None, fetch_acknowledged_quarantine=lambda *a: set(),
+                 ensure_project_exists=lambda *a: None, fetch_acknowledged_quarantine=ack,
                  ensure_accounts_batch=lambda *a, **k: list(accounts), upsert_notes_batch=db.write,
                  upsert_metrics_batch=lambda *a, **k: metrics, update_project_date_range=lambda *a: None,
                  _detect_missing_core_columns=lambda *a: [], _detect_missing_capabilities=lambda *a: [],
@@ -827,6 +832,17 @@ def main():
     assert db.legacy_reads == reads and 'reconcile_vanished' not in stats
     db.fail_begin = False
 
+    # ── the acknowledged-quarantine read fails (12-08): nothing counts as acknowledged this run, the scan still completes ──
+    #    It used to stop main() with a NameError (it called a `logger` that _common never defined): run opened, never completed,
+    #    nothing written.
+    db = Database()
+    db.fail_reads = {'undeclared_fields_quarantine'}
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        rc, stats = run(db, ['a'], ack=_common.fetch_acknowledged_quarantine)
+    assert rc == 0 and stats['scan_completed'] == 1 and 'AUDIT_a' in db.notes, (rc, stats)
+    assert '的已认领隔离行失败' in err.getvalue(), 'the failed read should be logged, not swallowed'
+
     # ── metric / account write failures: red, counted, but the scan still completes (T7) ──
     db = Database()
     assert run(db, ['a', 'b'])[0] == 0
@@ -861,7 +877,8 @@ def main():
     check_onboarder_feishu_client()
     check_source_guards()
     print('completed scan main: empty / partial / limit / later page / dry-run / rollback / recovery / '
-          'missing migration = old path + one warning / transient begin error / metric failure / '
+          'missing migration = old path + one warning / transient begin error / acknowledged-quarantine read failure / '
+          'metric failure / '
           'Feishu client (400 once / 429 / 5xx / 401 / never-retry codes / no URL or app_token in errors / '
           'malformed code-0 page is an error, F0-F14) / '
           'COR-011 source guards passed')

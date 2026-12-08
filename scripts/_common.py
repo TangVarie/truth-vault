@@ -1433,7 +1433,7 @@ def fetch_acknowledged_quarantine(
             order_by="quarantine_id",
         )
     except Exception as exc:
-        logger.warning(
+        logging.getLogger(__name__).warning(
             "读取 %s 的已认领隔离行失败(%s) —— 本轮按「一条都没认领」处理, 隔离照常计错。",
             project_id, exc_for_log(exc),
         )
