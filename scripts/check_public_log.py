@@ -18,7 +18,8 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   §1b 入库 main() 出错的几条路: 抓表失败 (别的异常 / FeishuAPIError 的飞书 msg 和 log_id / 鉴权失败) 只打类名 + code
      (FeishuAPIError 再加接口、第几页、HTTP 状态码); 账本提交、对账查询 (有账本 / 没账本两条)、项目日期范围失败只打类名 + code。
   §1c 入库 main() 抖音行沿用以前继承成功的那份 (D-052): 逐行那句带 record_id 和父行 id, 公开日志不打, Done 行照数 inherit_reused。
-  §2 入库 --dry-run: [dry-run] upsert 只出一行总数; 整批 tier 翻转被挡不打名单。
+  §2 入库 --dry-run: [dry-run] upsert 只出一行总数; 整批 tier 翻转被挡不打名单; 稿件 ID 格不是 UUID、绊线这两条
+     dry-run 也会走到, 而 dry-run 一行不写, 公开日志不指去库里查、只指本地跑 (12-08 复审); 风控来源列那条另给 preflight。
   §3 写库失败: 23514 (details 带整行) 打进 accounts / notes (含留列的新篇) / metric_snapshots 三条批写和读库一篇、
      探内容层, 公开日志只有 APIError code=23514 和个数。
   §3b 读失败: main 里换成假的那几个读库 / 读飞书表结构的函数拿真的直接调, 公开日志只有类名 + code。
@@ -27,6 +28,8 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
      (退出码照旧 1, Done 行 notes_source_cleared=-1); comment_order 写失败的异常文字不带 note_id。
   §6 通道 1: 大批首推闸 (日志 + step summary) 不打名单, 查旧样本失败只打类名 + code; 放行后插入失败只打类名 + code;
      --dry-run 不逐篇打; 补标记 / 照推 / 并发插入不逐篇打; 回收和没轮到的不打 note_id / 样本 id; 预检失败的异常文字只有类名 + code。
+     这里只比两遍的退出码和 Done 行; 两遍写的一样 (推送循环的 insert / 补标记、回收的删和清标记) 由 check_ssll_retract 的
+     run_main 钉: 那里 main() 每次公开 / 本地各跑一遍, 比假客户端收到的写, 调用方核的是公开那遍。
   §7 preflight main() 读飞书出错: FeishuAPIError 只打类名 + 飞书 code、接口、第几页、HTTP 状态码, 别的异常只打类名;
      不打飞书回的 msg、log_id 和 traceback (traceback 里有报错正文); 退出码照旧 1, 本地照旧整段 traceback。
 
@@ -43,6 +46,7 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   ⑩ 沿用以前继承那句 INFO 拿掉 if not public_log()          → §1c 红
   ⑪ 评论「源被清空」对账失败改回只写 logger.exception          → §5 红
   ⑫ preflight 读飞书出错改回公开也打 traceback.format_exc()   → §7 红
+  ⑬ 稿件 ID 格 / 绊线那两行 dry-run 时改回「名单在库里 … 私下查」 → §2 红
 本守卫单独跑、把改动 (_common + 三个脚本 + preflight, 12-08 复审后共 109 段) 逐段反向打回去, 除了只动注释 / 文档的段,
 仍是绿的只剩三处, 都另有钉: begin_sync_run 出错那行 (check_sync_runs, GITHUB_ACTIONS=true 那遍才红, CI 上就是这样跑的)、
 接父行正文那行 INFO (check_ingest_guards; check_sync_runs 钉不住)、_common.fetch_acknowledged_quarantine
@@ -360,7 +364,19 @@ def check_sync_dry_run() -> None:
         local_must=("[dry-run] would upsert note_id=SPX_phase1_rec_fake_001",
                     "would upsert metric_snapshot note_id=SPX_phase1_rec_fake_001", "升: ['SPX_phase1_rec_fake_001']"))
     assert rp == rl == 1 and _done(tp) == _done(tl), "§2 dry-run 两遍的退出码 / Done 行不一样"
-    print("  §2 入库 --dry-run: upsert 只出一行总数, 整批翻转被挡不打名单; 本地照旧逐篇 ✓")
+    # 不垫翻转闸的 dry-run (上面那遍挡了翻转, tier 不写, 绊线走不到): 稿件 ID 格、绊线、风控来源列这几条 dry-run 也会走到,
+    # 可 dry-run 一行不写, 「名单在库里」那条路不存在 (新表头一回多半先跑 dry_run) —— 公开日志只能指本地跑
+    rp, rl, tp, tl = _both(
+        "§2 入库 dry-run (不垫翻转闸)", _sync("--dry-run"),
+        public_must=("或清空: 名单公开日志不打; dry-run 没写库, 本地跑 --dry-run 看",
+                     "L2 正例: 名单公开日志不打; dry-run 没写库, 本地跑 --dry-run 看",
+                     "在库里 raw_extra._undeclared 的键, 私下查; 或本地跑 preflight_mapping.py"),
+        local_must=("或清空: ['rec_fake_001']", "L2 正例: ['SPX_phase1_rec_fake_001(爆, 评论数 16"))
+    assert rp == rl == 1 and _done(tp) == _done(tl), "§2 dry-run (不垫翻转闸) 两遍的退出码 / Done 行不一样"
+    stale = [m for m in (f"raw_extra ? '{engine._LINEAGE_INVALID_KEY}' 的行, 私下查", "有值的篇私下查") if m in tp]
+    assert not stale, f"§2 dry-run 没写库, 公开日志却指去库里查: {stale}"
+    print("  §2 入库 --dry-run: upsert 只出一行总数, 整批翻转被挡不打名单; 稿件 ID 格 / 绊线不指去库里查 (dry-run 没写库); "
+          "本地照旧逐篇 ✓")
 
 
 # ── §3 写库失败 ──────────────────────────────────────────────────────────────────────────────────

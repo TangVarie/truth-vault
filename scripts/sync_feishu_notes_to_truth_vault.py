@@ -3534,9 +3534,10 @@ def main() -> int:
                        stats["publish_time_future"])
     if lineage_invalid_ids:
         # 行照常入库、退出码不变, 所以打成注解才看得见(同下面「飞书正文被清空」); 本地跑带 record_id 好去飞书找行, 不带格里的原值。
-        # 公开日志连 record_id 也不打, 只给去哪查。
-        where = (f"名单在库里: truth_vault.notes 里 raw_extra ? '{_LINEAGE_INVALID_KEY}' 的行, 私下查" if public_log()
-                 else str(lineage_invalid_ids[:10]))
+        # 公开日志连 record_id 也不打, 只给去哪查。dry-run 一行不写 (新表头一回多半先跑 dry_run), 库里没有这几行, 只能本地跑。
+        where = (("名单公开日志不打; dry-run 没写库, 本地跑 --dry-run 看" if args.dry_run
+                  else f"名单在库里: truth_vault.notes 里 raw_extra ? '{_LINEAGE_INVALID_KEY}' 的行, 私下查")
+                 if public_log() else str(lineage_invalid_ids[:10]))
         msg = (f"{mapping['project_id']}: {len(lineage_invalid_ids)} 行的 {' / '.join(_LINEAGE_FK_COLS)} 格有值但不是 UUID, "
                f"没写进 notes 的稿件 ID 列(当作空, 库里的值不动), 原值在 raw_extra.{_LINEAGE_INVALID_KEY}; 这些行其余内容"
                f"照常入库。去飞书把这一格改回写作台写的值, 或清空: {where}")
@@ -3657,7 +3658,10 @@ def main() -> int:
                        + (f"铺评工单列({'、'.join(sorted(set(carried) & set(_CM_TICKET_COLS)))})改名了 → 新名字先加进 sync 的 "
                           f"_CM_TICKET_COLS 和 _CM_TICKET_SEEDED(先看值), 再在 mapping 里声明, 旧名字留着别摘"
                           f"(只改 mapping 的话闸会哑掉、旗子被清)。" if set(carried) & set(_CM_TICKET_COLS) else "")
-                       + (f"新冒出来的未声明列 {len(undeclared_seen)} 个 (列名公开日志不打, 在库里 raw_extra._undeclared 的键, 私下查)"
+                       # 这一支 dry-run 也会走到 (读库里的旗子不看 dry-run), 而 dry-run 一行不写、库里查不到这几个列名:
+                       # 同核心列消失那行和末尾「运营新加了未声明列」那行, 另给本地跑 preflight_mapping.py 这条路
+                       + (f"新冒出来的未声明列 {len(undeclared_seen)} 个 (列名公开日志不打, 在库里 raw_extra._undeclared 的键, 私下查; "
+                          f"或本地跑 preflight_mapping.py)"
                           if public_log() else f"新冒出来的未声明列: {sorted(undeclared_seen)[:10]}"))
                 logger.error("【风控来源列不见了】%s", msg)
                 if complete and os.environ.get("GITHUB_ACTIONS") == "true":
@@ -3695,8 +3699,11 @@ def main() -> int:
         msg = (f"{mapping['project_id']}: 这张表没声明「{'、'.join(_CM_TICKET_DECLARED_ONLY)}」(引擎不当铺评工单列认), "
                f"可它在 {len(tripped)} 篇 爆/大爆 上有值, 扣掉这一格的行数评论数不过爆线 —— 认了就该挡, 现在没挡、会进书架 / "
                f"通道 1 / L2 正例: "
-               + (f"名单公开日志不打 —— 库里 tier 是 爆 / 大爆、raw_extra (或 raw_extra._undeclared) 里「{'、'.join(_CM_TICKET_DECLARED_ONLY)}」"
-                  f"有值的篇私下查" if public_log() else f"{tripped[:10]}")
+               # 公开日志不打 note_id; dry-run 一行不写, 库里查不到这几篇 (同上面「稿件 ID 格不是 UUID」), 只能本地跑
+               + (("名单公开日志不打; dry-run 没写库, 本地跑 --dry-run 看" if args.dry_run
+                   else f"名单公开日志不打 —— 库里 tier 是 爆 / 大爆、raw_extra (或 raw_extra._undeclared) 里"
+                        f"「{'、'.join(_CM_TICKET_DECLARED_ONLY)}」有值的篇私下查")
+                  if public_log() else f"{tripped[:10]}")
                + f"。工程在这张表的 mapping 里声明这一列(运营不用做什么), "
                f"先看值, 再在 check_comment_maintained.py ⑯ 开头给这张表加一条钉(同TUGE / BJS)")
         logger.error("【未声明的铺评列落在爆款上】%s", msg)
