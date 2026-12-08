@@ -4,6 +4,8 @@
 TV 仓库和它的 Actions 日志都是公开的。mask_secrets 只盖密钥, 盖不住 note_id / record_id、客户表里没声明的列名、
 格子里的字, 也盖不住 PostgREST 的报错正文 (23514 / 23502 的 details 是「Failing row contains (…)」= 整行)。
 GITHUB_ACTIONS=true 时这三个脚本只打代号、个数、异常类名 + code; 名单在库里私下查, 或本地跑 (本地照旧全打)。
+接新表第一步的 preflight_mapping (公开的 preflight.yml) 用的是同一个 FeishuClient, 它读飞书出错那一行也在这里钉 (§7);
+preflight 别的公开日志 (个数、不打原值) 在 check_tier_vocab §4。
 
 断行为不断源码 (D-051): 假飞书 + 假 PostgREST 链跑真的 main() / 写库函数。夹具全是编的:
 rec_fake_* / smp_fake_* / FAKECOL_zz91 / FAKECELL_text_7731 / example.invalid。每一段跑两遍 ——
@@ -15,14 +17,18 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
      稿件 ID 格不是 UUID、爆贴门槛对不上、content_format 恢复没读到库、绊线、正文留库里、对账消失的名单 (经验卡那一查失败)。
   §1b 入库 main() 出错的几条路: 抓表失败 (别的异常 / FeishuAPIError 的飞书 msg 和 log_id / 鉴权失败) 只打类名 + code
      (FeishuAPIError 再加接口、第几页、HTTP 状态码); 账本提交、对账查询 (有账本 / 没账本两条)、项目日期范围失败只打类名 + code。
+  §1c 入库 main() 抖音行沿用以前继承成功的那份 (D-052): 逐行那句带 record_id 和父行 id, 公开日志不打, Done 行照数 inherit_reused。
   §2 入库 --dry-run: [dry-run] upsert 只出一行总数; 整批 tier 翻转被挡不打名单。
   §3 写库失败: 23514 (details 带整行) 打进 accounts / notes (含留列的新篇) / metric_snapshots 三条批写和读库一篇、
      探内容层, 公开日志只有 APIError code=23514 和个数。
   §3b 读失败: main 里换成假的那几个读库 / 读飞书表结构的函数拿真的直接调, 公开日志只有类名 + code。
   §4 没接住的异常: install_public_excepthook 只打类名 + code, 退出码照旧 1; 三个脚本入口都装了 (子进程真跑)。
-  §5 评论 main() --dry-run: 找不到了的评论、整条清空、巡查评论格认不出只打个数; comment_order 写失败的异常文字不带 note_id。
+  §5 评论 main() --dry-run: 找不到了的评论、整条清空、巡查评论格认不出只打个数; 「源被清空」对账读库失败只打类名 + code
+     (退出码照旧 1, Done 行 notes_source_cleared=-1); comment_order 写失败的异常文字不带 note_id。
   §6 通道 1: 大批首推闸 (日志 + step summary) 不打名单, 查旧样本失败只打类名 + code; 放行后插入失败只打类名 + code;
      --dry-run 不逐篇打; 补标记 / 照推 / 并发插入不逐篇打; 回收和没轮到的不打 note_id / 样本 id; 预检失败的异常文字只有类名 + code。
+  §7 preflight main() 读飞书出错: FeishuAPIError 只打类名 + 飞书 code、接口、第几页、HTTP 状态码, 别的异常只打类名;
+     不打飞书回的 msg、log_id 和 traceback (traceback 里有报错正文); 退出码照旧 1, 本地照旧整段 traceback。
 
 反证 (改坏之后必须变红, 12-08 实跑):
   ① 末尾「运营新加了 N 个未声明列」改回打列名               → §1 红
@@ -34,8 +40,13 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   ⑦ recover_missing_body 父行换了链接那条改回打 record_id      → §1 红
   ⑧ fetch_previous_inheritance 的 exc_for_log(exc) 改回 exc   → §3b 红
   ⑨ 通道 1 的 Recovered orphan / race recovery 改回公开也打   → §6 红
-本守卫单独跑、把改动逐段反向打回去仍是绿的只剩三处, 都另有钉: begin_sync_run 出错那行 (check_sync_runs)、
-接父行正文那行 INFO (check_ingest_guards)、_common.fetch_acknowledged_quarantine (见 §3b, 读库失败先撞 NameError)。
+  ⑩ 沿用以前继承那句 INFO 拿掉 if not public_log()          → §1c 红
+  ⑪ 评论「源被清空」对账失败改回只写 logger.exception          → §5 红
+  ⑫ preflight 读飞书出错改回公开也打 traceback.format_exc()   → §7 红
+本守卫单独跑、把改动 (_common + 三个脚本 + preflight, 12-08 复审后共 109 段) 逐段反向打回去, 除了只动注释 / 文档的段,
+仍是绿的只剩三处, 都另有钉: begin_sync_run 出错那行 (check_sync_runs, GITHUB_ACTIONS=true 那遍才红, CI 上就是这样跑的)、
+接父行正文那行 INFO (check_ingest_guards; check_sync_runs 钉不住)、_common.fetch_acknowledged_quarantine
+(见 §3b, 读库失败先撞 NameError)。沿用以前继承那句 INFO 以前也在这里漏着 (§1 把继承名单换成了空的), §1c 补上。
 
 跑法: cd scripts && python check_public_log.py
 """
@@ -55,6 +66,7 @@ from unittest.mock import patch
 from postgrest.exceptions import APIError
 
 import _common as c
+import preflight_mapping as pf
 import sync_comments_from_raw_extra as cm
 import sync_feishu_notes_to_truth_vault as engine
 import sync_truth_vault_baokuan_to_sanshengliubu as ssll
@@ -320,6 +332,22 @@ def check_sync_side_failures() -> None:
           "项目日期范围 公开日志只打类名 + code; 本地照旧全打 ✓")
 
 
+# ── §1c 抖音行沿用以前继承成功的那份 (D-052) ──────────────────────────────────────────────────────────
+def check_sync_inherit_reused() -> None:
+    """§1 把 fetch_previous_inheritance 换成了空 dict, 沿用这条路一次都不走; 这里给排第一的抖音行 (rec_fake_005,
+    上一行判不了) 一份库里以前继承成功的: 正文和 also_inherit 的「方向」复原键都在, 出处是编的父行 id。
+    逐行那句 INFO 带 record_id 和父行 id, 公开日志不打, 只在 Done 行里数 inherit_reused。"""
+    reuse = {"rec_fake_005": {"raw_content": CELL, "from": "rec_fake_parent_77",
+                              "raw_extra": {"_content_inherited_from": "rec_fake_parent_77", "_direction_raw": "提问贴"}}}
+    go = _sync(fetch_previous_inheritance=lambda *a: reuse, ensure_accounts_batch=lambda *a, **k: [],
+               upsert_notes_batch=lambda _sb, notes, **k: {n["note_id"] for n in notes},
+               upsert_metrics_batch=lambda _sb, ms, **k: (len(ms), []))
+    rp, rl, tp, tl = _both("§1c 沿用以前的继承", go, public_must=('"inherit_reused": 1',),
+                           local_must=("record_id=rec_fake_005 上一行判不了(rec_fake_parent_77)", '"inherit_reused": 1'))
+    assert rp == rl == 1 and _done(tp) and _done(tp) == _done(tl), "§1c 两遍的退出码 / Done 行不一样"
+    print("  §1c 入库 main(): 抖音行沿用以前继承成功的那份, 公开日志不逐行打 record_id 和父行 id, Done 行照数; 本地照旧逐行 ✓")
+
+
 def check_sync_dry_run() -> None:
     def flip(notes, current, *, allow=False):     # 整批翻转被挡 (阈值 0): 正例全算翻转
         ids = [n["note_id"] for n in notes if n.get("tier")]
@@ -438,12 +466,11 @@ def check_comments() -> None:
     by_note = {n1: [{"comment_id": f"{n1}_c_fake_old", "comment_role": "素人", "content": f"{CELL} 删掉的一条", "comment_order": 3}],
                n3: [{"comment_id": f"{n3}_c_fake_1", "comment_role": "素人", "content": f"{CELL} 整条清空", "comment_order": 1}]}
 
-    def go():
+    def go(existing=lambda _sb, nid: by_note.get(nid, [])):
         with patch.multiple(cm, load_mapping=lambda _p: {"sync_config": {"sync_interval": "daily"}},
                             get_supabase_client=lambda: _Q(), fetch_project_notes=lambda *a: notes,
                             fetch_project_comments_by_source=lambda *a: (by_note, {}, True),
-                            existing_comments=lambda _sb, nid: by_note.get(nid, []),
-                            apply_linkcheck_plans=lambda *a: (0, 0)), \
+                            existing_comments=existing, apply_linkcheck_plans=lambda *a: (0, 0)), \
              patch.object(sys, "argv", ["sync_comments", PID, "--dry-run"]):
             return cm.main()
     rp, rl, tp, tl = _both(
@@ -454,6 +481,18 @@ def check_comments() -> None:
         local_must=(f"note={n1} 有 1 条", f"content='{CELL}", f"['{n3}']", f"note={n2} 「评论区快照」认不出"))
     assert rp == rl == 0 and _done(tp) == _done(tl), "§5 两遍的退出码 / Done 行不一样"
 
+    # 「源被清空」对账读 n3 (库里有评论、这一轮没解析出来) 的评论时库报错: 报错正文是整行 (note_id、评论原文)
+    def cleared_read_fails(_sb, nid):
+        if nid == n3:
+            raise _api_error()
+        return by_note.get(nid, [])
+
+    rp, rl, tp, tl = _both(
+        "§5 「源被清空」对账失败", lambda: go(cleared_read_fails),
+        public_must=("「源被清空」对账查询失败: APIError code=23514",), local_must=("Failing row contains", "Traceback"))
+    assert rp == rl == 1 and _done(tp) == _done(tl) and '"notes_source_cleared": -1' in _done(tp), \
+        "§5 对账失败: 两遍的退出码 / Done 行不一样, 或没记成 -1"
+
     parsed = cm.parse_operator_comments(notes[0]["raw_extra"])
     swapped = [{"comment_id": f"{n1}_c_fake_{i}", "comment_role": r, "content": t, "comment_order": 2 - i}
                for i, (r, t) in enumerate(parsed)]                   # 顺序对调 → 两条要改 comment_order, 都写失败
@@ -462,7 +501,8 @@ def check_comments() -> None:
         public_must=("comment_order 更新失败: APIError code=23514", "2/2 条 comment_order 没更新成功"),
         local_must=(f"note={n1}: 2/2", "Failing row contains"))
     assert isinstance(rp, RuntimeError) and isinstance(rl, RuntimeError), "§5 写失败该照旧抛 RuntimeError"
-    print("  §5 评论: 找不到了 / 整条清空 / 巡查格认不出 / dry-run 插入 只打个数; comment_order 写失败照旧抛, 文字不带 note_id ✓")
+    print("  §5 评论: 找不到了 / 整条清空 / 巡查格认不出 / dry-run 插入 只打个数; 「源被清空」对账失败只打类名 + code; "
+          "comment_order 写失败照旧抛, 文字不带 note_id ✓")
 
 
 # ── §6 通道 1 ────────────────────────────────────────────────────────────────────────────────────
@@ -567,16 +607,53 @@ def check_ssll() -> None:
           "回收和没轮到的 / 预检 公开日志不打 id 和正文 ✓")
 
 
+# ── §7 preflight 读飞书出错 ───────────────────────────────────────────────────────────────────────
+class _PreflightFeishuFails:
+    """preflight 用的是同一个 FeishuClient: 读表抛 FeishuAPIError (飞书回的 msg 点到列名、带 log_id) 或别的异常 (文字带格子里的字)。"""
+    exc: Exception = RuntimeError()
+
+    def __init__(self, *_a, **_k):
+        pass
+
+    def list_records(self, *_a, **_k):
+        raise self.exc
+        yield   # 走不到; 有它才是生成器, 和真的 list_records 一样迭代时才抛
+
+
+def check_preflight_read_failure() -> None:
+    def go(exc):
+        def run():
+            _PreflightFeishuFails.exc = exc
+            with patch.object(pf, "FeishuClient", _PreflightFeishuFails), patch.object(sys, "argv", ["preflight_mapping.py", PID]):
+                return pf.main()
+        return run
+    fe = engine.FeishuAPIError("list_records", status=400, code=1254045, page=3, log_id="FAKECELL_logid_03",
+                               msg=f"FieldNameNotFound: FAKECOL_zz91 / {CELL}")
+    cases = (("§7 preflight 读飞书出错 (FeishuAPIError)", fe,
+              ("读飞书或投影出错: FeishuAPIError code=1254045 · 飞书 list_records 第 3 页 · HTTP 400", "本地跑看全"),
+              ("Traceback", "msg=FieldNameNotFound: FAKECOL_zz91", "log_id=FAKECELL_logid_03")),
+             ("§7 preflight 读飞书出错 (别的异常)", ValueError(f"格子认不出: {CELL}"),
+              ("读飞书或投影出错: ValueError (公开日志不打报错正文",), ("Traceback", f"格子认不出: {CELL}")))
+    for where, exc, public_must, local_must in cases:
+        rp, rl, _, _ = _both(where, go(exc), public_must=public_must, local_must=local_must,
+                             env={"SUPABASE_URL": "", "SUPABASE_SERVICE_ROLE_KEY": ""})   # SPX 坐标在 mapping 里, 不连任何库
+        assert rp == rl == 1, f"{where}: 退出码 公开 {rp} · 本地 {rl}, 应都是 1"
+    print("  §7 preflight 读飞书出错: 公开日志只打类名 + code (FeishuAPIError 再加接口、第几页、HTTP 状态码), 不打 msg / log_id / "
+          "traceback; 本地照旧 traceback ✓")
+
+
 def main() -> int:
     check_sync_main()
     check_sync_side_failures()
+    check_sync_inherit_reused()
     check_sync_dry_run()
     check_write_failures()
     check_read_failures()
     check_excepthook()
     check_comments()
     check_ssll()
-    print("\ncheck_public_log: 8 节全过")
+    check_preflight_read_failure()
+    print("\ncheck_public_log: 10 节全过")
     return 0
 
 
