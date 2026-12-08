@@ -1787,6 +1787,20 @@ terms_p = [e["t"] for e in TI.full_lexicon(snap_p, None, [])]
 assert terms_p == ["甲牌", "乐享Pro", "XQ9", "套装", "礼盒", "双子", "新线", "极光", "mini", "晨露"], terms_p
 assert TI.transform("用XQ9 做前后对比，乐享Pro的卖点放在第二段", "原文无关", tuple({"t": t, "k": "产品"} for t in terms_p[1:])) \
     == "用某产品 做前后对比，某产品的卖点放在第二段"
+# 两个 TV 项目写了同一个产品 / 品牌 (评审 12-08; 同一品牌分了几期的就是这样): 词表把两个项目都记在这个词上, 映射到后一个的项目
+# 不把自己的产品当别家的遮掉、不丢提到它的批注; 别家的照遮。反证: 只留第一个项目 → 丁牌贴进了词表, 下面两条红
+snap_d = TI.Snap(({"project_id": "TV_D2", "brand": "丁牌", "product": "丁牌贴", "category": "OTC药"},
+                  {"project_id": "TV_D3", "brand": "丁牌", "product": "丁牌贴；丁牌糖", "category": "OTC药"},
+                  {"project_id": "TV_E", "brand": "戊牌", "product": "戊牌贴", "category": "OTC药"}),
+                 ({"tv_project_id": "TV_D3", "project_id": "d-d3"},))
+full_d = TI.full_lexicon(snap_d, None, [])
+assert [(e["t"], e["o"]) for e in full_d] == [("丁牌", ("TV_D2", "TV_D3")), ("丁牌贴", ("TV_D2", "TV_D3")), ("丁牌糖", ("TV_D3",)),
+                                              ("戊牌", ("TV_E",)), ("戊牌贴", ("TV_E",))], full_d
+brief_d = {"consumer": "deskcore", "project_id": "d-d3", "brand": "丁牌", "project_name": "丁牌-三期"}
+md, td = TI.mapped_brands(brief_d, snap_d), TI.brand_text(brief_d)
+lex_d = TI.request_lexicon(full_d, brief_d, snap_d, TI.own_brands([], td, md), td, md)
+assert {e["t"] for e in lex_d} == {"戊牌", "戊牌贴"}, f"映射到后一期: 两期共用的产品是自己的, 不遮: {lex_d}"
+assert not TI.names_term("借丁牌贴的开头提问", lex_d) and TI.names_term("借戊牌贴的开头提问", lex_d), "批注提到自己的产品不丢, 提到别家的丢"
 
 # ② 预筛分层: 新品牌 (本品牌 0 张, q = 12): rank 前 8 不变 + 12 张同品类 + 4 张别的品类
 ctx = ctx_for(NEW, SHELF13)
@@ -1843,11 +1857,12 @@ for n in (12, 13, 20, 41):
         forced = TI.shortlist_tiered(shelf_m, NEW, ctx_m._replace(q=1), cap=24, keep=8, legacy=core._shortlist_legacy)
         assert forced != leg, "反证: 分层的算法在这个夹具上和老预筛不一样 (q == 0 走老预筛是构造出来的, 不是碰巧)"
 
-# ③ 版本串后缀和缓存键: 开着 :ct1.{src}.{q}.{sha6}; 关着和以前一字不差; 映射 / 来源 / 名额 / 品类变了就换; rank 变了不换
+# ③ 版本串后缀和缓存键: 开着 :ct1.{src}.{q}.{sha6}; 关着和以前一字不差; 映射 / 来源 / 名额 / 品类 / 本品牌变了就换; rank 变了不换
 t_use(TierSB())
 core.fetch_candidates = lambda sb, **kw: [dict(c) for c in SHELF13]
 dry_on = core.librarian_select(NEW, dry_run=True)
-sha = __import__("hashlib").sha256(f"教育\x1f{','.join(sorted(['新牌', '庚牌']))}".encode()).hexdigest()[:6]
+assert ctx.own == frozenset(), "前提: 书架上没有新牌的卡, 本品牌那一段是空的"
+sha = __import__("hashlib").sha256(f"教育\x1f{','.join(sorted(['新牌', '庚牌']))}\x1f".encode()).hexdigest()[:6]
 assert dry_on["library_version"].endswith(f":ct1.map.12.{sha}") and dry_on["tiers"] == {"on": True, "src": "map", "q": 12, "n_own": 0}, \
     dry_on["library_version"]
 assert TI.SUFFIX_RE.search(dry_on["library_version"]).groups() == ("1", "map", "12", sha)
@@ -1862,7 +1877,8 @@ assert dry_off["tiers"]["on"] is False and core.ROLE_TASK_INSTR_TIERS in dry_on[
 del os.environ[TI.TIERS_ENV]
 v_of = lambda c: core.library_version(SHELF13, tiers=TI.suffix(c))   # noqa: E731
 assert len({v_of(ctx), v_of(ctx._replace(src="own")), v_of(ctx._replace(q=11)), v_of(ctx._replace(category="保健品")),
-            v_of(ctx._replace(fine=frozenset({"庚牌"})))}) == 5, "来源 / 名额 / 品类 / 细分品类变了, 版本串都换"
+            v_of(ctx._replace(fine=frozenset({"庚牌"}))), v_of(ctx._replace(own=frozenset({"甲牌"})))}) == 6, \
+    "来源 / 名额 / 品类 / 细分品类 / 本品牌变了, 版本串都换 (评审 12-08: 映射改到同品类另一个品牌、本品牌卡数一样也要换)"
 assert TI.suffix(ctx._replace(on=False)) is None and core.library_version(SHELF13, tiers=None) == legacy_v
 reranked = [dict(c, rank_score=c["rank_score"] + 0.001) for c in SHELF13]
 assert core.library_version(reranked, tiers=TI.suffix(ctx)) == v_of(ctx), "只有 rank 变了: 缓存键不换"

@@ -760,7 +760,7 @@ def library_version(cards: list[dict], gate2_run: Optional[str] = None, *,
     # D-117: 外部参考书架换了一批 (Jev 周更) 缓存要失效; 没有外部卡时版本串不变。
     if external:
         out += f":ext{external}"
-    # D-191: 品类分层开着 → :ct{TIERS_REV}.{src}.{q}.{sha6} (T.suffix): 映射 / 认品类的来源 / 名额 / 品类变了缓存键就换;
+    # D-191: 品类分层开着 → :ct{TIERS_REV}.{src}.{q}.{sha6} (T.suffix): 映射 / 认品类的来源 / 名额 / 品类 / 本品牌变了缓存键就换;
     # 关着不带 (版本串和部署前一字不差)。词表不进 (不冻结, 回包时现遮)。
     if tiers:
         out += f":{tiers}"

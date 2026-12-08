@@ -350,14 +350,20 @@ def resolve_category(brief: dict, cards: list, snap: Snap, cfg: Optional[dict], 
 
 # ── 词表 ─────────────────────────────────────────────────────────────────────
 def full_lexicon(snap: Snap, cfg: Optional[dict], cards: list) -> list:
-    """整张词表 [{t, k, o}] (o = 这个词属于哪个 TV 项目; 不知道是 None)。先进来的写法留下 (X._same_term 去重)。"""
+    """整张词表 [{t, k, o}] (o = 这个词属于哪些 TV 项目, 元组; 不知道是空元组)。先进来的写法留下 (X._same_term 去重), 后来的
+    同一个词只把它的 TV 项目并进 o (评审 12-08: 两个项目写了同一个产品, 只留第一个, 映射到第二个的项目会把自己的产品当别家的遮掉)。"""
     out: list = []
 
     def put(t: Any, k: str, o: Optional[str]) -> None:
         t = t.strip() if isinstance(t, str) else ""
-        if len(t) < 2 or "\n" in t or t.lower() in _VOCAB_LOWER or any(X._same_term(t, e["t"]) for e in out):
+        if len(t) < 2 or "\n" in t or t.lower() in _VOCAB_LOWER:
             return
-        out.append({"t": t, "k": k, "o": o})
+        for e in out:
+            if X._same_term(t, e["t"]):
+                if o is not None and o not in e["o"]:
+                    e["o"] += (o,)
+                return
+        out.append({"t": t, "k": k, "o": () if o is None else (o,)})
     for p in snap.projects or ():
         o = str(p.get("project_id") or "") or None
         put(p.get("brand"), "品牌", o)
@@ -383,10 +389,10 @@ def request_lexicon(full: list, brief: dict, snap: Snap, own: frozenset, text: s
     own_tv = {str(m.get("tv_project_id")) for m in snap.maps or () if pid and str(m.get("project_id") or "") == pid}
     if mapped is None:
         own_tv |= {str(p.get("project_id")) for p in snap.projects or () if is_own_brand(p.get("brand"), text)}
-    mine = [e["t"] for e in full if e["o"] is not None and e["o"] in own_tv] + list(mapped or ()) + list(own)
+    mine = [e["t"] for e in full if not own_tv.isdisjoint(e["o"])] + list(mapped or ()) + list(own)
     keep = []
     for e in full:
-        if (e["o"] is not None and e["o"] in own_tv) or any(X._same_term(e["t"], m) for m in mine) \
+        if not own_tv.isdisjoint(e["o"]) or any(X._same_term(e["t"], m) for m in mine) \
                 or (mapped is None and text and re.search(X._term_regex(e["t"]), text, flags=re.I)):
             continue
         keep.append({"t": e["t"], "k": e["k"]})
@@ -613,10 +619,12 @@ def with_shown(ctx: Ctx, shown: list) -> Ctx:
 
 
 def suffix(ctx: Ctx) -> Optional[str]:
-    """版本串后缀 ct{TIERS_REV}.{src}.{q}.{sha6}; 关着 → None (版本串和以前一字不差)。sha6 摘要品类词和细分品类的品牌。"""
+    """版本串后缀 ct{TIERS_REV}.{src}.{q}.{sha6}; 关着 → None (版本串和以前一字不差)。sha6 摘要品类词、细分品类的品牌和本品牌
+    (评审 12-08: 映射改到同品类另一个品牌、本品牌卡数一样时, 不摘本品牌缓存键就不换, 一直拿旧品牌那次的选卡)。"""
     if not ctx.on:
         return None
-    sha = hashlib.sha256(f"{ctx.category or ''}\x1f{','.join(sorted(ctx.fine))}".encode("utf-8")).hexdigest()[:6]
+    sha = hashlib.sha256(f"{ctx.category or ''}\x1f{','.join(sorted(ctx.fine))}\x1f{','.join(sorted(ctx.own))}"
+                         .encode("utf-8")).hexdigest()[:6]
     return f"ct{TIERS_REV}.{ctx.src}.{ctx.q}.{sha}"
 
 
