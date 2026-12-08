@@ -220,7 +220,7 @@ FEISHU_APP_ID=… FEISHU_APP_SECRET=… python scripts/preflight_mapping.py <pro
 
 `coords: db` 的项目本地跑时另加 `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=…`（只读那一张坐标表），不加就退出码 2（连不上库）。
 
-> 没有本地飞书凭据时:**Actions → `Preflight mapping` → Run workflow → 填项目全名**(用仓库现成的 FEISHU secrets 跑,报告在 job 日志里看;退出码 1=有阻断问题=workflow 红)。`coords: db` 的项目另用 Supabase 的 secret 只读那一张坐标表，不写库；日志里坐标只打后 4 位。
+> 没有本地飞书凭据时:**Actions → `Preflight mapping` → Run workflow → 填项目全名**(用仓库现成的 FEISHU secrets 跑,报告在 job 日志里看;退出码 1=有阻断问题=workflow 红)。仓库是公开的，Actions 日志只打项目代号和个数：品牌、产品名、record_id 和表里的原值（状态取值、没命中的标、没拆解的方向、没声明的列名）都不打，拿飞书表头和格子对着看。`coords: db` 的项目另用 Supabase 的 secret 只读那一张坐标表，不写库；日志里坐标只打后 4 位。
 
 preflight 复用真 `transform_row` 投影全表，一屏看清：
 - **未声明列** → D-055（2026-09-11）起不再整行隔离：行照常入库，值收在 `raw_extra._undeclared` 下。报告会点名"哪些列没声明、其中多少行有正文"，要用哪一列就声明进 mapping。（D-021 那时是整行 quarantine，NRT_2 因此丢过 482 行真内容。2026-11-25 改正这段。）

@@ -24,6 +24,9 @@ preflight_mapping.py — 接新表前的【只读体检】(不写库、不调 LL
 环境 : FEISHU_APP_ID / FEISHU_APP_SECRET(只读飞书)。coords: db 的项目另要 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
        (只读那一张表); 不要 worker / LLM 任何凭据。
 退出 : 0 = 无阻断问题(可真跑); 1 = 有该先修的问题(品类非法 / transform 异常); 2 = 用法/配置错。
+日志 : 在 GitHub Actions 里跑(GITHUB_ACTIONS=true)= 日志公开(仓库是公开的), 只打项目代号和个数:
+       不打品牌/产品名、record_id、表里的原值(tier 源取值、笔记状态取值、没命中的标、没拆解的方向、没声明的列名),
+       那些拿飞书表头和格子对着看。本地跑照旧全打。
        ⚠️ 未声明列自 D-055 起【不再阻断】—— 真 sync 会吸收它们、行照常入库, 体检必须照着投影。
 """
 from __future__ import annotations
@@ -57,6 +60,22 @@ _VALID_TIER_SOURCES = {"状态字段", "备注字段"}
 
 def _hr(title: str) -> None:
     print(f"\n── {title} " + "─" * max(0, 52 - len(title)))
+
+
+# 公开日志里原值换成这一句; 本地跑看全。
+_HIDDEN = "公开日志不打原值, 在飞书表里看"
+
+
+def _public_log() -> bool:
+    """在 GitHub Actions 里跑 = 日志公开 (仓库是公开的) → 只打个数。和 _common 打 ::add-mask:: 用同一个判断。"""
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+def _values(counter: Counter, show: int) -> str:
+    """表里原值的分布: 本地打前 show 个; 公开日志只打几种、共几格。"""
+    if _public_log():
+        return f"{len(counter)} 种, 共 {sum(counter.values())} 格({_HIDDEN})"
+    return str(dict(counter.most_common(show)))
 
 
 def project_rows(mapping: dict, records, show_cap: int) -> dict:
@@ -119,7 +138,10 @@ def project_rows(mapping: dict, records, show_cap: int) -> dict:
         except Exception as exc:  # 真 sync 也是 try/except 计 errors; 这里同样不让一行毁报告
             s["proj"]["error"] += 1
             if s["proj"]["error"] <= show_cap:
-                print(f"  ⚠️ transform 异常 record_id={rid}: {mask_secrets(repr(exc))}")
+                if _public_log():   # 异常文字可能带格子里的值; 公开日志只打第几行和异常类型
+                    print(f"  ⚠️ transform 异常 第 {s['n']} 行: {type(exc).__name__}({_HIDDEN})")
+                else:
+                    print(f"  ⚠️ transform 异常 record_id={rid}: {mask_secrets(repr(exc))}")
             continue
 
         has_content = bool(note.get("raw_content"))
@@ -161,6 +183,9 @@ def status_unmatched_warning(unmatched: Counter, show: int = 8) -> str:
     """tier 源里没命中任何规则的标 → 一行告警文字 (空 = 没有)。只告警, 不进 blocking (I-01 A4)。"""
     if not unmatched:
         return ""
+    if _public_log():
+        return (f"tier 源里有 {sum(unmatched.values())} 个标没命中任何规则, 共 {len(unmatched)} 种({_HIDDEN}) "
+                f"(整格都没命中的行 tier 落 NULL; 是新词就补 tier_extraction.rules)")
     top = "、".join(f"「{t}」×{n}" for t, n in unmatched.most_common(show))
     more = f" 等 {len(unmatched)} 种" if len(unmatched) > show else ""
     return (f"tier 源里有 {sum(unmatched.values())} 个标没命中任何规则: {top}{more} "
@@ -184,8 +209,11 @@ def main() -> int:
     except Exception as exc:  # load_mapping 会校验 tier_extraction.source 等 → 坏的直接报
         print(f"  ❌ 加载/校验 mapping 失败: {mask_secrets(str(exc))}")
         return 2
-    print(f"  project={mapping.get('project_id')} brand={mapping.get('brand')} "
-          f"product={mapping.get('product')}")
+    if _public_log():
+        print(f"  project={mapping.get('project_id')} (品牌、产品名公开日志不打)")
+    else:
+        print(f"  project={mapping.get('project_id')} brand={mapping.get('brand')} "
+              f"product={mapping.get('product')}")
     print(f"  schema_family={mapping.get('schema_family')} platform={mapping.get('platform')}")
 
     category = mapping.get("category")
@@ -256,12 +284,16 @@ def main() -> int:
         n_kept = sum(s["undeclared_with_content"].values())
         print(f"  ⚠️ 未声明列 {len(s['undeclared_cols'])} 个"
               f"(D-055 起【不再挡行】: 值收进 raw_extra._undeclared, 行照常入库):")
-        for c, cnt in s["undeclared_cols"].most_common(args.show):
-            wc = s["undeclared_with_content"].get(c, 0)
-            tag = (f"  (其中 {wc} 行有正文, 值躺在 _undeclared 里)" if wc else "  (仅空行)")
-            print(f"      · {c!r}: {cnt} 行{tag}")
-        if len(s["undeclared_cols"]) > args.show:
-            print(f"      … 余 {len(s['undeclared_cols']) - args.show} 个")
+        if _public_log():   # 没声明的列名不在 mapping 里, 可能带品牌; 公开日志只打个数
+            print(f"      其中 {len(s['undeclared_with_content'])} 个有正文行; 列名公开日志不打, "
+                  f"拿飞书表头和 mappings/{args.project_id}.yaml 对")
+        else:
+            for c, cnt in s["undeclared_cols"].most_common(args.show):
+                wc = s["undeclared_with_content"].get(c, 0)
+                tag = (f"  (其中 {wc} 行有正文, 值躺在 _undeclared 里)" if wc else "  (仅空行)")
+                print(f"      · {c!r}: {cnt} 行{tag}")
+            if len(s["undeclared_cols"]) > args.show:
+                print(f"      … 余 {len(s['undeclared_cols']) - args.show} 个")
         print(f"     → 要用哪几列就写进 mappings/{args.project_id}.yaml 的 "
               f"project_specific_fields_to_raw_extra; 不用就一直放着。")
         warnings.append(
@@ -295,7 +327,7 @@ def main() -> int:
     print(f"  tier        : {dict(s['tiers'].most_common())}  → 爆+大爆(燃料)={bao}")
     print(f"  tier_source : {dict(s['tier_src'].most_common())}")
     if s["status_vals"]:
-        print(f"  tier源原始取值 : {dict(s['status_vals'].most_common(args.show))}")
+        print(f"  tier源原始取值 : {_values(s['status_vals'], args.show)}")
         # 伪爆贴若藏在 tier 源里(如「伪爆贴」含子串「爆贴」会被误读成 爆)→ 提示
         if any("伪爆" in v for v in s["status_vals"]):
             print("     ⚠️ tier 源里出现「伪爆」字样 —— 注意 tier 规则 match_contains 顺序(伪爆贴含「爆贴」会误判成 爆!),且应判 synthetic")
@@ -307,7 +339,7 @@ def main() -> int:
         print(f"  ⚠️ {unmatched}")
         warnings.append(unmatched)
     if s["note_status_vals"]:
-        print(f"  笔记状态取值 : {dict(s['note_status_vals'].most_common(args.show))}")
+        print(f"  笔记状态取值 : {_values(s['note_status_vals'], args.show)}")
         print(f"     含「关注」(伪爆贴标记)行数 = {sum(c for v, c in s['note_status_vals'].items() if '关注' in v)}")
     print(f"  intent      : {dict(s['intents'].most_common())}")
     if s["intents"].get("other"):
@@ -318,8 +350,11 @@ def main() -> int:
         if s["dirs_missing"]:
             print(f"  ⚠️ 方向不在 direction_decomposition({len(s['dirs_missing'])} 种 —— "
                   f"这些行拿不到 content_format/audience/子方向):")
-            for d, c in s["dirs_missing"].most_common(args.show):
-                print(f"      · {d!r}: {c} 行")
+            if _public_log():
+                print(f"      共 {sum(s['dirs_missing'].values())} 行; 方向原值公开日志不打, 在飞书表里看")
+            else:
+                for d, c in s["dirs_missing"].most_common(args.show):
+                    print(f"      · {d!r}: {c} 行")
             warnings.append(f"{len(s['dirs_missing'])} 种方向未在 mapping 拆解")
         else:
             print(f"  ✅ 方向全部命中 decomposition/excluded({len(s['dirs_seen'])} 种)")
