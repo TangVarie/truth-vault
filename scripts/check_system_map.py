@@ -282,7 +282,8 @@ def check_features_batch(verbose: bool = True) -> list[str]:
 #   (a) _template 把 11 列全声明进 project_specific_fields_to_raw_extra; 项目 mapping 要么 11 列全声明, 要么一列都不声明
 #       (项目 mapping 这一步先不声明: preflight 第 3 步会把声明了但整列空的列列成提醒, 见 OPEN-ITEMS G-26)。
 #   (b) 11 列哪份 mapping 都不许当 field_mapping 的键 —— 映到哪里都不行, 不只是指标列。「开投时评论」像评论数, 不是。
-#   (c) 三列 + 11 列都不许经 computed_fields 的 sum 进指标列 (以前只看 field_mapping, 这里补上)。
+#   (c) 三列 + 11 列都不许经 computed_fields 的 sum 进指标列 (以前只看 field_mapping, 这里补上),
+#       也不许当 metrics_from_kv_text 的 sources (键值文本解析出来直接写指标列, 是第三条路)。
 #   (d) 金额两列 (投流预算、投流消耗) 不许出现在仓库里任何 .sql 的正文里 (去掉 -- 和 /* */ 注释后): 不进视图。
 # 反证每次都跑 (_g5_selftest): 上面每种改坏各造一份合成的 mapping / SQL, 都得红; 一份好的得绿。
 # ⚠️ 挡不住什么(D-051):
@@ -330,6 +331,11 @@ def _g5_problems(mappings: dict[str, dict], sql_texts: dict[str, str]) -> tuple[
                 for col in (*_PROMO_COLS, *_G26_COLS):
                     if col in srcs:
                         problems.append(f"{name}: computed_fields.{tgt} 的 sum 里有「{col}」—— 投流相关的列不许加进指标列。")
+        kv_srcs = (m.get("metrics_from_kv_text") or {}).get("sources") or []         # (c) 第三条路
+        for col in (*_PROMO_COLS, *_G26_COLS):
+            if col in kv_srcs:
+                problems.append(f"{name}: metrics_from_kv_text.sources 里有「{col}」—— 解析出来的数会直接写进指标列, "
+                                "投流相关的列不许当它的源。")
         have = [c for c in _G26_COLS if c in allow]                              # (a)
         missing = [c for c in _G26_COLS if c not in allow]
         if not missing:
@@ -367,6 +373,8 @@ _G5_BAD = [   # (改坏的 mappings, 改坏的 SQL); mappings 盖在 _G5_GOOD �
     ({"m.yaml": {"field_mapping": {"撰稿人": "_writer_raw"}}}, {}),                                  # (b) 当中间量
     ({"m.yaml": {"field_mapping": {}, "computed_fields": {"comments_count": {"sum": ["开投时评论"]}}}}, {}),  # (c)
     ({"m.yaml": {"field_mapping": {}, "computed_fields": {"impressions": {"sum": ["曝光量", "维护效果"]}}}}, {}),  # (c) 三列
+    ({"m.yaml": {"field_mapping": {}, "metrics_from_kv_text": {"sources": ["投流备注"],
+                                                               "extract": {"comments_count": ["评论"]}}}}, {}),  # (c) kv 文本
     ({"m.yaml": {"field_mapping": {"维护效果": "impressions"}}}, {}),                                # 原 G5
     ({}, {"v.sql": "create or replace view v as select raw_extra->>'投流消耗' as spend from truth_vault.notes;"}),  # (d)
     ({}, {"v.sql": "select (raw_extra->'投流预算')::numeric from truth_vault.notes -- 预算\n"}),       # (d) 注释前有正文

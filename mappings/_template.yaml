@@ -274,7 +274,7 @@ project_specific_fields_to_raw_extra:
   # 前 10 列 linkcheck 面板新建表时自带, 老表点「补齐缺的列」才有; 撰稿人 是写作台导出时自动建的。
   # 值只进 raw_extra 顶层, 不升 typed 列。声明之前填了也不丢 (先落 _undeclared); 整列空时夜跑同步不报、不红、不隔离,
   #    preflight 第 3 步会把它们列进「声明了但表里没有的列」(只提醒, 不阻断)。
-  # ⚠️ 这 11 列【永不】映 impressions/reads/interactions/comments_count, 也不进 field_mapping / computed_fields
+  # ⚠️ 这 11 列【永不】映 impressions/reads/interactions/comments_count, 也不进 field_mapping / computed_fields / metrics_from_kv_text.sources
   #    (CI: scripts/check_system_map.py G5)。「开投时评论」像评论数, 但它不是 comments_count。
   # ⚠️ 金额 (投流预算、投流消耗) 只留在库里的 raw_extra: 不进任何视图, 值不进仓库 (文档、日志、测试都不写)。
   # 投流 9 列: 需求由项目负责人提, 一人集中执行并逐单记 (D-194 第 4 条)。

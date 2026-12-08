@@ -302,9 +302,11 @@ def main() -> int:
     else:
         print("  ✅ 无未声明列(所有列都已 field_mapping 或 raw_extra 声明)")
 
-    declared_absent = sorted(s["fm_and_allow"] - set(s["present_cols"]))
+    # field_mapping 的列排前面、超出 --show 报总数: 拼错的核心列不被一串整列空的 raw_extra 列 (如 G-26 那 11 列) 挤出清单
+    declared_absent = sorted(s["fm_and_allow"] - set(s["present_cols"]), key=lambda c: (c not in fm, c))
     if declared_absent:
-        print(f"  ⚠️ 声明了但表里没有的列(拼错/改名/本期无数据?): {declared_absent[:args.show]}")
+        more = f" … 共 {len(declared_absent)} 个, 加 --show 看全" if len(declared_absent) > args.show else ""
+        print(f"  ⚠️ 声明了但表里没有的列(拼错/改名/本期无数据?): {declared_absent[:args.show]}{more}")
         warnings.append("有声明列在表中缺失")
 
     # ── 4. 入库投影 ──
