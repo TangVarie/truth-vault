@@ -8,7 +8,9 @@ name: Preflight mapping
 #     读到的值先 ::add-mask::。Supabase 钥匙只给 Preflight 那一步。
 # 用法: Actions → Preflight mapping → Run workflow → 填项目全名(如 NRT_phase3)。
 # 退出码 1(有未声明列丢真内容 / 品类非法等阻断问题)→ workflow 红 = 该先改 mapping 再真跑。
-# 报告在本 job 日志里看。接表 SOP 第一步; 详见 docs/04 Step 7。
+# 报告在本 job 日志里看。仓库是公开的, 日志只打项目代号和个数: 品牌/产品名、record_id、表里的原值(状态取值、
+# 没命中的标、没拆解的方向、没声明的列名)都不打, 拿飞书表头和格子对着看; 本地跑才打原值。
+# 接表 SOP 第一步; 详见 docs/04 Step 7。
 
 on:
   workflow_dispatch:

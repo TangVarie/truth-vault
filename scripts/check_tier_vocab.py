@@ -120,11 +120,13 @@ class _FakeFeishu:
         yield from self.RECORDS
 
 
-def _run_preflight(records: list[dict]) -> tuple[int, str]:
+def _run_preflight(records: list[dict], public: bool = False) -> tuple[int, str]:
+    """public=True 照 Actions 里那样跑 (GITHUB_ACTIONS=true, 日志公开); 默认按本地跑, CI 自己的环境变量不算数。"""
     saved_fs, saved_env, saved_argv = pf.FeishuClient, dict(os.environ), sys.argv
     _FakeFeishu.RECORDS = records
     pf.FeishuClient = _FakeFeishu
-    os.environ.update({"FEISHU_APP_ID": "x", "FEISHU_APP_SECRET": "y"})
+    os.environ.pop("GITHUB_ACTIONS", None)
+    os.environ.update({"FEISHU_APP_ID": "x", "FEISHU_APP_SECRET": "y", **({"GITHUB_ACTIONS": "true"} if public else {})})
     sys.argv = ["preflight_mapping.py", "SPX_phase1"]
     buf = io.StringIO()
     try:
@@ -149,8 +151,15 @@ def check_preflight_unmatched() -> None:
     assert "没命中任何规则" in out and "新出现的标" in out, out[-800:]
     rc2, out2 = _run_preflight([rec[2]])
     assert rc2 == 0 and "没命中任何规则" not in out2, "§4 全都命中时不该告警"
+    # 公开日志 (Actions): 只打个数, 不打表里的原值、品牌名、record_id。
+    rc3, out3 = _run_preflight(rec, public=True)
+    assert rc3 == 0 and "2 个标没命中任何规则, 共 1 种" in out3, out3[-800:]
+    brand = str(c.load_mapping("SPX_phase1").get("brand") or "")
+    leaked = [n for n, v in (("没命中的标", "新出现的标"), ("tier 源取值", "无水花"), ("record_id", "r1"),
+                             ("品牌", brand)) if v and v in out3]
+    assert not leaked, f"§4 公开日志里出现了: {leaked}"   # 只打是哪一样, 不打值
     assert pf.status_unmatched_warning(s["status_unmatched"]) and not pf.status_unmatched_warning(type(s["status_unmatched"])())
-    print("  §4 preflight: 状态格里没命中的标列进提醒, 退出码仍是 0; 全命中不提醒 ✓")
+    print("  §4 preflight: 状态格里没命中的标列进提醒, 退出码仍是 0; 全命中不提醒; 公开日志只打个数 ✓")
 
 
 # ── §5 爆贴门槛对不上 ──────────────────────────────────────────────────────
