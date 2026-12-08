@@ -1328,7 +1328,7 @@ def _with_hits(sb, cards: list[dict], delivery: dict) -> tuple[list[dict], bool]
 # 往往还在选 (冷选卡 p50 14 秒, 慢的 25-60 秒)。以前两次各选各的: 付两次钱, 后写的缓存行盖掉先写的。
 # 现在同一个 cache_key (consumer + 项目 + brief 摘要 + 书架版本, 臂和规律版本都在书架版本里) 只让第一个去选,
 # 后到的等它, 拿同一份结果; 降级 (模型挂了) 的结果也一起拿, 不再各自重试一遍。
-# · 只在进程内有效: 馆员是单进程部署 (railway.json 的 uvicorn 不带 --workers), 多进程 / 多副本时各选各的, 和以前一样。
+# · 只在进程内有效: 馆员是单进程部署 (Railway 服务设置里的启动命令 uvicorn 不带 --workers, 抄本 docs/railway-service-settings.json), 多进程 / 多副本时各选各的, 和以前一样。
 # · 登记在 finally 里摘掉: 降级的结果不进缓存也不留登记, 下一个请求照常重新选 —— 一次失败不会一直传下去。
 # · 等有上限: 领头那次崩了 (没有结果可拿) 或等满 MERGE_WAIT_S 还没回 → 自己选, 和没有合并时一样。
 # · use_cache=False (CLI --no-cache: 要的就是强制重跑) 不参与。
