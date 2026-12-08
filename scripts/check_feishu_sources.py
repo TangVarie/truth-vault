@@ -14,7 +14,7 @@
   §7 CI 守卫 check_mapping_coords: 名单里的老 mapping 过 / 名单外写字面坐标红 / coords: db 过 / coords: db + 字面坐标红 /
      coords 写错红; 本仓现在的 mappings 过; 报错里只有键名
   §8 preflight 还是不写库、不调模型: 源码里没有库调用 (.table / .schema / 写库) / 模型调用; preflight.yml 的 Supabase 钥匙只给 Preflight 那一步,
-     和 daily-sync 同名; 没有 worker / 模型的 secret
+     和 daily-sync 同名; 没有 worker / 模型的 secret; job 的 GITHUB_TOKEN 只有 contents: read
 """
 from __future__ import annotations
 
@@ -458,7 +458,9 @@ def check_preflight_readonly() -> None:
     assert not others and "SUPABASE" not in yaml.safe_dump(job.get("env") or {}), f"§8 Supabase 钥匙只给 Preflight 那一步: {others}"
     text = (ROOT / ".github/workflows/preflight.yml").read_text(encoding="utf-8")
     assert not re.search(r"secrets\.(ANTHROPIC|WORKER|OPENAI)", text), "§8 preflight.yml 不该有模型 / worker 的 secret"
-    print("  §8 preflight 源码无库调用 / 模型调用; Supabase 钥匙只给 Preflight 那一步、和 daily-sync 同名; 没有模型 secret ✓")
+    assert job.get("permissions") == {"contents": "read"}, "§8 拿着 service_role 钥匙的 preflight job 只给 contents: read"
+    print("  §8 preflight 源码无库调用 / 模型调用; Supabase 钥匙只给 Preflight 那一步、和 daily-sync 同名; 没有模型 secret; "
+          "GITHUB_TOKEN 只读 ✓")
 
 
 def main() -> int:

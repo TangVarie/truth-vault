@@ -26,6 +26,8 @@ on:
 jobs:
   preflight:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read      # 只 checkout; 这一 job 拿着 service_role 钥匙, GITHUB_TOKEN 不给写权限
     env:
       # 飞书只读凭据。不需要 WORKER / LLM 任何 secret; SUPABASE 只在 Preflight 那一步 (读坐标表)。
       FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}

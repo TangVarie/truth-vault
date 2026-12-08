@@ -11,7 +11,9 @@
 反证在 scripts/check_feishu_sources.py §7。
 
 挡不住的: 名单里的老 mapping 再加一张字面坐标的表 (#304 那样); 坐标写进 mapping 以外的文件 (文档、PR 正文、注释);
-onboard-table.yml 起草的 mapping 在 CI 之前就推到公开分支、链接打进日志 (docs/16 写了新表别用它)。
+onboard-table.yml 起草的 mapping 在 CI 之前就推到公开分支、链接打进日志 (docs/16 写了新表别用它);
+飞书「关联记录」格自己带着 table_id, 原样进 notes.raw_extra (只有同步 / preflight 两个 job 打了 mask; 12-08 查过
+没有 job 把整格或整个 raw_extra 打进日志, 以后谁要打印它得先想到这个)。
 用法: python check_mapping_coords.py    退出码: 0 = 全过; 1 = 不过。只要 pyyaml。
 """
 from __future__ import annotations
