@@ -33,7 +33,7 @@
           见 core 的「降级分类」。默认模型不收 disabled (回 400、那一次降级), 关思考用 between_tools) /
           LIBRARIAN_RETURN_GATE(可选, 不需要设: 回流闸筛书架的开关在代码里 core.RETURN_GATE_DEFAULT, 2026-11-16 起默认开, D-151 / D-156; 应急关设 0;
           设了非空值才盖过代码默认)
-  构建、启动、健康检查这些设置在 Railway 服务设置里 (2026-12-08 起仓库根不再有 railway.json, S-27);
+  构建、启动、健康检查这些设置在 Railway 服务设置里 (仓库根不再有 railway.json, S-27);
   Railway 不读的抄本见 docs/railway-service-settings.json。
 """
 

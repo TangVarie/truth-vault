@@ -11,7 +11,8 @@ check_system_map.py
   G5  投流/维护三列和 G-26 的 11 列不得映进指标列(金额两列不进 .sql)
   G6  ci.yml 的字节数不得超过上限(体积棘轮)
   G7  每个 scripts/check_*.py 都得有一个 workflow 步骤用 python 跑它(不跑的要登记理由)
-  G8  三个 Railway 服务的路径过滤(watchPatterns)先全包含、只排除运行时不读的路径
+  G8  三个 Railway 服务的路径过滤(watchPatterns)先全包含、只排除运行时不读的路径;
+      仓库根不许再有 railway.json / railway.toml
 
 ⚠️ **这三条各自挡得住什么、挡不住什么，写在下面每一节里。一个说不清自己边界的
 守卫，用的人会高估它。**
@@ -34,6 +35,7 @@ import ast
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -733,7 +735,7 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
 # G8 · Railway 路径过滤(watchPatterns)不许把服务运行时要用的路径排除掉
 # ══════════════════════════════════════════════════════════════════════
 #
-# 2026-12-02 (S-24, D-195): 本仓三个 Railway 服务(librarian、worker、onboarder)。以前三个都没有 watchPatterns,
+# 2026-12-02 (S-24, D-195): 本仓有三个 Railway 服务(librarian、worker、onboarder)。以前三个都没有 watchPatterns,
 # main 上任何合并(只改 DECISIONS.md 的也算)都让三个服务重新部署; features-sync 最长 240 分钟一直占着 worker,
 # 合并会把它半路打断。现在三个都写成「第一条 ** 全包含, 后面逐条排除运行时不读的路径」。
 # 2026-12-08 (S-27): Railway 2027-01-01 起不读仓库里的 railway.json, 设置搬进了每个服务自己的设置。
@@ -741,6 +743,9 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
 #     (RAILWAY_RECORD), 这条读抄本里 librarian 的 build.watchPatterns。
 #   · worker、onboarder: 还读各自的 worker/railway.json、onboarder/railway.json(RAILWAY_CONFIGS), 这条照旧读这两份。
 #     S-27 下一步删这两份, 到时它们也进抄本。
+#   · 仓库根不许再有 railway.json 或 railway.toml(RAILWAY_ROOT_FILES), 有就判红。Railway 会自动读仓库根的配置文件:
+#     有了它, librarian 按它部署, 不按服务设置; worker、onboarder 的配置文件路径清掉以后, 它俩也会读它,
+#     跑成 librarian 的程序, /health 照样过。反证(_g8_root_selftest)在临时目录里各放一份, 都得红; 空目录得绿。
 # 排除少了只是回到以前(每次都部署); 排除多了才是事故: 代码改了却不部署, 线上一直跑旧版, /health 又不报提交号,
 # 没有任何症状。这条钉的是后一种:
 #   · 两份配置和抄本里的 librarian 都有 build.watchPatterns, 第一条是 **, 后面每一条都是否定(! 开头);
@@ -762,10 +767,11 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
 #   · 新加一个运行时目录、又有人把它排除: 不在 WATCH_RUNTIME 里的名字它不认识, 加目录时把名字补进来。
 #   · 排除少了(文档改动照旧触发部署)不红; 每个目录是不是两条都写了也不查(少一条最多是排除不生效)。
 #   · 抄本和 Railway 线上设置对不对得上: 这条不联网, 只看抄本。改设置先改 Railway(update-service 或网页后台),
-#     再改抄本, 然后用 get-service-config 读回核对(S-27)。
+#     再改抄本, 然后用 get-service-config 读回核对(S-27)。有人在网页后台给 librarian 填了配置文件路径, 这条也看不到。
 RAILWAY_CONFIGS = ("worker/railway.json", "onboarder/railway.json")
 RAILWAY_RECORD = "docs/railway-service-settings.json"   # Railway 不读; 名字不能是 railway.json / railway.toml
 RECORD_SERVICES = ("librarian",)
+RAILWAY_ROOT_FILES = ("railway.json", "railway.toml")   # Railway 在仓库根自动找的配置文件; S-27 起一份都不许有
 WATCH_ALL = "**"
 WATCH_NEG_STEM = re.compile(r"/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
 WATCH_RUNTIME = ("prompts", "scripts", "mappings", "schemas", "librarian", "worker", "onboarder",
@@ -826,6 +832,29 @@ def _g8_selftest() -> list[str]:
     return bad
 
 
+def _g8_root_problems(root: Path) -> list[str]:
+    """仓库根有没有 Railway 会自动读的配置文件; [] = 没有。"""
+    return [f"仓库根又有了 {n} —— Railway 会自动读它, librarian 就按它部署, 不按服务设置; worker、onboarder 的"
+            "配置文件路径清掉以后, 它俩也会读它, 跑成 librarian 的程序, /health 照样过。改设置就改 Railway 服务设置, "
+            f"再改抄本 {RAILWAY_RECORD}(S-27)"
+            for n in RAILWAY_ROOT_FILES if (root / n).exists()]
+
+
+def _g8_root_selftest() -> list[str]:
+    """反证: 空目录得绿; 放一份 railway.json 或 railway.toml 得红。"""
+    bad = []
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        if _g8_root_problems(root):
+            bad.append("G8 反证: 空目录应该过, 却判红了")
+        for n in RAILWAY_ROOT_FILES:
+            (root / n).write_text("{}", encoding="utf-8")
+            if not _g8_root_problems(root):
+                bad.append(f"G8 反证没红: 仓库根放了 {n}, 应该判红, 却过了")
+            (root / n).unlink()
+    return bad
+
+
 def _g8_watch(name: str, cfg, problems: list[str], counts: list[int]) -> None:
     """一份配置(或抄本里的一个服务)的 build.watchPatterns 交给 _g8_problems 判。"""
     build = cfg.get("build") if isinstance(cfg, dict) else None
@@ -858,11 +887,14 @@ def check_watch_patterns(verbose: bool = True) -> list[str]:
                                 "服务设置里, 抄本里没有这条就守不到它")
                 continue
             _g8_watch(f"{RAILWAY_RECORD} 的 {svc}", entry, problems, counts)
-    bad = _g8_selftest()
+    root_problems = _g8_root_problems(ROOT)
+    problems += root_problems
+    bad = _g8_selftest() + _g8_root_selftest()
     if verbose:
         print(f"  G8 {len(RAILWAY_CONFIGS)} 份 Railway 配置 + 抄本里 {len(RECORD_SERVICES)} 个服务, 第一条全包含, "
-              f"排除各 {' / '.join(map(str, counts))} 条; "
-              f"反证 {len(_G8_BAD) + 1} 条" + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
+              f"排除各 {' / '.join(map(str, counts))} 条; 仓库根的 {' / '.join(RAILWAY_ROOT_FILES)} "
+              + ("都没有" if not root_problems else f"有 {len(root_problems)} 份") + "; "
+              f"反证 {len(_G8_BAD) + 1 + len(RAILWAY_ROOT_FILES) + 1} 条" + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
     return problems + bad
 
 

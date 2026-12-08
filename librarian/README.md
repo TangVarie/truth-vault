@@ -13,7 +13,7 @@ librarian/
 └── requirements.txt  服务依赖 (fastapi/uvicorn/supabase/anthropic)
 ```
 > Railway 部署设置(构建、启动、健康检查、重启、路径过滤)在 **Railway 服务设置**里(root 设 repo 根, 让 `librarian` 包可导入)。
-> 2026-12-08 起仓库根不再有 `railway.json`(S-27); Railway 不读的抄本在 [`docs/railway-service-settings.json`](../docs/railway-service-settings.json)。
+> 仓库根不再有 `railway.json`, 也不许加回来(S-27, `scripts/check_system_map.py` 的 G8 会红); Railway 不读的抄本在 [`docs/railway-service-settings.json`](../docs/railway-service-settings.json)。
 
 ## 流程 (core.librarian_select)
 
