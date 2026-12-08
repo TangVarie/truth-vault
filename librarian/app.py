@@ -34,7 +34,8 @@
           LIBRARIAN_RETURN_GATE(可选, 不需要设: 回流闸筛书架的开关在代码里 core.RETURN_GATE_DEFAULT, 2026-11-16 起默认开, D-151 / D-156; 应急关设 0;
           设了非空值才盖过代码默认) /
           LIBRARIAN_CATEGORY_TIERS(可选, 不需要设: 品类分层默认开, D-191; 回滚设 0 —— 只关分层, 别的客户的卡只借结构照常)
-  见 repo 根 railway.json。
+  构建、启动、健康检查这些设置在 Railway 服务设置里 (仓库根不再有 railway.json, S-27);
+  Railway 不读的抄本见 docs/railway-service-settings.json。
 """
 
 from __future__ import annotations
@@ -54,7 +55,7 @@ from .core import (MERGE_STATS, STATUS_DEGRADED, degraded_health, gate_health, l
 STATUS_ERROR = "error"   # 应用层崩溃(core 之外), 与 core 的 degraded 区分开
 
 # 仓库根的共享鉴权闸(跨库审计 SUP-001)。三个服务的 Railway root 都是 repo
-# 根(见各自 railway.json 的 startCommand `uvicorn <svc>.app:app`), 所以顶层
+# 根(各自 Railway 服务设置里的启动命令都是 `uvicorn <svc>.app:app`), 所以顶层
 # 模块对三边都可导入; 它只用标准库, 不给任何一个服务加依赖。
 import service_auth
 # 仓库根的备用中转站 (D-148) 共享核心, 同 service_auth 只用标准库。

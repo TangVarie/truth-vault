@@ -12,7 +12,8 @@ librarian/
 ├── app.py       FastAPI 端点 (POST /librarian, GET /health), aw/ssll 调它
 └── requirements.txt  服务依赖 (fastapi/uvicorn/supabase/anthropic)
 ```
-> Railway 部署配置在 **repo 根 `railway.json`**(root 设 repo 根, 让 `librarian` 包可导入)。
+> Railway 部署设置(构建、启动、健康检查、重启、路径过滤)在 **Railway 服务设置**里(root 设 repo 根, 让 `librarian` 包可导入)。
+> 仓库根不再有 `railway.json`, 也不许加回来(S-27, `scripts/check_system_map.py` 的 G8 会红); Railway 不读的抄本在 [`docs/railway-service-settings.json`](../docs/railway-service-settings.json)。
 
 ## 流程 (core.librarian_select)
 
@@ -82,7 +83,8 @@ python -m librarian.cli --brief librarian/sample_brief.json
 
 ## 部署 (Railway)
 
-repo 根 `railway.json` 已配好;在 Railway 建一个 service、root 指 repo 根、设环境变量
+构建、启动、健康检查、重启策略、路径过滤都在 Railway 服务设置里, 值照 `docs/railway-service-settings.json` 填
+(改设置先改 Railway, 再改这份, 用 get-service-config 读回核对);在 Railway 建一个 service、root 指 repo 根、设环境变量
 (`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` / `ANTHROPIC_API_KEY` / **`ANTHROPIC_BASE_URL`**
 (中转站/第三方网关, 可选, 不设走官方) / `FLYWHEEL_LIBRARIAN_MODEL`(见下方⚠️) /
 **`LIBRARIAN_API_KEY`** / 可选的备用中转站 `ANTHROPIC_BASE_URL_BACKUP` + `ANTHROPIC_API_KEY_BACKUP` 与 `RELAY_FORCE`
