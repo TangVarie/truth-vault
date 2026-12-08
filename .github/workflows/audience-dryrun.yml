@@ -1,0 +1,81 @@
+# B 族 5 个按需项目的「观众分析」原文, 拿夜跑同一个解析函数空跑一遍 (批 4 ⑩b, D-169 ⑦ / W-65 第 1 行)。只能手动点, 没有定时, 没有输入。
+# 跑 scripts/audience_parse_dryrun.py, 守卫 scripts/check_audience_actual.py §4 (CI 的 python job 跑)。
+# 为什么放在 Actions: 开发用的云端会话里没有生产库的钥匙; MCP 只读 SELECT 又不该搬格子里的字。用夜跑已有的 SUPABASE_URL /
+#   SUPABASE_SERVICE_ROLE_KEY, 不加新 secret; 两把只给跑脚本那一步, 别的步骤 (checkout、装依赖) 拿不到。
+# 只读: 脚本把客户端包了一层, 只放行取数的方法 (写库的方法一调就抛), 只读 truth_vault.notes 的 note_id 和 raw_extra 里「观众分析」那一格。
+# 只出计数 (公开仓的日志谁都看得到): 标准输出是一行全 ASCII 的 JSON (各项目的整数、合计、生成时间、项目代号), 查过是这个脚本的报告
+#   才原样进日志和这次运行的 Summary; 不打格子里的字、不打 note_id; 标准错误不打出来。输出写在 $RUNNER_TEMP 下, 最后一步不管成没成都删。
+# 只从 main 点 (合进 main 的这份才算审过)。不调模型、不花钱; 只读, 所以不用避开夜跑。合并之后点一次, 数记进 W-65 第 1 行 / D-169 ⑦;
+#   用完留着还是删, 记数的时候一起定。
+# 退出码: 0 跑完 (绿); 2 参数不对; 3 读库失败或缺 secret (输出里只有异常的类名)。非 0 时 job 红, 带一行说明;
+#   别的退出码 (脚本崩了) 只说退出码, stderr 不打出来。
+name: Audience parse dry-run (manual · counts only)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: audience-dryrun
+  cancel-in-progress: false
+
+jobs:
+  dryrun:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: "装依赖 (夜跑的 lock)"
+        timeout-minutes: 5
+        run: pip install -r scripts/requirements.lock
+      - name: "跑 audience_parse_dryrun.py (只读; 只出计数)"
+        timeout-minutes: 5
+        working-directory: scripts
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          AD="$RUNNER_TEMP/audience-dryrun"
+          mkdir -p "$AD"
+          chmod 700 "$AD"
+          rc=0
+          python audience_parse_dryrun.py > "$AD/report.json" 2> "$AD/stderr.txt" || rc=$?
+          # 打出来之前再看一眼: 整份 ASCII、是这个脚本的 JSON 报告 (tool 对得上), 不是就一个字都不打
+          ok=false
+          if python -c 'import json, sys; t = open(sys.argv[1], "rb").read(); r = json.loads(t) if t.isascii() and t.strip() else None; sys.exit(0 if isinstance(r, dict) and r.get("tool") == "audience-parse-dryrun" else 1)' "$AD/report.json" 2> /dev/null; then
+            ok=true
+          fi
+          case "$rc" in
+            0) HINT="";;
+            2) HINT="参数不对 (退出码 2)";;
+            3) HINT="读库失败或缺 secret (退出码 3): 报告里只有异常的类名";;
+            *) HINT="脚本没有正常结束 (退出码 $rc); stderr 不打出来: 公开仓的日志谁都看得到";;
+          esac
+          if [ "$rc" = 0 ] && [ "$ok" != true ]; then
+            rc=1
+            HINT="输出不是全 ASCII 的 JSON 报告: 一个字都不打出来"
+          fi
+          echo "audience-dryrun · B 族 5 个项目"
+          if [ "$ok" = true ]; then cat "$AD/report.json"; fi
+          {
+            echo "### audience-dryrun · B 族 5 个项目 (只读, 只出计数)"
+            echo
+            if [ -n "$HINT" ]; then echo "**$HINT**"; echo; fi
+            if [ "$ok" = true ]; then echo '```json'; cat "$AD/report.json"; echo '```'; fi
+            echo
+            echo "读法: scripts/audience_parse_dryrun.py 文件头; 数记进 W-65 第 1 行 / D-169 ⑦"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" != 0 ]; then echo "::error::$HINT"; exit "$rc"; fi
+      # 报告和 stderr (崩了的时候里面可能有数据里的字) 只在这次运行里用: 成没成、被没被取消都删
+      - name: "删掉 RUNNER_TEMP 里的输出"
+        if: always()
+        timeout-minutes: 1
+        run: rm -rf "$RUNNER_TEMP/audience-dryrun"

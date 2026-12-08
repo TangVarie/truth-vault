@@ -514,7 +514,9 @@ SELECT '92', 'I · 数据一致性',
                 ('^truth_vault\.backup_repoint_stale_ssll_(samples|marks)_20261125$'),
                 ('^truth_vault\.backup_(comments|nfa)_commenter_20261125$'),
                 ('^truth_vault\.backup_notes_i17_20261125$'),
-                ('^truth_vault\.backup_notes_i40_20261129$')
+                ('^truth_vault\.backup_notes_i40_20261129$'),
+                ('^truth_vault\.backup_quarantine_i42_20261208$'),
+                ('^truth_vault\.backup_notes_audience_inferred_at_20261208$')
         )
         SELECT COUNT(*)
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -841,6 +843,83 @@ SELECT '112', 'J · 看板与权限',
     '0',
     'N/A = notes_v1_35 还没跑. > 0 = 有人给前端角色开了读权限: REVOKE ALL ON truth_vault.v_l2_outcomes FROM anon, authenticated; '
     '(文件本身已经收了, 重跑 notes_v1_35 也行).'
+
+-- ── 批 4 ⑥ (D-170 工程第 8 条 / AU-S7b) 追加的行 ───────────────────────────────
+UNION ALL
+SELECT '113', 'J · 看板与权限',
+    '看板系统脉搏 v_dash_system_pulse 上第 7 版加的 6 列有几列 (写作台那盏灯 + 端口在线按三个夜跑心跳判; dashboard_views_v7_pulse_desk.sql)',
+    COALESCE(pg_temp.safe_count(
+        $q$SELECT COUNT(*) FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'v_dash_system_pulse'
+          AND column_name IN ('desk_lineage_n', 'desk_sync_last', 'sync_run_last', 'desk_state', 'sync_run_state', 'snaps_state')$q$
+    )::TEXT, 'N/A'),
+    '6',
+    '0 = schemas/dashboard_views_v7_pulse_desk.sql 还没跑, /console 照旧灯 (6 个端口、x/7), 不碍事; 12-01 生产是 0。'
+    '跑了是 6, /console 显示 x/3 (只数三个夜跑心跳)。不是 0 也不是 6 = 视图被人改过: 重跑那份文件 (能重跑)。'
+
+-- ── 批 4 ⑨ (D-169 ⑤, notes_v1_37) / ⑪ (I-41, notes_v1_38) 追加的行 ─────────────────
+UNION ALL
+SELECT '114', 'J · 看板与权限',
+    'anon / authenticated 能读 v_blue_word_hits / v_blue_word_hits_weekly 的 (角色, 视图) 个数 (D-169 ⑤; 蓝词里可能有竞品名, 不给前端角色)',
+    COALESCE(pg_temp.safe_count(
+        $q$SELECT COUNT(*) FROM (VALUES ('anon'), ('authenticated')) r(role)
+        CROSS JOIN (VALUES ('truth_vault.v_blue_word_hits'), ('truth_vault.v_blue_word_hits_weekly')) v(rel)
+        WHERE has_table_privilege(r.role, v.rel, 'SELECT')$q$
+    )::TEXT, 'N/A'),
+    '0',
+    'N/A = notes_v1_37 还没跑. > 0 = 有人给前端角色开了读权限: REVOKE ALL ON truth_vault.v_blue_word_hits, '
+    'truth_vault.v_blue_word_hits_weekly FROM anon, authenticated; (文件本身已经收了, 重跑 notes_v1_37 也行).'
+
+UNION ALL
+SELECT '115', 'I · 数据一致性',
+    '「蓝词来源」里 v_blue_word_hits 认不出的行数 (不是空行、不是复扫行、也没算进任何一个词; D-169 ⑤, notes_v1_37)',
+    COALESCE(pg_temp.safe_count(
+        $q$WITH cells AS (
+            SELECT coalesce(nullif(nullif(nullif(n.raw_extra -> '蓝词来源', 'null'::jsonb), '""'::jsonb), '[]'::jsonb),
+                            n.raw_extra -> '_undeclared' -> '蓝词来源') AS cell
+            FROM truth_vault.notes n
+            WHERE (n.raw_extra ? '蓝词来源' OR n.raw_extra -> '_undeclared' ? '蓝词来源')
+              AND COALESCE(n.data_quality_flags ->> 'synthetic', 'false') <> 'true'
+        ), lines AS (
+            SELECT btrim(l.line, E' \t\r') AS line
+            FROM cells c
+            CROSS JOIN LATERAL regexp_split_to_table(
+                CASE jsonb_typeof(c.cell) WHEN 'string' THEN c.cell #>> '{}' ELSE c.cell::text END, E'\n') AS l(line)
+            WHERE c.cell IS NOT NULL
+        )
+        SELECT (SELECT COUNT(*) FROM lines WHERE line <> '')
+             - (SELECT COALESCE(SUM(times_found), 0) FROM truth_vault.v_blue_word_hits)
+             - (SELECT COUNT(*) FROM lines WHERE line ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} 【[^】]+】复扫：')$q$
+    )::TEXT, 'N/A'),
+    '0',
+    'N/A = notes_v1_37 还没跑. 12-01 生产 850 行 = 839 行发现 + 11 行复扫, 认不出 0. > 0 = linkcheck 改了「蓝词来源」一行的写法 '
+    '(或者有人手改了格子): 视图会悄悄少出行, 去对一下 linkcheck 最近的改动, 改视图的拆法 (schemas/notes_v1_37_blue_word_hits.sql 文件头) '
+    '再重跑那份文件. 复扫行按结构认 (行首 时间 【档】复扫：), 摘录里出现 复扫： 不算.'
+
+UNION ALL
+SELECT '116', 'J · 看板与权限',
+    'anon / authenticated 能读 v_commenter_network 的个数 (I-41; 视图带发帖号和评论人编号, 不给前端角色)',
+    COALESCE(pg_temp.safe_count(
+        $q$SELECT COUNT(*) FROM (VALUES ('anon'), ('authenticated')) r(role)
+        WHERE has_table_privilege(r.role, 'truth_vault.v_commenter_network', 'SELECT')$q$
+    )::TEXT, 'N/A'),
+    '0',
+    'N/A = notes_v1_38 还没跑. > 0 = 有人给前端角色开了读权限: REVOKE ALL ON truth_vault.v_commenter_network FROM anon, authenticated; '
+    '(文件本身已经收了, 重跑 notes_v1_38 也行).'
+
+-- ── 批 4 ⑩c (D-169 ⑦) 追加的行 ─────────────────────────────────────────────
+UNION ALL
+SELECT '117', 'I · 数据一致性',
+    '人群画像非空、却没盖 audience_inferred_at 或和 essence_annotated_at 不是同一刻的篇数 (批 4 ⑩c; 盖戳 = essence 写人群的那一刻)',
+    COALESCE(pg_temp.safe_count(
+        $q$SELECT COUNT(*) FROM truth_vault.notes
+        WHERE inferred_audience_profile IS NOT NULL AND inferred_audience_profile <> '{}'::jsonb
+          AND (audience_inferred_at IS NULL OR audience_inferred_at IS DISTINCT FROM essence_annotated_at)$q$
+    )::TEXT, 'N/A'),
+    '0',
+    'schemas/notes_v1_40_audience_inferred_at_backfill.sql 跑之前约 7.5k (12-01 生产 7,491: 存量全没盖戳, 看板 audience_tracked 因此一直是 0). '
+    '跑完应为 0; 之后 essence 每写一次人群画像都和 essence_annotated_at 同一刻盖戳 (annotate_essence_pass.write_essence_back). '
+    '跑完还 > 0 = 合并之前那几晚标的漏了 (再跑一遍 v1_40, 能重跑), 或者有别的路径写了人群画像 / essence 时间却没写这一列, 要查是哪条路径.'
 
 )
 SELECT

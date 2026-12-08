@@ -53,7 +53,7 @@
      不展开、各退出码、崩了只打异常类型、输出不对一个字不打、钥匙和 stderr 不出); 六步钉死、always() 删输出、不传 artifact、不用 cache
   §10 依赖: requirements-cover-match.txt 四行全钉死 (Pillow 13 起、pillow-heif、opencv-python-headless、numpy), 不 -r 首图那份;
      夜跑的 lock、首图那份都不动
-  §11 登记: RISKS.md R-032 (service_role 和飞书两行写了 cover-match、轮换写 12 个 workflow)、ci.yml 跑这个守卫、py_compile 带上
+  §11 登记: RISKS.md R-032 (service_role 和飞书两行写了 cover-match、轮换写的 workflow 数 = 真用 service_role 的 workflow 数)、ci.yml 跑这个守卫、py_compile 带上
      两个文件、docs/36 有「怎么跑」那一节、workflow 文件头写了要紧的几句
 
 反证 (每次都跑; --selftest 只跑反证): 把脚本、workflow、依赖文件改坏一百多处, 每一处都要在它那一节变红 (§1 和 §7 第一部分慢、用的是
@@ -2070,7 +2070,10 @@ def sec11(M, c) -> str:
         row = next((ln for ln in sec.group(0).splitlines() if ln.startswith(first_cell)), "")
         assert re.search(r"(?<![\w-])cover-match(?![\w-])", row.split("|")[2] if row else ""), \
             f"R-032 矩阵里 {first_cell} 那一行的 TV Actions 格要写 cover-match"
-    assert "TV Actions 12 个" in sec.group(0) and "(12 个 workflow" in sec.group(0), "R-032 的数要跟着改成 12 个 workflow"
+    # 数跟着盘上真用 service_role 的 workflow 走 (cover-match 合进来时是 12 个; 批 4 ⑩b 加了 audience-dryrun)
+    n_wf = sum("secrets.SUPABASE_SERVICE_ROLE_KEY" in p.read_text(encoding="utf-8") for p in CI.parent.glob("*.yml"))
+    assert n_wf >= 12 and f"TV Actions {n_wf} 个" in sec.group(0) and f"({n_wf} 个 workflow" in sec.group(0), \
+        f"R-032 的数要跟着改成 {n_wf} 个 workflow (盘上用 service_role 的 workflow 数)"
     ci = CI.read_text(encoding="utf-8")
     assert "check_cover_match.py" in ci and "scripts/cover_match.py \\" in ci and "scripts/check_cover_match.py \\" in ci, \
         "ci.yml 的 python job 要跑这个守卫、py_compile 要带上两个文件"
@@ -2086,7 +2089,8 @@ def sec11(M, c) -> str:
                    "不加新 secret", "库只读", "只出计数", "calib_missing / calib_bad", "退出码 0", "01:00–08:00 UTC", "LNKT_phase1",
                    "退出码: 0", "2 参数不对", "3 读库失败", "4 飞书开头就拒", "5 自检没过"):
         assert needle in head, f"文件头注释里没写 {needle}"
-    return "R-032 两行写了 cover-match、轮换写 12 个; ci.yml 接了守卫和依赖; docs/36 有「怎么跑」; 文件头写了要紧的几句"
+    return (f"R-032 两行写了 cover-match、轮换写 {n_wf} 个 (= 用 service_role 的 workflow 数); ci.yml 接了守卫和依赖; "
+            "docs/36 有「怎么跑」; 文件头写了要紧的几句")
 
 
 SECTIONS = [(1, sec1), (2, sec2), (3, sec3), (4, sec4), (5, sec5), (6, sec6), (60, sec6b), (7, sec7), (70, sec7b), (71, sec7c), (8, sec8),

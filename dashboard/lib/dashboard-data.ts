@@ -22,13 +22,25 @@ export type ProjectTier = { project_id: string; tier: string; n: number };
 export type AudiencePerf = { audience: string; n: number; hits: number; hit_rate: number; avg_inter: number };
 export type FormatPerf = { fmt: string; n: number; hits: number; hit_rate: number; avg_inter: number };
 export type ReachConcentration = { total_notes: number; total_imp: number; top1_share: number; top5_share: number; top10_share: number; hit_reach_share: number; hit_note_pct: number };
+/** 端口状态词 (v_dash_system_pulse v7 在库里按 now() 判好: 36 小时内 online、72 小时内 stale、更久 down、没信号 none; AU-S7b) */
+export type PortState = "online" | "stale" | "down" | "none";
+/**
+ * v_dash_system_pulse 第 7 版末尾加的 6 列 (schemas/dashboard_views_v7_pulse_desk.sql; D-170 工程第 8 条)。
+ * owner 跑那份 SQL 之前视图里没有这几列 → SystemPulse.v7 是 null, /console 照旧灯; 跑了之后 /console 换写作台那盏灯、端口在线 x/3。
+ */
+export type PulseV7 = {
+  desk_lineage_n: number; desk_sync_last: string | null; sync_run_last: string | null;
+  desk_state: PortState; sync_run_state: PortState; snaps_state: PortState;
+};
+// 视图里 synced_to_aw_at 那两列还在 (v7 只能往后加列), 这里不读: 通道 2 退役 (D-038) 之后它们是死的 (check_console_pulse.py §5)
 export type SystemPulse = {
   notes_total: number; last_update: string | null; last_ingest: string | null;
   feishu_n: number; annotated_n: number; annotated_last: string | null;
-  ssll_n: number; ssll_last: string | null; aw_n: number; aw_last: string | null;
+  ssll_n: number; ssll_last: string | null;
   accounts_n: number; snaps_n: number; snaps_last: string | null;
   audit_n: number; audit_last: string | null; projects_n: number;
   pipeline_runs_n: number; server_now: string | null;
+  v7: PulseV7 | null;
 };
 export type Monthly = { ym: string; notes: number; impressions: number; hits: number; cum_impressions: number };
 export type Activity = { ym: string; dow: number; n: number };
@@ -65,6 +77,9 @@ const EMPTY_DATA: DashboardData = {
 };
 
 const num = (x: unknown) => (x == null ? 0 : Number(x));
+const PORT_STATES: readonly string[] = ["online", "stale", "down", "none"];
+// 认不出的状态词一律当 "none": 不算在线 (scripts/check_console_pulse.py §2 钉着)
+const portState = (x: unknown): PortState => (typeof x === "string" && PORT_STATES.includes(x) ? (x as PortState) : "none");
 
 export async function getDashboardData(): Promise<DashboardData> {
   const sb = getSupabase();
@@ -132,10 +147,17 @@ export async function getDashboardData(): Promise<DashboardData> {
           ? {
               notes_total: num(r.notes_total), last_update: r.last_update ?? null, last_ingest: r.last_ingest ?? null,
               feishu_n: num(r.feishu_n), annotated_n: num(r.annotated_n), annotated_last: r.annotated_last ?? null,
-              ssll_n: num(r.ssll_n), ssll_last: r.ssll_last ?? null, aw_n: num(r.aw_n), aw_last: r.aw_last ?? null,
+              ssll_n: num(r.ssll_n), ssll_last: r.ssll_last ?? null,
               accounts_n: num(r.accounts_n), snaps_n: num(r.snaps_n), snaps_last: r.snaps_last ?? null,
               audit_n: num(r.audit_n), audit_last: r.audit_last ?? null, projects_n: num(r.projects_n),
               pipeline_runs_n: num(r.pipeline_runs_n), server_now: r.server_now ?? null,
+              // v7 的列在不在看键 (不看真假): 不在 = owner 还没跑 dashboard_views_v7_pulse_desk.sql, /console 照旧灯
+              v7: Object.prototype.hasOwnProperty.call(r, "desk_state")
+                ? {
+                    desk_lineage_n: num(r.desk_lineage_n), desk_sync_last: r.desk_sync_last ?? null, sync_run_last: r.sync_run_last ?? null,
+                    desk_state: portState(r.desk_state), sync_run_state: portState(r.sync_run_state), snaps_state: portState(r.snaps_state),
+                  }
+                : null,
             }
           : null;
       })(),

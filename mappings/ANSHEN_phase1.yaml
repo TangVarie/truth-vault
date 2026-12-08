@@ -72,6 +72,9 @@ field_mapping:
   # 2026-11-25 列体检 §3a #2: 运营加了「蓝词字段」, 75 行有值, 以前落在 _undeclared, 命中蓝词全是 0。
   # 原样进库, 不在入库时剥竞品名 (I-26 11-23 已关)。
   蓝词字段: hit_blue_keywords
+  # 批 4 ⑩a (D-169 ⑦): 以前按原列名留在 raw_extra、不解析 (列体检 §3b #1)。12-01 生产 201 格有字, 27 格带 %。
+  # 解析得出的进 actual_audience_data (同 A 族); 解析不出、格子又不是空的, 原文留在 raw_extra._audience_raw。
+  观众分析: _audience_raw
 
 # ── intent 映射 ──
 # 「笔记状态」选项: 直出贴 / 提问贴 / 可发布(选项里有但实际 0 行)
@@ -263,13 +266,12 @@ project_specific_fields_to_raw_extra:
   - 整理时评论数          # 截图时的评论数基线 (不是评论数, 别当 comments_count)
   - 整理时互动数
   - 互动数                # 统一表的互动公式列。本表指标走「数据整理」解析, 这列只留痕, 不映 interactions
-  - 观众分析              # 后台人群原文 (201 行)。只留底, 不解析: 解析进 actual_audience_data 是列体检 §3b #1, 等排期
   - 关注情况              # ⚠️ 与「维护情况」同源的第二承载列: 这 2 行里带 🍟 的是投流标记
                           #    (运营 2026-09-22), 已纳入 paid_promoted 判据(_common.PAID_COLS)。
                           #    ⚠️ 但它里面的「关注」「重点关注」【不】当铺评用 —— 运营只给过
                           #    「维护情况」的逐值语义, 这一列没给, 不猜。
-  # 已交代 15 列 = 8 field_mapping(含「流量状况」→ _status_raw、「笔记状态」→ _intent_raw)
-  #              + 7 raw_extra。真实列数以 preflight 为准, 见上方 field_mapping 那段注释。
+  # 起草时「已交代 15 列 = 8 field_mapping + 7 raw_extra」, 早就不止了 (一直在补)。现在 field_mapping 11 列
+  #   (批 4 ⑩a 起「观众分析」也在里面, 不在这张单子上), 真实列数以 preflight 为准, 见上方 field_mapping 那段注释。
 
 data_supplement_needed:
   # impressions/reads/interactions 已于 2026-09-11 解决 —— owner 在飞书加了「数据整理」

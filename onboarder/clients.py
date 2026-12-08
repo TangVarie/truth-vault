@@ -1,15 +1,24 @@
 """onboarder/clients.py — 自包含的飞书(REST)+ Supabase 客户端。
 
-飞书客户端镜像 scripts/sync_feishu_notes_to_truth_vault.py 的 FeishuClient
-(同一套 open.feishu.cn Bitable REST + tenant_access_token 缓存 + 401/5xx 重试),
-刻意不 import scripts/ —— 与 librarian/ 同样的 deploy 独立性取舍(便于在 CI /
-Railway 单独跑)。只读。
+飞书客户端和 scripts/sync_feishu_notes_to_truth_vault.py 的 FeishuClient 走同一套 open.feishu.cn
+Bitable REST + tenant_access_token 缓存; 出错怎么报、重不重试是从 sync 的 FeishuAPIError 那一层抄过来的
+(TV#313, D-150「11-26 补」, OPEN-ITEMS I-42 ④): 先读飞书回包的 code / msg 再定重不重试, 报错只写
+「飞书 <op> 第 N 页失败: HTTP … · code=… · msg=… · 共试 N 次 · log_id=…」, 不带 URL / app_token /
+page_token / view_id / 知识库节点 token。scripts/check_sync_runs.py 的 check_onboarder_feishu_client 把这份的
+码表、报错格式和重试行为钉在 sync 那份上 —— 改 sync 的重试规矩要在这里照抄一遍, 不然那一步红。
+比 sync 多掩两样(sync 那份没有, 见 _feishu_scrub): 读知识库节点时请求里的节点 token、飞书 msg 里夹带的网址;
+换 token 失败也报 FeishuAPIError(auth), 不再带 AUTH_URL, msg 里的 app_secret 和 app_id 掩掉。
+
+刻意不 import 同步脚本 —— 与 librarian/ 同样的 deploy 独立性取舍(便于在 CI / Railway 单独跑);
+只按文件路径载入 scripts/secret_mask.py(只用标准库, 同 batch.py)。只读。
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -22,8 +31,129 @@ except ImportError:        # run as a script: sys.path[0] is the script's dir, t
     import relay_failover  # noqa: E402
 
 
+def _load_mask_secrets():
+    """取 scripts/secret_mask.py 的 mask_secrets(同 batch.py 的载入法: 按文件路径, 不往 sys.path 里塞 scripts/)。
+    文件不在就在 import 时抛: Railway 上起不来、healthcheck 不过、留着上一版, 不会带着不打码的报错上线。"""
+    path = Path(__file__).resolve().parent.parent / "scripts" / "secret_mask.py"
+    spec = importlib.util.spec_from_file_location("tv_secret_mask", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.mask_secrets
+
+
+mask_secrets = _load_mask_secrets()
+
+
+# ── 飞书接口出错怎么报、重不重试(抄自 sync :100-208, TV#313) ─────────────────────────────────────────
+# 码表、等待上限、msg 长度、log_id 形状和 sync 逐字相同(check_sync_runs.py O0 钉着)。来历见 sync 那段注释:
+#   · 1254607 / 1254036(HTTP 400)、1255040(HTTP 504): 飞书文档说等一会儿重试;
+#   · 频控: HTTP 429 + 99991400(老接口回 HTTP 400), 回包头 x-ogw-ratelimit-reset 是还要等几秒; 1254290(HTTP 200 + code);
+#   · 99991663 / 99991664 token 失效: 同 401, 刷一次 token;
+#   · _FEISHU_NEVER_RETRY_CODES 重试也一样错, 立刻报; 别的 HTTP 400 同一个 page_token 只再试一次, 等 3 秒。
+_FEISHU_TOKEN_CODES = frozenset({99991663, 99991664})
+_FEISHU_RATE_CODES = frozenset({99991400, 1254290})
+_FEISHU_TRANSIENT_CODES = frozenset({1254607, 1254036, 1255040})
+_FEISHU_NEVER_RETRY_CODES = frozenset({
+    1254003, 1254004, 1254005, 1254011, 1254016, 1254018, 1254024, 1254030, 1254040, 1254041, 1254042,
+    1254045, 1254301, 1254302, 1254303, 91402, 99991401, 99991661, 99991672, 99992402,
+})
+_RETRY_WAIT_CAP_S = 10
+_HTTP400_MIN_WAIT_S = 3
+_FEISHU_MSG_MAX = 200
+_FEISHU_LOGID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_FEISHU_APP_SEG_RE = re.compile(r"/apps/([^/?#]+)")
+# onboarder 多掩的: 飞书 msg 里夹带的网址(权限类报错会附一条带 app_id 的申请权限链接), 有没有 scheme 都算, 只剩
+# /open-apis/… 路径的也算; 不分大小写。没写 scheme 的只认飞书 / Lark 的域名(同 links.py 的 _FEISHU_HOSTS / _LARK_HOSTS)。
+_FEISHU_URL_RE = re.compile(
+    r"(?i)(?:https?://|(?:[a-z0-9-]+\.)*(?:feishu\.cn|feishu\.net|larksuite\.com|larkoffice\.com)\b|/open-apis/)\S*")
+
+
+class FeishuAPIError(RuntimeError):
+    """飞书接口一次请求失败了(重试过的也算在里面)。和 sync 的 FeishuAPIError 同一个报错格式(O0 钉着)。
+
+    str() 只有 状态码 · code · msg · 第几页 · 共试几次 · log_id, 不带 URL / app_token / page_token / view_id;
+    网络错只写异常类名(requests 的异常文本里有整条 URL)。继承 RuntimeError: core / app 原来的
+    except Exception 照常接得住, app 照旧回 500。"""
+
+    def __init__(self, op: str, *, status: int | None = None, code: int | None = None, msg: str = "",
+                 page: int | None = None, attempts: int | None = 1, log_id: str | None = None, net: str | None = None):
+        self.op, self.status, self.code, self.msg = op, status, code, msg
+        self.page, self.attempts, self.log_id, self.net = page, attempts, log_id, net
+        where = f"飞书 {op}" + (f" 第 {page} 页" if page else "")
+        what = f"网络 {net}" if net else f"HTTP {status} · code={code if code is not None else '?'} · msg={msg}"
+        tail = (f" · 共试 {attempts} 次" if attempts else "") + (f" · log_id={log_id}" if log_id and not net else "")
+        super().__init__(f"{where}失败: {what}{tail}")
+
+
+def _feishu_page(data: dict, op: str, page: int) -> tuple[list, bool, str | None]:
+    """code == 0 的回包拆成 (items, has_more, 下一页的 page_token)。形状不对就抛 FeishuAPIError(HTTP 200 · code=0), 不当空页。
+    items 是 null 或没有: 只在 has_more 为假时当空页; has_more 为真却没有 items 或 page_token → 报。(同 sync)"""
+    def bad(why: str) -> FeishuAPIError:
+        return FeishuAPIError(op, status=200, code=0, msg=why, page=page, attempts=None)
+
+    body = data.get("data")
+    if not isinstance(body, dict):
+        raise bad("回包没有 data") from None
+    items, more, token = body.get("items"), bool(body.get("has_more")), body.get("page_token")
+    if items is None:
+        if more:
+            raise bad("回包说还有下一页, 这一页却没有 items") from None
+        items = []
+    elif not isinstance(items, list):
+        raise bad("回包的 items 不是列表") from None
+    if more and not (isinstance(token, str) and token):
+        raise bad("回包说还有下一页, 却没有 page_token") from None
+    return items, more, (token if more else None)
+
+
+def _feishu_scrub(text: str, url: str, params: dict) -> str:
+    """飞书回的 msg 里可能带着请求里的标识: 先 mask_secrets, 再把 URL 里 /apps/<app_token> 那一段、page_token、
+    view_id 换成 <redacted>。截断要在这之后(先截再掩, 截了一半的密钥就认不出来了)。(同 sync)
+
+    比 sync 多两样: params 里的 token / app_id(读知识库节点 get_node 时 token 就是节点 token, sync 不读知识库;
+    换 token 时 _ensure_token 拿 token 传 app_secret、app_id 传应用 id, 这两个只在那一次的 params 里), 和 msg 里
+    夹带的网址(换成 <url>)。"""
+    text = mask_secrets(text)
+    m = _FEISHU_APP_SEG_RE.search(url or "")
+    for tok in ((m.group(1) if m else None), params.get("page_token"), params.get("view_id"), params.get("token"),
+                params.get("app_id")):
+        if isinstance(tok, str) and tok:
+            text = text.replace(tok, "<redacted>")
+    return _FEISHU_URL_RE.sub("<url>", text)
+
+
+def _feishu_reply(r, url: str, params: dict) -> tuple[int | None, str, dict | None, str | None]:
+    """(code, msg, 回包 dict, log_id)。回包不是 JSON 对象 → (None, '(非 JSON 回包)', None, …), 原文不往外回。(同 sync)"""
+    try:
+        data = r.json()
+    except Exception:  # noqa: BLE001
+        data = None
+    if isinstance(data, dict):
+        c = data.get("code")
+        code = c if isinstance(c, int) and not isinstance(c, bool) else None
+        msg = _feishu_scrub(str(data.get("msg") or ""), url, params)[:_FEISHU_MSG_MAX] or "(空)"
+        err = data.get("error")
+        log_id = err.get("log_id") if isinstance(err, dict) else None
+    else:
+        data, code, msg, log_id = None, None, "(非 JSON 回包)", None
+    if not log_id:
+        log_id = (getattr(r, "headers", None) or {}).get("X-Tt-Logid")
+    if not (isinstance(log_id, str) and _FEISHU_LOGID_RE.fullmatch(log_id)):
+        log_id = None
+    return code, msg, data, log_id
+
+
+def _ratelimit_reset_s(r) -> int | None:
+    """频控回包头 x-ogw-ratelimit-reset(还要等几秒); 没有 / 不是整数 → None。(同 sync)"""
+    v = (getattr(r, "headers", None) or {}).get("x-ogw-ratelimit-reset")
+    try:
+        return int(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 class FeishuClient:
-    """Minimal Feishu Bitable read-only client(镜像 scripts 版)。"""
+    """Minimal Feishu Bitable read-only client。出错和重试同 sync 的 FeishuClient(TV#313), 见模块头。"""
 
     AUTH_URL = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
     RECORDS_URL = (
@@ -44,110 +174,138 @@ class FeishuClient:
         self._expires_at: float = 0.0
 
     def _ensure_token(self) -> str:
+        """拿 tenant_access_token(缓存到过期前 60 秒)。只试一次, 同 sync。
+
+        和 sync 不同的只有报错: sync 那份还是 raise_for_status(报错里是 AUTH_URL)/ 整个回包; 这里报
+        FeishuAPIError("auth", HTTP · code · msg), 不带网址, msg 里的 app_secret 和 app_id 也掩掉。"""
         import requests  # lazy
 
         if self._token and time.time() < self._expires_at - 60:
             return self._token
-        r = requests.post(
-            self.AUTH_URL,
-            json={"app_id": self.app_id, "app_secret": self.app_secret},
-            timeout=10,
-        )
-        r.raise_for_status()
-        data = r.json()
-        if data.get("code") != 0:
-            raise RuntimeError(f"Feishu auth failed: {data}")
-        self._token = data["tenant_access_token"]
-        self._expires_at = time.time() + data.get("expire", 7200)
+        try:
+            r = requests.post(
+                self.AUTH_URL,
+                json={"app_id": self.app_id, "app_secret": self.app_secret},
+                timeout=10,
+            )
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            raise FeishuAPIError("auth", attempts=None, net=type(exc).__name__) from None
+        code, msg, data, log_id = _feishu_reply(r, self.AUTH_URL, {"token": self.app_secret, "app_id": self.app_id})
+        token = (data or {}).get("tenant_access_token")
+        if not (200 <= r.status_code < 300 and code == 0 and isinstance(token, str) and token):
+            raise FeishuAPIError("auth", status=r.status_code, code=code, msg=msg, attempts=None,
+                                 log_id=log_id) from None
+        self._token = token
+        exp = data.get("expire", 7200)
+        self._expires_at = time.time() + (exp if isinstance(exp, (int, float)) and not isinstance(exp, bool) else 7200)
         return self._token
 
-    def _get_with_retry(self, url: str, headers: dict, params: dict, *, max_attempts: int = 3):
+    def _get_with_retry(
+        self,
+        url: str,
+        headers: dict,
+        params: dict,
+        *,
+        max_attempts: int = 3,
+        op: str = "GET",
+        page: int | None = None,
+    ) -> dict:
+        """GET 一次(带重试), 回 code == 0 的回包 dict; 失败抛 FeishuAPIError(from None, 不带 requests 的异常链)。
+
+        抄自 sync 的 _get_with_retry(TV#313), 规矩一字不差:
+          - 401 或 token 失效的 code → 刷一次 token 再试, 不占次数
+          - 重试也一样错的 code(_FEISHU_NEVER_RETRY_CODES) → 立刻报
+          - 429 或频控的 code → 等 x-ogw-ratelimit-reset 秒(没有这个头就 1 / 2 秒)
+          - 5xx 或「等一会儿重试」的 code → 等 1 / 2 秒
+          - 别的 HTTP 400(code 没见过 / 不是 JSON) → 同一个 page_token 只再试一次
+          - 其余(403 / 404、HTTP 200 但 code 不认得) → 立刻报
+          - 超时 / 断线 → 等 1 / 2 秒
+          HTTP 400 的重试至少等 _HTTP400_MIN_WAIT_S 秒; 每次等的秒数夹在 1 ~ _RETRY_WAIT_CAP_S。最多 max_attempts 次。
+
+        NOTE: 刷 token 时原地改 `headers`, 同一个 dict 跨页共用, 后面几页跟着用新 token。
+        """
         import requests  # lazy
 
-        last_exc: Exception | None = None
-        for attempt in range(max_attempts):
+        refreshed = unknown_400_retried = False
+        attempt = gets = 0
+        while True:
+            attempt += 1
+            gets += 1
             try:
                 r = requests.get(url, headers=headers, params=params, timeout=30)
-                if r.status_code == 401 and attempt == 0:
-                    self._token = None
-                    headers["Authorization"] = f"Bearer {self._ensure_token()}"
-                    continue
-                if 500 <= r.status_code < 600 and attempt < max_attempts - 1:
-                    time.sleep(2 ** attempt)
-                    continue
-                return r
-            except (requests.Timeout, requests.ConnectionError) as exc:  # type: ignore[attr-defined]
-                last_exc = exc
-                if attempt == max_attempts - 1:
-                    raise
-                time.sleep(2 ** attempt)
-        if last_exc:
-            raise last_exc
-        raise RuntimeError("_get_with_retry exhausted retries")
+            except (requests.Timeout, requests.ConnectionError) as exc:
+                # requests 的异常文本里是整条 URL(带 app_token): 只留类名, 也不挂异常链
+                if attempt >= max_attempts:
+                    raise FeishuAPIError(op, page=page, attempts=gets, net=type(exc).__name__) from None
+                time.sleep(2 ** (attempt - 1))
+                continue
+            status = r.status_code
+            code, msg, data, log_id = _feishu_reply(r, url, params)
+            if 200 <= status < 300 and code == 0 and data is not None:
+                return data
+            if (status == 401 or code in _FEISHU_TOKEN_CODES) and not refreshed:
+                refreshed = True
+                self._token = None
+                headers["Authorization"] = f"Bearer {self._ensure_token()}"
+                attempt -= 1
+                continue
+            err = FeishuAPIError(op, status=status, code=code, msg=msg, page=page, attempts=gets, log_id=log_id)
+            wait: int | None = None
+            if code in _FEISHU_NEVER_RETRY_CODES:
+                raise err from None
+            if status == 429 or code in _FEISHU_RATE_CODES:
+                wait = _ratelimit_reset_s(r)
+                if wait is None:
+                    wait = 2 ** (attempt - 1)
+            elif status >= 500 or code in _FEISHU_TRANSIENT_CODES:
+                wait = 2 ** (attempt - 1)
+            elif status == 400 and not unknown_400_retried:
+                unknown_400_retried = True
+                wait = _HTTP400_MIN_WAIT_S
+            if wait is None or attempt >= max_attempts:
+                raise err from None
+            if status == 400:
+                wait = max(wait, _HTTP400_MIN_WAIT_S)
+            time.sleep(max(1, min(wait, _RETRY_WAIT_CAP_S)))
+
+    def _paged(self, url: str, params: dict, op: str, *, pause: float = 0.0) -> Iterator[dict[str, Any]]:
+        """按页 yield items。失败抛 FeishuAPIError(「飞书 <op> 第 N 页失败: …」); 同一个 page_token 重试这一页,
+        不从第 1 页重来(前面几页已经 yield 出去了)。"""
+        headers = {"Authorization": f"Bearer {self._ensure_token()}"}
+        page = 0
+        while True:
+            page += 1
+            data = self._get_with_retry(url, headers, params, op=op, page=page)
+            items, more, next_token = _feishu_page(data, op, page)
+            yield from items
+            if not more:
+                break
+            params["page_token"] = next_token
+            if pause:
+                time.sleep(pause)
 
     def list_records(
         self, app_token: str, table_id: str, view_id: str | None = None, page_size: int = 100
     ) -> Iterator[dict[str, Any]]:
-        """分页 yield 记录;每条至少含 record_id + fields(列名 → 值)。"""
-        token = self._ensure_token()
+        """分页 yield 记录;每条至少含 record_id + fields(列名 → 值)。页与页之间歇 0.1 秒(同 sync)。"""
         url = self.RECORDS_URL.format(app_token=app_token, table_id=table_id)
-        headers = {"Authorization": f"Bearer {token}"}
         params: dict[str, Any] = {"page_size": page_size}
         if view_id:
             params["view_id"] = view_id
-        while True:
-            r = self._get_with_retry(url, headers, params)
-            r.raise_for_status()
-            data = r.json()
-            if data.get("code") != 0:
-                raise RuntimeError(f"Feishu list_records error: {data}")
-            for item in data["data"].get("items", []):
-                yield item
-            if not data["data"].get("has_more"):
-                break
-            params["page_token"] = data["data"]["page_token"]
-            time.sleep(0.1)
+        yield from self._paged(url, params, "list_records", pause=0.1)
 
     def list_fields(self, app_token: str, table_id: str, page_size: int = 100) -> list[dict[str, Any]]:
         """列出表的所有字段(名称 + type + property,含单选/多选的 options)。"""
-        token = self._ensure_token()
         url = self.FIELDS_URL.format(app_token=app_token, table_id=table_id)
-        headers = {"Authorization": f"Bearer {token}"}
-        params: dict[str, Any] = {"page_size": page_size}
-        out: list[dict[str, Any]] = []
-        while True:
-            r = self._get_with_retry(url, headers, params)
-            r.raise_for_status()
-            data = r.json()
-            if data.get("code") != 0:
-                raise RuntimeError(f"Feishu list_fields error: {data}")
-            out.extend(data["data"].get("items", []))
-            if not data["data"].get("has_more"):
-                break
-            params["page_token"] = data["data"]["page_token"]
-        return out
+        return list(self._paged(url, {"page_size": page_size}, "list_fields"))
 
     def list_tables(self, app_token: str, page_size: int = 100) -> list[dict[str, Any]]:
         """列出一个 base 下的所有数据表 [{table_id, name}]。
 
         用途只有一个:链接里省了 ``?table=`` 时把候选报出来让人选(见 core.resolve_table_ref)。
         """
-        token = self._ensure_token()
         url = self.TABLES_URL.format(app_token=app_token)
-        headers = {"Authorization": f"Bearer {token}"}
-        params: dict[str, Any] = {"page_size": page_size}
-        out: list[dict[str, Any]] = []
-        while True:
-            r = self._get_with_retry(url, headers, params)
-            r.raise_for_status()
-            data = r.json()
-            if data.get("code") != 0:
-                raise RuntimeError(f"Feishu list_tables error: {data}")
-            out.extend(data["data"].get("items", []))
-            if not data["data"].get("has_more"):
-                break
-            params["page_token"] = data["data"]["page_token"]
-        return out
+        return list(self._paged(url, {"page_size": page_size}, "list_tables"))
 
     def resolve_wiki_node(self, node_token: str) -> str:
         """知识库节点 token → 它承载的 bitable 的 app_token(obj_token)。
@@ -156,27 +314,33 @@ class FeishuClient:
         直接拿它当 app_token 调 bitable API 会得到一个跟"链接粘错了"长得一模一样的
         404/权限错。而运营从知识库里复制链接是常态 —— 挂在知识库下的多维表, 地址栏
         给的就是 /wiki/ 形态。
+
+        失败抛 FeishuAPIError(「飞书 wiki get_node 失败: …」, 节点 token 掩成 <redacted>)。读不到节点多半是
+        飞书 bot 没有该知识库节点的读权限: 应用权限里要有 wiki:wiki:readonly, 且要把 bot 加进这个知识库。
+        这个报错一般不会被人看到: core._with_wiki_fallback 只在第一次取数失败后才来这里, 这里再失败就
+        抛第一次取数那个错(那才是要看的), 所以权限提示写在这里、不写进报错。
         """
-        token = self._ensure_token()
-        headers = {"Authorization": f"Bearer {token}"}
-        r = self._get_with_retry(
-            self.WIKI_NODE_URL, headers, {"token": node_token, "obj_type": "wiki"}
+        headers = {"Authorization": f"Bearer {self._ensure_token()}"}
+        data = self._get_with_retry(
+            self.WIKI_NODE_URL, headers, {"token": node_token, "obj_type": "wiki"}, op="wiki get_node"
         )
-        r.raise_for_status()
-        data = r.json()
-        if data.get("code") != 0:
-            raise RuntimeError(
-                f"Feishu get_node error: {data} —— 飞书 bot 需要该知识库节点的读权限"
-                "(应用权限里的 wiki:wiki:readonly),且要把 bot 加进这个知识库。"
-            )
-        node = (data.get("data") or {}).get("node") or {}
+        body = data.get("data")
+        node = body.get("node") if isinstance(body, dict) else None
+        if not isinstance(node, dict):
+            # code=0 可回包形状不对: 同 _feishu_page, 报、不猜
+            raise FeishuAPIError("wiki get_node", status=200, code=0, msg="回包没有 data.node", attempts=None) from None
         obj_type = node.get("obj_type")
         obj_token = node.get("obj_token")
-        if obj_type != "bitable" or not obj_token:
+        if obj_type != "bitable":
+            # 不写节点 token(它就是链接里那一段); obj_type 是飞书回的, 同 msg 先掩再截
+            shown = _feishu_scrub(str(obj_type), self.WIKI_NODE_URL, {"token": node_token})[:32]
             raise RuntimeError(
-                f"知识库节点 {node_token} 的类型是 {obj_type!r},不是多维表(bitable)"
-                " —— 这条 /wiki/ 链接指向的不是一张表。"
+                f"这条 /wiki/ 链接指向的是 {shown!r}, 不是多维表(bitable)"
+                " —— 链接指向的不是一张表。"
             )
+        if not (isinstance(obj_token, str) and obj_token):
+            raise FeishuAPIError("wiki get_node", status=200, code=0, msg="回包的 node 没有 obj_token",
+                                 attempts=None) from None
         return obj_token
 
 

@@ -13,6 +13,10 @@ onboarder/batch.py 提交后轮询。
 
 D-075: ci.yml 有体积上限 (check_system_map.py G6), 新块直接写成脚本, ci.yml 只留一行调用。
 
+O9 (12-0x 补, I-42 ④): 飞书报错走公开那条路 —— 真的 core.draft + 真的 onboarder.clients 对着假飞书,
+/onboard 的 500 detail、作业 → 批量汇总文件 (写进 GITHUB_STEP_SUMMARY 的那份)、服务端的 traceback 里有飞书的
+code / msg, 没有 app_token 和网址。onboarder 飞书客户端的逐条断言在 check_sync_runs.py (O0-O8, O10-O12)。
+
 用法 (仓库根或 scripts/ 下都行):
     python scripts/check_onboarder_jobs.py
 需要 fastapi + uvicorn (CI 那一步自己装)。退出码 0 = 全过。
@@ -210,6 +214,93 @@ assert not (out / "GONE_p1.yaml").exists() and "HTTP 404" in log and "重启" in
 assert rc == 1 and _el < 10, f"作业没了还在轮询 ({_el:.0f}s, rc={rc}):\n{log}"
 _js.shutdown()
 print("  ✓ 轮询回包被截断 → 下一轮照常拿结果 · 作业中途没了 → 马上失败, 不等到 --timeout")
+# ── O9 (I-42 ④): 飞书报错走公开那条路, 报错文本里没有 app_token / 网址 ─────────────────────────
+# onboarder/clients.py 的飞书客户端照 sync 的 FeishuAPIError 改了 (TV#313 那一套; 逐条断言在 check_sync_runs.py
+# check_onboarder_feishu_client, 那一步跑在装 fastapi 之前, 所以端到端这条在这里)。这里用**真的** core.draft +
+# 真的 onboarder.clients, 只把 requests.get / post 换成按剧本回包的假飞书: list_fields 回两次 400 / 1254999
+# (没见过的 400 只再试一次), _with_wiki_fallback 再去试 wiki get_node, 也是两次 400。飞书的 msg 里故意回显
+# app_token 和网址。判据:
+#   · /onboard 回 500, detail 里有「list_fields 失败」和 code=1254999, 没有 app_token / 网址 (老代码是 requests 的
+#     「400 Client Error … for url: https://open.feishu.cn/…/apps/<app_token>/…」);
+#   · 走 GH 那条 (batch → /onboard/jobs → 轮询 → 汇总文件, 就是写进 GITHUB_STEP_SUMMARY 的那份): 失败那一格和
+#     失败清单里的原因同样干净; app_token 在汇总里只出现在「重跑这几张」那一行 (那是调用方自己填的输入, 本来就印);
+#   · 服务端 logger.exception 的 traceback (Railway 日志) 里也没有。
+import logging as _logging
+from unittest.mock import patch as _patch
+from fastapi.testclient import TestClient
+import onboarder.clients as OC
+
+APP9, TBL9 = "bascnSYNTHAPPTOKEN00000009", "tblSYNTH0009"      # 一眼假的标识, 不是哪张真表的
+LEAK9 = (APP9, "open.feishu.cn", "http", "open-apis")
+
+
+class _FakeResp:
+    def __init__(self, status, body):
+        self.status_code, self._body, self.headers = status, body, {}
+    def json(self):
+        return self._body
+    def raise_for_status(self):              # 只有退回老代码时才会走到; 照 requests 的样子把整条网址写进去
+        if self.status_code >= 400:
+            raise OSError(f"{self.status_code} Client Error: Bad Request for url: {self.url}")
+
+
+class _FakeFeishu9:
+    def __init__(self):
+        self.gets = []
+    def get(self, url, headers=None, params=None, timeout=None):
+        self.gets.append(url)
+        r = _FakeResp(400, {"code": 1254999, "error": {"log_id": "LOGID9"},
+                            "msg": f"synthetic: app {APP9} at https://open.feishu.cn/open-apis/bitable/v1/apps/{APP9}"})
+        r.url = f"{url}?page_size=100"
+        return r
+    def post(self, url, json=None, timeout=None):
+        return _FakeResp(200, {"code": 0, "tenant_access_token": "t-synthetic", "expire": 7200})
+
+
+for _ in range(100):                     # 前面 429 那一段的作业跑完, 不然这里提交会撞上限
+    if not any(v["status"] == "running" for v in OA2._JOBS.values()): break
+    _t.sleep(0.1)
+core.draft = _orig_draft
+os.environ.update(FEISHU_APP_ID="synthetic", FEISHU_APP_SECRET="synthetic")
+_srv_log = io.StringIO()
+_h9 = _logging.StreamHandler(_srv_log)
+_logging.getLogger("onboarder").addHandler(_h9)
+_fake9 = _FakeFeishu9()
+with _patch.object(OC.time, "sleep", lambda s: None), \
+     _patch("requests.get", _fake9.get), _patch("requests.post", _fake9.post):
+    _r9 = TestClient(OA2.app).post("/onboard", headers={"X-Onboarder-Key": "k"},
+                                   json={"project_id": "LEAK_p1", "app_token": APP9, "table_id": TBL9})
+    assert _r9.status_code == 500, (_r9.status_code, _r9.text[:300])
+    _d9 = _r9.json()["detail"]
+    assert "list_fields 失败" in _d9 and "code=1254999" in _d9 and "msg=synthetic" in _d9, _d9
+    for _bad in LEAK9:
+        assert _bad not in _d9, f"/onboard 的 500 detail 里漏了 {_bad!r}: {_d9}"
+    assert [u.rsplit("/", 1)[-1] for u in _fake9.gets] == ["fields", "fields", "get_node", "get_node"], _fake9.gets
+    # GH 那条: batch → 后台作业 → 轮询 → 汇总文件
+    shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True)
+    _sum9 = out / "summary.md"
+    rc, log = run(["--spec", f"LEAK_p1 | {APP9} | {TBL9}", "--remote", URL2, "--api-key", "k",
+                   "--out-dir", str(out), "--timeout", "30", "--summary-file", str(_sum9)])
+_logging.getLogger("onboarder").removeHandler(_h9)
+_summary9 = _sum9.read_text(encoding="utf-8")
+assert rc == 1 and not (out / "LEAK_p1.yaml").exists(), log
+# 汇总里失败那一格 + 失败清单下面那句原因, 日志里「❌」那一行: 三处都是 HTTP 500 + 飞书的 code
+_fail_lines = [ln for ln in _summary9.splitlines() if "LEAK_p1" in ln and "HTTP 500" in ln]
+_fail_lines += [ln for ln in log.splitlines() if "LEAK_p1: ❌" in ln]
+assert len(_fail_lines) == 3 and all("code=1254999" in ln for ln in _fail_lines), (_fail_lines, _summary9)
+for _ln in _fail_lines:
+    for _bad in LEAK9:
+        assert _bad not in _ln, f"汇总 / 日志的失败原因里漏了 {_bad!r}: {_ln}"
+assert [ln for ln in _summary9.splitlines() if APP9 in ln] == [f"LEAK_p1 | {APP9} | {TBL9}"], \
+    f"app_token 在汇总里只该出现在重跑清单那一行 (调用方自己填的):\n{_summary9}"
+_tb9 = _srv_log.getvalue()
+assert "list_fields 失败" in _tb9 and "Traceback" in _tb9, f"服务端没记下 traceback, 下面的断言就测不出东西了: {_tb9[-300:]}"
+for _bad in LEAK9:
+    assert _bad not in _tb9, f"服务端日志 (traceback) 里漏了 {_bad!r}: {_tb9[-600:]}"
+for _v in ("FEISHU_APP_ID", "FEISHU_APP_SECRET"):
+    os.environ.pop(_v, None)
+print("  ✓ 飞书报错 (I-42 ④): /onboard 500 detail · 作业 → 汇总文件 · 服务端 traceback 里都有 code / msg、"
+      "没有 app_token / 网址 (O9)")
 _edge.shutdown()
 _srv.should_exit = True
 core.draft = _orig_draft

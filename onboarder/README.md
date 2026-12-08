@@ -97,6 +97,11 @@ GitHub「Run workflow」填表 ──HTTP──▶ Railway /onboard/jobs(后台�
   (方向拆解 / 阈值 / 合规)是策略 lead 审过的。确认要重出草稿,勾 `overwrite`。
 - **一张表挂了不影响其余**;汇总末尾会给一份**可粘贴重跑**的失败清单。
 
+> **飞书那边的报错怎么看**(I-42 ④, 和 daily sync 同一套, TV#313):失败原因写成
+> `飞书 <接口> 第 N 页失败: HTTP … · code=… · msg=… · 共试 N 次`(换 token 失败是 `飞书 auth失败: …`),
+> 不带网址和 app_token。拿 `code=` 去查 `IMPLEMENTATION_GUIDE.md` 排错表(如 `code=91402` 是 bot 没有读表权限)
+> 或飞书开放平台的错误码表。没见过的 400 会等 3 秒再试一次、限流和「稍后重试」类的最多试 3 次,所以一张表偶尔会慢几秒。
+
 ## 批量:本地跑
 
 ```bash
