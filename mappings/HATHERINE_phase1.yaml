@@ -115,7 +115,7 @@ direction_decomposition:
     layer: P                          # 内容层 (D-140): 产品贴
     content_format: 横评对比        # [待确认] 韩妆店 店内横评对比
     target_audience: ["通用"]       # [待确认]
-    user_pain_point: 韩妆店 里痘痘贴选择困难   # [待确认]
+    user_pain_point: Olive Young 里痘痘贴选择困难   # [待确认]
 
   "流量-破皮痘":                    # 11 条; 深蓝款(破痘专用, 吸液隔菌)
     layer: T                          # 内容层 (D-140): 流量贴
@@ -205,7 +205,7 @@ compliance:
 project_specific_fields_to_raw_extra:
   - 平台                          # 冗余列(全为「小红书」)
   - 起量时间                      # 本期 distinct=0; 保留前向 allowlist
-  - 拍摄记录                      # 素人拍摄批次(cc1/星星2/虎鲸鲸1 等)
+  - 拍摄记录                      # 素人拍摄批次(素人A1/素人B2/素人C1 等)
   - 笔记配图
   - 随贴评论配图
   - 备注列                        # 本期 distinct=0

@@ -93,7 +93,7 @@ direction_decomposition:
   "方向五 对比真露":
     content_format: 横评对比          # 对比竞品(竞品O soju)
     target_audience: ["通用"]
-    user_pain_point: 与竞品O等竞品对比/平替决策
+    user_pain_point: 与真露等竞品对比/平替决策
   "方向六 热门剧集":
     content_format: 场景植入          # [待review] 借热门剧集场景植入
     target_audience: ["通用"]

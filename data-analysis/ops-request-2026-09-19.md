@@ -67,7 +67,7 @@ ANSHEN、BJS、SPX 三张表已经开始填了，谢谢。库里看到这些取�
 | HATHERINE | HATHERINE | 痘痘贴 | |
 | BJS | BJS | 儿童藻油 | |
 | TGV | TGV | 维他命 | |
-| TUGE | TUGE | 留学生归国求职辅导（T 计划） | |
+| TUGE | TUGE | 留学生归国求职辅导（TUGE） | |
 | TXQ | TXQ | 低 GI 吐司 | |
 
 ---

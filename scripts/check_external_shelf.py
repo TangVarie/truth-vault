@@ -177,7 +177,7 @@ def s3_qualifies() -> None:
           "没点我们登记的品牌 / 功效题答「否」才收、没答不收 ✓")
 
 
-CARD = {"source_note_id": "n1", "tier": "爆", "brand": "雷诺考特", "category": "OTC药", "rank_score": 1.0,
+CARD = {"source_note_id": "n1", "tier": "爆", "brand": "LNKT", "category": "OTC药", "rank_score": 1.0,
         "curated_at": "2026-10-01", "is_curated": True, "hook_type": "h", "structure": "s",
         "why_it_worked": "w", "transferable_tactic": "t", "raw_excerpt": "e", "synthetic": False}
 
@@ -849,7 +849,7 @@ def s9_shelf_state() -> None:
     app 里只在选卡成功时加 → 崩了那条红。"""
     assert (X.SHELF_REGISTERED, X.SHELF_UNREGISTERED, X.SHELF_OFF) == ("registered", "unregistered", "off"), \
         "回包里的这三个词是和写作台的契约 (aw librarian_client.EXTERNAL_SHELF_STATES 照字认), 改了两边一起改"
-    assert X.shelf_state({"brand": "途鸽"}) is None and X.shelf_state(None) is None, \
+    assert X.shelf_state({"brand": "TUGE"}) is None and X.shelf_state(None) is None, \
         "不带 explore 的老消费方本来就不给外部卡, 不说书架的事"
     for arm in (False, True):
         assert X.shelf_state({"brand": "途鸽", "explore": arm}) == X.SHELF_REGISTERED, "两臂一样"

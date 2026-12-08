@@ -122,7 +122,7 @@ direction_decomposition:
   "方向四 贴全面时代":              # 确认: 竞品P是竞品, 这是"贴着竞品"做对比内容
     content_format: 横评对比        # 竞品对比 (竞品P vs WTG)
     target_audience: ["通用"]       # [待细化] 看竞品对比打的人群
-    user_pain_point: 竞品P平替/对比
+    user_pain_point: 全棉时代平替/对比
 
   "方向五 破圈万用型":
     content_format: 场景植入        # [待确认] "破圈万用" 多场景植入
