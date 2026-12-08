@@ -1780,6 +1780,27 @@ assert mq == ("乙牌课堂",) and {"乙牌", "乙牌课程", "乙行"} <= lex_q
     f"有映射: 词表只去掉映射到的 TV 项目的词, brief 的字里出现的别的客户名字照遮: {lex_q}"
 lex_q_old = {e["t"] for e in TI.request_lexicon(full_q, brief_q, snap_q, TI.own_brands(TB, tq, None), tq, None)}
 assert "乙牌" not in lex_q_old, "前提: 老口径 (没映射) 会把乙牌当成这个项目自己的词、不遮 —— 上面那条咬得住"
+# 本品牌的名字里含着别的客户的名字 (评审 12-08, TV#334: 乙牌课堂 ⊃ 乙牌): 扫别家的词时整段落在本品牌词里的命中不算 ——
+# 提到自己产品的批注不丢、四个字段里自己的名字不被遮掉半截; 单独提到乙牌的照丢照遮; 更长的别家词盖住本品牌的词照遮。
+# 反证: 同一张词表去掉 protect (tuple(LQ)) 就是 12-08 之前的样子, 自己的名字遮掉半截、批注整句丢
+LQ = TI.request_lexicon(full_q, brief_q, snap_q, TI.own_brands(TB, tq, mq), tq, mq)
+assert {"乙牌课堂", "乙牌课堂会员"} <= set(LQ.protect) and {e["t"] for e in LQ} == lex_q, LQ.protect
+assert core.clean_note("借乙牌课堂会员的开头提问", lex=LQ) == "借乙牌课堂会员的开头提问", "提到自己产品的批注不丢"
+assert core.clean_note("借乙牌课堂会员的开头提问", lex=tuple(LQ)) == "", "反证: 不带 protect 就整句丢"
+assert core.clean_note("借乙牌的开头提问", lex=LQ) == "" and core.clean_note("乙牌课堂和乙牌的开头都借", lex=LQ) == "" \
+    and core.clean_note("借乙牌课程的结尾", lex=LQ) == "", "单独提到别的客户 (乙牌 / 乙牌课程) 照丢"
+assert TI.transform("乙牌课堂会员的开头，对比乙牌", "原文无关", LQ) == "乙牌课堂会员的开头，对比某品牌"
+assert TI.transform("乙牌课堂会员的开头", "原文无关", tuple(LQ)) == "某品牌课堂会员的开头", "反证: 不带 protect 就遮掉半截"
+assert TI.own_notes({"why_relevant": "乙牌课堂会员的开头，对比乙牌"}, TI.Ctx(True, "教育", "map", 0, 0, frozenset(), tq,
+                    frozenset(), LQ, {}))["why_relevant"] == "乙牌课堂会员的开头，对比某品牌"
+LO = TI.Lex(({"t": "乙牌课堂", "k": "品牌"}, {"t": "课堂会", "k": "产品"}), protect=("乙牌",))
+assert TI.transform("乙牌课堂的开头", "原文无关", LO) == "某品牌的开头" and TI.names_term("乙牌课堂的开头", LO), \
+    "别家的词比本品牌的词长、盖住它: 整个遮"
+assert TI.transform("乙牌堂课堂会员", "原文无关", TI.Lex(({"t": "课堂会", "k": "产品"},), protect=("乙牌堂课",))) == "乙牌堂某产品员" \
+    and TI.names_term("乙牌堂课堂会员", TI.Lex(({"t": "课堂会", "k": "产品"},), protect=("乙牌堂课",))), \
+    "别家的词和本品牌的词只重了半截: 照遮"
+assert TI.Lex((), protect=("乙牌课堂",)) == () and not TI.names_term("乙牌课堂", TI.Lex((), protect=("乙牌课堂",))) \
+    and TI.transform("乙牌课堂", "原文无关", TI.Lex((), protect=("乙牌课堂",))) == "乙牌课堂", "没有别家的词: 什么都不动"
 # 产品那一格按 ，,、/；;+&|（）() 和空白拆, 留 2 个字以上的 (评审 12-01: 只按 ，,、/ 拆, 「乐享Pro；XQ9 套装」整个对不上)
 snap_p = TI.Snap(({"project_id": "TV_P", "brand": "甲牌", "category": "个护",
                    "product": "乐享Pro；XQ9 套装（礼盒）+双子&星|月\n新线｜极光(mini);晨露"},), ())

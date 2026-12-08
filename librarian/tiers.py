@@ -26,7 +26,8 @@ owner 12-01 原话: 「允许，只借结构、不借原文，反正我们尽量
 三、只借结构 (structure_only / strip_row / clean_note 那两条): 回给消费方的【不是本品牌的内部卡】一律:
   · excerpt = None (不借原文);
   · 四个结构字段 (钩子 / 结构 / 为何有效 / 可借手法) 里: 和这张卡原文 (raw_excerpt) 逐字相同的 ≥10 字的一段 → 「…」;
-    引号 (「」“”『』和成对的 ") 里 ≥8 字的一段 → 「…」; 词表里的品牌 / 产品名 → 某品牌 / 某产品 (X.apply_mask)。
+    引号 (「」“”『』和成对的 ") 里 ≥8 字的一段 → 「…」; 词表里的品牌 / 产品名 → 某品牌 / 某产品 (mask; 本品牌的名字里含着
+    别的客户的名字时 —— 「乙牌课堂」⊃「乙牌」—— 本品牌那一段整段不动, 见 Lex)。
   · 两句批注 (馆员写的) 同上, 而且比的原文不止这张卡的: 这次给馆员看的那一摞 (预筛 + 外部卡) 里【每一张】不是本品牌的内部卡的
     原文都比 (Ctx.foreign) —— 馆员看得到别的卡的摘要, 可能抄进另一张卡 (包括本品牌的卡、外部卡) 的批注里 (评审 12-01)。
     冷路径整句丢 (clean_note); 回包时 (缓存行) 切掉那一段。
@@ -349,6 +350,69 @@ def resolve_category(brief: dict, cards: list, snap: Snap, cfg: Optional[dict], 
 
 
 # ── 词表 ─────────────────────────────────────────────────────────────────────
+class Lex(tuple):
+    """这次要遮的词 [{t, k}] (就是个元组), 外加 protect: 认出来是这个项目自己的品牌 / 产品的词。评审 12-08 (TV#334): 本品牌的
+    名字里含着别的客户的名字 (「乙牌课堂」⊃「乙牌」) 时, 只把本品牌的词从词表里去掉不够 —— 别家的「乙牌」照样在「乙牌课堂」里
+    匹配上, 提到自己产品的批注整句丢、自己的名字被遮掉半截。扫别家的词时, 整段落在本品牌的词里的命中不算; 盖过本品牌词的
+    更长的别家词 (本品牌「乙牌」、别家「乙牌课堂」) 照遮。protect 为空时 names_term / mask 和以前一个字节都不差。"""
+    protect: tuple = ()
+
+    def __new__(cls, items: Any = (), protect: Any = ()):
+        obj = super().__new__(cls, items)
+        obj.protect = tuple(dict.fromkeys(t.strip() for t in protect or () if isinstance(t, str) and len(t.strip()) >= 2))
+        return obj
+
+
+def _alt(terms: list) -> "re.Pattern":
+    """几个词编成一个匹配式, 长的先 (同 X.apply_mask: 同一个位置上取最长的)。"""
+    return re.compile("|".join(f"({X._term_regex(t)})" for t in terms), flags=re.I)
+
+
+def _foreign_hits(text: str, lex: Lex) -> list:
+    """别家的词在 text 里的命中 [(起, 止, k)]: 同 X.apply_mask 的口径 (长的先、从左往右、不重叠, 同一个词后来的 k 盖前面的);
+    整段落在本品牌词的命中里的不算, 这时从它的下一个字接着找 (免得跳过一段和本品牌词只重了半截的别家词)。"""
+    ents: list = []
+    for it in lex:
+        for e in ents:
+            if X._same_term(e[0], it["t"]):
+                e[1] = it["k"]
+                break
+        else:
+            ents.append([it["t"], it["k"]])
+    if not ents or not text:
+        return []
+    ents.sort(key=lambda e: len(e[0]), reverse=True)
+    rx = _alt([t for t, _ in ents])
+    own = sorted(lex.protect, key=len, reverse=True)
+    spans = [m.span() for m in _alt(own).finditer(text)] if own else []
+    hits, pos = [], 0
+    while True:
+        m = rx.search(text, pos)
+        if m is None:
+            return hits
+        s, e = m.span()
+        if any(a <= s and e <= b for a, b in spans):
+            pos = s + 1
+            continue
+        hits.append((s, e, ents[m.lastindex - 1][1]))
+        pos = e if e > s else s + 1
+
+
+def mask(text: Any, lex: tuple) -> Any:
+    """词表里别家的品牌 / 产品名 → 某品牌 / 某产品。没有 protect (Lex 以外的元组、或者没认出本品牌的词) 就是 X.apply_mask。"""
+    if not lex or not isinstance(text, str) or not text:
+        return text
+    if not getattr(lex, "protect", ()):
+        return X.apply_mask(text, list(lex), None)
+    out, last = [], 0
+    for s, e, k in _foreign_hits(text, lex):
+        out.append(text[last:s])
+        out.append(X.MASK_BY_KIND.get(k, X.MASK_BY_KIND["品牌"]))
+        last = e
+    out.append(text[last:])
+    return "".join(out)
+
+
 def full_lexicon(snap: Snap, cfg: Optional[dict], cards: list) -> list:
     """整张词表 [{t, k, o}] (o = 这个词属于哪些 TV 项目, 元组; 不知道是空元组)。先进来的写法留下 (X._same_term 去重), 后来的
     同一个词只把它的 TV 项目并进 o (评审 12-08: 两个项目写了同一个产品, 只留第一个, 映射到第二个的项目会把自己的产品当别家的遮掉)。"""
@@ -384,7 +448,8 @@ def request_lexicon(full: list, brief: dict, snap: Snap, own: frozenset, text: s
                     mapped: Optional[tuple] = None) -> tuple:
     """这次要遮的词: 整张词表去掉这个项目自己的 —— 映射到的 TV 项目的品牌和产品、书架上算本品牌的品牌, 和这几个词是同一个词的
     (配置 / mask_terms 里的写法)。没映射的项目 (mapped is None) 还按老口径去掉: 品牌出现在 brief 品牌 / 项目名里的 TV 项目的词、
-    出现在 brief 品牌 / 项目名里的词。有映射就不看 brief 的字 (项目名里提到别的客户, 那个客户的名字照遮; 评审 12-01)。"""
+    出现在 brief 品牌 / 项目名里的词。有映射就不看 brief 的字 (项目名里提到别的客户, 那个客户的名字照遮; 评审 12-01)。
+    回的是 Lex: 本品牌的这几个词记在 protect 上 (评审 12-08, 见 Lex)。"""
     pid = str(brief.get("project_id") or "")
     own_tv = {str(m.get("tv_project_id")) for m in snap.maps or () if pid and str(m.get("project_id") or "") == pid}
     if mapped is None:
@@ -396,12 +461,16 @@ def request_lexicon(full: list, brief: dict, snap: Snap, own: frozenset, text: s
                 or (mapped is None and text and re.search(X._term_regex(e["t"]), text, flags=re.I)):
             continue
         keep.append({"t": e["t"], "k": e["k"]})
-    return tuple(keep)
+    return Lex(keep, protect=mine)
 
 
 def names_term(text: Any, lex: tuple) -> bool:
-    """这段字里有没有词表里的词 (拉丁不分大小写, 短拉丁按词边界)。"""
-    return isinstance(text, str) and any(re.search(X._term_regex(e["t"]), text, flags=re.I) for e in lex or ())
+    """这段字里有没有词表里的词 (拉丁不分大小写, 短拉丁按词边界); 整段落在本品牌词里的不算 (Lex.protect)。"""
+    if not isinstance(text, str) or not lex:
+        return False
+    if getattr(lex, "protect", ()):
+        return bool(_foreign_hits(text, lex))
+    return any(re.search(X._term_regex(e["t"]), text, flags=re.I) for e in lex)
 
 
 def _as_hay(raw: Any) -> Hay:
@@ -460,7 +529,7 @@ def transform(text: Any, raw: Any, lex: tuple) -> Any:
     if not isinstance(text, str) or not text:
         return text
     out = cut_quotes(cut_verbatim(text, raw))
-    return X.apply_mask(out, list(lex), None) if lex and out else out
+    return mask(out, lex) if lex and out else out
 
 
 def strip_row(row: dict, raw: Any, lex: tuple, note_raw: Any = None) -> dict:
@@ -485,7 +554,7 @@ def own_notes(row: dict, ctx: "Ctx") -> dict:
         v = row.get(f)
         if isinstance(v, str) and v:
             t = cut_verbatim(v, ctx.foreign)
-            t = X.apply_mask(t, list(ctx.lex), None) if ctx.lex and t else t
+            t = mask(t, ctx.lex) if ctx.lex and t else t
             if t != v:
                 new[f] = t
     return dict(row, **new) if new else row

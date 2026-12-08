@@ -990,7 +990,7 @@ def _render_cards(cards: list[dict], tiers: Optional["T.Ctx"] = None) -> str:
             body += "\n  命中已验证规律: " + " · ".join(c["validated_hits"])
         excerpt = (c.get("raw_excerpt") or "").strip().replace("\n", " ")[:200]
         if not own and excerpt and tiers.lex:   # 馆员挑卡要看题材 (申诉 / 找工作), 摘要照给; 名字遮掉, 批注里不许带 (clean_note)
-            excerpt = X.apply_mask(excerpt, list(tiers.lex), None)
+            excerpt = T.mask(excerpt, tiers.lex)
         blocks.append(f"{head}\n{body}\n  摘要: {excerpt}")
     return "\n\n".join(blocks)
 
