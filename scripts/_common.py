@@ -617,10 +617,10 @@ def make_note_id(project_id: str, feishu_record_id: str) -> str:
 
 
 # ── 新表的飞书坐标不进仓库 (W-69, 照 11-23 交接的规矩: 表的 app_token 不进代码、文档、Actions 日志) ─────────────
-# mapping 只写 sync_config.coords: db, 坐标在 truth_vault.feishu_sources (schemas/notes_v1_37_feishu_sources.sql),
+# mapping 只写 sync_config.coords: db, 坐标在 truth_vault.feishu_sources (schemas/notes_v1_41_feishu_sources.sql),
 # 由 owner 在 SQL editor 填。老的 19 份 mapping 照旧写字面值 (scripts/check_mapping_coords.py 的名单), 行为不变。
 FEISHU_SOURCES_TABLE = "feishu_sources"
-FEISHU_SOURCES_MIGRATION = "schemas/notes_v1_37_feishu_sources.sql"
+FEISHU_SOURCES_MIGRATION = "schemas/notes_v1_41_feishu_sources.sql"
 _COORD_LITERAL_KEYS = ("feishu_app_token", "feishu_table_id", "feishu_view_id")
 
 

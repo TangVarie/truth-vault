@@ -6748,8 +6748,8 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_quarantine_close_i42_setup.sql -f schemas/notes_v1_39_quarantine_close_i42.sql -f scripts/check_quarantine_close_i42.sql
       - name: owner SQL v1_40 audience_inferred_at 回填 (D-169 ⑦; 跑两遍、备份、回滚; 夹具 check_audience_inferred_at_backfill*.sql)
         run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_audience_inferred_at_backfill_setup.sql -f schemas/notes_v1_40_audience_inferred_at_backfill.sql -f scripts/check_audience_inferred_at_backfill.sql -f schemas/notes_v1_40_audience_inferred_at_backfill.sql -f scripts/check_audience_inferred_at_backfill.sql
-      - name: v1.37 新表的飞书坐标表 feishu_sources (W-69; 先模拟最坏默认授权, 跑两遍, 文件末尾自己核 RLS 和权限)
-        run: G="ALTER DEFAULT PRIVILEGES IN SCHEMA truth_vault"; psql -v ON_ERROR_STOP=1 -q -c "$G GRANT SELECT, INSERT ON TABLES TO anon, authenticated" -f schemas/notes_v1_37_feishu_sources.sql -f schemas/notes_v1_37_feishu_sources.sql -c "$G REVOKE SELECT, INSERT ON TABLES FROM anon, authenticated"
+      - name: v1.41 新表的飞书坐标表 feishu_sources (W-69; 先模拟最坏默认授权, 跑两遍, 文件末尾自己核 RLS 和权限)
+        run: G="ALTER DEFAULT PRIVILEGES IN SCHEMA truth_vault"; psql -v ON_ERROR_STOP=1 -q -c "$G GRANT SELECT, INSERT ON TABLES TO anon, authenticated" -f schemas/notes_v1_41_feishu_sources.sql -f schemas/notes_v1_41_feishu_sources.sql -c "$G REVOKE SELECT, INSERT ON TABLES FROM anon, authenticated"
       - name: Verify rows + AU-F02b owner SQL on PG (batch 1)
         run: python3 scripts/check_verify_rows_pg.py
 
