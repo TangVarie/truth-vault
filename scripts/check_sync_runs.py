@@ -376,7 +376,10 @@ def check_feishu_client():
     with FakeFeishu([FakeResp(200, dict(code=0, msg='success'))]):
         rc, stats = run(db, [], feishu=sync.FeishuClient, app_token=APP)
     assert rc == 1 and stats['errors'] == 1 and stats['scan_completed'] == 0 and not db.vanished(), (rc, stats, db.vanished())
-    assert '回包没有 data' in LAST_LOG[0], LAST_LOG[0][-600:]
+    if sync.public_log():   # Actions 里 FeishuAPIError 只打类名 + code · 接口第几页 · HTTP 状态码, 不打 msg (12-08 复审)
+        assert 'FeishuAPIError code=0 · 飞书 list_records 第 1 页 · HTTP 200' in LAST_LOG[0], LAST_LOG[0][-600:]
+    else:
+        assert '回包没有 data' in LAST_LOG[0], LAST_LOG[0][-600:]
 
     # F14 (11-26 复审补) 上面没钉到的几处:
     # a) 读超时 (ReadTimeout 不是 ConnectionError) 一样退避重试; 试满只留类名 (它的异常文本里也是整条 URL)

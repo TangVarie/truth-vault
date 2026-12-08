@@ -11,15 +11,18 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
 两边的退出码 / 返回值 / Done 行一样 (只换打印, 行为不变)。
 
   §1 入库 main() 真跑: 未声明列 (末尾汇总 · 核心列消失那条改名提示 · 风控来源列那条)、隔离按 reason 一行个数、
-     逐行异常只打类名、补正文的逐行告警、稿件 ID 格不是 UUID、爆贴门槛对不上、content_format 恢复没读到库、绊线、
-     正文留库里、对账消失的名单。
+     逐行异常只打类名、补正文四条不补的路的逐行告警 (父行同链接 / 父行没链接又读不到库 / 父行换了链接 / 自己换了链接)、
+     稿件 ID 格不是 UUID、爆贴门槛对不上、content_format 恢复没读到库、绊线、正文留库里、对账消失的名单 (经验卡那一查失败)。
+  §1b 入库 main() 出错的几条路: 抓表失败 (别的异常 / FeishuAPIError 的飞书 msg 和 log_id / 鉴权失败) 只打类名 + code
+     (FeishuAPIError 再加接口、第几页、HTTP 状态码); 账本提交、对账查询 (有账本 / 没账本两条)、项目日期范围失败只打类名 + code。
   §2 入库 --dry-run: [dry-run] upsert 只出一行总数; 整批 tier 翻转被挡不打名单。
   §3 写库失败: 23514 (details 带整行) 打进 accounts / notes (含留列的新篇) / metric_snapshots 三条批写和读库一篇、
      探内容层, 公开日志只有 APIError code=23514 和个数。
+  §3b 读失败: main 里换成假的那几个读库 / 读飞书表结构的函数拿真的直接调, 公开日志只有类名 + code。
   §4 没接住的异常: install_public_excepthook 只打类名 + code, 退出码照旧 1; 三个脚本入口都装了 (子进程真跑)。
   §5 评论 main() --dry-run: 找不到了的评论、整条清空、巡查评论格认不出只打个数; comment_order 写失败的异常文字不带 note_id。
-  §6 通道 1: 大批首推闸 (日志 + step summary) 不打名单; 放行后插入失败只打类名 + code; --dry-run 不逐篇打;
-     回收和没轮到的不打 note_id / 样本 id; 预检失败的异常文字只有类名 + code。
+  §6 通道 1: 大批首推闸 (日志 + step summary) 不打名单, 查旧样本失败只打类名 + code; 放行后插入失败只打类名 + code;
+     --dry-run 不逐篇打; 补标记 / 照推 / 并发插入不逐篇打; 回收和没轮到的不打 note_id / 样本 id; 预检失败的异常文字只有类名 + code。
 
 反证 (改坏之后必须变红, 12-08 实跑):
   ① 末尾「运营新加了 N 个未声明列」改回打列名               → §1 红
@@ -27,6 +30,12 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   ③ notes 批写失败那行 warning 改回 %s exc                  → §3 红
   ④ 拿掉入库脚本入口的 install_public_excepthook            → §4 红
   ⑤ report_bulk_first_push 的名单改回 " ".join(new)          → §6 红
+  ⑥ 抓表失败 / 读飞书表结构失败那两行, FeishuAPIError 改回照打 str(exc) (带飞书 msg 和 log_id) → §1b / §3b 红
+  ⑦ recover_missing_body 父行换了链接那条改回打 record_id      → §1 红
+  ⑧ fetch_previous_inheritance 的 exc_for_log(exc) 改回 exc   → §3b 红
+  ⑨ 通道 1 的 Recovered orphan / race recovery 改回公开也打   → §6 红
+本守卫单独跑、把改动逐段反向打回去仍是绿的只剩三处, 都另有钉: begin_sync_run 出错那行 (check_sync_runs)、
+接父行正文那行 INFO (check_ingest_guards)、_common.fetch_acknowledged_quarantine (见 §3b, 读库失败先撞 NameError)。
 
 跑法: cd scripts && python check_public_log.py
 """
@@ -81,6 +90,10 @@ class _Q:
         if self.fail:
             raise _api_error()
         return SimpleNamespace(data=[], count=0)
+
+    @property
+    def not_(self):                # postgrest 的 .not_ 是属性不是方法 (.not_.is_(...))
+        return self
 
     def __getattr__(self, _name):
         return lambda *a, **k: self
@@ -138,6 +151,10 @@ def _link(i):
     return {"link": f"https://example.invalid/p/{i}", "text": CELL}
 
 
+def _parent(rid):
+    return [{"type": "text", "table_id": TBL, "text_arr": ["7"], "record_ids": [rid], "text": "7"}]
+
+
 ROWS = [
     # 抖音行排第一: 上一行没有可继承的文案 → 隔离 (公开日志按 reason 计数)
     {"record_id": "rec_fake_005", "fields": {"方向": "抖音", "素人编号": "FAKECELL_acct_5", "反馈链接": _link(5)}},
@@ -148,12 +165,19 @@ ROWS = [
     {"record_id": "rec_fake_002", "fields": {"反馈链接": _link(2), "素人编号": "FAKECELL_acct_2"}},   # 有链接没正文、库里也没有 → 隔离
     {"record_id": "rec_fake_003", "fields": {"笔记内容": CELL, "反馈链接": _link(3)}},               # transform 抛错, 文字带格子里的字
     {"record_id": "rec_fake_004", "fields": {"反馈链接": _link(4), "素人编号": "FAKECELL_acct_4"}},   # 飞书里正文空了、库里有 → 留库里那份
-    {"record_id": "rec_fake_006", "fields": {"反馈链接": _link(7), "父记录": [                       # 父行同一个链接 → 不补, 隔离
-        {"type": "text", "table_id": TBL, "text_arr": ["7"], "record_ids": ["rec_fake_007"], "text": "7"}]}},
+    {"record_id": "rec_fake_006", "fields": {"反馈链接": _link(7), "父记录": _parent("rec_fake_007")}},  # 父行同一个链接 → 不补, 隔离
     {"record_id": "rec_fake_007", "fields": {"笔记内容": CELL, "反馈链接": _link(7), "素人编号": "FAKECELL_acct_7"}},
+    # 补正文另外三条不补的路 (逐行告警带 record_id), 都隔离: 父行这一轮不在、库里父那篇读不到 / 父行换了链接 (库里那篇是旧帖) /
+    # 自己那篇库里的链接对不上 (rec_fake_013 自己就是这一条)
+    {"record_id": "rec_fake_010", "fields": {"反馈链接": _link(10), "素人编号": "FAKECELL_acct_10", "父记录": _parent("rec_fake_011")}},
+    {"record_id": "rec_fake_012", "fields": {"反馈链接": _link(12), "素人编号": "FAKECELL_acct_12", "父记录": _parent("rec_fake_013")}},
+    {"record_id": "rec_fake_013", "fields": {"反馈链接": _link(13), "素人编号": "FAKECELL_acct_13"}},
 ]
 STORED = {f"{PID}_rec_fake_004": {"note_id": f"{PID}_rec_fake_004", "raw_content": CELL, "title": None,
-                                  "publish_url": "https://example.invalid/p/4", "data_quality_flags": {}}}
+                                  "publish_url": "https://example.invalid/p/4", "data_quality_flags": {}},
+          f"{PID}_rec_fake_011": engine.READ_FAILED,
+          f"{PID}_rec_fake_013": {"note_id": f"{PID}_rec_fake_013", "raw_content": CELL, "title": None,
+                                  "publish_url": "https://example.invalid/p/99", "data_quality_flags": {}}}
 VANISHED = [{"note_id": f"{PID}_rec_fake_901", "tier": "爆", "last_seen_at": "2026-01-01T00:00:00+00:00",
              "last_seen_run_id": "run_fake", "synced_to_ssll_at": "2026-01-01T00:00:00+00:00"}]
 
@@ -164,6 +188,17 @@ class _Feishu:
 
     def list_records(self, *_a, **_k):
         yield from ROWS
+
+
+def _raise(*_a, **_k):
+    raise _api_error()
+
+
+def _pages(q, **_k):
+    """假 fetch_all_pages: 对账名单回 VANISHED; 经验卡影响面那一查失败 (只少一个数, 照报)。"""
+    if q.table_ == "flywheel_lesson_annotations":
+        raise _api_error()
+    return VANISHED if q.table_ == "v_notes_vanished" else []
 
 
 def _sync(*argv: str, **extra):
@@ -189,8 +224,8 @@ def _sync(*argv: str, **extra):
             "restored": 0, "not_restored": 0, "held": [] if dry_run else [n["note_id"] for n in notes[:1]]},
         prepare_content_layer=lambda *a: True, _detect_missing_capabilities=lambda *a: [],
         update_project_date_range=lambda *a: None,
-        fetch_all_pages=lambda q, **k: VANISHED if q.table_ == "v_notes_vanished" else [],
-        **extra)
+        fetch_all_pages=_pages)
+    mocks.update(extra)
 
     def go():
         with patch.multiple(engine, **mocks), patch.object(sys, "argv", ["sync", PID, *argv]):
@@ -206,19 +241,83 @@ def check_sync_main() -> None:
         "§1 入库", go,
         public_must=("运营新加了 2 个未声明列", "raw_extra._undeclared", "同一轮里【新冒出来】2 个没声明的列",
                      "很可能就是上面那几列被【改名】了", "核心列消失", "发布时间",
-                     "隔离 3 行", "undeclared_fields_quarantine", "一行没处理成: ValueError",
+                     "隔离 6 行", "undeclared_fields_quarantine", "一行没处理成: ValueError",
+                     "这一轮没填链接、库里那篇又读不到", "换了链接(库里那篇不是它现在这篇)", "库里那篇的链接和现在的对不上",
                      "【稿件 ID 格不是 UUID】SPX_phase1: 1 行", "raw_extra ? '_lineage_id_invalid'",
                      "【爆贴门槛对不上】SPX_phase1: 这一晚新升成 爆 / 大爆 的篇里有 1 篇", "爆 1 篇 · 大爆 0 篇",
                      "【风控来源列不见了】", "新冒出来的未声明列 2 个", "::error title=content_format 恢复没读到库",
                      "【未声明的铺评列落在爆款上】", "SPX_phase1: 1 篇已入库的笔记在飞书里正文空了",
-                     "raw_extra ? '_content_kept_from_db'", "对账: 1 条 note", "v_notes_vanished (project_id=SPX_phase1)"),
+                     "raw_extra ? '_content_kept_from_db'", "对账: 1 条 note", "v_notes_vanished (project_id=SPX_phase1)",
+                     "经验卡影响面查询失败, 下面的下游计数不含经验卡: APIError code=23514"),
         local_must=("FAKECOL_zz91", "record_id=rec_fake_002 missing required", f"格子认不出: {CELL}",
                     "SPX_phase1_rec_fake_001(爆 16<50)", "['rec_fake_001']", "['rec_fake_004']",
-                    "SPX_phase1_rec_fake_901(tier=爆)", "record_id=rec_fake_006 的父记录 rec_fake_007"))
+                    "SPX_phase1_rec_fake_901(tier=爆)", "record_id=rec_fake_006 的父记录 rec_fake_007",
+                    "record_id=rec_fake_010 的父记录 rec_fake_011 这一轮没填链接", "record_id=rec_fake_012 的父记录 rec_fake_013 换了链接",
+                    "record_id=rec_fake_013 正文空了", "Failing row contains"))
     assert rp == rl == 1, f"§1 退出码: 公开 {rp} · 本地 {rl}, 应都是 1"
     assert _done(tp) and _done(tp) == _done(tl), "§1 公开 / 本地两遍的 Done 行不一样 (只该换打印)"
-    print("  §1 入库 main(): 未声明列 / 隔离 / 逐行异常 / 稿件 ID / 爆贴门槛 / 风控来源列 / content_format / 绊线 / 正文留库 / "
-          "对账 公开日志只打个数和去哪查, 本地照旧打名单; 退出码和 Done 行两边一样 ✓")
+    print("  §1 入库 main(): 未声明列 / 隔离 / 逐行异常 / 补正文四条不补的路 / 稿件 ID / 爆贴门槛 / 风控来源列 / content_format / "
+          "绊线 / 正文留库 / 对账 (经验卡那一查失败) 公开日志只打个数和去哪查, 本地照旧打名单; 退出码和 Done 行两边一样 ✓")
+
+
+# ── §1b 入库 main() 抓表 / 账本 / 对账 / 收尾出错 ────────────────────────────────────────────────────
+_RealFeishu = engine.FeishuClient
+
+
+class _AuthReply:
+    """鉴权失败的回包: 除了 code / msg 还带别的字段, 异常文字只该有 code / msg。"""
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return {"code": 10014, "msg": "app secret invalid", "echo": "AUTHREPLY_fake_77"}
+
+
+class _FeishuFails:
+    """三张表各抓不动一种: 别的异常 (文字带格子里的字) / FeishuAPIError (飞书回的 msg 点到列名、带 log_id) / 鉴权失败。"""
+
+    def __init__(self, *_a, **_k):
+        pass
+
+    def list_records(self, _app, table_id, _view=None):
+        if table_id.endswith("1"):
+            raise ValueError(f"格子认不出: {CELL}")
+        if table_id.endswith("2"):
+            raise engine.FeishuAPIError("list_records", status=400, code=1254045, page=3, log_id="FAKECELL_logid_01",
+                                        msg=f"FieldNameNotFound: FAKECOL_zz91 / {CELL}")
+        with patch.object(engine.requests, "post", lambda *a, **k: _AuthReply()):
+            _RealFeishu("synthetic", "synthetic")._ensure_token()
+
+
+def check_sync_side_failures() -> None:
+    tables = [{"app_token": "app_fake", "table_id": f"tbl_fake_000{i}", "view_id": None} for i in (1, 2, 3)]
+    writes = dict(ensure_accounts_batch=lambda *a, **k: [],
+                  upsert_notes_batch=lambda _sb, notes, **k: {n["note_id"] for n in notes},
+                  upsert_metrics_batch=lambda _sb, ms, **k: (len(ms), []))
+    cases = (
+        # 三张表都抓不动 (整轮不完整、不对账); 收尾写项目日期范围也失败
+        ("§1b 抓表失败", dict(FeishuClient=_FeishuFails, resolve_feishu_tables=lambda *a: tables,
+                             update_project_date_range=_raise),
+         ("飞书表抓取失败 table_id=…0001: ValueError",
+          "飞书表抓取失败 table_id=…0002: FeishuAPIError code=1254045 · 飞书 list_records 第 3 页 · HTTP 400",
+          "飞书表抓取失败 table_id=…0003: RuntimeError", "update_project_date_range failed for SPX_phase1: APIError code=23514"),
+         (f"格子认不出: {CELL}", "msg=FieldNameNotFound: FAKECOL_zz91", "log_id=FAKECELL_logid_01",
+          "Feishu auth failed: code=10014 msg=app secret invalid", "Failing row contains")),
+        ("§1b 账本提交失败", dict(complete_sync_run=_raise),          # 这一次调用带着整份 note_id 名单
+         ("整轮账本提交失败 (快照没有前进, 本轮不对账): APIError code=23514",), ("Failing row contains", "Traceback")),
+        ("§1b 对账查询失败", dict(fetch_all_pages=lambda q, **k: _raise() if q.table_ == "v_notes_vanished" else []),
+         ("对账查询失败 (账本已提交, 只是这一轮没报出名单): APIError code=23514",), ("Failing row contains",)),
+        ("§1b 老对账查询失败", dict(begin_sync_run=lambda *a: engine.LEDGER_MISSING,    # 账本还没建: v1.25 之前的对账
+                                  fetch_all_pages=lambda q, **k: _raise() if q.table_ == "notes" else []),
+         ("对账查询失败(不影响本次同步): APIError code=23514",), ("Failing row contains",)),
+    )
+    for where, extra, public_must, local_must in cases:
+        rp, rl, tp, tl = _both(where, _sync(**writes, **extra), public_must=public_must, local_must=local_must)
+        assert rp == rl == 1 and _done(tp) and _done(tp) == _done(tl), f"{where}: 两遍的退出码 / Done 行不一样"
+        assert "AUTHREPLY_fake_" not in tp + tl, f"{where}: 鉴权失败的异常文字带上了整个回包"
+    print("  §1b 入库 main(): 抓表失败 (别的异常 / FeishuAPIError 的 msg 和 log_id / 鉴权失败) / 账本提交 / 对账查询 (新旧两条) / "
+          "项目日期范围 公开日志只打类名 + code; 本地照旧全打 ✓")
 
 
 def check_sync_dry_run() -> None:
@@ -263,6 +362,46 @@ def check_write_failures() -> None:
     assert rp == rl and rp[:5] == (1, 0, 0, 1, True), f"§3 两遍的结果不一样或不对: 公开 {rp} · 本地 {rl}"
     print("  §3 写库失败 (23514, details 带整行): accounts / notes (含留列新篇) / metric_snapshots / 读库 / 内容层 "
           "公开日志只有 APIError code=23514 和个数 ✓")
+
+
+# ── §3b 读库 / 读飞书失败 ────────────────────────────────────────────────────────────────────────
+def check_read_failures() -> None:
+    """main 里这几个读的函数都换成了假的 (§1), 这里拿真的直接调, 库和飞书都报错。
+    _common.fetch_acknowledged_quarantine 不在这里: _common 里没有 logger, 它读库失败时先撞 NameError, 走不到打印那一行 (另记)。"""
+    mapping = c.load_mapping(PID)
+    nid = f"{PID}_rec_fake_001"
+
+    class _FieldsFail:
+        def list_field_names(self, *_a):
+            raise engine.FeishuAPIError("list_fields", status=400, code=1254045, page=1, log_id="FAKECELL_logid_02",
+                                        msg=f"FieldNameNotFound: FAKECOL_zz91 / {CELL}")
+
+    def bad_mapping(_pid):
+        raise ValueError(f"yaml 读不出: {CELL}")
+
+    def go():
+        sb = _Q(fail=True)
+        with patch.object(ssll, "load_mapping", bad_mapping):
+            kept, gated = ssll.drop_on_demand_projects([{"note_id": nid, "project_id": PID}], False)
+        return (engine.fetch_previous_inheritance(sb, PID), engine._detect_missing_core_columns(sb, mapping, set()),
+                engine._stored_direction_rows(sb, PID, [nid]), engine._essence_content_format(sb, [nid]),
+                engine._current_tiers(sb, PID, [nid]), engine.stored_flags_batch(sb, PID, [nid]),
+                sorted(engine._failed_rows_already_in_db(sb, PID, {"rec_fake_001"})),
+                engine.table_field_names(_FieldsFail(), [{"app_token": "app_fake", "table_id": TBL, "view_id": None}]),
+                len(kept), gated)
+    rp, rl, _, _ = _both(
+        "§3b 读失败", go,
+        public_must=("读取 SPX_phase1 以前继承过的抖音行失败(APIError code=23514)", "核心列消失检测: 读 notes 失败(APIError code=23514)",
+                     "读库里的方向失败 (APIError code=23514)", "读 audit_log 失败 (APIError code=23514)",
+                     "整批翻转闸: 读 notes.tier 失败(APIError code=23514)",
+                     "风控来源列闸: 读 notes.data_quality_flags 失败(APIError code=23514)",
+                     "对账前置检查: 读 notes 失败(APIError code=23514)",
+                     "风控来源列闸: 读飞书表结构失败(FeishuAPIError code=1254045 · 飞书 list_fields 第 1 页 · HTTP 400)",
+                     "读不出 SPX_phase1 的 mapping(ValueError)"),
+        local_must=("Failing row contains", f"yaml 读不出: {CELL}", "msg=FieldNameNotFound: FAKECOL_zz91", "log_id=FAKECELL_logid_02"))
+    assert rp == rl and rp == ({}, [], None, None, None, None, [nid], None, 1, {}), f"§3b 两遍的结果不一样或不对: 公开 {rp} · 本地 {rl}"
+    print("  §3b 读失败: 继承 / 核心列 / 方向 / audit_log / tier / 风控旗子 / 对账前置 / 飞书表结构 / 通道 1 读 mapping "
+          "公开日志只有类名 + code ✓")
 
 
 # ── §4 没接住的异常 ──────────────────────────────────────────────────────────────────────────────
@@ -331,14 +470,14 @@ def check_ssll() -> None:
     todo = [{"note_id": f"{PID}_rec_fake_{100 + i}", "project_id": PID, "tier": "爆", "title": CELL} for i in range(31)]
     summary = Path(tempfile.mkdtemp()) / "step_summary.md"
 
-    def main_with(*argv, fail=False):
+    def main_with(*argv, fail=False, existing=lambda *a: None):
         def go():
             summary.write_text("", encoding="utf-8")
             with patch.multiple(ssll, get_supabase_client=lambda: _Q(fail), preflight_check=lambda _sb: None,
                                 retract_stale_synthetic_from_ssll=lambda *a, **k: 0,
                                 fetch_pending_baokuan=lambda *a, **k: [dict(n) for n in todo],
                                 drop_on_demand_projects=lambda pending, _inc: (pending, {}),
-                                existing_ssll_sample_id=lambda *a: None, fetch_top_comments=lambda *a, **k: [],
+                                existing_ssll_sample_id=existing, fetch_top_comments=lambda *a, **k: [],
                                 build_reference_sample=lambda n, _c: {"id": n["note_id"].replace("rec_fake_", "smp_fake_"),
                                                                       "source_truth_vault_note_id": n["note_id"], "content_text": CELL}), \
                  patch.object(sys, "argv", ["ssll", *argv]):
@@ -364,6 +503,44 @@ def check_ssll() -> None:
                            local_must=("note_id=SPX_phase1_rec_fake_100 failed", "Failing row contains"))
     assert rp[0] == rl[0] == 1 and _done(tp) == _done(tl), "§6 插入失败两遍不一样"
 
+    # 真跑、不超线: 一篇三省六部里已有样本 (只补标记), 一篇查旧样本报错 (闸里按新插算, 循环里算一篇没推成), 其余照推
+    def probe(_sb, nid):
+        if nid.endswith("_100"):
+            return f"{PID}_smp_fake_orphan"
+        if nid.endswith("_101"):
+            raise _api_error()
+        return None
+    rp, rl, tp, tl = _both("§6 补标记 / 查旧样本失败", main_with(existing=probe), env=env,
+                           public_must=("大批首推闸: 查一篇有没有旧样本失败(APIError code=23514)", "新插 30 + 旧样本只补标记 1",
+                                        "一篇没推成: APIError code=23514", '"synced": 29, "recovered": 1'),
+                           local_must=(f"大批首推闸: 查 {PID}_rec_fake_101 有没有旧样本失败(",
+                                       f"Recovered orphan: ssll sample {PID}_smp_fake_orphan already existed for TV note {PID}_rec_fake_100",
+                                       f"Synced {PID}_rec_fake_102 (tier=爆, project={PID}) → ssll {PID}_smp_fake_102"))
+    assert rp[0] == rl[0] == 1 and _done(tp) == _done(tl), "§6 补标记 / 查旧样本失败两遍不一样"
+
+    # 并发的另一轮先插了这篇: insert 撞 23505, 回查拿到赢家那行, 当成功
+    class _Race(_Q):
+        op = None
+
+        def schema(self, _name):
+            return self
+
+        def insert(self, *_a, **_k):
+            self.op = "insert"
+            return self
+
+        def execute(self):
+            if self.op == "insert":
+                self.op = None
+                raise APIError({"message": "duplicate key value violates unique constraint", "code": "23505",
+                                "details": f"Key (source_truth_vault_note_id)=({PID}_rec_fake_100) already exists.", "hint": None})
+            return SimpleNamespace(data=[{"id": f"{PID}_smp_fake_winner"}])
+    rp, rl, _, _ = _both("§6 并发插入", lambda: ssll.insert_reference_sample(
+                             _Race(), {"id": f"{PID}_smp_fake_100", "source_truth_vault_note_id": f"{PID}_rec_fake_100"}),
+                         public_must=("race recovery: concurrent run inserted the reference_sample first",),
+                         local_must=(f"inserted reference_sample {PID}_smp_fake_winner for note {PID}_rec_fake_100",))
+    assert rp == rl == f"{PID}_smp_fake_winner", f"§6 并发插入该回赢家那行: 公开 {rp} · 本地 {rl}"
+
     # 回收: 飞书里删了满 36 小时的 7 篇, 一轮撤 5 篇、2 篇没轮到
     gone = {f"{PID}_rec_fake_2{i:02d}" for i in range(7)}
     samples = [{"id": nid.replace("rec_fake_", "smp_fake_"), "source_truth_vault_note_id": nid} for nid in sorted(gone)]
@@ -386,17 +563,20 @@ def check_ssll() -> None:
                          public_must=("public.reference_samples preflight failed (APIError code=23514)",),
                          local_must=("Failing row contains",))
     assert isinstance(rp, RuntimeError) and isinstance(rl, RuntimeError), "§6 预检失败该照旧抛 RuntimeError"
-    print("  §6 通道 1: 大批首推闸 (日志 + step summary) / dry-run / 插入失败 / 回收和没轮到的 / 预检 公开日志不打 id 和正文 ✓")
+    print("  §6 通道 1: 大批首推闸 (日志 + step summary · 查旧样本失败) / dry-run / 插入失败 / 补标记 / 照推 / 并发插入 / "
+          "回收和没轮到的 / 预检 公开日志不打 id 和正文 ✓")
 
 
 def main() -> int:
     check_sync_main()
+    check_sync_side_failures()
     check_sync_dry_run()
     check_write_failures()
+    check_read_failures()
     check_excepthook()
     check_comments()
     check_ssll()
-    print("\ncheck_public_log: 6 节全过")
+    print("\ncheck_public_log: 8 节全过")
     return 0
 
 

@@ -152,6 +152,16 @@ class FeishuAPIError(RuntimeError):
         super().__init__(f"{where}失败: {what}{tail}")
 
 
+def _feishu_exc_public(exc: BaseException) -> str:
+    """公开日志里飞书报错的写法 (W-69 复审, 12-08): 类名 + 飞书 code、哪个接口第几页、HTTP 状态码 (网络错是异常类名)。
+    不打 msg 和 log_id: msg 是飞书回的原话, 会点到列名、回显请求里的内容 (scrub_feishu_coords 只换表标识);
+    log_id 拿去飞书能查到这一次请求。本地照旧 str(exc) 全打。不是 FeishuAPIError 的只打类名 + code。"""
+    if not isinstance(exc, FeishuAPIError):
+        return brief_exc(exc)
+    where = f"飞书 {exc.op}" + (f" 第 {exc.page} 页" if exc.page else "")
+    return f"{brief_exc(exc)} · {where} · " + (f"网络 {exc.net}" if exc.net else f"HTTP {exc.status}")
+
+
 def _feishu_page(data: dict, op: str, page: int) -> tuple[list, bool, str | None]:
     """code == 0 的回包拆成 (items, has_more, 下一页的 page_token)。形状不对就抛 FeishuAPIError(HTTP 200 · code=0), 不当空页。
 
@@ -1649,8 +1659,8 @@ def table_field_names(fs, specs: list[dict]) -> set[str] | None:
         for sp in specs:
             names |= set(fs.list_field_names(sp["app_token"], sp["table_id"], sp.get("view_id")))
     except Exception as exc:  # noqa: BLE001
-        # FeishuAPIError 的文字是干净的 (状态码 · code · msg); 别的异常公开日志只打类名
-        detail = str(exc) if isinstance(exc, FeishuAPIError) or not public_log() else brief_exc(exc)
+        # 公开日志只打类名 + code (FeishuAPIError 再加接口、第几页、HTTP 状态码, 不打飞书回的 msg 和 log_id); 本地照旧全打
+        detail = _feishu_exc_public(exc) if public_log() else str(exc)
         logger.warning("风控来源列闸: 读飞书表结构失败(%s), 按列不见了处理", scrub_feishu_coords(detail, specs))
         return None
     return names
@@ -3170,9 +3180,10 @@ def main() -> int:
                 # 11-26 补: FeishuAPIError 的文本已经是干净的「HTTP … · code=… · msg=…」(没有 URL), 不再带 traceback;
                 # 别的异常照旧带 traceback。下面两行计数一个字没改(check_sync_runs.py 钉着 full_scan 的判据)。
                 # W-69: 表标识只打后 4 位; 别的异常的 traceback 里要是带着 URL, 坐标也换成后 4 位。
-                # 公开日志: 别的异常只打类名 + code (traceback 的最后一行是报错正文, 不知道里面带着什么)。
-                detail = (str(exc) if isinstance(exc, FeishuAPIError)
-                          else brief_exc(exc) if public_log() else traceback.format_exc())
+                # 公开日志: 别的异常只打类名 + code (traceback 的最后一行是报错正文, 不知道里面带着什么);
+                # FeishuAPIError 也不打飞书回的 msg 和 log_id (见 _feishu_exc_public), 本地照旧全打。
+                detail = (_feishu_exc_public(exc) if public_log()
+                          else str(exc) if isinstance(exc, FeishuAPIError) else traceback.format_exc())
                 logger.error("飞书表抓取失败 table_id=%s: %s", feishu_tail(_sp["table_id"]),
                              scrub_feishu_coords(detail, configured))
                 fetch_failed.append(feishu_tail(_sp["table_id"]))
