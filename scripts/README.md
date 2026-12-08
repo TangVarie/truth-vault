@@ -214,12 +214,13 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #   - schemas/workbench_v1.sql                       → 工作台私有 schema (W-63, docs/35 §9; 影子期只给 owner 看)
 #   - schemas/security_rls_public_ssll_tables.sql    → 5 张 public 三省六部表开 RLS、收 anon 读 (2026-10-09 已跑, D-101)
 #   - schemas/security_drop_ssll_authenticated_read.sql → 删登录用户的只读策略并收授权 (2026-11-16 已跑, S-16 / D-154)
+#   - schemas/strategy_v1.sql                       → 策略版本 (owner 12-08): strategy.versions 只能新增、append_version 写、v_current / v_history 读、角色 tv_strategy_rw (NOLOGIN); 先于 aw 迁移 026
 #   生产上现在应有: v_dash_* 视图 18 个; anon 在 public 下没有写权限; 5 张三省六部表 RLS 都开着。
 #   跑完对照 verify_supabase_state.sql #105 / #106 / #107 / #113。
 #
 # 文件命名 (只记录, 不改名; 改名会让已经跑过的记录对不上):
 #   - 三种写法并存: notes_v1_<N>_<主题>.sql (truth_vault 的迁移, N 递增)、dashboard_views_v<N>[_<主题>].sql (看板视图)、
-#     security_<动作>_<对象>.sql (权限补丁)。另有 workbench_v1.sql (工作台自己的 schema)。新迁移取下一个空的 notes_v1_<N>。
+#     security_<动作>_<对象>.sql (权限补丁)。另有 workbench_v1.sql (工作台自己的 schema)、strategy_v1.sql (策略版本自己的 schema)。新迁移取下一个空的 notes_v1_<N>。
 #   - 生产的 supabase_migrations 表**不是**部署记录: 11-25 只读查是 69 行, 最新一行 2026-10-26;
 #     之后在 SQL editor 跑的 v1_20–v1_28 都没登记进去。v1_3 在那张表里登记的名字是 add_reference_tier。
 #     哪份跑过, 以本节 Step 0 / Step 0b 清单和 verify_supabase_state.sql 的读数为准
