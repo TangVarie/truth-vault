@@ -17,9 +17,8 @@ sync_feishu_notes_to_truth_vault.py
 
 mapping yaml 必须包含 sync_config 段提供飞书表定位:
     sync_config:
-      feishu_app_token: bascnXXXXXXXXXXXXX
-      feishu_table_id:  tblXXXXXXXXXX
-      feishu_view_id:   vewXXXXXXXXXX   # 可选；不填用 default view
+      coords: db        # 新表: 坐标从 truth_vault.feishu_sources 读 (docs/04 Step 2), 不进仓库
+    老的 19 份 mapping 照旧写 feishu_app_token / feishu_table_id / feishu_view_id 字面值。
 
 幂等性:
     note_id 是 PRIMARY KEY (= f"{project_id}_{feishu_record_id}")，
@@ -40,6 +39,7 @@ import json
 import os
 import re
 import sys
+import traceback
 import uuid
 import time
 from collections import Counter
@@ -58,6 +58,9 @@ from _common import (
     ensure_account_exists,
     ensure_project_exists,
     extract_tier,
+    FeishuCoordsNotReady,
+    FeishuCoordsReadError,
+    feishu_tail,
     fetch_all_pages,
     get_supabase_client,
     infer_direction_from_content,
@@ -77,6 +80,7 @@ from _common import (
     fetch_acknowledged_quarantine,
     quarantine_record,
     resolve_feishu_tables,
+    scrub_feishu_coords,
     setup_logger,
     skip_on_demand_on_cron,
     update_project_date_range,
@@ -124,6 +128,7 @@ _HTTP400_MIN_WAIT_S = 3
 _FEISHU_MSG_MAX = 200
 _FEISHU_LOGID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _FEISHU_APP_SEG_RE = re.compile(r"/apps/([^/?#]+)")
+_FEISHU_TABLE_SEG_RE = re.compile(r"/tables/([^/?#]+)")
 
 
 class FeishuAPIError(RuntimeError):
@@ -169,11 +174,13 @@ def _feishu_page(data: dict, op: str, page: int) -> tuple[list, bool, str | None
 
 
 def _feishu_scrub(text: str, url: str, params: dict) -> str:
-    """飞书回的 msg 里可能带着请求里的标识: 先 mask_secrets, 再把 URL 里 /apps/<app_token> 那一段、page_token、
-    view_id 换成 <redacted>。截断要在这之后(先截再掩, 截了一半的密钥就认不出来了)。"""
+    """飞书回的 msg 里可能带着请求里的标识: 先 mask_secrets, 再把 URL 里 /apps/<app_token>、/tables/<table_id> 那两段、
+    page_token、view_id 换成 <redacted>。截断要在这之后(先截再掩, 截了一半的密钥就认不出来了)。"""
     text = mask_secrets(text)
     m = _FEISHU_APP_SEG_RE.search(url or "")
-    for tok in ((m.group(1) if m else None), params.get("page_token"), params.get("view_id")):
+    t = _FEISHU_TABLE_SEG_RE.search(url or "")
+    for tok in ((m.group(1) if m else None), (t.group(1) if t else None),
+                params.get("page_token"), params.get("view_id")):
         if isinstance(tok, str) and tok:
             text = text.replace(tok, "<redacted>")
     return text
@@ -1628,7 +1635,7 @@ def table_field_names(fs, specs: list[dict]) -> set[str] | None:
         for sp in specs:
             names |= set(fs.list_field_names(sp["app_token"], sp["table_id"], sp.get("view_id")))
     except Exception as exc:  # noqa: BLE001
-        logger.warning("风控来源列闸: 读飞书表结构失败(%s), 按列不见了处理", exc)
+        logger.warning("风控来源列闸: 读飞书表结构失败(%s), 按列不见了处理", scrub_feishu_coords(str(exc), specs))
         return None
     return names
 
@@ -2955,7 +2962,19 @@ def main() -> int:
 
     # ── 解析要同步的飞书表(支持单表 legacy + 多表 sync_config.tables → 同一 project 合并)──
     # 多表: 同一期多张飞书表都写进 mapping['project_id'](如 RIO 同期两表); 共用 field_mapping。
-    specs = resolve_feishu_tables(sync_config)
+    # coords: db (W-69) 的项目从 truth_vault.feishu_sources 取坐标。表没建 / 0 行 = 还没接入 (D-153): 一行, 跳过, exit 0;
+    # 读库出错 (连不上 / 超时 / 没权限 …) 或值格式不对 = 出错: 一行, exit 2 (和老项目撞上库的毛病一样红, 别悄悄漏一晚)。
+    try:
+        specs = resolve_feishu_tables(sync_config, args.project_id, get_supabase_client)
+    except FeishuCoordsNotReady as exc:
+        logger.warning("%s", exc)
+        return 0
+    except FeishuCoordsReadError as exc:
+        logger.error("%s", exc)
+        return 2
+    except ValueError as exc:
+        logger.error("project %s 的 sync_config 写错了: %s", args.project_id, exc)
+        return 2
     half       = [sp for sp in specs if bool(sp["app_token"]) != bool(sp["table_id"])]
     configured = [sp for sp in specs if sp["app_token"] and sp["table_id"]]
     if half:
@@ -3100,9 +3119,11 @@ def main() -> int:
                 #    exit code)的同一个形状, 第三次出现了。(codex review)
                 # 11-26 补: FeishuAPIError 的文本已经是干净的「HTTP … · code=… · msg=…」(没有 URL), 不再带 traceback;
                 # 别的异常照旧带 traceback。下面两行计数一个字没改(check_sync_runs.py 钉着 full_scan 的判据)。
-                logger.error("飞书表抓取失败 table_id=%s: %s", _sp["table_id"], exc,
-                             exc_info=not isinstance(exc, FeishuAPIError))
-                fetch_failed.append(_sp["table_id"])
+                # W-69: 表标识只打后 4 位; 别的异常的 traceback 里要是带着 URL, 坐标也换成后 4 位。
+                detail = str(exc) if isinstance(exc, FeishuAPIError) else traceback.format_exc()
+                logger.error("飞书表抓取失败 table_id=%s: %s", feishu_tail(_sp["table_id"]),
+                             scrub_feishu_coords(detail, configured))
+                fetch_failed.append(feishu_tail(_sp["table_id"]))
                 stats["errors"] += 1
 
     # ── 「已知待办」名单(D-053, owner 2026-09-04)────────────────────────

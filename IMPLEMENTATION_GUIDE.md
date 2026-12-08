@@ -296,7 +296,7 @@ repo → Settings → Secrets and variables → Actions → New repository secre
 
 **做什么**: 跑一次 sync 但 `--dry-run`, 看 stdout 是否报错.
 
-**前置**: 至少一个 `mappings/*.yaml` 已经填好 `sync_config.feishu_app_token` / `feishu_table_id`. 见 § 3.3.
+**前置**: 至少一个 `mappings/*.yaml` 的 `sync_config` 能找到飞书表: 新表写 `coords: db`, 坐标在 `truth_vault.feishu_sources` (docs/04 Step 2); 老的 19 份照旧是字面值. 见 § 3.3.
 
 ```bash
 cd scripts/
@@ -373,9 +373,8 @@ tier_thresholds:
 
 sync_config:
   source_type: feishu_api
-  feishu_app_token: bascnXXXXXXXXXXXXX   # 找 owner 要
-  feishu_table_id:  tblYYYYYYYYYY        # 同上
-  feishu_view_id:   vewZZZZZZZZ          # 可选, 默认用 default view
+  coords: db        # 新表: 坐标存 truth_vault.feishu_sources, owner 用本地 SQL 填, 不进仓库 (docs/04 Step 2)
+                    # 老的 19 份照旧写 feishu_app_token / feishu_table_id 字面值, 新表不许 (check_mapping_coords.py)
 
 field_mapping:
   # 飞书列名 → TV 字段名 (或 _中间态_前缀)

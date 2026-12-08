@@ -616,9 +616,111 @@ def make_note_id(project_id: str, feishu_record_id: str) -> str:
     return f"{project_id}_{feishu_record_id}"
 
 
-def resolve_feishu_tables(sync_config: Optional[dict]) -> list[dict]:
-    """把 sync_config 归一成"飞书表定位符列表",支持两种形态:
+# ── 新表的飞书坐标不进仓库 (W-69, 照 11-23 交接的规矩: 表的 app_token 不进代码、文档、Actions 日志) ─────────────
+# mapping 只写 sync_config.coords: db, 坐标在 truth_vault.feishu_sources (schemas/notes_v1_41_feishu_sources.sql),
+# 由 owner 在 SQL editor 填。老的 19 份 mapping 照旧写字面值 (scripts/check_mapping_coords.py 的名单), 行为不变。
+FEISHU_SOURCES_TABLE = "feishu_sources"
+FEISHU_SOURCES_MIGRATION = "schemas/notes_v1_41_feishu_sources.sql"
+_COORD_LITERAL_KEYS = ("feishu_app_token", "feishu_table_id", "feishu_view_id")
 
+
+class FeishuCoordsNotReady(RuntimeError):
+    """coords: db, 可这个项目的坐标还没进库 (表没建 / 0 行)。D-153: 当作还没接入 ——
+    调用方把 str(exc) 打成一行 (里面没有任何表标识), 跳过这个项目, 退出码和没接入的项目一样。"""
+
+
+class FeishuCoordsReadError(RuntimeError):
+    """coords: db, 可坐标读不动 (连不上库 / 钥匙不对 / 超时 / 没权限 …) 或者读到的值不像表标识。
+    这不是「还没接入」(D-153 只认没有这张表): 调用方把 str(exc) 打成一行 (里面没有任何表标识), 按出错退出
+    (同步 2, preflight 2), 别让这个项目当晚悄悄不入库还报绿。"""
+
+
+_FEISHU_COORD_RE = re.compile(r"[A-Za-z0-9]+")   # 表标识只有字母数字; 贴了整条链接的话, mask 和换后 4 位都盖不住里面那段
+
+
+def feishu_tail(value: Any) -> str:
+    """表标识进日志只留后 4 位 (和写作台一样)。"""
+    s = str(value or "")
+    return f"…{s[-4:]}" if s else "(空)"
+
+
+def scrub_feishu_coords(text: str, specs: Any) -> str:
+    """报错文本里出现的 app_token / table_id / view_id 换成后 4 位 (长的先换)。"""
+    vals = {str(sp.get(k)) for sp in (specs or ()) for k in ("app_token", "table_id", "view_id") if sp.get(k)}
+    for v in sorted(vals, key=len, reverse=True):
+        text = text.replace(v, feishu_tail(v))
+    return text
+
+
+def _feishu_coords_mode(sc: dict) -> Optional[str]:
+    """sync_config.coords: 不写 → None (老写法); db → 'db'。写错 / 和字面坐标同时写 → ValueError (配置错, 要响)。"""
+    coords = sc.get("coords")
+    if coords is None:
+        return None
+    if coords != "db":
+        raise ValueError(f"sync_config.coords={coords!r}: 只能写 db (坐标在 truth_vault.{FEISHU_SOURCES_TABLE}), 或者不写")
+    literal = [k for k in _COORD_LITERAL_KEYS if sc.get(k)] + (["tables"] if sc.get("tables") else [])
+    if literal:
+        raise ValueError(f"sync_config 写了 coords: db, 又写了 {literal}: 二选一。"
+                         f"新表的坐标只放 truth_vault.{FEISHU_SOURCES_TABLE}, 不进仓库。")
+    return "db"
+
+
+def _read_feishu_sources(project_id: str, client_factory) -> list[dict]:
+    """truth_vault.feishu_sources 里这个项目的行 → 表定位符列表。只读 (select)。
+    在 GitHub Actions 里, 读到的每个值先打一行 ::add-mask::, 再交给别处用。"""
+    where = f"project {project_id}: sync_config.coords=db"
+    skip = "→ 当作还没接入, 跳过"
+    try:
+        sb = client_factory()
+    except Exception as exc:  # noqa: BLE001  没配 SUPABASE_URL / KEY, 或钥匙不对
+        raise FeishuCoordsReadError(
+            f"{where}, 连不上库 ({type(exc).__name__}: SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 没配或不对)") from None
+    try:
+        rows = (sb.schema("truth_vault").table(FEISHU_SOURCES_TABLE)
+                .select("app_token, table_id, view_id")
+                .eq("project_id", project_id).order("table_id").execute()).data or []
+    except Exception as exc:  # noqa: BLE001
+        if is_missing_db_object(exc):
+            raise FeishuCoordsNotReady(
+                f"{where}, 库里还没有 truth_vault.{FEISHU_SOURCES_TABLE} ({FEISHU_SOURCES_MIGRATION} 还没跑) {skip}") from None
+        code = getattr(exc, "code", None)
+        code = f" code={code}" if isinstance(code, str) and code else ""
+        # 只写异常类名和 code: 报错正文里可能带着回包原文。超时 / 没权限 / 钥匙过期 / 断网都算出错, 不算没接入 (D-153)
+        raise FeishuCoordsReadError(
+            f"{where}, 读 truth_vault.{FEISHU_SOURCES_TABLE} 出错 ({type(exc).__name__}{code})") from None
+    if not rows:
+        raise FeishuCoordsNotReady(f"{where}, truth_vault.{FEISHU_SOURCES_TABLE} 里还没有这个项目的行 {skip}")
+
+    def _clean(v: Any) -> Optional[str]:
+        s = str(v).strip() if v is not None else ""
+        return s or None
+
+    specs = [{"app_token": _clean(r.get("app_token")), "table_id": _clean(r.get("table_id")),
+              "view_id": _clean(r.get("view_id"))} for r in rows]
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for sp in specs:
+            for v in sp.values():
+                for part in (v or "").splitlines():   # 一行一个: 值里混进换行的话, 整串 mask 只盖得住第一行
+                    if part.strip():
+                        print(f"::add-mask::{part.strip()}", flush=True)
+    bad = sorted({k for sp in specs for k, v in sp.items() if v is not None and not _FEISHU_COORD_RE.fullmatch(v)})
+    if bad:   # 只报键名, 不报值
+        raise FeishuCoordsReadError(f"{where}, truth_vault.{FEISHU_SOURCES_TABLE} 里的 {bad} 格式不对 "
+                                    f"(只许字母数字: 填 id 本身, 别贴整条链接)")
+    return specs
+
+
+def resolve_feishu_tables(sync_config: Optional[dict], project_id: Optional[str] = None,
+                          client_factory=None) -> list[dict]:
+    """把 sync_config 归一成"飞书表定位符列表",支持三种形态:
+
+      · 坐标存库(W-69, 新表都这样): sync_config['coords'] = 'db'
+        → 读 truth_vault.feishu_sources 里 project_id 的行(一行一张表), 要 project_id 和
+          client_factory(调用方传自己的 get_supabase_client; 不传就用本模块的)。
+          表没建 / 0 行 → 抛 FeishuCoordsNotReady(调用方打一行、按没接入跳过);
+          连不上库 / 读出错 / 值不是字母数字 → 抛 FeishuCoordsReadError(调用方打一行、按出错退出)。
+          同时写了字面坐标 / coords 写错 → ValueError。
       · 多表(new): sync_config['tables'] = [
             {feishu_app_token, feishu_table_id, feishu_view_id?}, ... ]
         → 同一 project 合并多张飞书表(如 RIO 同期两表),全部写进 mapping['project_id'];
@@ -628,8 +730,13 @@ def resolve_feishu_tables(sync_config: Optional[dict]) -> list[dict]:
 
     返回 [{'app_token','table_id','view_id'}, ...]。**只做形状归一、不判合法性** ——
     空 / 半配置(只填一半)由调用方按各自退出码语义处理(sync: 占位→0 / 半配→2)。
+    后两种写法只给老的 19 份 mapping 用, 不连库。
     """
     sc = sync_config or {}
+    if _feishu_coords_mode(sc) == "db":
+        if not project_id:
+            raise ValueError("sync_config.coords=db: 调用方要传 project_id 才能去库里取坐标")
+        return _read_feishu_sources(project_id, client_factory or get_supabase_client)
     raw = sc.get("tables")
     if raw:
         return [
