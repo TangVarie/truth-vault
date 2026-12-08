@@ -261,7 +261,7 @@ NEW_HATH = ("流量-长痘提问", "产品-线下铺货", "流量-隐形体面",
             "流量-痘贴吸脓效果", "流量-对比图", "流量-医院就诊", "流量-拉踩")
 
 
-def check_hatherine() -> None:
+def check_HATHERINE() -> None:
     m = c.load_mapping("HATHERINE_phase1")
     dd = m["direction_decomposition"]
     for name in NEW_HATH:
@@ -704,7 +704,7 @@ def main() -> int:
     check_untouched()
     check_cleared_cell()
     check_restore()
-    check_hatherine()
+    check_HATHERINE()
     check_sql_parity()
     check_wiring()
     check_read_failure_retry()

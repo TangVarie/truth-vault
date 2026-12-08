@@ -17,10 +17,10 @@
 --
 -- ⚠️ 故意【保留不动】的两点 (与 essence 书架 v1.4 故意不同):
 --   1. publish_time > now()-1 年【硬窗】保留 —— 注入/ssll 喂的是 vibe_rewriter 的仿写【审美】
---      = surface 消费方, 不持续推过气审美 (handover §2, 策略 lead Ziao 确认)。三级衰减在窗【内】
+--      = surface 消费方, 不持续推过气审美 (handover §2, 策略 lead owner 确认)。三级衰减在窗【内】
 --      做精排 (窗内: 通用 11 月≈0.88 vs 流行词 11 月≈0.40, 2x 差距 → 有效重排候选)。
 --      —— 注: 若日后要让"通用型 surface"也穿越 1 年窗 (享受 5 年半衰期的全部价值), 那是【放宽窗】
---      的策略决定, 需 Ziao 拍板, 不在本迁移内擅动。
+--      的策略决定, 需 owner 拍板, 不在本迁移内擅动。
 --   2. 书架 v_flywheel_lesson_cards (essence, 半衰期固定 5 年、无硬切) 不在此处, 不受影响。
 --
 -- CREATE OR REPLACE: 输出列集/顺序/类型【与 v1_3 完全一致】(recency_weight / injection_score

@@ -82,7 +82,7 @@ GitHub「Run workflow」填表 ──HTTP──▶ Railway /onboard/jobs(后台�
   用 `;` 分隔:
 
   ```
-  TXQ_phase2 | https://bywood.feishu.cn/base/App?table=tblA ; OKM_phase2 | https://…
+  TXQ_phase2 | https://example.feishu.cn/base/App?table=tblA ; OKM_phase2 | https://…
   ```
 
   格式是 `project_id | 飞书链接`,链接直接从浏览器地址栏复制即可(`/wiki/` 形态也认)。
@@ -127,10 +127,10 @@ python -m onboarder.batch --spec-file tables.txt --dry-run   # 只校验清单,�
 pip install -r onboarder/requirements.txt
 export ANTHROPIC_BASE_URL=... ANTHROPIC_API_KEY=... FEISHU_APP_ID=... FEISHU_APP_SECRET=...
 python -m onboarder.cli --project-id WTG_phase1 \
-  --app-token A2sybSE0pa5kcnsukAMcJ9TDngb --table-id tbliiz1N4m9bCRx2 --out-dir out
+  --app-token bascnEXAMPLE02 --table-id tblEXAMPLE000002 --out-dir out
 # 或者直接贴浏览器地址栏那条链接(/wiki/ 形态也认):
 python -m onboarder.cli --project-id WTG_phase1 \
-  --url 'https://x.feishu.cn/base/A2sybSE0pa5kcnsukAMcJ9TDngb?table=tbliiz1N4m9bCRx2' --out-dir out
+  --url 'https://x.feishu.cn/base/bascnEXAMPLE02?table=tblEXAMPLE000002' --out-dir out
 # 只拼 prompt 不调 LLM/不连飞书:
 python -m onboarder.cli --project-id X --dry-run
 ```

@@ -255,7 +255,7 @@ jobs:
                 continue
               fi
               if [ "$code" = "502" ] && [ "$curl_rc" = "0" ]; then
-                # 边缘超时: worker 多半还在后台把这一批跑完(9-22 岸深那 3 篇就是这么落库的)。
+                # 边缘超时: worker 多半还在后台把这一批跑完(9-22 ANSHEN那 3 篇就是这么落库的)。
                 # 预算照扣(不重复要这几篇), 继续本项目; 下一个请求撞到锁会走上面的 409 等待。
                 echo "::warning::features $p 批次在边缘 502 (worker 可能仍在后台完成), 继续本项目。"
                 budget=$((budget - batch))

@@ -7,12 +7,12 @@
 ## 1. brand / product / category
 
 **草稿**
-- `brand: 西屋`
+- `brand: XIWU`
 - `product: 按摩椅`
 - `category: 家居家电`
 
 **理由**
-文案和蓝词里出现「西屋」「西屋GT33」「西屋按摩椅」,品牌名清晰。product 主力 SKU 是 GT33,但投放表覆盖多型号(GT33/GT33白色款等),写「按摩椅」更稳。category 按产品本位归「家居家电」;但按摩椅部分场景涉及腰背康复,若内部按医疗器械管理则需改 category 并升级 compliance 模板。
+文案和蓝词里出现「XIWU」「XIWU型号A」「XIWU按摩椅」,品牌名清晰。product 主力 SKU 是 型号A,但投放表覆盖多型号(型号A/型号A白色款等),写「按摩椅」更稳。category 按产品本位归「家居家电」;但按摩椅部分场景涉及腰背康复,若内部按医疗器械管理则需改 category 并升级 compliance 模板。
 
 **先例**
 TGV_phase1 同样面临 category 判断(保健品 vs 母婴), 按「产品本位」定。OKMAN_phase1 category=处方药由策略 lead 拍板。
@@ -20,7 +20,7 @@ TGV_phase1 同样面临 category 判断(保健品 vs 母婴), 按「产品本位
 **✅ category 已定**(2026-08-28 策略 lead):**`家居家电`**,不按医疗器械。
 红线按家居家电这档走(禁宣称治疗腰椎间盘突出/颈椎病、禁绝对化),`base_template` 不升级。
 
-**仍待确认**: brand 用「西屋」还是完整品牌名? product 写法(「按摩椅」还是具体到 GT33)?
+**仍待确认**: brand 用「XIWU」还是完整品牌名? product 写法(「按摩椅」还是具体到 型号A)?
 
 ---
 
@@ -76,11 +76,11 @@ NRT_phase3「咀嚼胶/喷雾/戒烟贴」直接产品形式方向 → `直给�
 **草稿**
 - `base_template: 家居家电`
 - 红线: 禁止宣称医疗功效(治疗腰椎间盘突出/颈椎病); 禁绝对化表述
-- `primary: ["西屋按摩椅", "西屋GT33", "西屋gt33"]`
+- `primary: ["XIWU按摩椅", "XIWU型号A"]`
 
 **理由**
-蓝词字段高频值: 西屋gt33×30 / 西屋GT33×24 / 西屋按摩椅gt33×12 / 按摩椅×4 / 西屋按摩椅×3。红线参照家居家电品类通用要求起草; 若 category 改医疗器械则红线需大幅升级。
+蓝词字段高频值: XIWU型号A×30（小写）/ XIWU型号A×24（大写） / XIWU按摩椅型号A×12 / 按摩椅×4 / XIWU按摩椅×3。红线参照家居家电品类通用要求起草; 若 category 改医疗器械则红线需大幅升级。
 
 **先例**: TXQ_phase1(食品饮料) custom_red_flags 按品类通用起草后策略 lead 确认; WTG 合规 base_template=null(个护无强制模板)。
 
-**请确认**: 红线是否有客户特定要求? 蓝词 primary/secondary/avoid 是否按此起草正确? 大小写混用(gt33/GT33)是否需要都收录?
+**请确认**: 红线是否有客户特定要求? 蓝词 primary/secondary/avoid 是否按此起草正确? 型号的大小写混用是否需要都收录?

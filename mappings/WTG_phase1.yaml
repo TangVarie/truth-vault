@@ -2,7 +2,7 @@
 # WTG_phase1 · Truth Vault Project Mapping
 # ════════════════════════════════════════════════════════════════════
 #
-# waytogo 个护洗护 (一次性洗脸巾/浴巾/手帕/内裤) · 小红书素人铺量
+# WTG 个护洗护 (一次性洗脸巾/浴巾/手帕/内裤) · 小红书素人铺量
 # 数据源: ROC素人分发表 (670 行真实数据, 35 列)
 #
 # ⚠️ 草稿状态 (2026-05-22): 结构部分 (field_mapping / raw_extra / tier /
@@ -17,7 +17,7 @@ version: 1.0
 
 # ── 项目元数据 ──
 project_id: WTG_phase1
-brand: waytogo              # 品牌名就用 waytogo (确认)
+brand: waytogo              # 品牌名就用英文名 (确认)
 product: 一次性洗护用品       # 洗脸巾/浴巾/手帕 + 一次性内裤 (确认)
 
 # 文案里【实际】会出现的写法(运营 2026-09-22 回填, Q3)。喂内容特征层的品牌词典:
@@ -110,7 +110,7 @@ direction_decomposition:
     user_pain_point: null           # [待确认]
 
   "方向二 佳琦关键词占位型":
-    content_format: 直给推荐        # [待确认] 蹭"李佳琦"关键词做 SEO 占位
+    content_format: 直给推荐        # [待确认] 蹭"某主播"关键词做 SEO 占位
     target_audience: ["通用"]       # [待确认]
     user_pain_point: null           # [待确认]
 
@@ -119,10 +119,10 @@ direction_decomposition:
     target_audience: ["通用"]       # [待确认]
     user_pain_point: null           # [待确认]
 
-  "方向四 贴全面时代":              # 确认: 全棉时代是竞品, 这是"贴着竞品"做对比内容
-    content_format: 横评对比        # 竞品对比 (全棉时代 vs waytogo)
+  "方向四 贴全面时代":              # 确认: 竞品P是竞品, 这是"贴着竞品"做对比内容
+    content_format: 横评对比        # 竞品对比 (竞品P vs WTG)
     target_audience: ["通用"]       # [待细化] 看竞品对比打的人群
-    user_pain_point: 全棉时代平替/对比
+    user_pain_point: 竞品P平替/对比
 
   "方向五 破圈万用型":
     content_format: 场景植入        # [待确认] "破圈万用" 多场景植入
@@ -205,7 +205,7 @@ compliance:
   base_template: null               # 个护无强制合规模板; 有客户红线再填
   custom_red_flags: []              # [待确认] WTG 项目红线?
   blue_keyword_strategy:
-    primary: []                     # [待确认] 主推蓝词 (数据里出现: 吐司洗脸巾/waytogo/绵柔浴巾/手帕洗脸巾)
+    primary: []                     # [待确认] 主推蓝词 (数据里出现: 吐司洗脸巾/WTG/绵柔浴巾/手帕洗脸巾)
     secondary: []
     avoid: []
 
@@ -268,7 +268,7 @@ onboarding_meta:
   onboarded_by: (待填)
   strategy_lead: (待填)
   notes: |
-    WTG = waytogo 个护洗护素人铺量. 670 行真实数据从 ROC素人分发表 导出.
+    WTG: 个护洗护素人铺量. 670 行真实数据从 ROC素人分发表 导出.
     特点 vs NUC/NRT:
       - 状态拆两列: 笔记状态(工作流) + 流量状态(tier 源)
       - 无 intent(发布笔记)列

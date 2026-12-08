@@ -13,7 +13,7 @@
 | 角色 | 必要性 |
 |---|---|
 | **项目经理** | 必须，提供项目原始 context |
-| **策略 lead（Ziao 或周哥）** | **必须**，方向拆解、tier 阈值需要策略判断 |
+| **策略 lead（owner 或策略 lead）** | **必须**，方向拆解、tier 阈值需要策略判断 |
 | **客户经理** | 可选，但有客户特殊要求时建议参加 |
 | **新会话 Claude（你）** | 协助，跑流程、起草 yaml |
 
@@ -196,7 +196,7 @@ compliance:
     - "禁止使用'根治''治愈'等绝对化表达"
   
   blue_keyword_strategy:
-    primary: ["力克雷", "NRT 疗法"]
+    primary: ["NRT", "NRT 疗法"]
     secondary: ["尼古丁替代", "戒烟科学方法"]
     avoid: ["处方药", "治疗"]
 ```
@@ -231,15 +231,15 @@ preflight 复用真 `transform_row` 投影全表，一屏看清：
 
 ## NUC_1 试点 Onboarding 演示
 
-下面是 NUC_1 项目（保健品 Nucare）真实跑一遍 onboarding 的预期输出：
+下面是 NUC_1 项目（保健品 NUC）真实跑一遍 onboarding 的预期输出：
 
 ```yaml
 # mappings/NUC_phase1.yaml
 
 version: 1.0
 project_id: NUC_phase1
-brand: 大象集团
-product: Nucare 全营养液体
+brand: NUC
+product: NUC 全营养液体
 category: 保健品
 platform: xiaohongshu
 schema_family: B

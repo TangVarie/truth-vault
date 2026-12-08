@@ -32,8 +32,8 @@ D-136：备份表都留着，不删；新做的备份要登记。
 | `^(truth_vault\|autowriter)\.backup_([a-z_]+_)?i25(_ids)?_20261027$` | 14 | I-25 |
 | `^autowriter\._bak_1102_dup_[a-z_]+$` | 9 | W-41 重复项目并回 |
 | `^autowriter\._bak_1102_novelty_rules$` | 1 | 来源没记，表上没有注释 |
-| `^autowriter\._bak_1103_(spx_rules\|tuge_comment_rules)$` | 2 | 途鸽那张见 D-145；spx 那张来源没记 |
-| `^autowriter\._bak_1110_tuge_(comment_rules\|default_params)$` | 2 | 11-10 途鸽评论配比改写前；回滚写在表注释里 |
+| `^autowriter\._bak_1103_(spx_rules\|tuge_comment_rules)$` | 2 | TUGE那张见 D-145；spx 那张来源没记 |
+| `^autowriter\._bak_1110_tuge_(comment_rules\|default_params)$` | 2 | 11-10 TUGE评论配比改写前；回滚写在表注释里 |
 | `^autowriter\._bak_1111_tuge_(comment_rules\|rule_compiles)$` | 2 | W-51 |
 | `^autowriter\._bak_1113_ending_rule$` | 1 | W-56 |
 | `^autowriter\._bak_1123_ending_rule_compile$` | 1 | 11-23 结尾规则重编 |

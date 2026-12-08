@@ -1,8 +1,8 @@
 # ════════════════════════════════════════════════════════════════════
-# RIO 轻享 · RIO_phase1 —— Onboarding 草稿(DRAFT · A 家族)
+# RIO · RIO_phase1 —— Onboarding 草稿(DRAFT · A 家族)
 # ════════════════════════════════════════════════════════════════════
 # 起点 = docs/03 家族 A「RIO_1 示例」字段名 + WTG_phase1(完整 A 家族)骨架。
-# 真实列名 / 方向取值 / 未声明列 待 preflight 拉【RIO 轻享活表】校正:
+# 真实列名 / 方向取值 / 未声明列 待 preflight 拉【RIO活表】校正:
 #   - A 家族数值列是【曝光数/阅读数/互动数】(注意"数"不是"量", 与 B 家族 HXZ/NRT 不同);
 #   - tier 源是【状态】列(RIO_1 文档如此);若活表叫「流量状态」(像 WTG)→ preflight 报后改名;
 #   - RIO 方向是【内容形式】(喝酒感受 / 反差破圈 等, DECISIONS D-003)—— 真实取值以 preflight 为准重写;
@@ -14,8 +14,8 @@ version: 1.0
 
 # ── 项目元数据 ──
 project_id: RIO_phase1
-brand: RIO                     # 锐澳 RIO(预调鸡尾酒)
-product: 轻享                  # RIO 轻享(低度/微醺线)
+brand: RIO                     # RIO(预调鸡尾酒)
+product: 轻享                  # RIO(低度/微醺线)
 
 # 文案里【实际】会出现的写法(运营 2026-09-22 回填, Q3)。喂内容特征层的品牌词典:
 # feature_bank.py 把 projects.brand + product + 笔记 target_blue_keywords + 这一项合并,
@@ -76,7 +76,7 @@ direction_decomposition:
   # content_format/target_audience 标 [待review]/[待细化], 人群一律 ["通用"](D-010 不臆造), 待策略 lead 定。
   "方向一 喝酒感受":
     content_format: 情感叙事          # [待review] 微醺体验/喝酒感受 → 情感叙事
-    target_audience: ["通用"]         # [待细化] RIO 轻享 likely 年轻女性
+    target_audience: ["通用"]         # [待细化] RIO likely 年轻女性
     user_pain_point: 微醺放松/情绪价值/小酌仪式感
   "方向二 便利店调酒":
     content_format: 教程攻略          # [待review] 便利店自调 → 教程攻略
@@ -91,9 +91,9 @@ direction_decomposition:
     target_audience: ["通用"]
     user_pain_point: 选购决策/口味红黑榜参考
   "方向五 对比真露":
-    content_format: 横评对比          # 对比竞品(真露 soju)
+    content_format: 横评对比          # 对比竞品(竞品O soju)
     target_audience: ["通用"]
-    user_pain_point: 与真露等竞品对比/平替决策
+    user_pain_point: 与竞品O等竞品对比/平替决策
   "方向六 热门剧集":
     content_format: 场景植入          # [待review] 借热门剧集场景植入
     target_audience: ["通用"]
@@ -151,7 +151,7 @@ compliance:
   custom_red_flags:
     - "酒类:禁向未成年人营销;禁诱导过量饮酒;按平台酒类内容规范"
   blue_keyword_strategy:
-    primary: []                     # 待策略 lead 填(如 RIO轻享 / 微醺 等)
+    primary: []                     # 待策略 lead 填(如 RIO / 微醺 等)
     secondary: []
     avoid: []
 
@@ -223,9 +223,9 @@ sync_config:
 onboarding_meta:
   onboarded_at: 2026-06-08
   onboarded_by: (待填)
-  strategy_lead: Ziao / 周哥
+  strategy_lead: owner / 策略 lead
   notes: |
-    DRAFT —— A 家族, 起点 = docs/03 RIO_1 模板 + WTG 骨架。待 preflight 拉【活表 tblW6UgoWQ9QZ82a, show=50】校正:
+    DRAFT —— A 家族, 起点 = docs/03 RIO_1 模板 + WTG 骨架。待 preflight 拉【活表 tblEXAMPLE000014, show=50】校正:
       1) field_mapping 真实列名对齐(曝光数/阅读数/互动数/状态 确认;表里没有的删、改名错的改);
       2) schema_family A 确认(有 巡查状态/最近检查时间/主页链接 → A 成立);
       3) 未声明列 → 补进 project_specific_fields_to_raw_extra(避免整行 quarantine);

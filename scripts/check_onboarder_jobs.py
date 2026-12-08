@@ -1,7 +1,7 @@
 """
 check_onboarder_jobs.py — onboarder 后台作业 + 轮询 (I-21) 的端到端自检。
 
-2026-10-23 宽表 (XIWU 52 列、百健士 48 列) 起草超过 5 分钟: 服务端跑完、`/onboard`
+2026-10-23 宽表 (XIWU 52 列、BJS 48 列) 起草超过 5 分钟: 服务端跑完、`/onboard`
 回了 200, 调用方 (300 秒) 和 Railway 边缘 (~5 分钟) 已经先断了, 结果丢了。现在
 每张表是服务端的后台作业 (POST /onboard/jobs → GET /onboard/jobs/<id>), 客户端
 onboarder/batch.py 提交后轮询。

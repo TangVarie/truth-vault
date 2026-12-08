@@ -7,8 +7,8 @@
 
 | # | 对应问题 | 运营答复 | TV 侧怎么接 |
 |---|---|---|---|
-| 1 | I-12 力克雷（NRT 两期）还有哪些写法 | 力克雷、NRT疗法、Nicorette、NRT烟碱替代疗法、NRT替代法、NRT的力克雷、nicorette口香糖、Nicorette小黑喷、替烟口香糖、NRT烟碱替代、12周NRT烟碱替代方案、尼古丁替烟口香糖、Nicorette隐形贴片、不硬戒的烟碱过渡、NRT烟碱替代疗法、nicorette贴片、力克雷戒烟 | 写进 `NRT_phase2.yaml` / `NRT_phase3.yaml` 的 `brand_aliases`（本 PR）。「力克雷」本身已是 `projects.brand`，「NRT烟碱替代疗法」原文列了两次，各去一份，其余 15 条原样照录。匹配本来就不分大小写（`feature_bank._find_brand`），Nicorette / nicorette 两种写法都留着，便于对照原文 |
-| 2 | I-12 TGV 的真实品牌名 | TGV 就是 the good vitamin，一般写作「TGV不哭糖」或者 TGV 相关 | `TGV` 不再是「内部代号待确认」：mapping 去掉 `[待确认]`，`brand_aliases` 加 `the good vitamin`。生产 `projects` 现为 brand=TGV、product=TGV不哭糖（10-22 只读核过），不用改库 |
+| 1 | I-12 NRT（两期）还有哪些写法 | 中文名、NRT疗法、英文名、NRT烟碱替代疗法、NRT替代法、NRT加中文名、英文名加口香糖 / 喷雾 / 隐形贴片 / 贴片、替烟口香糖、NRT烟碱替代、12周NRT烟碱替代方案、尼古丁替烟口香糖、不硬戒的烟碱过渡、NRT烟碱替代疗法、中文名加戒烟 | 写进 `NRT_phase2.yaml` / `NRT_phase3.yaml` 的 `brand_aliases`（本 PR）。「NRT」本身已是 `projects.brand`，「NRT烟碱替代疗法」原文列了两次，各去一份，其余 15 条原样照录。匹配本来就不分大小写（`feature_bank._find_brand`），英文名的大小写两种写法都留着，便于对照原文 |
+| 2 | I-12 TGV 的真实品牌名 | TGV 是英文全名的缩写，一般写作「TGV」加产品名或者 TGV 相关 | `TGV` 不再是「内部代号待确认」：mapping 去掉 `[待确认]`，`brand_aliases` 加英文全名。生产 `projects` 现为 brand=TGV、product=TGV（10-22 只读核过），不用改库 |
 | 3 | I-13 起量时间谁填、怎么填 | 机器填写。判据：**第一次**判定起量的时刻，「评论数比上次涨 ≥50% 且多 ≥20 条」；只写第一次，之后再大的跳涨也不覆盖；人工清空这一格就重新武装；第一次巡查不算 | 推翻 10-16「运营人工维护」的说法，回到 09-17 书面答复「机器列」，并补全了只写一次、清空重武装、首轮不算三条。这是相对涨幅判据，不是「评论 ≥50 才记」，所以 9-17 后新写的 56 行里 44.6% 记时评论数 <50 并不矛盾。三仓都没有写飞书这一列的代码（10-22 grep）。owner 10-22 告知：写它的是 TangVarie/linkcheck 巡查机器人，也就是我们自己的仓，和第 4 条「由你写」对得上。代码已核，判据和运营说的一致，细节和两处出入见第 8 节 |
 | 4 | I-13 填了之后改不改 | 如果根据我们之前的约定是由你写的话，我们一般不会动，不会修改，可能清空 | 运营把写这一列归给「你」（我们这边）：写它的是 linkcheck（第 3 条、第 8 节）。对 TV 的影响：人一般不改值，可能清空；清空 = 让机器重新判起量（第 3 条） |
 | 5 | I-13 SPX 10-16 新加的起量时间列 | 同一个方法（统一格式的飞书表） | SPX 这一列现在落在 `raw_extra._undeclared`（11 行），ANSHEN 也一样（9 行）。两张 mapping 补声明「起量时间」进 raw_extra（本 PR），和 BJS / LNKT / TUGE / XIWU / HATHERINE 同口径 |
@@ -70,7 +70,7 @@ TV 侧这样接：
 本 PR 不动库。除 A2 之外只改文档和 mapping 声明：
 
 - `mappings/NRT_phase2.yaml`、`mappings/NRT_phase3.yaml`：新增 `brand_aliases`（第 1 条）。
-- `mappings/TGV_phase1.yaml`：品牌名确认，`brand_aliases` 加 `the good vitamin`（第 2 条）。
+- `mappings/TGV_phase1.yaml`：品牌名确认，`brand_aliases` 加英文全名（第 2 条）。
 - `mappings/SPX_phase1.yaml`、`mappings/ANSHEN_phase1.yaml`：raw_extra 声明「起量时间」（第 5 条）。
 - `data-analysis/signal-definitions.md`：起量时间、评估中两处口径。
 - `docs/03-mapping-protocol.md`：蓝词字段按累计读、评论关键词不映蓝词列。
@@ -122,7 +122,7 @@ owner 10-22 告知「起量时间」由 TangVarie/linkcheck 写。当天对 link
 - 所以第 5 节说的「累计」，实际是「人手填的 + 机器加的」，并且漏掉兜底轮次、抖音和第一页以后的词。
 - **以上是 2eb9cc7 的行为。linkcheck#50（`d51afdb`，10-22 06:37 UTC 合并）改了**：蓝词只在三个时刻扫（格子空着时每轮扫、抓到一次就停；到爆贴、到大爆各复扫一次），「是否截图」只在帖子爆贴及以上、那次扫描看得到蓝词时翻成「未截图」，新增机器列「蓝词来源」；人手删掉的词只在爆贴 / 大爆复扫（或整格清空）时才会回来。#50 的代码和运营手册写明「人工填的、竞品的词都原样保留」。Railway 恢复部署前生产仍跑 2eb9cc7 的旧行为，恢复后按事件记录 §4.2 部署 linkcheck 就会上 #50。
 - 库里已经有竞品名：SPX 至少 7 个、XIWU_phase2 至少 5 个（11-02 改：名单不进仓库，后续见 OPEN-ITEMS I-26）。`hit_blue_keywords` 会原样跟着书架卡进写作台（借卡带的 keywords），也会推给 ssll 的样本。品牌词典用的是 `target_blue_keywords`，不受影响。
-- 排除名单放在 linkcheck 的登记表里最合适：按表加一列，和门槛列放在一起。不能拿每行的「负面词」按子串去配：careplus 会因为 are 被删、OliveYoung 会因为 live 被删，所以要单独一列，并设最短词长。TV 入库时再按同一份名单过滤一遍。名单仍要运营给（O-05 ②）。
+- 排除名单放在 linkcheck 的登记表里最合适：按表加一列，和门槛列放在一起。不能拿每行的「负面词」按子串去配：名字里恰好含 are、live 这类短词的品牌会被误删，所以要单独一列，并设最短词长。TV 入库时再按同一份名单过滤一遍。名单仍要运营给（O-05 ②）。
 
 ### 8.4 其他列
 

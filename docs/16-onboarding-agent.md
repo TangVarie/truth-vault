@@ -68,7 +68,7 @@ agent 干"梳理 + 闭集抽取 + 起草"，**判断权留给策略 lead**。
 ## 输入 / 输出
 
 **输入**：飞书表标识（`feishu_app_token` + `feishu_table_id`，如 WTG 的
-`A2sybSE0pa5kcnsukAMcJ9TDngb` / `tbliiz1N4m9bCRx2`，已写在
+`bascnEXAMPLE02` / `tblEXAMPLE000002`，已写在
 `mappings/WTG_phase1.yaml`）。agent 拉两类数据：**① 字段元数据**（权威列名 + 单选/
 多选字段的【完整】选项）+ **② N 行文案样本**（默认 N=30，看正文）。
 

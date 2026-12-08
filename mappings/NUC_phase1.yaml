@@ -1,5 +1,5 @@
 # ════════════════════════════════════════════════════════════════════
-# NUC_phase1 · 大象 Nucare 第一期 Mapping Configuration · FINAL v1
+# NUC_phase1 Mapping Configuration · FINAL v1
 # ════════════════════════════════════════════════════════════════════
 #
 # Session #5 完成 onboarding，基于 NUC_1 真实 1102 行数据
@@ -246,7 +246,7 @@ tier_extraction:
 # 合规
 # ════════════════════════════════════════════════════════════════════
 #
-# Ziao note: NUC_1 实际投放过程中未遇到明显医疗合规问题
+# owner note: NUC_1 实际投放过程中未遇到明显医疗合规问题
 # 主要风险:
 #  - 直接涉及品牌名比较敏感
 #  - 直接的功效承诺会出问题，需要用间接表达
@@ -271,9 +271,9 @@ compliance:
     preference: 间接表达
     examples:
       - "✅ 间接: '医生建议加强营养' → 自然引出产品"
-      - "❌ 直接: 'Nucare 帮助控血糖' → 直接功效承诺"
+      - "❌ 直接: 'NUC 帮助控血糖' → 直接功效承诺"
       - "✅ 间接: '术后医生说要补充蛋白' → 暗示需求"
-      - "❌ 直接: 'Nucare 加速术后恢复' → 直接承诺"
+      - "❌ 直接: 'NUC 加速术后恢复' → 直接承诺"
 
 # ════════════════════════════════════════════════════════════════════
 # 数据补录
@@ -332,8 +332,8 @@ sync_config:
 
 onboarding_meta:
   onboarded_at: 2026-05-18
-  onboarded_by: Ziao + Claude (Session #5)
-  strategy_lead: Ziao
+  onboarded_by: owner + Claude (Session #5)
+  strategy_lead: owner
   project_manager: 待补
   notes: |
     Session #5 完成 NUC_1 试点 onboarding，是 Truth Vault 第一个完整 onboarded 项目。

@@ -4,8 +4,8 @@
 
 | 项 | 草稿值 | 理由 | 先例 |
 |---|---|---|---|
-| brand | 途鸽 | 文案/评论中品牌名「途鸽求职」「TogoCareer途鸽求职」| 无同类先例(首个教育类项目) |
-| product | 留学生归国求职辅导(T计划) | 文案反复提及「T计划」「T鸽」 | — |
+| brand | TUGE | 文案/评论中品牌名「TUGE求职」及带英文名的写法| 无同类先例(首个教育类项目) |
+| product | 留学生归国求职辅导(TUGE) | 文案反复提及产品名和它的昵称 | — |
 | category | 教育 | 求职辅导=职业教育; 受控闭集无「职业培训」, 最近似「教育」| — |
 
 ### 2. 方向拆解 [待确认] — content_format / target_audience
@@ -51,7 +51,7 @@
 
 - **base_template**: 草稿填 null(教育/职培无既有模板)。是否需要建「教育」模板?
 - **custom_red_flags**: 草稿 4 条(禁虚假承诺/禁贬低竞品/价格一致/禁虚假素材)。请策略 lead 补充或修改。
-- **blue_keyword_strategy**: primary 据评论关键词列(途鸽求职/途鸽/TogoCareer途鸽求职); secondary 据文案高频(T计划/途鸽T计划)。请确认/补充 avoid 词。
+- **blue_keyword_strategy**: primary 据评论关键词列(TUGE求职/TUGE/带英文名的 TUGE求职); secondary 据文案高频(产品名/TUGE加产品名)。请确认/补充 avoid 词。
 
 ### 6. 「客资可能」「严格控评」处理方式 [待确认]
 

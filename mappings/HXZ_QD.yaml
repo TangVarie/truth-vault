@@ -1,5 +1,5 @@
 # ════════════════════════════════════════════════════════════════════
-# 花西子气垫 · HXZ_QD —— Onboarding 草稿(DRAFT)
+# HXZ_QD —— Onboarding 草稿(DRAFT)
 # ════════════════════════════════════════════════════════════════════
 # ⚠️ 这是草稿:field_mapping / schema_family / direction_decomposition 的真实取值
 #    需用 preflight 拉真表校正(见文件尾 onboarding_meta.notes)。
@@ -17,7 +17,7 @@ product: 气垫
 # feature_bank.py 把 projects.brand + product + 笔记 target_blue_keywords + 这一项合并,
 # 用来答 brand_in_title / brand_first_position / withholds_product_name 几道题。
 # ⚠️ 守卫 no_brand_dict 只在词典【为空】时触发, 挡不住「词典非空但一个词都匹配不上」。
-# ⚠️ 正文 0 行写过「花西子」。这和 Q4 勾的「正文不点名产品」是不是同一件事, 待问。
+# ⚠️ 正文 0 行写过「HXZ」。这和 Q4 勾的「正文不点名产品」是不是同一件事, 待问。
 brand_aliases:
   - 好气色精华气垫
 category: 美妆                  # ✓ 已确认在 projects_category_check 闭集内
@@ -60,7 +60,7 @@ intent_mapping:
 #   妆效问题 84 / 年龄问题 25 / 经济考虑 18 / 持妆问题 16 / 场景需求 12 / 功能需求 2 / 季节气候问题 1
 #   (持妆/年龄 此前在 quarantine 行里没显形, 现确认是真方向, 与 docs/04 HXZ 前例吻合)
 # content_format / target_audience 受 docs/05 v0.2 闭集约束(format 8 值 / audience 11 值)。
-# ⚠️ 下列为【按方向名 + 品类常识】的保守草稿, 须策略 lead(Ziao/周哥)review:
+# ⚠️ 下列为【按方向名 + 品类常识】的保守草稿, 须策略 lead(owner/策略 lead)review:
 #   - content_format 标 [待review] 的项需读文案样本定夺(流量向变体可能落 情感叙事/场景植入);
 #   - target_audience 一律先给 ["通用"] [待细化] —— 按 D-010"反映实际策略意图, 不臆造人群",
 #     真实人群定向由策略确认 + essence 层(LLM)逐条细化, 不在此凭空填年龄性别。
@@ -122,7 +122,7 @@ compliance:
     - "功效宣称需可备案/可证实,禁绝对化(最/第一/100%)"
     - "禁医疗化表述(治疗/修复屏障等需谨慎)"
   blue_keyword_strategy:
-    primary: []                  # 待策略 lead 填(如 花西子气垫 / 持妆气垫)
+    primary: []                  # 待策略 lead 填(如 HXZ_QD / 持妆气垫)
     secondary: []
     avoid: []
 
@@ -164,7 +164,7 @@ sync_config:
 onboarding_meta:
   onboarded_at: 2026-06-06
   onboarded_by: (待填)
-  strategy_lead: Ziao / 周哥
+  strategy_lead: owner / 策略 lead
   notes: |
     preflight 已校正(2026-06-06, run 27071343680 + show=50 复跑):
     ✅ 已据真表修完:
@@ -175,7 +175,7 @@ onboarding_meta:
        - intent 全命中(traffic 178 / conversion 7, 无 other)
        - tier 分布正常(趴140/大爆3/爆2/预备5 等; tier_source 状态字段为主)
        - 会入库(有正文)202 行; quarantine=0; 裁决 ✅ 无阻断问题, 可真跑
-    ⏳ 待策略 lead(Ziao/周哥)定 / 不阻断 sync:
+    ⏳ 待策略 lead(owner/策略 lead)定 / 不阻断 sync:
        - direction_decomposition 里标 [待review]/[待细化] 的 content_format 与 target_audience
          (人群定向是策略事实, 未臆造; essence 层会逐条细化)
        - blue_keyword_strategy.primary/secondary/avoid 仍空, 待填

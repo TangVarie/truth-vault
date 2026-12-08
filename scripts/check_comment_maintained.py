@@ -169,7 +169,7 @@ for v in ("9/15🍟", "08/27🍟", "已投流，等回收数据"):
 # ⑫b 🍟 也可能记在「关注情况」里(ANSHEN 2 行 + SPX 1 行, 占三列合计的 15%)
 n12b, _, _ = s.transform_row(M11f, "r12b", {"文案": "c", "状态": "爆贴", "关注情况": ["9/16🍟"]})
 assert f(n12b).get("paid_promoted") is True, f"关注情况里的 🍟 漏判: {f(n12b)}"
-# ⑫c 途鸽把投流记在 tier 源里(「关注后续流量」9 行, 7 行已进书架)。
+# ⑫c TUGE把投流记在 tier 源里(「关注后续流量」9 行, 7 行已进书架)。
 #     夹具用生产的形状: 「流量状态」是多选, 原值是 list —— 2026-10-29 生产 9 行的 _tier_source_raw
 #     全是 "['关注后续流量', '爆贴' …]" 这种 str(list)。D-133 起按元素精确匹配。
 n12c, _, _ = s.transform_row(BASE, "r12c", {"文案": "c", "状态": ["关注后续流量", "爆贴"]})
@@ -545,7 +545,7 @@ assert _m["comment_maintained_seeded"] == 30, f"⑮i 这一轮多也记大的: {
 print("  ⑮ 工单列按行数减 (D-150): 20 行 80 放 / 60 剔 · 封顶 50 · 同一行的编号切开 · 数不出按 50 · "
       "空行 / 编号行 / 标签行不算 · 和维护情况取大 · 沿用时只往更挡合 ✓")
 
-# ⑯ 铺评工单列改名 (途鸽 11-25: 维护评论50条 → 维护评论, 那一晚被 ⑭ 这道闸挡红, 168 篇旗子沿用、没丢)。
+# ⑯ 铺评工单列改名 (TUGE 11-25: 维护评论50条 → 维护评论, 那一晚被 ⑭ 这道闸挡红, 168 篇旗子沿用、没丢)。
 #    新名字照旧名一样认 (同样按行数、封顶 50), 但「维护评论」太泛, 只在 mapping 声明了的表里认 (SPX 11-24 起也有一列
 #    未声明的「维护评论」, 先不认; 那张表有一道绊线, 见 ⑯p)。闸照旧逐列核「还在不在」(不按组: 另一个名字还在不等于数据
 #    还在); 改名那一晚在沿用那一步按篇放过 —— 这一篇这一轮已经按这张表认的另一个名字读到了格子 → 照这一轮现判的, 不沿用、
@@ -553,7 +553,7 @@ print("  ⑮ 工单列按行数减 (D-150): 20 行 80 放 / 60 剔 · 封顶 50 
 #    闸只看 mapping 声明了、代码也认的列: 只改 mapping (两个名字都换掉) 或只从 _CM_TICKET_COLS 摘名字, 跑的时候闸是哑的,
 #    拦这两种改法的是 ⑯ 开头钉 mapping 和名字的那两条断言 (CI)。
 #    反证 (每条实跑过, 结果记在 PR 说明里):
-#      Ⅰ 拿掉 _CM_TICKET_COLS 里的「维护评论」          → ⑯ 开头途鸽 mapping 那条红 (新名字认不出)
+#      Ⅰ 拿掉 _CM_TICKET_COLS 里的「维护评论」          → ⑯ 开头TUGE mapping 那条红 (新名字认不出)
 #      Ⅱ _CM_TICKET_SEEDED 不给「维护评论」封顶 50      → ⑯b 红 (已铺记不上, 不减)
 #      Ⅲ cm_ticket_cols 不看声明、全局认                → ⑯ 开头 SPX 那条红 (SPX 那 4 篇会被判成铺评工单)
 #      Ⅳ 这一轮返回过没有那一步按组核 (组里另一个名字返回过就算在) → ⑯e 红 (不读表结构和库); 放过 ⑯e 也在 ⑯l 红
@@ -563,7 +563,7 @@ print("  ⑮ 工单列按行数减 (D-150): 20 行 80 放 / 60 剔 · 封顶 50 
 #      Ⅶ 沿用那一步不按篇放过 (拿掉 ticket_read_here)   → ⑯e 红 (改名那一晚照样红、沿用库里的)
 #      Ⅷ 按篇放过时不看那个名字这一轮返回过没有         → ⑯m 红 (reason 是库里旧的, 不是这一轮读到的)
 #      Ⅸ transform_row 不看声明、整组都判               → ⑯d 红
-#      Ⅹ 途鸽的 mapping 摘掉「维护评论」                → ⑯ 开头途鸽 mapping 那条红
+#      Ⅹ TUGE的 mapping 摘掉「维护评论」                → ⑯ 开头TUGE mapping 那条红
 #      Ⅺ 按篇放过时不分列 (别的来源列也跟着放)          → ⑭J 红 (维护情况 改名、工单列这一轮读到了; ⑯n 是同一情形换成新名字)
 #      Ⅻ 绊线不看评论数扣掉行数过没过线                 → ⑯p 红 (SPX 那篇大爆会被报)
 #      ⅩⅢ 绊线拿掉                                      → ⑯p 红
@@ -573,12 +573,12 @@ print("  ⑮ 工单列按行数减 (D-150): 20 行 80 放 / 60 剔 · 封顶 50 
 OLD16, NEW16 = "维护评论50条", "维护评论"
 import _common
 _tuge16, _spx16 = _common.load_mapping("TUGE_phase1"), _common.load_mapping("SPX_phase1")
-assert s.cm_ticket_cols(_tuge16) == (OLD16, NEW16), f"⑯ 途鸽的 mapping 两个名字都要声明: {s.cm_ticket_cols(_tuge16)}"
-assert {OLD16, NEW16} <= set(s.risk_source_columns(_tuge16)), f"⑯ 途鸽两个名字都在闸的视野里: {s.risk_source_columns(_tuge16)}"
+assert s.cm_ticket_cols(_tuge16) == (OLD16, NEW16), f"⑯ TUGE的 mapping 两个名字都要声明: {s.cm_ticket_cols(_tuge16)}"
+assert {OLD16, NEW16} <= set(s.risk_source_columns(_tuge16)), f"⑯ TUGE两个名字都在闸的视野里: {s.risk_source_columns(_tuge16)}"
 assert s.cm_ticket_cols(_spx16) == (OLD16,) and not (set(s._CM_TICKET_COLS) & set(s.risk_source_columns(_spx16))), \
     "⑯ SPX 的「维护评论」还没定认不认 (只有 4 篇): 要认就在 SPX 的 mapping 里声明这一列, 并改这条断言"
 # 11-26 补: BJS_phase2 当晚绊线红了 (运营新开「维护评论」, 一篇 11-19 发布的爆评论 67、这一格 20 行, 67−20=47 不过线)。
-#   看过值 (6 篇、每格 13-20 行、一行约 30-46 字, 和途鸽同形) 之后在 BJS 的 mapping 里声明了 → 钉住, 别哪次改 mapping 摘掉
+#   看过值 (6 篇、每格 13-20 行、一行约 30-46 字, 和TUGE同形) 之后在 BJS 的 mapping 里声明了 → 钉住, 别哪次改 mapping 摘掉
 #   (摘了闸和 route ① 都不认它, 那篇爆回书架 / 通道 1 / L2 正例; 绊线只在 评论数 − 行数 < 50 时才兜得住)。用例见 ⑯q。
 _bjs16 = _common.load_mapping("BJS_phase2")
 assert s.cm_ticket_cols(_bjs16) == (OLD16, NEW16), f"⑯ BJS 的 mapping 要声明「维护评论」(11-26 看过值): {s.cm_ticket_cols(_bjs16)}"

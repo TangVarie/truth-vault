@@ -1,5 +1,5 @@
 # ════════════════════════════════════════════════════════════════════
-# 唐小轻 · TXQ_phase1 —— Onboarding 草稿(DRAFT · A 家族)
+# TXQ · TXQ_phase1 —— Onboarding 草稿(DRAFT · A 家族)
 # ════════════════════════════════════════════════════════════════════
 # 起点 = data-analysis/10-project-audit.md 的 TXQ_1 审计(63 行小样本 · A 家族 ·
 # tier=状态字段(趴38/预备2/爆4/大爆1/未知18)· 方向=「内容形式」3 种)+ RIO/WTG A 家族骨架。
@@ -14,7 +14,7 @@ version: 1.0
 
 # ── 项目元数据 ──
 project_id: TXQ_phase1
-brand: 唐小轻                  # 唐小轻(低 GI 健康食品)
+brand: 唐小轻                  # TXQ(低 GI 健康食品)
 product: 低GI吐司              # 一期主推(审计口径); 若实际多品待策略 lead 补
 
 # 文案里【实际】会出现的写法(运营 2026-09-22 回填, Q3)。喂内容特征层的品牌词典:
@@ -59,7 +59,7 @@ field_mapping:
   爆帖置顶评论: pinned_comment     # → notes.pinned_comment(模板/WTG/NRT 先例;raw_extra 路径不提置顶)
 
 # ── 方向拆解 ── [preflight(run 27254999861)实测 8 种取值(审计时 3 种, 表后扩充), 全覆盖]
-# ✅ 2026-06-10 策略 lead(Ziao)确认: content_format 全部按草稿定稿;人群保持 ["通用"]
+# ✅ 2026-06-10 策略 lead(owner)确认: content_format 全部按草稿定稿;人群保持 ["通用"]
 # (D-010 不臆造;后续要细化人群时再改)。方向五/六 未在活表出现, 暂不建。
 direction_decomposition:
   "方向一 控糖早餐":
@@ -160,8 +160,8 @@ sync_config:
 
 onboarding_meta:
   onboarded_at: 2026-06-10
-  onboarded_by: Claude(会话起草) + Ziao(坐标/拍板)
-  strategy_lead: Ziao / 周哥
+  onboarded_by: Claude(会话起草) + owner(坐标/拍板)
+  strategy_lead: owner / 策略 lead
   notes: |
     DRAFT —— A 家族, 起点 = 10-project-audit TXQ_1 + RIO/WTG 骨架。流程同 RIO/TGV:
       1) preflight 拉活表(show=50)→ 修 field_mapping(删表里没有的两套命名冗余项)+

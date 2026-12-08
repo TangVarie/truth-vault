@@ -234,7 +234,7 @@ yml:147-169 无 `skip_on_cron`；`main():488` 拉所有带 `raw_extra` 的笔记
 - **C-08** 暗题行不可区分、季度按服务器本地时间（`hidden.py:26-28` `date.today()`：Railway UTC vs 写手本地，每季交界 8 h 不一致）；`override: {}`；docs/00 #4"暗题已实现"在生产从未触发。
 - **C-09** 题库孤儿：`ssll_critic_v0.1` 无代码引用；`comment_ops_v0.1`、`comment_thread_v0.2/0.3`、`human_feel_para_v0.1` 只有测试用；全部被 `/banks` 列出。
 - **C-10** `fq_shadow.py --from-db` 取 `order=note_id&limit=N`，产不出 docs/28 §6.1 的 5 项目 × 30 爆 + 30 趴。
-- **C-11** `ingest_target=false` 的映射（RIO ×5、hatherine-QNA，今天加的）：未匹配笔记每晚重匹配写 `unmatched`；`tv_resolve` 抛错（:3857）。judge 用没问题。
+- **C-11** `ingest_target=false` 的映射（RIO ×5、HATHERINE-QNA，今天加的）：未匹配笔记每晚重匹配写 `unmatched`；`tv_resolve` 抛错（:3857）。judge 用没问题。
 - **C-12** judge "shadow" 硬编码（`_judge_block:1236`、`app.py:534`）；要变 enforcing 得加 `decision_source` 值 + TV `_MACHINE_DECISION_SOURCES`。
 - **C-13** 看板只读 18 个 `public.v_dash_*`（`lib/dashboard-data.ts:74-91`），v1_19 两列不会出现在 Vercel 上；硬编码 `AI_DIMS=14`、`ARCHETYPES=19`、三个 `SHOWCASE_EXT_*` 合成项目、静态 `TICKER_EVENTS`。
 - **C-14** Jev 未配置返回 503，TV 返回 401（`judge/api.py:100`）；deskcore 两个都容忍。

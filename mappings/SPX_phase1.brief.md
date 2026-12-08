@@ -3,20 +3,20 @@
 ## 一、品牌 / 产品 / 品类定义 [待确认]
 
 **草稿填值:**
-- brand: **SPORTSIX**(韩国运动营养品牌)
+- brand: **SPX**(韩国运动营养品牌)
 - product: **能量胶**(液体能量补给,区别传统胶状/粉末)
 - category: **保健品**(运动营养品归保健品,非食品饮料)
 
 **理由:**
-- 样本文案高频出现「SPORTSIX 能量胶」「韩国运动营养」字样
-- 产品形态强调「液体撕开就喝」,区别传统胶状能量胶(如 GU/Maurten)
+- 样本文案高频出现「SPX 能量胶」「韩国运动营养」字样
+- 产品形态强调「液体撕开就喝」,区别传统胶状能量胶(如 rivalj/rivala)
 - 运动营养补给按 Truth Vault 受控词表归「保健品」(参考 NUC 营养液 / WTG 个护区分)
 
 **先例:**
-- NUC_phase1: Nucare 全营养液 → category=**保健品**
-- WTG_phase1: waytogo 洗护 → category=**个护**
+- NUC_phase1: NUC 全营养液 → category=**保健品**
+- WTG_phase1: WTG 洗护 → category=**个护**
 
-**请确认:** brand 中文名是否需要调整(如「速跑时/SportSix」)?category=保健品 是否准确?
+**请确认:** brand 中文名是否需要调整(如「速跑时/SPX」)?category=保健品 是否准确?
 
 ---
 
@@ -141,7 +141,7 @@ compliance:
     - "Informed Sport 认证可提及,但需确保真实性"
     - "禁向未成年人营销运动补给"
   blue_keyword_strategy:
-    primary: ["SPORTSIX", "SPORTSIX能量胶", "Informed Sport认证"]
+    primary: ["SPX", "SPX能量胶", "Informed Sport认证"]
     secondary: ["能量胶", "液体能量胶", "运动补给"]
     avoid: []
 ```
@@ -185,5 +185,5 @@ sync_config:
 - **无 intent 列**: 本表无「发布笔记」intent 列 → intent 留空(同 WTG 金标准 intent=null)
 - **方向 3 种无组合**: 飞书「方向」单选(提问贴/好物分享-产品贴/抖音),无多选组合值
 - **观众分析可解析**: 93 行有值(全表 294 行),格式与 WTG 一致 → sync 可确定性解析进 actual_audience_data
-- **蓝词字段有值**: 样本 30 行中 5 行有值,12 种选项(SPORTSIX/Informed Sport 认证等)
+- **蓝词字段有值**: 样本 30 行中 5 行有值,12 种选项(SPX/Informed Sport 认证等)
 - **互动极低**: 样本 30 行多数 0-1 互动,最高 10 → tier 阈值保守(爆50/大爆200),入库后复核

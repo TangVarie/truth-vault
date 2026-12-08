@@ -27,7 +27,7 @@
 | 飞书应用 ID + Secret | 拉飞书 Bitable 数据 | 飞书开放平台 → 创建企业自建应用 → 凭证与基础信息. 需要开通 `bitable:app` 权限 |
 | Anthropic API key | essence / sub_direction / comments threading LLM pass | console.anthropic.com → API Keys. 第一次跑 NUC_phase1 全量 ≈ ¥200-400 |
 | ~~autowriter 服务账号 user_id~~ | ~~已弃用 (2026-05-21 audit 后)~~ — 新部署不需要单独的 service account; sync 脚本现在用 `autowriter.projects.owner_id` 写 batches/items.user_id, 让项目 owner 用自己的 JWT 就能通过 RLS 读到. 仅在 owner_id 异常缺失时, 用 env `AUTOWRITER_SYNC_USER_ID` 兜底 | 跳过这一行, 用 § 4 配 mapping 时, autowriter 的 projects.owner_id 是必须填的 |
-| GitHub repo 写权限 + Settings/Secrets 权限 | 配 daily-sync.yml secrets, 启用 cron | 找 repo owner (Ziao) 加你为 admin |
+| GitHub repo 写权限 + Settings/Secrets 权限 | 配 daily-sync.yml secrets, 启用 cron | 找 repo owner 加你为 admin |
 
 ### 0.2 协调对象 (找谁谈)
 
@@ -36,7 +36,7 @@
 | **autowriter 维护者** | 跑 `autowriter-migrations/001/002/003` SQL + 协调停机迁移窗口 | 见 [`autowriter-migrations/RUNBOOK.md`](autowriter-migrations/RUNBOOK.md). 场景 A (autowriter 现在独立 Supabase, 要迁) 需要 0.5-2 小时停机. 场景 B (已经在共享实例) 几分钟. |
 | **autowriter 维护者** (后续, 可选) | 实现 [`autowriter-migrations/004_dual_positive_pool_patch.md`](autowriter-migrations/004_dual_positive_pool_patch.md) + [`005_memory_manager_negative_review_tab.md`](autowriter-migrations/005_memory_manager_negative_review_tab.md) | 不阻塞首次部署. 等飞轮跑稳后再做 |
 | **sanshengliubu 维护者** | 确认 ssll 已经跑过 `db/migrations/005_reference_samples_v2.sql` (v2 证据包 schema). 然后跑 TV 这边的 patch | 在 ssll 仓库 `db/migrations/` 看 005 是否在. 如果在, 直接跑 [`sanshengliubu-patches/001_add_source_tv_note_id.sql`](sanshengliubu-patches/001_add_source_tv_note_id.sql) |
-| **运营 (Ziao 或代理)** | 填飞书表 + 维护 `mappings/*.yaml` + 跨系统手动 mapping | 见 § 4 |
+| **运营 (owner 或代理)** | 填飞书表 + 维护 `mappings/*.yaml` + 跨系统手动 mapping | 见 § 4 |
 
 ### 0.3 你这边需要熟悉的工具
 
@@ -373,7 +373,7 @@ tier_thresholds:
 
 sync_config:
   source_type: feishu_api
-  feishu_app_token: bascnXXXXXXXXXXXXX   # 找 Ziao 要
+  feishu_app_token: bascnXXXXXXXXXXXXX   # 找 owner 要
   feishu_table_id:  tblYYYYYYYYYY        # 同上
   feishu_view_id:   vewZZZZZZZZ          # 可选, 默认用 default view
 
@@ -452,7 +452,7 @@ SELECT id, name FROM autowriter.projects WHERE name LIKE '%NUC%';
 | 长期 (可选) | 实施 [`autowriter-migrations/005_memory_manager_negative_review_tab.md`](autowriter-migrations/005_memory_manager_negative_review_tab.md): Memory Manager 加负例 review tab | 运营能在 autowriter UI 上确认 negative example_label_proposal → example_label='negative' |
 | 长期 | 如果 autowriter 改 items/batches/versions 表的列, **必须**通知 TV 这边. 影响: `sync_truth_vault_baokuan_to_autowriter_items.py`, `extract_negative_examples_from_autowriter.py`, `sync_autowriter_decisions_to_prepublish.py`, `notes_v1_2_cross_schema_views.sql` | CI 的 SQL apply step 红 / 运行时 PostgREST 报 column does not exist |
 
-### 4.3 给运营 (Ziao 或代理) 的指令
+### 4.3 给运营 (owner 或代理) 的指令
 
 | 任务 | 频率 | 干什么 |
 |---|---|---|

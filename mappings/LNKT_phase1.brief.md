@@ -32,17 +32,17 @@ TV 侧下游已核过是通的(不是"应该能跑"):`notes/accounts.platform` �
 
 ### 2. brand / product / category —— ✅ category 已定
 
-**category = `OTC药`**(2026-08-28 策略 lead 定:"雷诺考特只是 OTC")。
+**category = `OTC药`**(2026-08-28 策略 lead 定:"LNKT只是 OTC")。
 
 起草稿按"布地奈德鼻用制剂国内属 Rx"推成了 `处方药` —— 那是按**通用成分**推的,
 而实际按什么销售由这个品牌的注册证决定,只有业务侧知道。
-这与 R-009 当年在力克雷 NRT 上处理的是同一类问题(成分看着像 Rx,实际按 OTC 卖)。
+这与 R-009 当年在NRT 上处理的是同一类问题(成分看着像 Rx,实际按 OTC 卖)。
 
 ⚠️ **`base_template` 仍留在「处方药」这档**,这不是漏改 —— NRT_phase2/3 同样是
 `category: OTC药` + `base_template: 处方药`。即"按 OTC 卖"决定的是**品类**,
 不降低**合规档位**;药品内容的红线仍按药品级走。往松改请连 NRT 那两张一起议。
 
-**仍待确认**:brand 写法(雷诺考特?)/ product 写法(布地奈德鼻喷?),以及红线措辞。
+**仍待确认**:brand 写法(LNKT?)/ product 写法(布地奈德鼻喷?),以及红线措辞。
 
 ---
 
