@@ -35,8 +35,8 @@ import traceback
 from collections import Counter
 
 from _common import (load_mapping, resolve_feishu_tables, _direction_key, _status_tokens, _first_matching_tier,
-                     effective_direction_key, mask_secrets, FeishuCoordsNotReady, get_supabase_client,
-                     scrub_feishu_coords)
+                     effective_direction_key, mask_secrets, FeishuCoordsNotReady, FeishuCoordsReadError,
+                     get_supabase_client, scrub_feishu_coords)
 from sync_feishu_notes_to_truth_vault import (
     FeishuClient,
     transform_row,
@@ -208,10 +208,10 @@ def main() -> int:
     sc = mapping.get("sync_config") or {}
     # 多表合并(sync_config.tables)时逐表都体检 —— 列覆盖/分布在所有表上聚合, 否则只查
     # 第一张表会漏掉第二张表的未声明列(值会静默躺进 raw_extra._undeclared 没人看)。
-    # coords: db (W-69): 坐标在 truth_vault.feishu_sources, 只读这一张表; 读不到 = 还没接入, 和下面没填坐标一样退出 2。
+    # coords: db (W-69): 坐标在 truth_vault.feishu_sources, 只读这一张表; 没进库 (和下面没填坐标一样) 或读库出错都退出 2。
     try:
         specs = resolve_feishu_tables(sc, args.project_id, get_supabase_client)
-    except FeishuCoordsNotReady as exc:
+    except (FeishuCoordsNotReady, FeishuCoordsReadError) as exc:
         print(f"  ❌ {mask_secrets(str(exc))}")
         return 2
     except ValueError as exc:

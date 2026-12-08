@@ -59,6 +59,7 @@ from _common import (
     ensure_project_exists,
     extract_tier,
     FeishuCoordsNotReady,
+    FeishuCoordsReadError,
     feishu_tail,
     fetch_all_pages,
     get_supabase_client,
@@ -2961,12 +2962,16 @@ def main() -> int:
 
     # ── 解析要同步的飞书表(支持单表 legacy + 多表 sync_config.tables → 同一 project 合并)──
     # 多表: 同一期多张飞书表都写进 mapping['project_id'](如 RIO 同期两表); 共用 field_mapping。
-    # coords: db (W-69) 的项目从 truth_vault.feishu_sources 取坐标; 读不到 = 还没接入 (D-153): 一行, 跳过, exit 0。
+    # coords: db (W-69) 的项目从 truth_vault.feishu_sources 取坐标。表没建 / 0 行 = 还没接入 (D-153): 一行, 跳过, exit 0;
+    # 读库出错 (连不上 / 超时 / 没权限 …) 或值格式不对 = 出错: 一行, exit 2 (和老项目撞上库的毛病一样红, 别悄悄漏一晚)。
     try:
         specs = resolve_feishu_tables(sync_config, args.project_id, get_supabase_client)
     except FeishuCoordsNotReady as exc:
         logger.warning("%s", exc)
         return 0
+    except FeishuCoordsReadError as exc:
+        logger.error("%s", exc)
+        return 2
     except ValueError as exc:
         logger.error("project %s 的 sync_config 写错了: %s", args.project_id, exc)
         return 2

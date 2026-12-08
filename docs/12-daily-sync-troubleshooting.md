@@ -54,7 +54,7 @@ attribute 'encode'`**。显式 `.schema("truth_vault")` 也盖不住。
 | `SUPABASE_SERVICE_ROLE_KEY` | 同项目 service_role / `sb_secret_` (非 publishable/anon) |
 | Exposed schemas | Settings → API 要含 `truth_vault` / `autowriter`, 否则 404 |
 | `Host not in allowlist` (403) | 项目 Data API 开了 IP 白名单, GH Actions IP 被挡 → 加 GH IP 段或关限制 |
-| 各 mapping `sync_config` | `feishu_app_token` / `feishu_table_id` 配好 (新表写 `coords: db`, 坐标在 `truth_vault.feishu_sources`), 否则仅 feishu_sync 单步失败 |
+| 各 mapping `sync_config` | `feishu_app_token` / `feishu_table_id` 配好 (新表写 `coords: db`, 坐标在 `truth_vault.feishu_sources`), 否则仅 feishu_sync 单步失败。`coords: db` 的项目坐标没进库 (没这张表 / 0 行) 不算失败: 日志一行「…当作还没接入, 跳过」, 退出码 0 (D-153), 去日志里搜 `feishu_sources`; 读库出错或值不是字母数字才单步失败 (退出码 2) |
 
 > 旁注: 账号下另有旧库 `vnbcytilakkxojhgzeqr` (写作工作台停滞备案, D-024 迁移前的
 > autowriter 库, 无 truth_vault)。两库都有 autowriter, 别来日把 secret 指错。

@@ -625,8 +625,17 @@ _COORD_LITERAL_KEYS = ("feishu_app_token", "feishu_table_id", "feishu_view_id")
 
 
 class FeishuCoordsNotReady(RuntimeError):
-    """coords: db, 可这个项目的坐标还读不到 (表没建 / 读不动 / 0 行)。D-153: 当作还没接入 ——
+    """coords: db, 可这个项目的坐标还没进库 (表没建 / 0 行)。D-153: 当作还没接入 ——
     调用方把 str(exc) 打成一行 (里面没有任何表标识), 跳过这个项目, 退出码和没接入的项目一样。"""
+
+
+class FeishuCoordsReadError(RuntimeError):
+    """coords: db, 可坐标读不动 (连不上库 / 钥匙不对 / 超时 / 没权限 …) 或者读到的值不像表标识。
+    这不是「还没接入」(D-153 只认没有这张表): 调用方把 str(exc) 打成一行 (里面没有任何表标识), 按出错退出
+    (同步 2, preflight 2), 别让这个项目当晚悄悄不入库还报绿。"""
+
+
+_FEISHU_COORD_RE = re.compile(r"[A-Za-z0-9]+")   # 表标识只有字母数字; 贴了整条链接的话, mask 和换后 4 位都盖不住里面那段
 
 
 def feishu_tail(value: Any) -> str:
@@ -665,8 +674,8 @@ def _read_feishu_sources(project_id: str, client_factory) -> list[dict]:
     try:
         sb = client_factory()
     except Exception as exc:  # noqa: BLE001  没配 SUPABASE_URL / KEY, 或钥匙不对
-        raise FeishuCoordsNotReady(
-            f"{where}, 连不上库 ({type(exc).__name__}: SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 没配或不对) {skip}") from None
+        raise FeishuCoordsReadError(
+            f"{where}, 连不上库 ({type(exc).__name__}: SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 没配或不对)") from None
     try:
         rows = (sb.schema("truth_vault").table(FEISHU_SOURCES_TABLE)
                 .select("app_token, table_id, view_id")
@@ -677,9 +686,9 @@ def _read_feishu_sources(project_id: str, client_factory) -> list[dict]:
                 f"{where}, 库里还没有 truth_vault.{FEISHU_SOURCES_TABLE} ({FEISHU_SOURCES_MIGRATION} 还没跑) {skip}") from None
         code = getattr(exc, "code", None)
         code = f" code={code}" if isinstance(code, str) and code else ""
-        # 只写异常类名和 code: 报错正文里可能带着回包原文
-        raise FeishuCoordsNotReady(
-            f"{where}, 读 truth_vault.{FEISHU_SOURCES_TABLE} 出错 ({type(exc).__name__}{code}) {skip}") from None
+        # 只写异常类名和 code: 报错正文里可能带着回包原文。超时 / 没权限 / 钥匙过期 / 断网都算出错, 不算没接入 (D-153)
+        raise FeishuCoordsReadError(
+            f"{where}, 读 truth_vault.{FEISHU_SOURCES_TABLE} 出错 ({type(exc).__name__}{code})") from None
     if not rows:
         raise FeishuCoordsNotReady(f"{where}, truth_vault.{FEISHU_SOURCES_TABLE} 里还没有这个项目的行 {skip}")
 
@@ -695,6 +704,10 @@ def _read_feishu_sources(project_id: str, client_factory) -> list[dict]:
                 for part in (v or "").splitlines():   # 一行一个: 值里混进换行的话, 整串 mask 只盖得住第一行
                     if part.strip():
                         print(f"::add-mask::{part.strip()}", flush=True)
+    bad = sorted({k for sp in specs for k, v in sp.items() if v is not None and not _FEISHU_COORD_RE.fullmatch(v)})
+    if bad:   # 只报键名, 不报值
+        raise FeishuCoordsReadError(f"{where}, truth_vault.{FEISHU_SOURCES_TABLE} 里的 {bad} 格式不对 "
+                                    f"(只许字母数字: 填 id 本身, 别贴整条链接)")
     return specs
 
 
@@ -705,7 +718,8 @@ def resolve_feishu_tables(sync_config: Optional[dict], project_id: Optional[str]
       · 坐标存库(W-69, 新表都这样): sync_config['coords'] = 'db'
         → 读 truth_vault.feishu_sources 里 project_id 的行(一行一张表), 要 project_id 和
           client_factory(调用方传自己的 get_supabase_client; 不传就用本模块的)。
-          表没建 / 读不动 / 0 行 → 抛 FeishuCoordsNotReady(调用方打一行、按没接入跳过)。
+          表没建 / 0 行 → 抛 FeishuCoordsNotReady(调用方打一行、按没接入跳过);
+          连不上库 / 读出错 / 值不是字母数字 → 抛 FeishuCoordsReadError(调用方打一行、按出错退出)。
           同时写了字面坐标 / coords 写错 → ValueError。
       · 多表(new): sync_config['tables'] = [
             {feishu_app_token, feishu_table_id, feishu_view_id?}, ... ]

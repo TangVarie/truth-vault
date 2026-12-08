@@ -5,8 +5,9 @@
      FEISHU_APP_TOKEN / FEISHU_TABLE_ID 兜底), 不连库, Actions 里也不打 ::add-mask::; 名单外的新 mapping 不在这里核
   §2 coords: db: 只读 truth_vault.feishu_sources 里本项目的行 (按 table_id 排), 值去掉首尾空白, 空 view_id 记 None;
      同步真的 main() 拿这几张表去抓飞书
-  §3 表没建 / 读不动 / 连不上库 / 0 行 → FeishuCoordsNotReady, 一行、不带表标识; 同步 exit 0 只有这一行、不连飞书;
-     preflight 和没填坐标一样 exit 2
+  §3 表没建 / 0 行 → FeishuCoordsNotReady, 一行、不带表标识; 同步 exit 0 只有这一行、不连飞书; preflight 和没填坐标一样
+     exit 2。连不上库 / 读出错 (超时、没权限、钥匙过期、断网) / 值不是字母数字 (贴了整条链接) → FeishuCoordsReadError,
+     一行、不带表标识、不说「跳过」; 同步 exit 2 (不连飞书), preflight exit 2 (D-153: 只有没这张表才算没接入)
   §4 coords: db 又写了字面坐标 / coords 写错 → 配置错: ValueError, 同步 exit 2, preflight exit 2, 都不连库
   §5 GITHUB_ACTIONS=true: 读到的每个值先打 ::add-mask:: (值里有换行就一行一个), 在抓飞书之前; 不在 Actions 里不打
   §6 只打后 4 位: 同步抓表失败那一行和「抓取失败的表」、飞书回包 msg、读表结构失败、preflight 读飞书失败, 都不带完整坐标
@@ -160,11 +161,12 @@ class FailFeishu:
         yield  # noqa: unreachable — 让它是个生成器
 
 
-def run_sync(mapping, db, feishu, env=None):
-    """真的 sync.main(), 外面的 I/O 全换成假的 (照 check_sync_runs.run)。回 (rc, 日志, stdout)。"""
+def run_sync(mapping, db, feishu, env=None, factory=None):
+    """真的 sync.main(), 外面的 I/O 全换成假的 (照 check_sync_runs.run)。回 (rc, 日志, stdout)。
+    factory 给了就拿它当 get_supabase_client (核连不上库那条路)。"""
     def transform(_, record_id, fields):
         return dict(note_id=f"{PID}_{record_id}", project_id=PID, raw_content="synthetic"), None, []
-    mocks = dict(FeishuClient=feishu, get_supabase_client=lambda: db, load_mapping=lambda _: mapping,
+    mocks = dict(FeishuClient=feishu, get_supabase_client=factory or (lambda: db), load_mapping=lambda _: mapping,
                  assert_db_schema_ready=lambda _: None, ensure_project_exists=lambda *a: None,
                  fetch_acknowledged_quarantine=lambda *a: set(), ensure_accounts_batch=lambda *a, **k: [],
                  upsert_notes_batch=db.write, upsert_metrics_batch=lambda *a, **k: (0, []),
@@ -254,38 +256,64 @@ def check_db_reads() -> None:
     print("  §2 coords: db 只 select 本项目的行, 按 table_id 排, 去空白, 空 view_id → None; 同步按它抓两张表 ✓")
 
 
-# ── §3 读不到 = 还没接入 ─────────────────────────────────────────────────────────────────────────────
+# ── §3 没进库 = 还没接入; 读不动 / 值不对 = 出错 ───────────────────────────────────────────────────────
 def check_not_ready() -> None:
     def bad_factory():
         raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY env vars must be set.")
-    cases = {
+    link = f"https://x.feishu.cn/base/{APP1}?table={TBL1}"        # 把整条 (假) 链接贴进 app_token
+    cases = {   # 名字: (factory, 该是哪种异常, 报错里该有的字)
         "表没建 (PGRST205)": (lambda: FakeSB(exc=APIError({"code": "PGRST205", "message":
-                             "Could not find the table 'truth_vault.feishu_sources' in the schema cache"})), "还没跑"),
+                             "Could not find the table 'truth_vault.feishu_sources' in the schema cache"})),
+                             C.FeishuCoordsNotReady, "还没跑"),
         "表没建 (42P01, 没有 code 属性)": (lambda: FakeSB(exc=RuntimeError('relation "truth_vault.feishu_sources" '
-                                                                       'does not exist (42P01)')), "还没跑"),
+                                                                       'does not exist (42P01)')),
+                                         C.FeishuCoordsNotReady, "还没跑"),
+        "0 行": (lambda: FakeSB(ROWS[2:]), C.FeishuCoordsNotReady, "还没有这个项目的行"),
         "读出错 (超时, 报错里带着值)": (lambda: FakeSB(exc=APIError({"code": "57014", "message": f"timeout {TBL1}",
-                                                              "details": APP1})), "code=57014"),
-        "读出错 (连不上)": (lambda: FakeSB(exc=ConnectionError(f"reset {APP1}")), "ConnectionError"),
-        "连不上库 (没配钥匙)": (bad_factory, "SUPABASE_URL"),
-        "0 行": (lambda: FakeSB(ROWS[2:]), "还没有这个项目的行"),
+                                                              "details": APP1})), C.FeishuCoordsReadError, "code=57014"),
+        "读出错 (没权限)": (lambda: FakeSB(exc=APIError({"code": "42501", "message": f"permission denied {APP1}"})),
+                       C.FeishuCoordsReadError, "code=42501"),
+        "读出错 (钥匙过期)": (lambda: FakeSB(exc=APIError({"code": "PGRST301", "message": "JWT expired"})),
+                        C.FeishuCoordsReadError, "code=PGRST301"),
+        "读出错 (连不上)": (lambda: FakeSB(exc=ConnectionError(f"reset {APP1}")), C.FeishuCoordsReadError, "ConnectionError"),
+        "连不上库 (没配钥匙)": (bad_factory, C.FeishuCoordsReadError, "SUPABASE_URL"),
+        "值是整条链接": (lambda: FakeSB([{"project_id": PID, "app_token": link, "table_id": TBL1, "view_id": None}]),
+                     C.FeishuCoordsReadError, "['app_token'] 格式不对"),
+        "值里有空格 / 换行": (lambda: FakeSB([{"project_id": PID, "app_token": APP1, "table_id": f"{TBL1} x",
+                                          "view_id": f"{VIEW1}\nx"}]), C.FeishuCoordsReadError, "['table_id', 'view_id']"),
     }
-    for name, (factory, want) in cases.items():
+    for name, (factory, kind, want) in cases.items():
         got, out = _resolve({"coords": "db"}, factory, env={"GITHUB_ACTIONS": "true"})
-        assert isinstance(got, C.FeishuCoordsNotReady), f"§3 {name}: 应该是 FeishuCoordsNotReady, 拿到 {type(got).__name__}"
+        assert type(got) is kind, f"§3 {name}: 应该是 {kind.__name__}, 拿到 {type(got).__name__}"
         msg = str(got)
         assert want in msg and PID in msg and "\n" not in msg, f"§3 {name}: {msg}"
         assert ("还没跑" in msg) == (want == "还没跑"), f"§3 {name}: 别的错不许说成没跑迁移 (D-153): {msg}"
-        _no_secret_values(msg + out, f"§3 {name}")
-        assert "::add-mask::" not in out, f"§3 {name}: 没读到值, 不该打 add-mask"
-    # 同步 main(): 一行、exit 0、不连飞书; preflight: 一行 ❌、exit 2 (和没填坐标一样)
-    for rows, exc in (((), None), ((), APIError({"code": "PGRST205", "message": "no table"}))):
-        rc, log, _ = run_sync(_mapping({"coords": "db", "sync_interval": "daily"}), SourcesDB(rows, exc), NoFeishu)
+        assert ("跳过" in msg) == (kind is C.FeishuCoordsNotReady), f"§3 {name}: 只有没进库才说跳过: {msg}"
+        masked = [ln for ln in out.splitlines() if ln.startswith("::add-mask::")]
+        _no_secret_values(msg + "\n".join(ln for ln in out.splitlines() if ln not in masked), f"§3 {name}")
+        if name.startswith("值"):
+            assert masked, f"§3 {name}: 读到了值, 先 add-mask 再报错"
+        else:
+            assert not masked, f"§3 {name}: 没读到值, 不该打 add-mask"
+    # 同步 main(): 没进库 → 一行 warning、exit 0; 出错 → 一行 error、exit 2; 都不连飞书。preflight 都是一行 ❌、exit 2
+    for name in ("0 行", "表没建 (PGRST205)", "读出错 (超时, 报错里带着值)", "读出错 (没权限)", "连不上库 (没配钥匙)",
+                 "值是整条链接"):
+        factory, kind, want = cases[name]
+        fake = factory if name == "连不上库 (没配钥匙)" else None
+        db = SourcesDB()
+        if fake is None:
+            db.src = factory()
+        rc, log, _ = run_sync(_mapping({"coords": "db", "sync_interval": "daily"}), db, NoFeishu, factory=fake)
         lines = [ln for ln in log.splitlines() if ln.strip()]
-        assert rc == 0 and len(lines) == 1 and "feishu_sources" in lines[0], f"§3 同步: rc={rc} 日志 {lines}"
-        rc, out = run_preflight(_mapping({"coords": "db"}), lambda: FakeSB(rows, exc))
-        hits = [ln for ln in out.splitlines() if "feishu_sources" in ln]
-        assert rc == 2 and len(hits) == 1 and "❌" in hits[0], f"§3 preflight: rc={rc} {hits}"
-    print("  §3 表没建 / 读出错 / 连不上库 / 0 行 → 一行、不带坐标; 别的错不说成没跑迁移; 同步 exit 0 不连飞书, preflight exit 2 ✓")
+        want_rc = 0 if kind is C.FeishuCoordsNotReady else 2
+        assert rc == want_rc and len(lines) == 1 and want in lines[0], f"§3 同步 {name}: rc={rc} 日志 {lines}"
+        _no_secret_values(log, f"§3 同步 {name}")
+        rc, out = run_preflight(_mapping({"coords": "db"}), factory)
+        hits = [ln for ln in out.splitlines() if "feishu_sources" in ln or "连不上库" in ln]
+        assert rc == 2 and len(hits) == 1 and "❌" in hits[0], f"§3 preflight {name}: rc={rc} {hits}"
+        _no_secret_values(out, f"§3 preflight {name}")
+    print("  §3 表没建 / 0 行 → 一行、同步 exit 0; 连不上库 / 读出错 / 值不是字母数字 → 一行、同步 exit 2; 都不带坐标、"
+          "不连飞书, 别的错不说成没跑迁移; preflight 都 exit 2 ✓")
 
 
 # ── §4 配置错 ───────────────────────────────────────────────────────────────────────────────────────
@@ -323,8 +351,9 @@ def check_masking() -> None:
         _, out = _resolve({"coords": "db"}, lambda: FakeSB(ROWS), env=env)
         assert "::add-mask::" not in out, f"§5 不在 Actions 里不该打: {env}"
     two_line = [{"project_id": PID, "app_token": "bascnSYNTHETIC\nPARTTWO", "table_id": TBL1, "view_id": None}]
-    _, out = _resolve({"coords": "db"}, lambda: FakeSB(two_line), env={"GITHUB_ACTIONS": "true"})
+    got, out = _resolve({"coords": "db"}, lambda: FakeSB(two_line), env={"GITHUB_ACTIONS": "true"})
     assert "::add-mask::bascnSYNTHETIC" in out and "::add-mask::PARTTWO" in out, "§5 值里有换行要一行一个"
+    assert isinstance(got, C.FeishuCoordsReadError), "§5 值里有换行: 先一行一个 add-mask, 再按格式不对报错"
     # 同步 main(): add-mask 在抓飞书之前
     MarkFeishu.calls = []
     rc, log, out = run_sync(_mapping({"coords": "db"}), SourcesDB(ROWS), MarkFeishu, env={"GITHUB_ACTIONS": "true"})

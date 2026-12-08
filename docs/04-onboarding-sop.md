@@ -69,9 +69,9 @@ end_date: YYYY-MM-DD（可填预估）
 
 > **飞书坐标不进仓库（12-07 加，W-69）**：
 > - 新表的 mapping 在 `sync_config` 里只写 `coords: db`，不写 `feishu_app_token` / `feishu_table_id`。
-> - 表的 app_token、table_id、view_id 放进库里的 `truth_vault.feishu_sources`，一张表一行。由 owner 用本地 SQL 文件跑，或者 owner 点头后工程跑。这份 SQL 不进任何仓库。
+> - 表的 app_token、table_id、view_id 放进库里的 `truth_vault.feishu_sources`，一张表一行。由 owner 用本地 SQL 文件跑，或者 owner 点头后工程跑。这份 SQL 不进任何仓库。只填 id 本身（只有字母数字），别贴整条链接：值里有别的字符，同步和 preflight 都报错、退出码 2。
 > - 别把表链接填进「接表 agent」（`onboard-table.yml`）。它会把链接打进公开的 Actions 日志。
-> - 坐标还没进库时，同步打一行、跳过（退出码 0）；preflight 打一行、退出码 2（workflow 红）。先让 owner 把坐标填进库。
+> - 坐标还没进库时（没有这张表，或者表里没有这个项目的行），同步打一行、跳过（退出码 0）；preflight 打一行、退出码 2（workflow 红）。先让 owner 把坐标填进库。读库出错（连不上、超时、没权限）不算没进库：同步也打一行，退出码 2（当晚这一步红）。
 > - 老的 19 份 mapping 照旧把坐标写在 yaml 里，不搬。新的写了字面坐标，CI 会红（`scripts/check_mapping_coords.py`）。
 
 > **先看一眼是不是统一格式的表（11-28 加，OPEN-ITEMS I-01、W-43）**：要是这张表是按统一飞书表格式建的（第一张这样的表还没接过），接之前先做 I-01 第 2 部分（老表换格式之前先跑一遍 D4 的 dry-run），做完再往下映射。不是统一格式的表照下面的步骤走。

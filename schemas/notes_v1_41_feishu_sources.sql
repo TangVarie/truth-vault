@@ -10,7 +10,7 @@
 -- 没跑这份 SQL 之前: 写了 coords: db 的项目在同步和 preflight 里打一行「库里还没有 truth_vault.feishu_sources」, 当作还没接入
 --   跳过 (D-153); 老的 19 个项目不读这张表, 不受影响。所以先合代码还是先跑它都可以。
 -- 怎么跑: 整份跑一次。可以重跑 (IF NOT EXISTS; 权限覆盖写; 不动已有的行)。
--- 填坐标 (示意, 尖括号换成真值; 只在本地 SQL 文件里写真值):
+-- 填坐标 (示意, 尖括号换成真值; 只在本地 SQL 文件里写真值。只填 id 本身, 只有字母数字, 别贴整条链接: 否则同步报错 exit 2):
 --   INSERT INTO truth_vault.feishu_sources (project_id, app_token, table_id, view_id, note)
 --   VALUES ('<项目全名>', '<app_token>', '<table_id>', NULL, '<备注>')
 --   ON CONFLICT (project_id, table_id) DO UPDATE
