@@ -806,6 +806,10 @@ def write_essence_back(
     """
     e = parsed["essence"]
     a = parsed.get("audience") or {}
+    # 一个时刻两处用: audience_inferred_at 和 essence_annotated_at 必须一字不差 (批 4 ⑩c, D-169 ⑦; verify #117 按这个查,
+    # v1_40 回填存量也是拿 essence_annotated_at 填)。人群画像是空的 ({}) → audience_inferred_at 写 NULL:
+    # 「盖了戳 ⇔ 有非空的推断人群」, 重标成空的也把旧戳清掉。守卫: check_audience_actual.py §5。
+    now = _iso_now()
     update = {
         "emotional_lever": e["emotional_lever"],
         "emotional_valence": e["emotional_valence"],
@@ -814,8 +818,9 @@ def write_essence_back(
         "trend_dependencies": e["trend_dependencies"],
         "content_format": e["content_format"],
         "inferred_audience_profile": a,
+        "audience_inferred_at": now if a else None,
         "essence_annotated_by": model,
-        "essence_annotated_at": _iso_now(),
+        "essence_annotated_at": now,
         "essence_vocab_version": VOCAB_VERSION,
         "essence_annotation_mode": "prediction_feature",
     }

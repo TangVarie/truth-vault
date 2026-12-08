@@ -787,8 +787,8 @@ def pinned_done_labels(raw: Any) -> list[str]:
 def sensitivity_flags(dq: Optional[dict], has_pinned_done: bool = False) -> list[str]:
     """敏感性重跑要剔的篇 (D-128: 记过置顶 / 控评 / 铺评 / 投流)。前两条读同步引擎写好的标记, 不重判;
     第三条 (置顶) 闸二取数时自己判, 用的是和同步同一个 posthoc_done_labels:
-      · data_quality_flags.comment_maintained_routes 非空: 铺评工单 / 起量后干预 (控评、置顶、改评) / 铺评未跨线;
-        只写了 comment_maintained=true 没写 routes 的老行也算;
+      · data_quality_flags.comment_maintained_routes 非空: 铺评工单 / 起量后干预 (控评、置顶、改评; 批 4 ⑤ 起也含 linkcheck
+        「置顶状态」= 置顶成功 / 置顶掉了, 同步引擎判, 这里照读) / 铺评未跨线; 只写了 comment_maintained=true 没写 routes 的老行也算;
       · data_quality_flags.paid_promoted = true (投流三态里只认 true; 缺键 = 不知道, 不剔);
       · notes.pinned_comment 里有做过的标签 (has_pinned_done, 取数时由 pinned_done_labels 判; 11-25 起只认做过的,
         只有待办 / 做不成的不剔, 同夜跑同步, G-25 / D-128 11-25 补。以前是「非空就剔」)。"""

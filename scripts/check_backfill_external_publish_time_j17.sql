@@ -4,7 +4,8 @@
 -- ⚠️ 只在一次性的 CI 库上跑 (库名 tv_ci 开头, 或 tv_repair / tv_full_ci)。它会真跑回填, 最后还照回滚语句把
 --    被填的行改回空、DROP 备份表; 连到生产上跑会把 owner 的回填撤掉。所以开头先查库名, 不对就停、什么都不改。
 --
--- 守的是 (和 Jev judge/external.py publish_time_from_note_id 同一组向量):
+-- 守的是 (和 Jev judge/external.py publish_time_from_note_id 同一组向量; Jev 那边的对应测试是
+-- tests/test_external_publish_time.py::test_tv_j17_shared_vectors, 两边的向量要一起改):
 --   · 空的、能解的那一行填成 2020-09-13T12:26:40+00:00 (0x5f5e1000 = 1600000000), 格式和已有的行一样;
 --   · 下界正好 2013-01-01 00:00:00 UTC 的 (0x50e22700) 填; 早一秒的 (0x50e226ff) 不填 (Jev 是 ts < 2013 才丢);
 --   · 早于 2013 的 (0x4b000000 = 2009-11-15)、晚于抓取 + 1 天的、前 8 位不是十六进制的、已经有值的: 一个字不动;

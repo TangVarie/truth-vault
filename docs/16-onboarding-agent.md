@@ -60,7 +60,7 @@ agent 干"梳理 + 闭集抽取 + 起草"，**判断权留给策略 lead**。
 | 维度 | 决策 | 说明 |
 |---|---|---|
 | **额度来源** | **复用中转站** | 跟 `librarian` 同一个池子（`ANTHROPIC_BASE_URL`），一本账。**不**用 Claude 订阅额度（见 §额度）。 |
-| **输入路径** | **飞书 API 自动拉** | 飞书 Bitable REST（镜像 `scripts` 的 `FeishuClient`）拉 fields + 样本行。凭证走 GitHub Secrets。 |
+| **输入路径** | **飞书 API 自动拉** | 飞书 Bitable REST 拉 fields + 样本行；出错和重试同 sync 的 `FeishuAPIError`（报错不带网址 / app_token，OPEN-ITEMS I-42 ④）。凭证走 GitHub Secrets。 |
 | 模型 | `claude-sonnet-5-5`（中转站已有） | 与 librarian 同款；难分析可临时上 Opus。 |
 | 触发 | GitHub Actions `workflow_dispatch` | 填 `project_id` + 飞书 `app_token` + `table_id`（拉新表两者都必需，缺一即配置错误，对齐 `sync_feishu_notes_to_truth_vault.py`）。 |
 | 审批 | agent 开 PR，人审 + merge | = 原则 1 的"人拍板"闸门。 |
@@ -171,7 +171,7 @@ GitHub 里直接改、天然版本化可审计，且**就是原则 1 的人拍�
 
 ```
 onboarder/
-├── clients.py    飞书 Bitable REST（镜像 scripts FeishuClient）+ Supabase + Anthropic(中转站单次调用)
+├── clients.py    飞书 Bitable REST（出错和重试同 sync 的 FeishuAPIError，报错不带网址）+ Supabase + Anthropic(中转站单次调用)
 ├── vocab.py      受控词表闭集（8 content_format / 11 target_audience）+ 校验器（硬护栏）
 ├── corpus.py     加载 mappings/*.yaml + docs/03 家族指纹 → 起草用 few-shot 上下文
 ├── core.py       编排:确定性取数(字段/选项/全表 distinct/样本) + 单次 Anthropic 调用 → 草稿 + 校验 + 写盘
