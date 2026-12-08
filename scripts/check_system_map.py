@@ -733,12 +733,18 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
 # G8 · Railway 路径过滤(watchPatterns)不许把服务运行时要用的路径排除掉
 # ══════════════════════════════════════════════════════════════════════
 #
-# 2026-12-02 (S-24, D-195): 本仓三个 Railway 服务各读一份配置(librarian 读仓库根 railway.json, worker 读
-# worker/railway.json, onboarder 读 onboarder/railway.json)。以前三份都没有 watchPatterns, main 上任何合并
-# (只改 DECISIONS.md 的也算)都让三个服务重新部署; features-sync 最长 240 分钟一直占着 worker, 合并会把它半路打断。
-# 现在三份都写成「第一条 ** 全包含, 后面逐条排除运行时不读的路径」。排除少了只是回到以前(每次都部署);
-# 排除多了才是事故: 代码改了却不部署, 线上一直跑旧版, /health 又不报提交号, 没有任何症状。这条钉的是后一种:
-#   · 三份配置都有 build.watchPatterns, 第一条是 **, 后面每一条都是否定(! 开头);
+# 2026-12-02 (S-24, D-195): 本仓三个 Railway 服务(librarian、worker、onboarder)。以前三个都没有 watchPatterns,
+# main 上任何合并(只改 DECISIONS.md 的也算)都让三个服务重新部署; features-sync 最长 240 分钟一直占着 worker,
+# 合并会把它半路打断。现在三个都写成「第一条 ** 全包含, 后面逐条排除运行时不读的路径」。
+# 2026-12-08 (S-27): Railway 2027-01-01 起不读仓库里的 railway.json, 设置搬进了每个服务自己的设置。
+#   · librarian: 仓库根的 railway.json 删了, 它只按服务设置部署。仓库里留一份 Railway 不读的抄本
+#     (RAILWAY_RECORD), 这条读抄本里 librarian 的 build.watchPatterns。
+#   · worker、onboarder: 还读各自的 worker/railway.json、onboarder/railway.json(RAILWAY_CONFIGS), 这条照旧读这两份。
+#     S-27 下一步删这两份, 到时它们也进抄本。
+# 排除少了只是回到以前(每次都部署); 排除多了才是事故: 代码改了却不部署, 线上一直跑旧版, /health 又不报提交号,
+# 没有任何症状。这条钉的是后一种:
+#   · 两份配置和抄本里的 librarian 都有 build.watchPatterns, 第一条是 **, 后面每一条都是否定(! 开头);
+#     抄本读不出来、或者里面没有 librarian 这一项, 也算不过;
 #   · 每条否定只许 !/名字 和 !/名字/** 两种(白名单, WATCH_NEG_STEM): 从仓库根写起, 名字的每一段只由字母、数字、
 #     点、下划线、连字符组成, 且不是 . 或 ..。!**/*.md、!/*.md、!README.md 这类写法会把 prompts/ 和各服务目录下的
 #     同名文件一起排除; 反斜杠、花括号、@( ) 这类写法在有的匹配器里能拼出 prompts 却躲过下面那条名字检查
@@ -755,7 +761,11 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
 #     给三个服务或 worker 跑的脚本加读文件的代码时, 这几处不能读; 要读就先把那条排除删掉。
 #   · 新加一个运行时目录、又有人把它排除: 不在 WATCH_RUNTIME 里的名字它不认识, 加目录时把名字补进来。
 #   · 排除少了(文档改动照旧触发部署)不红; 每个目录是不是两条都写了也不查(少一条最多是排除不生效)。
-RAILWAY_CONFIGS = ("railway.json", "worker/railway.json", "onboarder/railway.json")
+#   · 抄本和 Railway 线上设置对不对得上: 这条不联网, 只看抄本。改设置先改 Railway(update-service 或网页后台),
+#     再改抄本, 然后用 get-service-config 读回核对(S-27)。
+RAILWAY_CONFIGS = ("worker/railway.json", "onboarder/railway.json")
+RAILWAY_RECORD = "docs/railway-service-settings.json"   # Railway 不读; 名字不能是 railway.json / railway.toml
+RECORD_SERVICES = ("librarian",)
 WATCH_ALL = "**"
 WATCH_NEG_STEM = re.compile(r"/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
 WATCH_RUNTIME = ("prompts", "scripts", "mappings", "schemas", "librarian", "worker", "onboarder",
@@ -816,23 +826,42 @@ def _g8_selftest() -> list[str]:
     return bad
 
 
+def _g8_watch(name: str, cfg, problems: list[str], counts: list[int]) -> None:
+    """一份配置(或抄本里的一个服务)的 build.watchPatterns 交给 _g8_problems 判。"""
+    build = cfg.get("build") if isinstance(cfg, dict) else None
+    pats = build.get("watchPatterns") if isinstance(build, dict) else None
+    problems += _g8_problems(name, pats)
+    counts.append(len(pats) - 1 if isinstance(pats, list) and pats else 0)
+
+
 def check_watch_patterns(verbose: bool = True) -> list[str]:
     problems: list[str] = []
-    counts = []
+    counts: list[int] = []
     for name in RAILWAY_CONFIGS:
         f = ROOT / name
         try:
             cfg = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            problems.append(f"{name} 读不出来({type(exc).__name__}) —— 三个 Railway 服务各读一份配置, 少一份这条就守不到它")
+            problems.append(f"{name} 读不出来({type(exc).__name__}) —— worker、onboarder 还各读一份配置, 少一份这条就守不到它")
             continue
-        build = cfg.get("build") if isinstance(cfg, dict) else None
-        pats = build.get("watchPatterns") if isinstance(build, dict) else None
-        problems += _g8_problems(name, pats)
-        counts.append(len(pats) - 1 if isinstance(pats, list) and pats else 0)
+        _g8_watch(name, cfg, problems, counts)
+    try:
+        record = json.loads((ROOT / RAILWAY_RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        problems.append(f"{RAILWAY_RECORD} 读不出来({type(exc).__name__}) —— {' / '.join(RECORD_SERVICES)} 的路径过滤"
+                        "只在 Railway 服务设置里, 这份是它的抄本; 读不到这条就守不到它")
+    else:
+        for svc in RECORD_SERVICES:
+            entry = record.get(svc) if isinstance(record, dict) else None
+            if not isinstance(entry, dict):
+                problems.append(f"{RAILWAY_RECORD} 里没有 {svc} 这一项(或者不是对象) —— 它的路径过滤只在 Railway "
+                                "服务设置里, 抄本里没有这条就守不到它")
+                continue
+            _g8_watch(f"{RAILWAY_RECORD} 的 {svc}", entry, problems, counts)
     bad = _g8_selftest()
     if verbose:
-        print(f"  G8 {len(RAILWAY_CONFIGS)} 份 Railway 配置, 第一条全包含, 排除各 {' / '.join(map(str, counts))} 条; "
+        print(f"  G8 {len(RAILWAY_CONFIGS)} 份 Railway 配置 + 抄本里 {len(RECORD_SERVICES)} 个服务, 第一条全包含, "
+              f"排除各 {' / '.join(map(str, counts))} 条; "
               f"反证 {len(_G8_BAD) + 1} 条" + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
     return problems + bad
 
