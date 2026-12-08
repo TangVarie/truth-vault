@@ -8,10 +8,11 @@ check_system_map.py
   G2  ci.yml 里的内联 heredoc 块数只许降不许升(棘轮)
   G3  每盏打哨兵行的夜跑灯必须在登记册里(docs/29-lights-registry.md)
   G4  features-sync 的每请求篇数与它注释里那句实测记录必须对得上
-  G5  投流三列不得映进指标列
+  G5  投流/维护三列和 G-26 的 11 列不得映进指标列(金额两列不进 .sql)
   G6  ci.yml 的字节数不得超过上限(体积棘轮)
   G7  每个 scripts/check_*.py 都得有一个 workflow 步骤用 python 跑它(不跑的要登记理由)
-  G8  三个 Railway 服务的路径过滤(watchPatterns)先全包含、只排除运行时不读的路径
+  G8  三个 Railway 服务的路径过滤(watchPatterns)先全包含、只排除运行时不读的路径;
+      仓库根不许再有 railway.json / railway.toml
 
 ⚠️ **这三条各自挡得住什么、挡不住什么，写在下面每一节里。一个说不清自己边界的
 守卫，用的人会高估它。**
@@ -34,6 +35,7 @@ import ast
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -278,36 +280,130 @@ def check_features_batch(verbose: bool = True) -> list[str]:
 # (两个数字长得一模一样)。
 # 今天没有任何一份 mapping 这么映, 这条是【前向】守卫: 新表按 _template 抄过去的时候
 # 很容易顺手把三列升成 typed。
+# 2026-12-08 G-26 (D-201 第 6 条、D-202 第 2 条) 加的 11 列 (投流 9 列 + 封面文案 + 撰稿人) 同走这一条:
+#   (a) _template 把 11 列全声明进 project_specific_fields_to_raw_extra; 项目 mapping 要么 11 列全声明, 要么一列都不声明
+#       (项目 mapping 这一步先不声明: preflight 第 3 步会把声明了但整列空的列列成提醒, 见 OPEN-ITEMS G-26)。
+#   (b) 11 列哪份 mapping 都不许当 field_mapping 的键 —— 映到哪里都不行, 不只是指标列。「开投时评论」像评论数, 不是。
+#   (c) 三列 + 11 列都不许经 computed_fields 的 sum 进指标列 (以前只看 field_mapping, 这里补上),
+#       也不许当 metrics_from_kv_text 的 sources (键值文本解析出来直接写指标列, 是第三条路)。
+#   (d) 金额两列 (投流预算、投流消耗) 不许出现在仓库里任何 .sql 的正文里 (去掉 -- 和 /* */ 注释后): 不进视图。
+# 反证每次都跑 (_g5_selftest): 上面每种改坏各造一份合成的 mapping / SQL, 都得红; 一份好的得绿。
 # ⚠️ 挡不住什么(D-051):
 #   · 挡不住运营在飞书那一端把投流后的数字填回「曝光量」—— 那是 audit_log 逐夜读数去对账的事
 #     (D-078 / D-133: 投流日期写在「维护情况」的 9/15🍟 值里, 前后读数见 truth_vault.v_paid_boost_readings;
 #     metric_snapshots 每个窗口只留最后一次, 当不了基线)。
-#   · 挡不住把三列映到【别的】typed 列(比如 raw 文本列), 只钉住这四个指标列。
-#   · 只看 field_mapping 的 value, 不看 computed_fields。
+#   · 挡不住把三列映到【别的】typed 列(比如 raw 文本列), 只钉住这几个指标列 (11 列不在此列, 见 (b))。
+#   · 只认这 14 个列名: 运营改了名再映进指标列, 它认不出。
+#   · (d) 只认 .sql 里的列名字面: Python 里拼的 SQL、按位置 / 动态键取 raw_extra 的写法它看不见; 金额的【值】进仓库是泄漏扫描的事。
 _PROMO_COLS = ("维护情况", "维护时间", "维护效果")
+_G26_COLS = ("投流预算", "投流人群", "投流平台", "开投时间", "开投时评论", "投流消耗",
+             "投流结果", "投流备注", "做数据方式", "封面文案", "撰稿人")
+_G26_AMOUNT_COLS = ("投流预算", "投流消耗")
+_G5_TEMPLATE = "_template.yaml"
 _METRIC_COLS = ("impressions", "reads", "interactions", "comments_count",
                 "likes", "saves", "shares")
+_SQL_COMMENT = re.compile(r"/\*.*?\*/|--[^\n]*", re.S)
 
 
-def check_promo_not_metric(verbose: bool = True) -> list[str]:
+def _g5_problems(mappings: dict[str, dict], sql_texts: dict[str, str]) -> tuple[list[str], dict[str, int]]:
+    """{文件名: mapping}、{文件名: SQL 原文} → (问题, 计数)。纯函数, 反证直接喂合成的。"""
     problems: list[str] = []
-    n_declared = 0
-    for f in sorted(ROOT.glob("mappings/*.yaml")):
-        m = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+    n = {"promo": 0, "g26_all": 0, "g26_none": 0}
+    for name, m in sorted(mappings.items()):
         fm = m.get("field_mapping") or {}
         allow = set(m.get("project_specific_fields_to_raw_extra") or [])
         for col in _PROMO_COLS:
             if col in allow:
-                n_declared += 1
+                n["promo"] += 1
             tgt = fm.get(col)
             if tgt in _METRIC_COLS:
                 problems.append(
-                    f"{f.name}: field_mapping 把「{col}」映到了 {tgt} —— "
+                    f"{name}: field_mapping 把「{col}」映到了 {tgt} —— "
                     f"这一列装的是投流的人工干预量, 映进指标列之后就再也分不出来了。"
                     f"它只能进 project_specific_fields_to_raw_extra。")
+        for col in _G26_COLS:                                                    # (b)
+            if col in fm:
+                problems.append(
+                    f"{name}: field_mapping 映了 G-26 的「{col}」(→ {fm[col]})。这 11 列只进 raw_extra 顶层, "
+                    f"不升 typed 列、不当中间量" + ("; 进指标列之后投流的人工量就和自然指标分不开了" if fm[col] in _METRIC_COLS
+                                                    else "") + "。")
+        for tgt, spec in (m.get("computed_fields") or {}).items():               # (c)
+            srcs = spec.get("sum") if isinstance(spec, dict) else None
+            if tgt in _METRIC_COLS and isinstance(srcs, list):
+                for col in (*_PROMO_COLS, *_G26_COLS):
+                    if col in srcs:
+                        problems.append(f"{name}: computed_fields.{tgt} 的 sum 里有「{col}」—— 投流相关的列不许加进指标列。")
+        kv_srcs = (m.get("metrics_from_kv_text") or {}).get("sources") or []         # (c) 第三条路
+        for col in (*_PROMO_COLS, *_G26_COLS):
+            if col in kv_srcs:
+                problems.append(f"{name}: metrics_from_kv_text.sources 里有「{col}」—— 解析出来的数会直接写进指标列, "
+                                "投流相关的列不许当它的源。")
+        have = [c for c in _G26_COLS if c in allow]                              # (a)
+        missing = [c for c in _G26_COLS if c not in allow]
+        if not missing:
+            n["g26_all"] += 1
+        elif not have:
+            n["g26_none"] += 1
+        if name == _G5_TEMPLATE and missing:
+            problems.append(f"{name}: G-26 的 11 列没全声明进 project_specific_fields_to_raw_extra, 缺 {len(missing)} 列: "
+                            f"{'、'.join(missing)}。新表照模板抄, 模板不声明, 运营一填就落 _undeclared、每晚点名。")
+        elif have and missing:
+            problems.append(f"{name}: G-26 的 11 列只声明了 {len(have)} 列, 缺 {'、'.join(missing)}。要么 11 列一起声明 "
+                            "(照 _template 那一段), 要么一列都不声明。")
+    for name, text in sorted(sql_texts.items()):                                 # (d)
+        hit = [c for c in _G26_AMOUNT_COLS if c in _SQL_COMMENT.sub("", text)]
+        if hit:
+            problems.append(f"{name}: SQL 正文里出现了金额列 {'、'.join(hit)}。金额只留在库里的 raw_extra, "
+                            "不进任何视图 (G-26, owner 12-07)。")
+    return problems, n
+
+
+_G5_GOOD_TPL = {"field_mapping": {"曝光量": "impressions", "实时数据.评论数": "comments_count"},
+                "project_specific_fields_to_raw_extra": [*_PROMO_COLS, "评论区明细", *_G26_COLS],
+                "computed_fields": {"interactions": {"sum": ["点赞数", "评论数"]}}}
+_G5_GOOD = {_G5_TEMPLATE: _G5_GOOD_TPL,
+            "none.yaml": {"field_mapping": {"曝光量": "impressions"}, "project_specific_fields_to_raw_extra": ["维护情况"]},
+            "all.yaml": {"field_mapping": {"曝光量": "impressions"}, "project_specific_fields_to_raw_extra": list(_G26_COLS)}}
+_G5_GOOD_SQL = {"ok.sql": "create or replace view v as select raw_extra->>'开投时间' as t, raw_extra->>'开投时评论' as c\n"
+                          "from truth_vault.notes; -- 投流预算 不进视图\n/* 投流消耗 也不进 */"}
+_G5_BAD = [   # (改坏的 mappings, 改坏的 SQL); mappings 盖在 _G5_GOOD 上
+    ({_G5_TEMPLATE: {}}, {}),                                                                       # (a) 模板整段没了
+    ({_G5_TEMPLATE: dict(_G5_GOOD_TPL, project_specific_fields_to_raw_extra=list(_G26_COLS[:-1]))}, {}),  # (a) 模板缺一列
+    ({"part.yaml": {"field_mapping": {}, "project_specific_fields_to_raw_extra": ["投流预算", "开投时间"]}}, {}),  # (a) 只声明一半
+    ({"m.yaml": {"field_mapping": {"开投时评论": "comments_count"}}}, {}),                           # (b) 进指标列
+    ({"m.yaml": {"field_mapping": {"封面文案": "title"}}}, {}),                                      # (b) 进别的 typed 列
+    ({"m.yaml": {"field_mapping": {"撰稿人": "_writer_raw"}}}, {}),                                  # (b) 当中间量
+    ({"m.yaml": {"field_mapping": {}, "computed_fields": {"comments_count": {"sum": ["开投时评论"]}}}}, {}),  # (c)
+    ({"m.yaml": {"field_mapping": {}, "computed_fields": {"impressions": {"sum": ["曝光量", "维护效果"]}}}}, {}),  # (c) 三列
+    ({"m.yaml": {"field_mapping": {}, "metrics_from_kv_text": {"sources": ["投流备注"],
+                                                               "extract": {"comments_count": ["评论"]}}}}, {}),  # (c) kv 文本
+    ({"m.yaml": {"field_mapping": {"维护效果": "impressions"}}}, {}),                                # 原 G5
+    ({}, {"v.sql": "create or replace view v as select raw_extra->>'投流消耗' as spend from truth_vault.notes;"}),  # (d)
+    ({}, {"v.sql": "select (raw_extra->'投流预算')::numeric from truth_vault.notes -- 预算\n"}),       # (d) 注释前有正文
+]
+
+
+def _g5_selftest() -> list[str]:
+    bad = [f"G5 反证没红: 第 {i} 条改坏的 mapping / SQL 应该判红, 却过了"
+           for i, (ms, sql) in enumerate(_G5_BAD, 1) if not _g5_problems({**_G5_GOOD, **ms}, sql)[0]]
+    good, _ = _g5_problems(_G5_GOOD, _G5_GOOD_SQL)
+    if good:
+        bad.append(f"G5 反证: 好的合成 mapping / SQL 应该过, 却判红了: {good[0]}")
+    return bad
+
+
+def check_promo_not_metric(verbose: bool = True) -> list[str]:
+    mappings = {f.name: yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                for f in sorted(ROOT.glob("mappings/*.yaml"))}
+    sql = {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8", errors="ignore")
+           for p in sorted(ROOT.rglob("*.sql")) if ".git" not in p.parts}
+    problems, n = _g5_problems(mappings, sql)
+    bad = _g5_selftest()
     if verbose:
-        print(f"  G5 投流三列零指标映射 (三列共在 {n_declared} 处声明进 raw_extra)")
-    return problems
+        print(f"  G5 投流列零指标映射 (三列共在 {n['promo']} 处声明进 raw_extra; G-26 的 {len(_G26_COLS)} 列 "
+              f"{n['g26_all']} 份全声明、{n['g26_none']} 份暂不声明, 共 {len(mappings)} 份; 金额两列不在 {len(sql)} 份 .sql 里); "
+              f"反证 {len(_G5_BAD) + 1} 条" + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
+    return problems + bad
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -639,12 +735,21 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
 # G8 · Railway 路径过滤(watchPatterns)不许把服务运行时要用的路径排除掉
 # ══════════════════════════════════════════════════════════════════════
 #
-# 2026-12-02 (S-24, D-195): 本仓三个 Railway 服务各读一份配置(librarian 读仓库根 railway.json, worker 读
-# worker/railway.json, onboarder 读 onboarder/railway.json)。以前三份都没有 watchPatterns, main 上任何合并
-# (只改 DECISIONS.md 的也算)都让三个服务重新部署; features-sync 最长 240 分钟一直占着 worker, 合并会把它半路打断。
-# 现在三份都写成「第一条 ** 全包含, 后面逐条排除运行时不读的路径」。排除少了只是回到以前(每次都部署);
-# 排除多了才是事故: 代码改了却不部署, 线上一直跑旧版, /health 又不报提交号, 没有任何症状。这条钉的是后一种:
-#   · 三份配置都有 build.watchPatterns, 第一条是 **, 后面每一条都是否定(! 开头);
+# 2026-12-02 (S-24, D-195): 本仓有三个 Railway 服务(librarian、worker、onboarder)。以前三个都没有 watchPatterns,
+# main 上任何合并(只改 DECISIONS.md 的也算)都让三个服务重新部署; features-sync 最长 240 分钟一直占着 worker,
+# 合并会把它半路打断。现在三个都写成「第一条 ** 全包含, 后面逐条排除运行时不读的路径」。
+# 2026-12-08 (S-27): Railway 2027-01-01 起不读仓库里的 railway.json, 设置搬进了每个服务自己的设置。
+#   · librarian: 仓库根的 railway.json 删了, 它只按服务设置部署。仓库里留一份 Railway 不读的抄本
+#     (RAILWAY_RECORD), 这条读抄本里 librarian 的 build.watchPatterns。
+#   · worker、onboarder: 还读各自的 worker/railway.json、onboarder/railway.json(RAILWAY_CONFIGS), 这条照旧读这两份。
+#     S-27 下一步删这两份, 到时它们也进抄本。
+#   · 仓库根不许再有 railway.json 或 railway.toml(RAILWAY_ROOT_FILES), 有就判红。Railway 会自动读仓库根的配置文件:
+#     有了它, librarian 按它部署, 不按服务设置; worker、onboarder 的配置文件路径清掉以后, 它俩也会读它,
+#     跑成 librarian 的程序, /health 照样过。反证(_g8_root_selftest)在临时目录里各放一份, 都得红; 空目录得绿。
+# 排除少了只是回到以前(每次都部署); 排除多了才是事故: 代码改了却不部署, 线上一直跑旧版, /health 又不报提交号,
+# 没有任何症状。这条钉的是后一种:
+#   · 两份配置和抄本里的 librarian 都有 build.watchPatterns, 第一条是 **, 后面每一条都是否定(! 开头);
+#     抄本读不出来、或者里面没有 librarian 这一项, 也算不过;
 #   · 每条否定只许 !/名字 和 !/名字/** 两种(白名单, WATCH_NEG_STEM): 从仓库根写起, 名字的每一段只由字母、数字、
 #     点、下划线、连字符组成, 且不是 . 或 ..。!**/*.md、!/*.md、!README.md 这类写法会把 prompts/ 和各服务目录下的
 #     同名文件一起排除; 反斜杠、花括号、@( ) 这类写法在有的匹配器里能拼出 prompts 却躲过下面那条名字检查
@@ -661,7 +766,12 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
 #     给三个服务或 worker 跑的脚本加读文件的代码时, 这几处不能读; 要读就先把那条排除删掉。
 #   · 新加一个运行时目录、又有人把它排除: 不在 WATCH_RUNTIME 里的名字它不认识, 加目录时把名字补进来。
 #   · 排除少了(文档改动照旧触发部署)不红; 每个目录是不是两条都写了也不查(少一条最多是排除不生效)。
-RAILWAY_CONFIGS = ("railway.json", "worker/railway.json", "onboarder/railway.json")
+#   · 抄本和 Railway 线上设置对不对得上: 这条不联网, 只看抄本。改设置先改 Railway(update-service 或网页后台),
+#     再改抄本, 然后用 get-service-config 读回核对(S-27)。有人在网页后台给 librarian 填了配置文件路径, 这条也看不到。
+RAILWAY_CONFIGS = ("worker/railway.json", "onboarder/railway.json")
+RAILWAY_RECORD = "docs/railway-service-settings.json"   # Railway 不读; 名字不能是 railway.json / railway.toml
+RECORD_SERVICES = ("librarian",)
+RAILWAY_ROOT_FILES = ("railway.json", "railway.toml")   # Railway 在仓库根自动找的配置文件; S-27 起一份都不许有
 WATCH_ALL = "**"
 WATCH_NEG_STEM = re.compile(r"/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
 WATCH_RUNTIME = ("prompts", "scripts", "mappings", "schemas", "librarian", "worker", "onboarder",
@@ -722,24 +832,69 @@ def _g8_selftest() -> list[str]:
     return bad
 
 
+def _g8_root_problems(root: Path) -> list[str]:
+    """仓库根有没有 Railway 会自动读的配置文件; [] = 没有。"""
+    return [f"仓库根又有了 {n} —— Railway 会自动读它, librarian 就按它部署, 不按服务设置; worker、onboarder 的"
+            "配置文件路径清掉以后, 它俩也会读它, 跑成 librarian 的程序, /health 照样过。改设置就改 Railway 服务设置, "
+            f"再改抄本 {RAILWAY_RECORD}(S-27)"
+            for n in RAILWAY_ROOT_FILES if (root / n).exists()]
+
+
+def _g8_root_selftest() -> list[str]:
+    """反证: 空目录得绿; 放一份 railway.json 或 railway.toml 得红。"""
+    bad = []
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        if _g8_root_problems(root):
+            bad.append("G8 反证: 空目录应该过, 却判红了")
+        for n in RAILWAY_ROOT_FILES:
+            (root / n).write_text("{}", encoding="utf-8")
+            if not _g8_root_problems(root):
+                bad.append(f"G8 反证没红: 仓库根放了 {n}, 应该判红, 却过了")
+            (root / n).unlink()
+    return bad
+
+
+def _g8_watch(name: str, cfg, problems: list[str], counts: list[int]) -> None:
+    """一份配置(或抄本里的一个服务)的 build.watchPatterns 交给 _g8_problems 判。"""
+    build = cfg.get("build") if isinstance(cfg, dict) else None
+    pats = build.get("watchPatterns") if isinstance(build, dict) else None
+    problems += _g8_problems(name, pats)
+    counts.append(len(pats) - 1 if isinstance(pats, list) and pats else 0)
+
+
 def check_watch_patterns(verbose: bool = True) -> list[str]:
     problems: list[str] = []
-    counts = []
+    counts: list[int] = []
     for name in RAILWAY_CONFIGS:
         f = ROOT / name
         try:
             cfg = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            problems.append(f"{name} 读不出来({type(exc).__name__}) —— 三个 Railway 服务各读一份配置, 少一份这条就守不到它")
+            problems.append(f"{name} 读不出来({type(exc).__name__}) —— worker、onboarder 还各读一份配置, 少一份这条就守不到它")
             continue
-        build = cfg.get("build") if isinstance(cfg, dict) else None
-        pats = build.get("watchPatterns") if isinstance(build, dict) else None
-        problems += _g8_problems(name, pats)
-        counts.append(len(pats) - 1 if isinstance(pats, list) and pats else 0)
-    bad = _g8_selftest()
+        _g8_watch(name, cfg, problems, counts)
+    try:
+        record = json.loads((ROOT / RAILWAY_RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        problems.append(f"{RAILWAY_RECORD} 读不出来({type(exc).__name__}) —— {' / '.join(RECORD_SERVICES)} 的路径过滤"
+                        "只在 Railway 服务设置里, 这份是它的抄本; 读不到这条就守不到它")
+    else:
+        for svc in RECORD_SERVICES:
+            entry = record.get(svc) if isinstance(record, dict) else None
+            if not isinstance(entry, dict):
+                problems.append(f"{RAILWAY_RECORD} 里没有 {svc} 这一项(或者不是对象) —— 它的路径过滤只在 Railway "
+                                "服务设置里, 抄本里没有这条就守不到它")
+                continue
+            _g8_watch(f"{RAILWAY_RECORD} 的 {svc}", entry, problems, counts)
+    root_problems = _g8_root_problems(ROOT)
+    problems += root_problems
+    bad = _g8_selftest() + _g8_root_selftest()
     if verbose:
-        print(f"  G8 {len(RAILWAY_CONFIGS)} 份 Railway 配置, 第一条全包含, 排除各 {' / '.join(map(str, counts))} 条; "
-              f"反证 {len(_G8_BAD) + 1} 条" + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
+        print(f"  G8 {len(RAILWAY_CONFIGS)} 份 Railway 配置 + 抄本里 {len(RECORD_SERVICES)} 个服务, 第一条全包含, "
+              f"排除各 {' / '.join(map(str, counts))} 条; 仓库根的 {' / '.join(RAILWAY_ROOT_FILES)} "
+              + ("都没有" if not root_problems else f"有 {len(root_problems)} 份") + "; "
+              f"反证 {len(_G8_BAD) + 1 + len(RAILWAY_ROOT_FILES) + 1} 条" + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
     return problems + bad
 
 
@@ -747,7 +902,7 @@ CHECKS = {"g1": ("数据流向图", check_map),
           "g2": ("ci.yml 内联棘轮", check_ci_ratchet),
           "g3": ("灯登记册", check_lights),
           "g4": ("features 批大小与实测记录", check_features_batch),
-          "g5": ("投流三列不得映指标列", check_promo_not_metric),
+          "g5": ("投流列不得映指标列", check_promo_not_metric),
           "g6": ("ci.yml 体积棘轮", check_ci_size),
           "g7": ("每个 check_*.py 都有步骤在跑", check_guards_invoked),
           "g8": ("Railway 路径过滤不排除运行时路径", check_watch_patterns)}
