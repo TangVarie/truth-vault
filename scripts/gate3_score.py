@@ -26,6 +26,8 @@ AU-F02b ②, 外部审计 11-02 F02)。以后正文改了、essence 重标了, �
 
 这是一盏拖红的灯 (docs/29 登记): 闸三要攒一到几个月的数, 漏打 / 标注器被换掉都会让整轮作废, 不能等到出结论那天
 才发现。退出码 1 = 写失败 / 有该打没打上的 / 有标注器对不上的; 末行哨兵 GATE3_SCORE_CHECK_DONE rc=<码>。
+公开日志 (GITHUB_ACTIONS=true, W-69): 🔴 那两行 (标注器对不上 / 写完回读少了) 只打项目代号和篇数, 本地跑照旧带例子;
+入口装 install_public_excepthook, 没接住的库错误只打类名 + code (报错正文里可能是整行, 带 note_id)。
 
 用法:
     python gate3_score.py                     # 打分 + 进度
@@ -150,6 +152,7 @@ def plan(notes: list[dict], already: set[str], sc: dict, now: datetime) -> dict:
     rows: list[dict] = []
     c = Counter()
     mismatch: list[str] = []
+    mismatch_by_project: Counter = Counter()
     for n in sorted(notes, key=lambda r: r["note_id"]):
         if str(n.get("publish_time") or "") < freeze:
             continue                                   # 取数已经按 publish_time 过滤; 这里再挡一次 (fixture / 时区)
@@ -166,6 +169,7 @@ def plan(notes: list[dict], already: set[str], sc: dict, now: datetime) -> dict:
         if not annotator_ok(n, sc):
             c["annotator_mismatch"] += 1
             mismatch.append(n["note_id"])
+            mismatch_by_project[str(n.get("project_id") or "?")] += 1
             continue
         s = score_tokens(note_tokens(n), sc["weights"])
         if s is None:
@@ -176,7 +180,12 @@ def plan(notes: list[dict], already: set[str], sc: dict, now: datetime) -> dict:
                      "scorer_version": sc["scorer_version"], "score": s, "pct_in_project": pct_from_quantiles(s, q),
                      "cutpoints": kind, "shadow": True, "input_sha": n.get(INPUT_SHA_COL)})
         c["pooled" if kind == "pooled" else "project_cut"] += 1
-    return {"rows": rows, "counts": c, "mismatch": mismatch}
+    return {"rows": rows, "counts": c, "mismatch": mismatch, "mismatch_by_project": mismatch_by_project}
+
+
+def _per_project(by_project: Counter) -> str:
+    """公开日志那几行的「项目代号 篇数」(W-69): 按代号排, 顿号隔开。"""
+    return "、".join(f"{p} {n}" for p, n in sorted(by_project.items()))
 
 
 # ── 判定 (附录 C) ────────────────────────────────────────────────────────────
@@ -396,9 +405,12 @@ def report(res: dict, v: dict, sc: dict) -> int:
     rc = 0
     if c["annotator_mismatch"]:
         fa = sc["frozen_annotator"]
+        from _common import public_log
+        who = (_per_project(res.get("mismatch_by_project") or Counter())
+               + ("; 名单公开日志不打, 本地跑看" if public_log() else f"; 例 {res['mismatch'][:3]}"))
         print(f"  🔴 {c['annotator_mismatch']} 篇冻结后笔记的 essence 不是冻结的标注器 "
-              f"({fa['essence_vocab_version']} / {fa['essence_annotated_by']} / {fa['essence_annotation_mode']}) 标的,"
-              f" 例 {res['mismatch'][:3]}。闸三期间换了 essence 模型或词表, 这些笔记不能用冻结权重打 —— "
+              f"({fa['essence_vocab_version']} / {fa['essence_annotated_by']} / {fa['essence_annotation_mode']}) 标的"
+              f" ({who})。闸三期间换了 essence 模型或词表, 这些笔记不能用冻结权重打 —— "
               "要么换回去, 要么另冻一个版本、写新 D 号、闸三重新计时。修在 TV 仓 (ESSENCE_MODEL / 词表)。")
         rc = 1
     return rc
@@ -534,7 +546,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         _, done_after = fetch(sb, sc)
         lost = [r["subject_id"] for r in res["rows"] if r["subject_id"] not in done_after]
         if lost:
-            print(f"  🔴 写完回读少了 {len(lost)} 篇 (例 {lost[:3]}): content_scores 没写进去, 闸三在漏数。")
+            from _common import public_log
+            pid = {r["subject_id"]: str(r.get("project_id") or "?") for r in res["rows"]}
+            who = _per_project(Counter(pid[i] for i in lost)) + ("; 名单公开日志不打, 本地跑看" if public_log()
+                                                                 else f"; 例 {lost[:3]}")
+            print(f"  🔴 写完回读少了 {len(lost)} 篇 ({who}): content_scores 没写进去, 闸三在漏数。")
             rc = 1
     labeled, vanished_out = fetch_labeled_all(sb, sc)
     v = verdict(labeled, sc, vanished_out)
@@ -567,4 +583,6 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    from _common import install_public_excepthook
+    install_public_excepthook()   # 没接住的库错误 (取数 / 写库 / 回读) 公开日志只打类名 + code, 退出码照旧 1
     sys.exit(main())

@@ -23,7 +23,8 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   §3 写库失败: 23514 (details 带整行) 打进 accounts / notes (含留列的新篇) / metric_snapshots 三条批写和读库一篇、
      探内容层, 公开日志只有 APIError code=23514 和个数。
   §3b 读失败: main 里换成假的那几个读库 / 读飞书表结构的函数 (含 _common 读已认领隔离行那个) 拿真的直接调, 公开日志只有类名 + code。
-  §4 没接住的异常: install_public_excepthook 只打类名 + code, 退出码照旧 1; 三个脚本入口都装了 (子进程真跑)。
+  §4 没接住的异常: install_public_excepthook 只打类名 + code, 退出码照旧 1; 三个脚本入口都装了 (子进程真跑);
+     闸三打分 gate3_score.py 的入口也装了 (12-09: 它的报错正文可能是整行带 note_id; 别的公开日志行在 check_gate3 §8 / §8b)。
   §5 评论 main() --dry-run: 找不到了的评论、整条清空、巡查评论格认不出只打个数; 「源被清空」对账读库失败只打类名 + code
      (退出码照旧 1, Done 行 notes_source_cleared=-1); comment_order 写失败的异常文字不带 note_id。
   §6 通道 1: 大批首推闸 (日志 + step summary) 不打名单, 查旧样本失败只打类名 + code; 放行后插入失败只打类名 + code;
@@ -37,7 +38,7 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   ① 末尾「运营新加了 N 个未声明列」改回打列名               → §1 红
   ② upsert_notes_batch 的 dry-run 改回逐篇打                → §2 红
   ③ notes 批写失败那行 warning 改回 %s exc                  → §3 红
-  ④ 拿掉入库脚本入口的 install_public_excepthook            → §4 红
+  ④ 拿掉入库脚本入口的 install_public_excepthook            → §4 红 (gate3_score.py 入口同样, 12-09 实跑)
   ⑤ report_bulk_first_push 的名单改回 " ".join(new)          → §6 红
   ⑥ 抓表失败 / 读飞书表结构失败那两行, FeishuAPIError 改回照打 str(exc) (带飞书 msg 和 log_id) → §1b / §3b 红
   ⑦ recover_missing_body 父行换了链接那条改回打 record_id      → §1 红
@@ -474,10 +475,11 @@ def check_excepthook() -> None:
     assert rc2 == 1 and "Traceback" in out2 and "Failing row contains" in out2, "§4 本地该照旧打 traceback"
     for args, cls in ((["sync_feishu_notes_to_truth_vault.py", "NO_SUCH_fake_project"], "FileNotFoundError"),
                       (["sync_comments_from_raw_extra.py", "NO_SUCH_fake_project"], "FileNotFoundError"),
-                      (["sync_truth_vault_baokuan_to_sanshengliubu.py", "--dry-run"], "RuntimeError")):
+                      (["sync_truth_vault_baokuan_to_sanshengliubu.py", "--dry-run"], "RuntimeError"),
+                      (["gate3_score.py"], "RuntimeError")):
         rc, out = _sub(args, public=True)
         assert rc == 1 and f"没接住的异常: {cls}" in out and "Traceback" not in out, f"§4 {args[0]} 入口没装 excepthook: rc={rc}"
-    print("  §4 没接住的异常: 公开日志只打类名 + code, 退出码照旧 1; 三个脚本入口都装了; 本地照旧 traceback ✓")
+    print("  §4 没接住的异常: 公开日志只打类名 + code, 退出码照旧 1; 三个脚本和闸三打分的入口都装了; 本地照旧 traceback ✓")
 
 
 # ── §5 评论 ────────────────────────────────────────────────────────────────────────────────────

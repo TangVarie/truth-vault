@@ -12,7 +12,9 @@ check_gate3.py —— 闸三第一轨 (D-118, scripts/gate3_score.py) 的离线�
   §7 判定: 样本不够 = accumulating; 够了按「比值 ≤ 0.5 且单侧 p < 0.05」判 pass / fail
   §7b 并排读数 (D-146): 分层 MH / 分层精确 p / Fisher; 主判定 pass 但并排不过 → depends_on_project_mix
   §7c 删帖回算 (D-149): 飞书里已删的不进主读数、回算带最后的标签; 主判定 pass 但回算不过 → depends_on_deleted_posts
-  §8 报告: 标注器对不上 → rc=1 并点名修在哪; 其余 rc=0
+  §8 报告: 标注器对不上 → rc=1 并点名修在哪; 其余 rc=0; 那一行公开日志 (GITHUB_ACTIONS=true) 只打项目代号和篇数, 本地带例子
+  §8b main() 真跑 (假库、不带 --dry-run, 写库换成什么都不写的): 写完回读少了 → rc=1; 两行 🔴 公开日志只打项目代号和篇数,
+      本地带例子 (W-69); 入口装了 install_public_excepthook (check_public_log §4 子进程真跑)
   §9 接线: daily-sync 有这一步、在 essence 之后策展之前、进失败聚合、靠哨兵判崩溃; CI 编译并跑本文件
   §10 input_sha (AU-F02b ②): 计划里每行的 input_sha = 这篇的 essence_content_sha; 库里还没有这一列时
       写库喊一次 warning、去掉这个键重写、不红, 后面的批不再带它; 别的错照抛; 冻结文件的版本号不变
@@ -397,7 +399,68 @@ def s8_report(sc: dict) -> None:
     with contextlib.redirect_stdout(buf):
         rc = G.report(G.plan([_note("x", essence_annotated_by="claude-opus-4-6")], set(), sc, now), v, sc)
     assert rc == 1 and "修在 TV 仓" in buf.getvalue() and "重新计时" in buf.getvalue()
-    print("  §8 报告: 标注器被换 → rc=1 且说清修在哪 ✓")
+    # 公开日志 (W-69): 🔴 那一行只打项目代号和篇数; 本地照旧带例子。反证: 公开时也打例子 → 红
+    import os
+    mm = [_note("rec_fake_g3_m1", essence_annotated_by="claude-opus-4-6"),
+          _note("rec_fake_g3_m2", essence_annotated_by="claude-opus-4-6", project_id="FAKE_g3_P2"),
+          _note("rec_fake_g3_m3", essence_annotated_by="claude-opus-4-6")]
+    got = {}
+    for pub in (True, False):
+        saved = os.environ.get("GITHUB_ACTIONS")
+        os.environ["GITHUB_ACTIONS"] = "true" if pub else "false"
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                got[pub] = (G.report(G.plan(mm, set(), sc, now), v, sc), buf.getvalue())
+        finally:
+            if saved is None:
+                os.environ.pop("GITHUB_ACTIONS", None)
+            else:
+                os.environ["GITHUB_ACTIONS"] = saved
+    for pub, (rc, out) in got.items():
+        red = [ln for ln in out.splitlines() if "🔴" in ln]
+        assert rc == 1 and len(red) == 1 and "3 篇冻结后笔记" in red[0] and "FAKE_g3_P2 1、NUC_phase1 2" in red[0], out
+        assert ("rec_fake_g3" not in out) if pub else ("rec_fake_g3_m1" in red[0]), (pub, out)
+    print("  §8 报告: 标注器被换 → rc=1 且说清修在哪; 公开日志只打项目代号和篇数, 本地带例子 ✓")
+
+
+def s8b_main_public(sc: dict) -> None:
+    """main() 真跑 (假库, 不带 --dry-run), 写库换成什么都不写的: 写完回读少了 → 🔴、rc 1; 标注器对不上那一行也在。
+    两行公开日志只打项目代号和篇数, 本地照旧带例子 (W-69)。反证: 公开时也打例子 → 红。"""
+    import os
+    import _common
+    sb = _FakeSB({"notes": [_note("rec_fake_g3_ok"), _note("rec_fake_g3_ok2", project_id="FAKE_g3_P2"),
+                            _note("rec_fake_g3_mm", essence_annotated_by="claude-opus-4-6")],
+                  "content_scores": []})
+    orig_client, orig_write, saved = _common.get_supabase_client, G.write, os.environ.get("GITHUB_ACTIONS")
+    got = {}
+    try:
+        _common.get_supabase_client = lambda: sb
+        G.write = lambda _sb, rows: len(rows)            # 写库说成功、什么都没落下
+        for pub in (True, False):
+            os.environ["GITHUB_ACTIONS"] = "true" if pub else "false"
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = G.main([])
+            got[pub] = (rc, buf.getvalue())
+    finally:
+        _common.get_supabase_client, G.write = orig_client, orig_write
+        if saved is None:
+            os.environ.pop("GITHUB_ACTIONS", None)
+        else:
+            os.environ["GITHUB_ACTIONS"] = saved
+    for pub, (rc, out) in got.items():
+        lost = [ln for ln in out.splitlines() if "写完回读少了" in ln]
+        mm = [ln for ln in out.splitlines() if "不是冻结的标注器" in ln]
+        assert rc == 1 and out.rstrip().splitlines()[-1] == "GATE3_SCORE_CHECK_DONE" + " rc=1", out
+        assert len(lost) == 1 and "写完回读少了 2 篇 (FAKE_g3_P2 1、NUC_phase1 1" in lost[0], lost
+        assert len(mm) == 1 and "(NUC_phase1 1" in mm[0], mm
+        if pub:
+            assert "rec_fake_g3" not in out and "名单公开日志不打" in lost[0], out
+        else:
+            assert "rec_fake_g3_ok" in lost[0] and "rec_fake_g3_mm" in mm[0], out
+    assert got[True][0] == got[False][0]
+    print("  §8b main() 真跑: 写完回读少了 → rc=1; 两行 🔴 公开日志只打代号和篇数, 本地带例子 ✓")
 
 
 def s9_wiring() -> None:
@@ -491,9 +554,10 @@ def main() -> int:
     s7b_side_reads(sc)
     s7c_deleted_posts(sc)
     s8_report(sc)
+    s8b_main_public(sc)
     s9_wiring()
     s10_input_sha(sc)
-    print("\ncheck_gate3: 10 节 + §7b / §7c 全过")
+    print("\ncheck_gate3: 10 节 + §7b / §7c / §8b 全过")
     return 0
 
 
