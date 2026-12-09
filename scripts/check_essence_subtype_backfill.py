@@ -61,6 +61,9 @@ class _SB:
 
 
 MISSING = [("not.is", "essence_annotated_at"), ("is", "direction_subtype"), ("not.is", "raw_extra->_direction_raw")]
+# 默认路径: 没标过的 (is null) + 「要重标」那一路的查询 (标过的里挑, D-137 / D-207)。这里的夹具没 content_sha、
+# 没 publish_time, 那一路查了也一篇不选, 篇数不变; D-207 起两列不在也要查冻结后标注器对不上的, 所以多一次 not.is。
+DEFAULT = [("is", "essence_annotated_at"), ("not.is", "essence_annotated_at")]
 
 # 映射里两种方向: 「多方向」定义了 sub_directions (有子方向可判), 「单方向」没有 (sync 时就确定性抬到 direction, 永远没有
 # direction_subtype)。库判据三条都过的四篇里, 只有方向 = 多方向 的两篇 (含飞书多选给的 list 形态) 是真候选。
@@ -94,8 +97,8 @@ def main() -> int:
         fails.append(f"§1 给了 mapping 要再筛掉没定义 sub_directions 的方向: 应 {CANDIDATES}, 实际 "
                      f"{[n['note_id'] for n in got_rows]} (库判据 {[x for x in sb.log if x[0] != 'eq']})")
     sb = _SB(ROWS); got_rows = E.fetch_unannotated_notes(sb, "P", False, mapping=MAPPING)
-    if [x for x in sb.log if x[0] != "eq"] != [("is", "essence_annotated_at")] or len(got_rows) != len(ROWS):
-        fails.append(f"§1 默认路径应只过滤 essence_annotated_at is null、且不按方向筛, 实际 {sb.log} / {len(got_rows)} 篇")
+    if [x for x in sb.log if x[0] != "eq"] != DEFAULT or len(got_rows) != len(ROWS):
+        fails.append(f"§1 默认路径应 = 没标过的 + 要重标那一路 {DEFAULT}、且不按方向筛, 实际 {sb.log} / {len(got_rows)} 篇")
     sb = _SB(ROWS); got_rows = E.fetch_unannotated_notes(sb, "P", True, mapping=MAPPING)
     if [x for x in sb.log if x[0] != "eq"] or len(got_rows) != len(ROWS):
         fails.append(f"§1 --reannotate 不该加 essence 过滤、也不按方向筛, 实际 {sb.log} / {len(got_rows)} 篇")
@@ -110,7 +113,7 @@ def main() -> int:
         fails.append(f"§2 count 要和抽取数出同一批 (含方向筛): 应 {len(CANDIDATES)}, 实际 n={n} log={sb.log}")
     sb = _SB(ROWS); K.get_supabase_client = lambda: sb
     n = K.count_remaining("P")
-    if n != 7 or [x for x in sb.log if x[0] != "eq"] != [("is", "essence_annotated_at")]:
+    if n != 7 or [x for x in sb.log if x[0] != "eq"] != DEFAULT:
         fails.append(f"§2 默认 count 判据变了 (应走 count=exact 的 7): n={n} {sb.log}")
 
     # §3

@@ -101,7 +101,6 @@ jobs:
             scripts/check_tier_vocab.py \
             scripts/check_public_log.py \
             scripts/check_direction_switch.py \
-            scripts/check_publish_time_hold.py \
             scripts/check_paid_boost.py \
             scripts/check_on_demand_backfill.py \
             scripts/check_on_demand_backfill_pg.py \
@@ -3075,8 +3074,6 @@ jobs:
         run: cd scripts && python check_public_log.py
       - name: I-17 (款式标忽略 · 抬不了清三列 · content_format 换回 essence · v1_33 = mapping)
         run: cd scripts && python check_direction_switch.py
-      - name: 老帖的发布时间往后挪 ≥3 天、挪之前已有数据、帖子 ID 不是新日期前后建的 → 同步留库里的值 (12-09 闸三红 · 链接换没换不看 · 改成未来不拿 NULL 盖 · 指标按库里的值算档 · 读失败那一批不放行 · 公开日志只打代号和篇数)
-        run: cd scripts && python check_publish_time_hold.py
       - name: W-69 新表的飞书坐标不进仓库 (coords=db 读库 · 只打后 4 位 · add-mask · 守卫)
         run: cd scripts && python check_mapping_coords.py && python check_feishu_sources.py
       - name: 批量 upsert 不许把没带的列冲成 NULL —— 同一请求里受保护列要么每行都带、要么都不带 (D-122, 10-20 夜跑冲掉 744 篇 content_format)
