@@ -516,7 +516,8 @@ SELECT '92', 'I · 数据一致性',
                 ('^truth_vault\.backup_notes_i17_20261125$'),
                 ('^truth_vault\.backup_notes_i40_20261129$'),
                 ('^truth_vault\.backup_quarantine_i42_20261208$'),
-                ('^truth_vault\.backup_notes_audience_inferred_at_20261208$')
+                ('^truth_vault\.backup_notes_audience_inferred_at_20261208$'),
+                ('^autowriter\.user_calibration_notes_backup_w76$')
         )
         SELECT COUNT(*)
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

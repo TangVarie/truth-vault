@@ -12,6 +12,7 @@ D-136：备份表都留着，不删；新做的备份要登记。
 - 最后五行是批 1、批 2 的 owner SQL 会建的备份表（前三行批 1、后两行批 2），先登记；owner 跑了之后张数照括号里的变。
 - 再往下一行是 I-40 的 owner SQL（v1_36，11-29）会建的备份表，同样先登记。
 - 再往下几行是批 4 的 owner SQL 会建的备份表（I-42 ② 是 v1_39；⑩c 是 v1_40，D-169 ⑦），同样先登记；owner 跑了之后张数照括号里的变。
+- 最末一行是 W-76 / D-208（12-09）存量共享调校笔记迁入前建的整表快照，已在生产创建（8 行、开 RLS、收回客户端权限）。
 
 | 规则 | 张数 | 来源 |
 |---|---|---|
@@ -45,3 +46,4 @@ D-136：备份表都留着，不删；新做的备份要登记。
 | `^truth_vault\.backup_notes_i40_20261129$` | 0（owner 跑 v1_36 之后 1） | I-40 按需 B 族 5 个项目补写起量后干预 / 素人编号改键前，2,005 篇的 data_quality_flags 和 raw_extra 整份（D-175、D-186），`schemas/notes_v1_36_on_demand_posthoc_backfill.sql`；回滚是那份文件末尾注释掉的一段（只还原动过的 5 个键），表注释里指过去 |
 | `^truth_vault\.backup_quarantine_i42_20261208$` | 0（owner 跑 v1_39 之后 1） | I-42 ② 关隔离区陈年「待处理」前，ANSHEN_phase1 69 行、TUGE_phase1 70 行的 status / review_decision / reviewed_by / reviewed_at 原值（不删行，不存 raw_row），`schemas/notes_v1_39_quarantine_close_i42.sql`；回滚写在表注释里（「-- >>> i42 undo」那一段），文件末尾也有一份 |
 | `^truth_vault\.backup_notes_audience_inferred_at_20261208$` | 0（owner 跑 v1_40 之后 1） | 批 4 ⑩c 回填 notes.audience_inferred_at 前，要填的篇的原值（都是 NULL）和填进去的值（D-169 ⑦），`schemas/notes_v1_40_audience_inferred_at_backfill.sql`；回滚写在表注释里（只撤这份文件填的、之后没被 essence 改过的） |
+| `^autowriter\.user_calibration_notes_backup_w76$` | 1 | W-76 / D-208 存量共享调校笔记迁入 `autowriter.projects.calibration_notes` 前的整表快照（2026-12-09 生产创建，8 行，已开 RLS、收回 `anon` / `authenticated` 权限、仅授权 `service_role`，对应 `TangVarie/autowriter#202`）；回滚 SQL 写在表注释里 |
