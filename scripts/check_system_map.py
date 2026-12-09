@@ -764,6 +764,9 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
 #     只写 !/x 时逐个文件匹配的实现不认, 所以每个目录两条都写。上线后照 OPEN-ITEMS S-24 的三步核。
 #   · 哪天服务开始读被排除的路径(docs/、data-analysis/、dashboard/、.github/、仓库根的 .md): 这条不看代码。
 #     给三个服务或 worker 跑的脚本加读文件的代码时, 这几处不能读; 要读就先把那条排除删掉。
+#     已知例外 (D-207, 2026-12-09): annotate_essence_pass 读 data-analysis/gate3/ 的闸三冻结文件, worker 的
+#     /annotate-essence 也跑它。没删 data-analysis/ 的排除: 没有工作流调这个端点 (夜跑、补标都是直跑), 冻结文件只在
+#     另冻一版时改; 那时要用这个端点, 先手动 redeploy worker。
 #   · 新加一个运行时目录、又有人把它排除: 不在 WATCH_RUNTIME 里的名字它不认识, 加目录时把名字补进来。
 #   · 排除少了(文档改动照旧触发部署)不红; 每个目录是不是两条都写了也不查(少一条最多是排除不生效)。
 #   · 抄本和 Railway 线上设置对不对得上: 这条不联网, 只看抄本。改设置先改 Railway(update-service 或网页后台),

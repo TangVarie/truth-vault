@@ -9,7 +9,7 @@ import annotate_essence_pass as a
 seen = {}
 built = []
 new_note = {"note_id": "N1", "projects": {}}
-stale_note = {"note_id": "S1", "projects": {}, "_essence_stale": True}
+stale_note = {"note_id": "S1", "projects": {}, "_essence_stale": "content"}
 def fake_fetch(sb, pid, reannotate, only_missing_subtype=False, mapping=None, include_stale=True):
     seen["include_stale"] = include_stale
     return [dict(new_note)] + ([dict(stale_note)] if include_stale else [])
