@@ -5,7 +5,7 @@
 
 ## TV 线上跑着什么
 
-- **GitHub Actions 夜跑**：daily-sync（飞书投放表 → Supabase，评论、essence；闸一 / 二 / 三）、features-sync（特征层，最长约 240 分钟，用 Railway worker）、First image sync（首图）。GitHub 的定时会晚 20–26 小时起跑；S-26 的计时器合了，等 owner 配令牌才准时。
+- **GitHub Actions 夜跑**：daily-sync（飞书投放表 → Supabase，评论、essence；闸一 / 二 / 三）、features-sync（特征层，最长约 240 分钟，用 Railway worker）、First image sync（首图）。12-07 起由 tv-worker 准时派（S-26，`workflow_dispatch`，标题带「 (nightly)」）；GitHub 自己的定时还在，晚 20–26 小时才来，来了被闸判「不跑」。令牌 2027-03-07 到期。
 - **Railway**：librarian（经验卡书架，12-08 起只从 Railway 设置部署，S-27 PR-a）、worker、onboarder。
 - **数据库**：Supabase 的 `truth_vault` schema（aw 用 `autowriter`，共用一个项目）。12-08 起有策略版本表（只追加，一个写函数）。
 - **公开日志只打项目代号和个数**（#362、#368）。要看细节在 Supabase 只读查，结果不进库。
@@ -23,7 +23,7 @@
 
 - 本地照 CI 跑：`python scripts/ci_local.py <TV 的 git 克隆>`；sql job 要临时 Postgres 16、库名 `tv_ci`（见 [11-22 交接 §5](docs/handoff-2026-11-22-four-repos.md)）。
 - 合并流程见四库交接 §4；合并闸门 `scripts/codex_gate.py` 在这个库，四个库都用它。
-- **合之前**：今天的 features-sync 定时那一趟已经 completed，且没有任何一趟在排队或在跑；12:47–16:47 UTC 不合。
+- **合之前**：今天（UTC）带「 (nightly)」的 features-sync 那一趟已经 completed，且没有任何一趟在排队或在跑（查法见四库交接 §4；11-22 那份只看 `event=schedule`，已经不对）；12:47–16:47 UTC 不合。
 
 ## 先读什么
 

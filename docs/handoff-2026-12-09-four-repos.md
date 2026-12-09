@@ -45,7 +45,7 @@
 - **写生产库**：会话里的 Supabase 工具默认只 SELECT。owner 点过头的写，走「本地重放两遍 → 复核 + Codex → 生产只跑一次 → 只读核」，每一步记台账。12-08 owner 说过「SQL 你去跑」的只限那几份（规则留痕表、策略版本表、迁移 025 / 026），**不是**以后都可以；12-09 的还原 SQL 要 owner 再点头（§7）。
 - **要 owner 点头的**（D-119 / D-199 第 9 条）：花钱、对外、不可逆、改写手用的模型。
 - **不加必填的环境变量**（D-153）。
-- **合并时间**：TV 在 **12:47–16:47 UTC 不合**，features-sync 在排队或在跑也不合；linkcheck、aw、Jev 避开 00 / 08 / 16 UTC 整点前后（cron 在跑）。
+- **合并时间**：TV 在 **12:47–16:47 UTC 不合**，features-sync 在排队或在跑也不合（怎么查见 §4 第 7 步之后那条）；linkcheck、aw、Jev 避开 00 / 08 / 16 UTC 整点前后（cron 在跑）。
 - **开发分支**：每个库都推到 `claude/loving-mccarthy-v6g9uk`（本会话）。上一个 PR squash 合进去之后，远端这条分支还留着合并前的历史：先 `git fetch origin <分支> && git merge -s ours FETCH_HEAD` 再推，不要 force-push；远端分支被删了就直接推。
 - **Codex 一次只报一两条**：同一类问题自己先在整个 PR 里扫一遍，一起修，省来回。
 - **工作记录要进库**：会话的草稿目录（scratchpad）会被清，容器也会被回收；台账、交接、做到一半的规格，都要写进库里（脱敏后）。本会话 12-02 到 12-09 的草稿台账已经按这份整理进来了。
@@ -60,7 +60,9 @@
 4. 在 TV 的克隆里：`python3 scripts/codex_gate.py TangVarie/<repo> <N>`，要 `PASS`（`WAIT` 不算过）。
 5. 再核：没有未解决的 thread（`gh api repos/<O>/<R>/pulls/<N>/ccr/review_threads`）、没有 Actions 在排队或在跑、默认分支没在这期间变。
 6. squash：`gh api -X PUT repos/<O>/<R>/pulls/<N>/merge -f merge_method=squash -f sha=<head> -f commit_title='… (#N)' -F commit_message=@说明.txt`（一定要给 commit_message）。
-7. 核部署：Railway 的 deployment 是 SUCCESS；aw 看 `/health` 的 `build.commit`；linkcheck 看面板 `/healthz` 和合并后第一趟 cron 的 `run_end`（`exit_code 0`）；TV 照 11-22 §3 核 features-sync。然后记台账、取消订阅。
+7. 核部署：Railway 的 deployment 是 SUCCESS；aw 看 `/health` 的 `build.commit`；linkcheck 看面板 `/healthz` 和合并后第一趟 cron 的 `run_end`（`exit_code 0`）。然后记台账、取消订阅。
+
+**TV 合并前查 features-sync（改过了，11-22 §3 那两条只看 `event=schedule`，已经不对）**：12-07 起夜跑由 tv-worker 准时派（S-26），是 `workflow_dispatch`、标题带「 (nightly)」；GitHub 自己的定时还在，但晚 20–26 小时才来，来了会被闸判「不跑」。所以查：`gh api "repos/TangVarie/truth-vault/actions/workflows/features-sync.yml/runs?per_page=5" --jq '.workflow_runs[]|[.event,.display_title,.status,.created_at]|@tsv'`，今天（UTC）带「 (nightly)」的那一趟已经 `completed`，并且任何一趟都没有 `queued` / `in_progress`，就可以合；不用等晚到的定时那趟。
 
 ## 5. 本地测试（12-09 实跑的数）
 
@@ -84,8 +86,8 @@
 - linkcheck **品牌对外视图的小保护**（owner 同意做）：补列时新列在对外视图里自动藏起来；每天查一遍对外视图露出了哪些列，多了就报。还没开工。
 - linkcheck **列顺序**第二、三步（第一步 #118 已合：新表和补列按存的默认顺序）。
 - aw **清旧名字**：当前文件里的客户名、人名清理还没做完；已经进了提交历史的（例如 linkcheck#119 的合并说明里有一个客户品牌名）改不了，只记下不再扩散。
-- **S-27**：Railway「Config as Code」12-31 前要搬完（librarian 已搬）；剩下的服务一个库一个 PR。
-- **S-26**：夜跑计时器已合，等 owner 配令牌（§7）。
+- **S-27**：Railway「Config as Code」2027-01-01 起不读了。12-08 第一步五个服务（librarian、tv-worker、onboarder、写作台、judge）的设置都写进了 Railway、逐个读回核过；librarian 已经只按设置部署（TV#365）。下一步：TV 的 tv-worker、onboarder 两份配置文件（约 12-10），再写作台，judge 最后，每次核部署和健康检查；目标约 12-18。linkcheck 没有配置文件，不涉及。
+- **S-26**：令牌 12-07 owner 配上了，夜跑由 tv-worker 准时派，GitHub 的定时只兜底。还欠一件：合并前查 features-sync 的说明要认 nightly 那趟（本文 §4 已改；11-22 那份没改，以本文为准）。令牌 2027-03-07 到期（§8）。
 - **W-69 ②**（两张新表接进 TV）、**G-26**（投流列：TV 已声明，linkcheck 新建表模板那半边）、**I-45**、**F3** 后续：状态以 OPEN-ITEMS 为准。
 
 ### 6.2 另一个会话手上的（12-09 04:19 UTC 它发来的清单）
@@ -98,7 +100,7 @@
 
 ### 6.3 这一轮（12-02 到 12-09）已经合的
 
-- **TV**：工作台（每日清单、名字和链接、帖子状态块 F3）、策略版本表（只追加，一个写函数）、G-26 投流 11 列声明、新飞书表 id 不进库（D-204）、夜跑和 preflight 公开日志只打代号和个数、librarian 只从 Railway 设置部署（S-27 PR-a）、撤掉「结尾问读者」（D-199）、夜跑计时器（S-26，等 owner 配令牌）。
+- **TV**：工作台（每日清单、名字和链接、帖子状态块 F3）、策略版本表（只追加，一个写函数）、G-26 投流 11 列声明、新飞书表 id 不进库（D-204）、夜跑和 preflight 公开日志只打代号和个数、librarian 只从 Railway 设置部署（S-27 PR-a）、撤掉「结尾问读者」（D-199）、夜跑计时器（S-26，12-07 令牌配上，准时派）。
 - **aw**：导出写「撰稿人」一格（缺列就建）、迁移 025（规则留痕 + 原子改动 / 撤销）、迁移 026（读 TV 当前策略版本）、W-62 ②③、项目背景卡（暗着，等试做）。
 - **Jev**：换到 jev-1.14.0（#52）、S-18 搜索探针（#53，12-10 读）、题库重新 vendor（#47）、清名字（#55）、LKN 未发稿清掉（#54）。
 - **linkcheck**：策略面板 1a–1d、面板拆分、流量看板 / 数据湖 / 人设列表、每日搜索检查（月上限 owner 定）、老帖继续查、空壳帖一轮定罪、日报计数和执行交接列、列顺序存默认（#118）、隐藏帖多查一次详情（#119）、TikHub 不扣费的 400 不记账 + 整轮 400 等一小时再试（#120）。
@@ -109,8 +111,7 @@
 2. **linkcheck 试跑**：修好合并后点「接着跑」和「重新出报告」；修好之前别点「补没拿到的页」。
 3. **D-193 背景卡**：往两个试做项目贴资料（另一个会话跟）。
 4. **S-14**：问题文件转出去（另一个会话跟）。
-5. **S-26**：给夜跑计时器配一把令牌（配了夜跑才准时；不配就还是 GitHub 自己的定时，晚 20–26 小时也照跑）。
-6. 其余见 OPEN-ITEMS §8「你要做的」。
+5. 其余见 OPEN-ITEMS §8「你要做的」。
 
 ## 8. 排了日子的检查
 
@@ -121,7 +122,8 @@
 | 12-14 前 | W-67 ①② 拆开；12-14 周检 | 另一个会话 |
 | 12-21 前后 | F-14；I-41 | 另一个会话 |
 | 12-28 | S-21 ②：读按角色计数 | 另一个会话 |
-| 12-31 前 | S-27：Railway「Config as Code」弃用，5 个服务把 `railway.json` 里的设置搬进服务设置（librarian 已做，PR-a） | 本会话排着（task #29） |
+| 约 12-10 → 12-18 | S-27：tv-worker、onboarder 的配置文件 → 写作台 → judge（2027-01-01 硬截止） | 本会话排着 |
+| 约 2027-02-28 | S-26 夜跑令牌 2027-03-07 到期，提醒 owner 换一把（只开 Actions 读写） | 谁在就谁提醒 |
 
 ## 9. 已知的坑（新的）
 
