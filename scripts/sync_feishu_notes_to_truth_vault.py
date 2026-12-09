@@ -1481,6 +1481,213 @@ def restore_content_format(client, mapping: dict, pending_notes: list[dict], see
     return st
 
 
+# ── 老帖的发布时间被往后挪 → 这一轮留库里的值 (12-09) ─────────────────────────────────────────────
+# 12-09 夜跑: 三个项目 12 篇九到十一月的帖, 飞书里的「发布时间」被改成了 12-08 / 12-09 (北京), 同步照写。三个月前的帖被当成
+# 前一天发的: 当晚指标按 24h 档写进 metric_snapshots (同一档后写的盖掉先写的; 往后几晚还会依次写 72h / 7d / 14d 那几档),
+# era_tag、projects.end_date 跟着挪, 冻结日之前标过的篇落到闸三冻结日之后、标注器对不上, GATE3 红。
+# 闸: 库里已有、库里 publish_time 不空的篇, 飞书这一轮的发布时间比库里的晚 ≥ PUBLISH_TIME_HOLD_MIN_DAYS 天、链接没变
+# (同 recover_missing_body 的比法: publish_url 的取值规则、去首尾空白), 而库里在飞书这个新发布时间之前就有一行指标不全是 0
+# 的快照 (同一条链接那时已经有数 = 新日期不可能是它的发布日) → 这一篇这一轮 publish_time 不写 (upsert_notes_batch 的 hold),
+# 同一轮从发布时间算出来的都按库里的值: 指标快照的档和 hours_since_publish 重算; era_tag (库里触发器, 只在写了 publish_time
+# 时重算) 和 projects 的起止日期 (update_project_date_range 读库) 本来就跟着库里的值。飞书现在写的值记在
+# raw_extra._publish_time_held (名单私下查用; 哪一晚不留了, 这个键当晚就没了)。别的列照写。
+# 照常认的 (和以前一样): 往前挪的、挪不到 3 天的、换了链接的 (可能是重发的新帖)、库里没有的新篇、库里发布时间是空的、
+# 新发布时间之前没有快照或快照全是 0 的 (排期稿、还没上线)。另多放行一种: 这一行现在挂的小红书帖, 笔记 ID 的创建时刻
+# (24 位十六进制前 8 位, 同 workbench_v1 块 4 的取法) 比库里的发布时间晚一天以上 = 已经不是库里那个日期发的那条帖
+# (重发了、链接又先换过一晚), 照常写, 计 publish_time_newer_post。不放行的话, 先换链接、后改日期的重发帖会一直被留在旧日期,
+# 那几晚的快照是旧帖的。dry-run 不读库、不留。
+# 查不成不放行 (fail closed): 读库里的发布时间 / 链接失败 → 那一批 (≤100 篇) 全留库里的值, 新篇照常整行插进去
+# (_insert_new_held_notes); 库里的值读不到的篇这一轮不写指标快照 (不知道该算哪一档)。读快照失败 → 那一批候选全留库里的值。
+# 这两种单独计 publish_time_hold_unverified, 告警不红 (同对账前置检查读库失败: 查不成就按最保守处理, 不拿它把夜跑拖红;
+# D-053 / D-055 那两道 owner 闸就是拿读不动的库跑 main() 要绿的)。
+# 留着靠的是每晚重判: 飞书里的日期改回去、或换了链接、或帖子 ID 是新的那一晚就照常写。
+# 12-09 那 12 篇链接也都换了, 这道闸当晚拦不住; ANSHEN_phase1 7 篇 (帖子 ID 还是九月那条或没有) 由 owner 跑
+# schemas/notes_v1_42_publish_time_restore.sql 还原, 还原之后链接和库里一样了, 之后每晚由这道闸留住。
+PUBLISH_TIME_HOLD_MIN_DAYS = 3
+_PT_HOLD_COLS = frozenset({"publish_time"})
+_PT_HELD_KEY = "_publish_time_held"
+# 快照里算「不全是 0」的指标列 (排名、蓝词不算)
+_SNAPSHOT_VALUE_COLS = ("impressions", "reads", "interactions", "comments_count", "likes", "saves", "shares")
+
+
+def _utc_dt(value: Any):
+    """publish_time / collected_at → 带时区的 UTC datetime。库里这两列都不带时区、存的是 UTC; 飞书来的带 +00:00。认不出 → None。"""
+    from datetime import datetime as _dt, timezone as _tz
+    if value is None or isinstance(value, bool) or str(value).strip() == "":
+        return None
+    try:
+        d = _dt.fromisoformat(str(value).strip().replace("Z", "+00:00").replace(" ", "T", 1))
+    except (TypeError, ValueError):
+        return None
+    return d.astimezone(_tz.utc) if d.tzinfo else d.replace(tzinfo=_tz.utc)
+
+
+def publish_time_moved_later(stored_pt: Any, incoming_pt: Any, stored_url: Any, incoming_url: Any) -> bool:
+    """纯函数: 飞书这一轮的发布时间比库里的晚 ≥ PUBLISH_TIME_HOLD_MIN_DAYS 天, 且链接没变。哪一边是空的 / 认不出 → False。"""
+    from datetime import timedelta as _td
+    old, new = _utc_dt(stored_pt), _utc_dt(incoming_pt)
+    if old is None or new is None or new - old < _td(days=PUBLISH_TIME_HOLD_MIN_DAYS):
+        return False
+    return _link(stored_url) == _link(incoming_url)
+
+
+_POST_ID_RE = re.compile(r"[0-9a-f]{24}")
+_POST_ID_KEYS = ("笔记ID", "作品ID", "笔记链接", "链接文本")      # 同 workbench_v1 块 4: 顶层、再 _undeclared 下同样四个
+
+
+def post_created_at(note: dict):
+    """这一行现在挂的小红书帖的创建时刻 (带时区的 UTC): publish_url → raw_extra 顶层 笔记ID / 作品ID / 笔记链接 / 链接文本 →
+    raw_extra._undeclared 下同样四个, 取第一个 24 位十六进制, 前 8 位 = unix 秒 (同 workbench_v1 块 4)。抖音帖不认
+    (仓里没有解抖音作品 ID 的口径)。没有 / 认出来的时刻不像真的 (2014 年之前、比现在晚一天以上) → None。"""
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    if (note.get("platform") or "xiaohongshu") == "douyin":
+        return None
+    extra = note.get("raw_extra") if isinstance(note.get("raw_extra"), dict) else {}
+    und = extra.get("_undeclared") if isinstance(extra.get("_undeclared"), dict) else {}
+    for v in [note.get("publish_url")] + [extra.get(k) for k in _POST_ID_KEYS] + [und.get(k) for k in _POST_ID_KEYS]:
+        m = _POST_ID_RE.search(str(v)) if v is not None and not isinstance(v, bool) else None
+        if not m:
+            continue
+        at = _dt.fromtimestamp(int(m.group(0)[:8], 16), tz=_tz.utc)
+        now = _dt.now(_tz.utc)
+        return at if _dt(2014, 1, 1, tzinfo=_tz.utc) <= at <= now + _td(days=1) else None
+    return None
+
+
+def _positive(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+
+
+def _stored_publish_rows(client, project_id: str, note_ids: list[str]) -> tuple[dict[str, dict], set[str]]:
+    """库里这些篇的 publish_time / publish_url: ({note_id: 行}, 读失败那几批的 note_id)。in_ 走 URL, ≤100 一批;
+    一批失败只算那一批 (调用方让那一批留库里的值)。"""
+    out: dict[str, dict] = {}
+    failed: set[str] = set()
+    ids = sorted(set(note_ids))
+    for i in range(0, len(ids), 100):
+        chunk = ids[i:i + 100]
+        try:
+            rows = fetch_all_pages(
+                client.schema("truth_vault").table("notes").select("note_id, publish_time, publish_url")
+                .eq("project_id", project_id).in_("note_id", chunk),
+                order_by="note_id",
+            )
+        except Exception as exc:
+            logger.warning("发布时间往后挪的闸: 读库里 %d 篇的发布时间 / 链接失败 (%s), 这一批先都留库里的值",
+                           len(chunk), exc_for_log(exc))
+            failed.update(chunk)
+            continue
+        want = set(chunk)
+        out.update({r["note_id"]: r for r in rows if r.get("note_id") in want})
+    return out, failed
+
+
+def _live_before(client, cands: dict[str, Any]) -> tuple[set[str], set[str]]:
+    """cands = {note_id: 飞书这一轮的发布时间 (UTC datetime)}。回 (库里有一行指标不全是 0、collected_at 早于它的快照的篇,
+    读失败那几批的 note_id)。≤100 一批, 按 snapshot_id 翻页。"""
+    from datetime import timezone as _tz
+    live: set[str] = set()
+    failed: set[str] = set()
+    ids = sorted(cands)
+    for i in range(0, len(ids), 100):
+        chunk = ids[i:i + 100]
+        bound = max(cands[n] for n in chunk).astimezone(_tz.utc).replace(tzinfo=None).isoformat()
+        try:
+            rows = fetch_all_pages(
+                client.schema("truth_vault").table("metric_snapshots")
+                .select("snapshot_id, note_id, collected_at, " + ", ".join(_SNAPSHOT_VALUE_COLS))
+                .in_("note_id", chunk).lt("collected_at", bound),
+                order_by="snapshot_id",
+            )
+        except Exception as exc:
+            logger.warning("发布时间往后挪的闸: 读 %d 篇的指标快照失败 (%s), 这一批先都留库里的值",
+                           len(chunk), exc_for_log(exc))
+            failed.update(chunk)
+            continue
+        for r in rows:
+            nid = r.get("note_id")
+            at = _utc_dt(r.get("collected_at"))
+            if nid not in cands or at is None or at >= cands[nid]:
+                continue
+            if any(_positive(r.get(c)) for c in _SNAPSHOT_VALUE_COLS):
+                live.add(nid)
+    return live, failed
+
+
+def plan_publish_time_hold(client, project_id: str, pending_notes: list[dict], *, dry_run: bool) -> dict[str, Any]:
+    """见上。回 {held: {note_id: 库里的值}, unverified: {note_id: 库里的值 / None (读不到)}, incoming: {note_id: 飞书的值},
+    newer_post: {帖子 ID 比库里的日期新、照常写的 note_id}}。只读库, 不改 pending_notes (改的是 apply_publish_time_hold)。
+    dry-run 不读库、什么都不留。"""
+    from datetime import timedelta as _td
+    st: dict[str, Any] = {"held": {}, "unverified": {}, "incoming": {}, "newer_post": set()}
+    with_pt = [n for n in pending_notes if n.get("publish_time")]
+    if dry_run or not with_pt:
+        return st
+    stored, failed = _stored_publish_rows(client, project_id, [n["note_id"] for n in with_pt])
+    cands: dict[str, Any] = {}
+    for n in with_pt:
+        nid = n["note_id"]
+        if nid in failed:
+            st["unverified"][nid] = None
+            st["incoming"][nid] = n["publish_time"]
+            continue
+        row = stored.get(nid)
+        if not row or not publish_time_moved_later(row.get("publish_time"), n["publish_time"],
+                                                   row.get("publish_url"), n.get("publish_url")):
+            continue
+        created = post_created_at(n)
+        if created is not None and created >= _utc_dt(row["publish_time"]) + _td(days=1):
+            st["newer_post"].add(nid)           # 现在挂的帖是库里那个日期之后才建的: 不是同一条, 照常写
+            continue
+        cands[nid] = _utc_dt(n["publish_time"])
+        st["incoming"][nid] = n["publish_time"]
+    if not cands:
+        return st
+    live, snap_failed = _live_before(client, cands)
+    for nid in sorted(cands):
+        if nid in snap_failed:
+            st["unverified"][nid] = stored[nid]["publish_time"]
+        elif nid in live:
+            st["held"][nid] = stored[nid]["publish_time"]
+        else:
+            st["incoming"].pop(nid, None)       # 之前没上线过 (没有快照 / 全是 0): 照常写
+    return st
+
+
+def apply_publish_time_hold(pending_notes: list[dict], pending_metrics: list[dict], plan: dict[str, Any]) -> dict[str, frozenset]:
+    """按 plan 改这一轮要写的: 留下的篇 publish_time 换回库里的值 (留得有证据的另在 raw_extra 记飞书现在的值),
+    指标快照的档和 hours_since_publish 按库里的值重算; 库里的值读不到的篇这一轮不写指标快照。
+    回 upsert_notes_batch 的 hold ({note_id: _PT_HOLD_COLS}): 这几篇这一轮 publish_time 一列都不发。"""
+    kept = {**plan["unverified"], **plan["held"]}
+    if not kept:
+        return {}
+    for n in pending_notes:
+        nid = n.get("note_id")
+        if kept.get(nid) is None:
+            continue
+        n["publish_time"] = kept[nid]
+        if nid in plan["held"]:
+            extra = n.get("raw_extra")
+            if not isinstance(extra, dict):
+                extra = n["raw_extra"] = {}
+            extra[_PT_HELD_KEY] = plan["incoming"].get(nid)
+    keep_metrics: list[dict] = []
+    for m in pending_metrics:
+        nid = m.get("note_id")
+        if nid in kept and kept[nid] is None:
+            continue                                    # 库里的值读不到: 不知道该算哪一档, 这一晚不写
+        if kept.get(nid) is not None:
+            hrs, win = _derive_metric_window(kept[nid])
+            m["window_label"] = win
+            if hrs is None:
+                m.pop("hours_since_publish", None)
+            else:
+                m["hours_since_publish"] = hrs
+        keep_metrics.append(m)
+    pending_metrics[:] = keep_metrics
+    return {nid: _PT_HOLD_COLS for nid in kept}
+
+
 def _current_tiers(client, project_id: str, note_ids: list[str]) -> dict[str, Optional[str]] | None:
     """库里这些 note 现在的 tier({note_id: tier}, 不在库里的不出现)。读不到 → None(调用方记错、不挡)。"""
     out: dict[str, Optional[str]] = {}
@@ -3117,6 +3324,8 @@ def main() -> int:
              # 读库或 audit_log 失败、这一轮不写 raw_extra 留到下一轮再判的 (红)
              "profile_cleared_direction_cell": 0, "content_format_restored": 0, "content_format_not_restored": 0,
              "content_format_restore_held": 0,
+             # 12-09: 老帖的发布时间被往后挪 ≥3 天、链接没变、挪之前就有数据 → 留库里的值 (只告警) / 查不成先留着 (红)
+             "publish_time_held": 0, "publish_time_hold_unverified": 0, "publish_time_newer_post": 0,
              # 外部评审 11-04 F01: 风控旗子的来源列整轮不见了 → 沿用库里旗子的篇数 + 红
              "risk_source_columns_missing": [], "risk_flags_carried": 0,
              # 11-26: 没声明的「维护评论」落在 爆/大爆 上、扣掉行数不过线的篇数(绊线, 红)
@@ -3710,11 +3919,48 @@ def main() -> int:
         if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::error title=未声明的铺评列落在爆款上 ({mapping['project_id']})::{msg}", flush=True)
 
+    # ── 老帖的发布时间被往后挪 (12-09): 留库里的值, 同一轮的指标快照按库里的值算档。只在 upsert 之前改这一轮要写的 ──
+    pt = plan_publish_time_hold(sb, mapping["project_id"], pending_notes, dry_run=args.dry_run)
+    pt_hold = apply_publish_time_hold(pending_notes, pending_metrics, pt)
+    if pt["held"]:
+        # 只告警, 不红: 运营那边可能一直要这个日期 (每晚都会再挡一次); 公开日志只打项目代号和篇数, 名单在库里
+        stats["publish_time_held"] = len(pt["held"])
+        msg = (f"发布时间往后挪、挪之前已有数据，留库里的值：{mapping['project_id']} {len(pt['held'])}。"
+               f"飞书把这几篇的发布时间往后挪了 {PUBLISH_TIME_HOLD_MIN_DAYS} 天以上、链接没变, 库里在新的发布时间之前就有"
+               f"指标不全是 0 的快照 (老帖改了日期, 不是新发的)。这一轮不写它们的 publish_time, 指标快照按库里的发布时间算档, "
+               f"别的列照写。真是重发的新帖就让运营在飞书换成新链接 (换了链接的、帖子 ID 是新的照常写)。"
+               + (f"名单公开日志不打 —— 库里 raw_extra ? '{_PT_HELD_KEY}' 的篇私下查 (值是飞书现在写的发布时间)" if public_log()
+                  else "、".join(f"{nid}(库里 {str(pt['held'][nid])[:16]} · 飞书 {str(pt['incoming'].get(nid))[:16]})"
+                                for nid in sorted(pt["held"])[:10])))
+        logger.warning("【发布时间往后挪】%s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=发布时间往后挪、留库里的值 ({mapping['project_id']})::{msg}", flush=True)
+    if pt["unverified"]:
+        # 读库 / 读快照失败: 那几批先留库里的值 (不在不确定的时候挪发布时间)。只告警不红, 同上面对账前置检查读库失败;
+        # 篇数单独记在 Done 行 publish_time_hold_unverified, 天天有就得有人去查库
+        stats["publish_time_hold_unverified"] = len(pt["unverified"])
+        no_stored = sum(1 for v in pt["unverified"].values() if v is None)
+        msg = (f"{mapping['project_id']}: 发布时间往后挪的闸这一轮没查成 (上面一行 warning 是原因), "
+               f"{len(pt['unverified'])} 篇先留库里的发布时间 (库里的值也没读到的 {no_stored} 篇这一晚不写指标快照; "
+               f"库里还没有的新篇照常整行插入), 别的列照写; 下一轮读得到就照常判。"
+               f"{'' if public_log() else sorted(pt['unverified'])[:10]}")
+        logger.warning("【发布时间往后挪的闸没查成】%s", msg)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(f"::warning title=发布时间往后挪的闸没查成 ({mapping['project_id']})::{msg}", flush=True)
+    if pt["newer_post"]:
+        # 链接没变、日期往后挪, 可现在挂的帖 ID 是库里那个日期之后才建的 (重发): 照常写, 只记个数
+        stats["publish_time_newer_post"] = len(pt["newer_post"])
+        logger.info("发布时间往后挪、帖子 ID 是新的 (重发), 照常写：%s %d%s", mapping["project_id"], len(pt["newer_post"]),
+                    "" if public_log() else f" {sorted(pt['newer_post'])[:10]}")
+    note_hold = dict(cf_hold)
+    for nid, cols in pt_hold.items():
+        note_hold[nid] = note_hold.get(nid, frozenset()) | cols
+
     # ── 内容层 (D-140): 库里有 notes.content_layer 才写; 没有 (v1_24 还没跑) 整列拿掉, 别的照旧 (prepare_content_layer)。
     prepare_content_layer(sb, pending_notes)
 
     failed_accounts = ensure_accounts_batch(sb, account_platforms, dry_run=args.dry_run)
-    written_ids = upsert_notes_batch(sb, pending_notes, dry_run=args.dry_run, hold=cf_hold)
+    written_ids = upsert_notes_batch(sb, pending_notes, dry_run=args.dry_run, hold=note_hold)
     # Only write metrics for notes that actually landed — a metric whose note
     # failed to upsert would violate the metric_snapshots.note_id FK (see
     # upsert_metrics_batch). In dry-run written_ids holds all ids, so nothing

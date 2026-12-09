@@ -3,6 +3,7 @@
     cd scripts && python check_core_fields_absent.py
 
 只搬不改: 标记行以下与 2ba9c5b 的 heredoc 正文逐字相同; ci.yml 那一步的 name / working-directory 不变。
+12-09 起假库 _Q 多认 in_ / lt 两个方法 (发布时间往后挪的闸读库用; 读不成会红, 对照组 ① 就过不去), 别的没动。
 """
 # ── 以下逐字搬自 ci.yml「要害字段整列产不出来 → 直接红, 不给认领 (D-056, owner 2026-09-11)」的内联块 (2ba9c5b), 一字未改 (D-075 / G6) ──
 # owner 2026-09-11: "我发现有表连我们常规要看的列都没有?比如数据什么的?这种肯定就
@@ -41,6 +42,9 @@ def run(rows, *, argv=("OKMAN_phase1",), acked=frozenset(), platform=None):
         def table(q, *a): return q
         def select(q, *a, **k): return q
         def eq(q, *a, **k): return q
+        # 12-09: 发布时间往后挪的闸按 in_ / lt 读库; 读不成算「没查成」(红), 假库得认这两个方法, 不然 ① 对照组就红了
+        def in_(q, *a, **k): return q
+        def lt(q, *a, **k): return q
     class F:
         def __init__(f, *a, **k): pass
         def list_records(f, *a, **k):
