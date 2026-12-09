@@ -741,7 +741,10 @@ def gate3_relabel_spec() -> Optional[tuple[str, dict]]:
     except Exception as exc:                                    # noqa: BLE001 — 冻结文件坏了是闸三那一步的事, 这里只是不加这一路
         if not _FROZEN_WARNED[0]:
             _FROZEN_WARNED[0] = True
-            logger.warning("读不了闸三的冻结文件 (%s), 这一轮不重标「冻结后标注器对不上」的篇", type(exc).__name__)
+            # 打到 stderr、不走 logger (logger 写 stdout): count_unannotated_essence 也走这里, 它的 stdout 只许一个整数
+            # (daily-sync 拿它和 "0" 比、backfill-essence 拿它比大小); 同 _common.notes_content_sha_supported。
+            print(f"⚠️ 读不了闸三的冻结文件 ({type(exc).__name__}), 这一轮不重标「冻结后标注器对不上」的篇 (D-207)",
+                  file=sys.stderr, flush=True)
         return None
     mine = {"essence_vocab_version": VOCAB_VERSION, "essence_annotated_by": essence_model(),
             "essence_annotation_mode": ANNOTATION_MODE}
@@ -761,17 +764,25 @@ def needs_gate3_relabel(row: dict, spec: Optional[tuple[str, dict]]) -> bool:
             and any(row.get(k) != fa.get(k) for k in _ANNOTATOR_COLS))
 
 
+GATE3_RELABEL, CONTENT_CHANGED = "gate3", "content"
+
+
 def fetch_stale_essence_ids(sb, project_id: str) -> list[str]:
-    """标过 essence、但要重标的篇, 两种:
+    """标过 essence、但要重标的篇 (note_id 升序), 两种见 stale_essence_reasons。"""
+    return sorted(stale_essence_reasons(sb, project_id))
+
+
+def stale_essence_reasons(sb, project_id: str) -> dict[str, str]:
+    """标过 essence、但要重标的篇 → 为什么 (GATE3_RELABEL / CONTENT_CHANGED; 两种都中算 GATE3_RELABEL), 两种:
     ① 标的时候那份正文和现在不是一份: essence_content_sha IS DISTINCT FROM content_sha (D-137)。PostgREST 不能拿两列互相比,
        所以取 (note_id, 两个指纹) 回来在这边比 —— 一个项目千级行、两列 32 位短串, 几页就完。两列还没建 (v1_23 没跑) → 不查这一种。
     ② 闸三冻结日之后发布、标注器不是冻结的那一个 (needs_gate3_relabel; 只在这一轮用的就是冻结的标注器时查, 见 gate3_relabel_spec)。
        重标写回的就是冻结的标注器, 下一轮不再选中 (收敛)。
-    两种都查不了 → 空列表, 调用方照今天的行为走。按 note_id 升序 (同没标过的那一路, 每轮从同一头往后消)。"""
+    两种都查不了 → 空, 调用方照今天的行为走。"""
     sha_ok = notes_content_sha_supported(sb)
     spec = gate3_relabel_spec()
     if not sha_ok and spec is None:
-        return []
+        return {}
     cols = ["note_id"] + (["content_sha", "essence_content_sha"] if sha_ok else []) \
         + (["publish_time", *_ANNOTATOR_COLS] if spec is not None else [])
     rows = fetch_all_pages(
@@ -780,8 +791,13 @@ def fetch_stale_essence_ids(sb, project_id: str) -> list[str]:
         .eq("project_id", project_id)
         .not_.is_("essence_annotated_at", None),
         order_by="note_id")
-    return sorted(r["note_id"] for r in rows
-                  if (sha_ok and r.get("essence_content_sha") != r.get("content_sha")) or needs_gate3_relabel(r, spec))
+    out: dict[str, str] = {}
+    for r in rows:
+        if needs_gate3_relabel(r, spec):
+            out[r["note_id"]] = GATE3_RELABEL
+        elif sha_ok and r.get("essence_content_sha") != r.get("content_sha"):
+            out[r["note_id"]] = CONTENT_CHANGED
+    return out
 
 
 def fetch_unannotated_notes(sb, project_id: str, reannotate: bool,
@@ -819,13 +835,16 @@ def fetch_unannotated_notes(sb, project_id: str, reannotate: bool,
         notes = [n for n in notes if get_sub_directions_for_note(mapping, n) is not None]
     if include_stale and not reannotate and not only_missing_subtype:      # 两列不在时 fetch_stale_essence_ids 只查 ②
         seen = {n["note_id"] for n in notes}
-        stale_ids = [i for i in fetch_stale_essence_ids(sb, project_id) if i not in seen]
+        why = stale_essence_reasons(sb, project_id)
+        stale_ids = [i for i in sorted(why) if i not in seen]
         stale: list[dict] = []
         for i in range(0, len(stale_ids), STALE_IDS_CHUNK):
             stale += (sb.schema("truth_vault").table("notes").select(cols)
                       .in_("note_id", stale_ids[i:i + STALE_IDS_CHUNK]).execute()).data or []
-        # _essence_stale 只给日志数数用 (main 截完预算就 pop), 不进 prompt (build_mode_a_prompt 只读固定几个键)
-        notes += sorted((dict(n, _essence_stale=True) for n in stale), key=lambda n: n["note_id"])
+        # _essence_stale = 为什么要重标, 只给日志数数用 (main 截完预算就 pop), 不进 prompt (build_mode_a_prompt 只读固定几个键)。
+        # 闸三要重标的排在正文改过的前面 (再按 note_id): 闸三红会拖红夜跑, 正文改过的晚一晚不要紧; 预算截断时先标它们。
+        notes += sorted((dict(n, _essence_stale=why[n["note_id"]]) for n in stale),
+                        key=lambda n: (n["_essence_stale"] != GATE3_RELABEL, n["note_id"]))
     return notes
 
 
@@ -1081,9 +1100,10 @@ def main() -> int:
                         help="Rate limit (default 2 req/sec, Anthropic free tier safe)")
     # 夜跑分两趟、给时限 (11-03): D-137 之后 OKMAN 那批真改过正文的旧篇 (268) 要几晚才消完, 项目按字母序一个接一个跑,
     # 中转站慢的那一小时 (11-03 09:40–10:42 约 96 秒一篇) 一来, 排在后面的项目 (TUGE / XIWU) 当晚的新篇就会被时限挤掉。
-    # daily-sync 先给所有项目跑 new (没标过的), 再跑 stale (正文改过、essence 过期的), 每一篇开标前看一眼时限。
+    # daily-sync 先给所有项目跑 new (没标过的), 再跑 stale (闸三要重标的 + 正文改过、essence 过期的), 每一篇开标前看一眼时限。
     parser.add_argument("--pass", dest="pass_", choices=("all", "new", "stale"), default="all",
-                        help="all (默认: 没标过的在前、过期的在后) / new (只标没标过的) / stale (只重标正文改过的); "
+                        help="all (默认: 没标过的在前、要重标的在后) / new (只标没标过的) / stale (只重标: 闸三冻结后标注器"
+                             "对不上的在前、正文改过的在后, D-207 / D-137); "
                              "只用于默认路径, 不能和 --reannotate / --only-missing-subtype 一起用")
     parser.add_argument("--deadline-epoch", type=float, default=0.0,
                         help="到这个 Unix 时间就不再开标下一篇, 剩下的留到下一晚 (幂等续标); 0 = 不限")
@@ -1111,9 +1131,11 @@ def main() -> int:
         notes = [n for n in notes if n.get("_essence_stale")]
     if args.limit:
         notes = notes[: args.limit]
-    n_stale = sum(1 for n in notes if n.pop("_essence_stale", False))
-    logger.info("Found %d notes to annotate for project %s (model=%s, only_missing_subtype=%s, content_changed=%d, pass=%s)",
-                len(notes), args.project_id, model, args.only_missing_subtype, n_stale, args.pass_)
+    why = [n.pop("_essence_stale", None) for n in notes]
+    n_stale, n_gate3 = why.count(CONTENT_CHANGED), why.count(GATE3_RELABEL)
+    logger.info("Found %d notes to annotate for project %s (model=%s, only_missing_subtype=%s, content_changed=%d, "
+                "gate3_relabel=%d, pass=%s)",
+                len(notes), args.project_id, model, args.only_missing_subtype, n_stale, n_gate3, args.pass_)
 
     failed_queue_path = Path(args.failed_queue).resolve()
     stats = {"ok": 0, "ok_after_retry": 0, "failed_after_retry": 0,

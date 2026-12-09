@@ -29,6 +29,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -101,8 +102,11 @@ class _Q:
         if self._lim is not None:
             rows = rows[:self._lim]
         out = []
+        keep = None
+        if self.db.honor_select and self.cols != "*":       # 只回 select 里点了名的列 (嵌入的 projects(...) 算 projects)
+            keep = {c.split("(")[0].strip() for c in re.split(r",\s*(?![^()]*\))", self.cols)}
         for r in rows:
-            d = dict(r)
+            d = dict(r) if keep is None else {k: v for k, v in r.items() if k in keep}
             if not self.db.has_sha:
                 d.pop("content_sha", None)
                 d.pop("essence_content_sha", None)
@@ -111,9 +115,9 @@ class _Q:
 
 
 class _SB:
-    def __init__(self, notes, has_sha=True):
+    def __init__(self, notes, has_sha=True, honor_select=False):
         self.tables = {"notes": notes}
-        self.has_sha, self.boom, self.writes = has_sha, False, []
+        self.has_sha, self.boom, self.writes, self.honor_select = has_sha, False, [], honor_select
 
     def schema(self, _s): return self
     def table(self, t): return _Q(self, t)
@@ -216,25 +220,52 @@ def main() -> int:
                 _g3("G_b_before", before, essence_annotated_by="older-model-x"),     # 冻结日之前 → 不动
                 _g3("G_c_frozen", after),                                            # 已经是冻结的标注器 → 不动
                 _g3("G_d_old_vocab", after, essence_vocab_version="v0.1"),           # 词表不对也算
+                _g3("G_f_old_mode", after, essence_annotation_mode="posthoc_explanation"),   # 只有标注模式不对也算
                 dict(_g3("G_e_never", after), essence_annotated_at=None, essence_content_sha=None)]
-    got = E.fetch_stale_essence_ids(_SB(_g3_fixture()), "P")
-    if got != ["G_a_old_model", "G_d_old_vocab"]:
-        fails.append(f"§2b 冻结后、标注器对不上的应 = G_a / G_d, 实际 {got}")
-    got = [n["note_id"] for n in E.fetch_unannotated_notes(_SB(_g3_fixture()), "P", False)]
-    if got != ["G_e_never", "G_a_old_model", "G_d_old_vocab"]:
+    G3 = ["G_a_old_model", "G_d_old_vocab", "G_f_old_mode"]
+
+    def _mixed():   # 再加一篇冻结前发布、标注器没问题、正文改过的 (D-137 那一路); note_id 排在闸三那几篇前面
+        return _g3_fixture() + [dict(_note("A_content_changed", "飞书里改写过的正文", essence_raw="排期时的旧正文"),
+                                     publish_time=before, **fa)]
+    # honor_select: 假库只回 select 里点了名的列 —— 少取一列 (比如标注模式) 就会把已经对上的篇也当成对不上
+    got = E.fetch_stale_essence_ids(_SB(_g3_fixture(), honor_select=True), "P")
+    if got != G3:
+        fails.append(f"§2b 冻结后、标注器对不上的应 = {G3}, 实际 {got}")
+    got = [n["note_id"] for n in E.fetch_unannotated_notes(_SB(_g3_fixture(), honor_select=True), "P", False)]
+    if got != ["G_e_never", *G3]:
         fails.append(f"§2b 默认路 = 没标过的 (在前) + 要重标的, 实际 {got}")
-    with patch.object(K, "get_supabase_client", return_value=_SB(_g3_fixture())):
+    with patch.object(K, "get_supabase_client", return_value=_SB(_g3_fixture(), honor_select=True)):
         n = K.count_remaining("P")
-    if n != 3:
-        fails.append(f"§2b count_remaining 应 = 没标过的 1 + 要重标的 2 = 3 (daily-sync 见 0 就跳过项目), 实际 {n}")
-    if E.fetch_stale_essence_ids(_SB(_g3_fixture(), has_sha=False), "P") != ["G_a_old_model", "G_d_old_vocab"]:
+    if n != 4:
+        fails.append(f"§2b count_remaining 应 = 没标过的 1 + 要重标的 3 = 4 (daily-sync 见 0 就跳过项目), 实际 {n}")
+    if E.fetch_stale_essence_ids(_SB(_g3_fixture(), has_sha=False, honor_select=True), "P") != G3:
         fails.append("§2b 两列不在 (v1_23 没跑) 也照查冻结后标注器对不上的")
+    why = E.stale_essence_reasons(_SB(_mixed(), honor_select=True), "P")
+    got = [n["note_id"] for n in E.fetch_unannotated_notes(_SB(_mixed(), honor_select=True), "P", False)]
+    if got != ["G_e_never", *G3, "A_content_changed"] or why.get("A_content_changed") != E.CONTENT_CHANGED \
+            or any(why.get(i) != E.GATE3_RELABEL for i in G3):
+        fails.append(f"§2b 要重标的里闸三那几篇排在正文改过的前面 (预算截断时先标, 闸三红会拖红夜跑), 实际 {got} {why}")
     with patch.dict(os.environ, {"ESSENCE_MODEL": "some-other-model"}):
-        if E.fetch_stale_essence_ids(_SB(_g3_fixture()), "P") or E.gate3_relabel_spec() is not None:
-            fails.append("§2b 这一轮的模型不是冻结的那个: 不加这一路 (重标也对不上, 每晚白花钱、永远标不完)")
-    with patch.object(G, "load_scorer", side_effect=RuntimeError("冻结文件坏了 (test)")):
-        if E.fetch_stale_essence_ids(_SB(_g3_fixture()), "P"):
-            fails.append("§2b 冻结文件读不了: 不加这一路, 也不抛")
+        if E.fetch_stale_essence_ids(_SB(_mixed()), "P") != ["A_content_changed"] or E.gate3_relabel_spec() is not None:
+            fails.append("§2b 这一轮的模型不是冻结的那个: 不加闸三这一路 (重标也对不上, 每晚白花钱、永远标不完), "
+                         "正文改过的照标")
+    for attr, val in (("VOCAB_VERSION", "v9.9"), ("ANNOTATION_MODE", "posthoc_explanation")):
+        with patch.object(E, attr, val):
+            if E.gate3_relabel_spec() is not None:
+                fails.append(f"§2b 这一轮的 {attr} 不是冻结的那个: 也不加闸三这一路")
+    E._FROZEN_WARNED[0] = False
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    with patch.object(G, "load_scorer", side_effect=RuntimeError("冻结文件坏了 (test)")), \
+            patch.object(K, "get_supabase_client", return_value=_SB(_mixed())), \
+            patch.object(sys, "argv", ["count_unannotated_essence.py", "P"]), \
+            contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+        stale_no_spec = E.fetch_stale_essence_ids(_SB(_mixed()), "P")
+        K.main()
+    if stale_no_spec != ["A_content_changed"]:
+        fails.append(f"§2b 冻结文件读不了: 不加闸三这一路、也不抛, 正文改过的照标; 实际 {stale_no_spec}")
+    if out_buf.getvalue().strip() != "2" or "冻结文件" not in err_buf.getvalue():
+        fails.append(f"§2b 冻结文件读不了时 count 的 stdout 只能是一个整数 (daily-sync 拿它和 0 比), 告警走 stderr; "
+                     f"stdout={out_buf.getvalue()!r}")
     if E.needs_gate3_relabel({"publish_time": after, **fa}, spec) or not E.needs_gate3_relabel(
             {"publish_time": "2026-10-17T00:00:00", **fa, "essence_annotated_by": "x"}, spec):
         fails.append("§2b needs_gate3_relabel: 冻结标注器不重标; 正好冻结那一刻发布的算冻结后 (同 gate3_score)")
@@ -280,11 +311,13 @@ def main() -> int:
     g3 = _g3_fixture()
     sb3 = _SB(g3)
     rc, out = run_main(sb3, 10)
-    if rc != 0 or len(sb3.writes) != 3 or any(w.get("essence_annotated_by") != fa["essence_annotated_by"]
+    if rc != 0 or len(sb3.writes) != 4 or any(w.get("essence_annotated_by") != fa["essence_annotated_by"]
                                               or w.get("essence_vocab_version") != fa["essence_vocab_version"]
                                               or w.get("essence_annotation_mode") != fa["essence_annotation_mode"]
                                               for w in sb3.writes):
-        fails.append(f"§2b main(): 没标过的 1 + 要重标的 2 都标, 写回冻结的标注器; rc={rc} writes={sb3.writes}")
+        fails.append(f"§2b main(): 没标过的 1 + 要重标的 3 都标, 写回冻结的标注器; rc={rc} writes={sb3.writes}")
+    if "content_changed=0" not in out or "gate3_relabel=3" not in out:
+        fails.append(f"§2b Found 行分开报正文改过的和闸三要重标的 (content_changed=0, gate3_relabel=3): {out[-300:]}")
     if E.fetch_unannotated_notes(sb3, "P", False):
         fails.append("§2b 重标之后下一轮应该一篇都不选 (收敛)")
     # 只改空白 / 话题: 生成列不变 → 不选

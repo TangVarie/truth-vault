@@ -1967,7 +1967,8 @@ def notes_content_sha_supported(sb) -> bool:
     if not ok and not _CONTENT_SHA_WARNED:
         _CONTENT_SHA_WARNED.append(True)
         print(f"⚠️ notes.content_sha 还没建 (owner 在 SQL editor 跑 {CONTENT_SHA_MIGRATION} 之前都是这样): essence 照旧"
-              "只标没标过的、不写 essence_content_sha, 正文改过的篇这一轮不重标 (外部审计 11-02 F02 / D-137)",
+              "只标没标过的 (和闸三冻结后标注器对不上的, D-207)、不写 essence_content_sha, 正文改过的篇这一轮不重标 "
+              "(外部审计 11-02 F02 / D-137)",
               file=sys.stderr, flush=True)
     return ok
 
