@@ -10917,3 +10917,60 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 **还要做的（I-48）**
 - 12-10 夜跑之后读：ANSHEN_phase1 7 篇重标了、打上分了，GATE3 绿。
 - 10-19、10-30、10-31、11-01 那几趟 daily-sync 的公开日志里，旧代码各打过一行闸三示例（带帖子 ID）。要不要也删，等 owner（不可逆）。
+
+## D-208 · 写作台多写手分层隔离：区分团队层与个人层（2026-12-09，owner 提出需求；W-76）
+
+**背景与现象**
+- owner 12-09 报告：当前两名写手（写手 A、写手 B）在写作台（`autowriter / deskcore`）使用不同的钥匙，但写出来的内容互相窜，各自的规则、调校笔记与写作习惯也混在一起。
+- owner 目标方向：明确区分**团队层（共享）**与**个人层（按写手隔离）**：
+  - **团队层**：大方向、项目背景 / 上下文知识、通用规则、合规底线与模板；
+  - **个人层**：每位写手自己的规则、调校笔记与个人写作风格——后台参考素材已经共享，若前端写手的个人特征再被抹平，多写手协作就没有意义，且不同写手的规则 / 风格之间还会互相冲突。
+
+**根因（代码只读查清，aw 默认分支 `017ba0d`）**
+1. **根源：D-136 为绕过 `COR-015` 归属检查，把所有写手钥匙映射到同一个团队 `user_id` UUID**。
+   - `deskcore` 最初按 `user_id` 隔离个人资产（`deskcore/identity.py:3`）；随后 `COR-015` 在 `core.assert_project_access`（`deskcore/core.py:215–265`）与 `core.list_projects`（`deskcore/core.py:13484–13519`）强制按 `projects.owner_id == user_id` 校验项目归属。
+   - 因为 `projects` 只有一个 `owner_id`，不同 `user_id` 打不开同一个项目，所以 D-136 在 `DESKCORE_KEYS` 里「一人一把钥匙、各自备注名，但所有钥匙的 `user_id` 全指向同一个团队 UUID」（`deskcore/README.md:136`、`docs/deskcore.md:3238`）。`docs/deskcore.md:3530–3532` 当时即明确写过代价：「跨人协作要么共用一个 user_id（那样个人层就退化没了），要么等真正的团队模型。」
+2. **由此造成的 6 处串混面**：
+   - **调校笔记与精修记录**：`user_calibration_notes(project_id, user_id)` 和 `style_edits` 表结构原本就按 `user_id` 隔离，但因共用团队 UUID，两位写手的精修蒸馏互相覆盖 / 揉成同一份（`core.build_writing_brief:993–1002`、10-30 复审甚至把提示词文案改成了「写这个项目的人共用这一份」）。
+   - **正 / 负例样本池**：`store.labeled_examples`（`store.py:761–786`）与 `core.label_example`（`core.py:12094–12122`）原本已按 `user_id` 过滤，同样因共用 UUID 退化成全队共用，写手 A 标的正例直接喂给写手 B。
+   - **规则没有团队层 / 个人层区分**：`autowriter.memories.scope` 约束为 `CHECK (scope IN ('project','global'))`（`migrations/000_baseline.sql:218`）；`store.shared_memories`（`store.py:319–344`）加载该项目下**全部** `scope='project'` 规则（不看 `user_id`）+ 调用者的 `scope='global'`（共用 UUID 下也全队共享）。任何写手调 `record_rule` / `set_rule_state` 都影响另一位写手，且个人习惯规则会互相冲突。
+   - **发牌欠账、稿件归属与导出**：`angle_ledger.drawn_by`、`batches.user_id`、`items.user_id` 全部落成同一个团队 UUID。写手 A 抽了未存的牌会出现在写手 B 的 `angle_debt` / `archive_pending`（`core.py:1157–1172`、`9426–9460`）里；存档不记具体写手身份，导出只靠调用时钥匙备注名写「撰稿人」（`docs/deskcore.md:3213`）；`open_project` 里的 `recent_titles.drafted` 也会混入同事近期草稿标题。
+   - **建项目与跨项目防串词**：`core.create_project`（`core.py:13292–13339`）把 `projects.owner_id` 写成调用者 `user_id`、`store.isolation_projects` 按 `owner_id` 查。若直接分拆 `user_id` 而不解耦团队归属，会出现互相看不到项目、新建项目分裂、跨项目防串词失效。
+   - **规定页与规则编译 / 检查**：`core.rules_page_data`（`core.py:10273–10312`）令牌只带 `project_id`、按 `project.owner_id` 渲染；`core.compile_rules`（`core.py:10708–10710`）也只按 `project.owner_id` 拉规则池；`migrations/025_rule_edits.sql` 的 `deskcore_rule_set_state` / `deskcore_rule_undo` 权限与留痕也需要与两层规则口径对齐。
+
+**目标架构：团队层 vs 个人层**
+
+| 维度 | 团队层（同 `team_id` / 同项目共享） | 个人层（按写手独立 `user_id` 严格隔离） |
+|---|---|---|
+| 方向与背景 | `projects.system_prompt`（项目总要求）、`project_context`（项目背景卡，024）、TV 当前策略版本（026）、`projects.calibration_notes`（项目共享基线）、交付模板与评论配比、TV 经验卡 / 规律 | — |
+| 规则 | 团队全局规则 + 团队项目规则（品牌口径、平台合规红线、客户必备话题；现有历史 `memories` 默认全归团队层，零回退） | 写手个人项目规则 + 写手个人跨项目习惯（仅注入该写手简报、仅对其 `check_rules` 生效；与团队层硬规则冲突时以团队硬规则为准） |
+| 风格与样本 | — | `user_calibration_notes(project_id, user_id)`、`style_edits`、`items.example_label` 正 / 负例（表结构已按 `user_id` 建好，拆开 UUID 即可生效） |
+| 发牌 / 查重 / 稿件 | 项目级查重指纹 `draft_fingerprints`、项目级发牌避重冷却池 `recent_angle_keys`（避免两名写手给同一客户撞稿 / 撞角度） | `angle_ledger.drawn_by`（仅本人未存牌进 `angle_debt` / `archive_pending`，`tv-sync` 只销本人牌）、`batches.user_id` / `items.user_id`（本人批次与稿件归属）、`calllog` / `draft_snapshots` |
+| 规定页（`/v/<token>`） | 团队规则区（写手只读，或按权限修改，见待定 ②） | 个人规则区（令牌携带写手身份，各看各的、各改各的） |
+
+**工程改造范围（4 项口径已全部拍板，待 `aw#197` 合并后再动 `core.py` / `store.py`）**
+1. **身份模型解耦（不加必填环境变量 D-153，不动已有 `projects.owner_id` 与历史团队 UUID）**：
+   - 推荐方案 A（轻量，不新增成员表）：`DESKCORE_KEYS` 每把钥匙给写手独立个人 `user_id` UUID，增加可选字段 `"team_id": "<原团队 UUID>"`（省略时默认等于 `user_id`，100% 向后兼容）及可选权限标记 **`"team_rule_admin": true`**（叠加在某位写手钥匙上的独立身份标记：该写手既有自己的个人 `user_id` 个人层，又额外具备团队层规则与共享基线管理权限）。备选方案 B：迁移 027 另建 `autowriter.team_members` 表。
+   - `identity.Caller` 新增 `team_id` 与 `team_rule_admin: bool`；团队级入口（`assert_project_access`、`list_projects`、`create_project`、`isolation_projects`、`desk_gaps`）统一改走 `team_id`；新建项目 `owner_id` 落 `team_id` 而非个人 `user_id`。
+   - 个人级资产（`user_calibration_notes`、`style_edits`、`labeled_examples`、`angle_ledger.drawn_by`、`batches.user_id`、`items.user_id`）自动恢复按独立 `user_id` 隔离；同步恢复 `build_writing_brief` / `label_example` 等处 10-30 复审改成的「共用一份」文案。
+   - **⚠️ SQL 陷阱（迁移 021，已代码核实）**：`migrations/021_style_distillation_cas.sql:61–64` 的 `autowriter.deskcore_save_style_cas` 内有硬编码校验 `WHERE p.id = _project_id AND p.owner_id = _user_id`（全库 `migrations/` 里唯一一处在 SQL RPC 层校验 `projects.owner_id = _user_id`）。拆分 `user_id` / `team_id` 时**必须在迁移 027 同步更新该函数**（传入 `_team_id` 校验 `p.owner_id = _team_id`，同时 `user_calibration_notes` / `style_edits` 仍按个人 `_user_id` 读写），否则写手调用 `save_my_style` 会直接报 `42501`。
+2. **规则分层与规则 / 笔记查看编辑整理能力（需新迁移 `migrations/027_*`，走「本地重放两遍 → 复核 + Codex → owner 点头后生产跑一次 → 只读核」）**：
+   - 建议给 `autowriter.memories` 新增 `layer TEXT NOT NULL DEFAULT 'team' CHECK (layer IN ('team','personal'))`（保留现有 `scope IN ('project','global')`，历史数据默认 `'team'` 零迁移风险）。
+   - `db.upsert_memory` 去重合并必须按 `(layer, scope, project_id, personal 时 user_id)` 隔离，禁止把个人规则误合并到团队规则或他人个人规则。
+   - `store.shared_memories` / `rules_ledger` 按「团队（`layer='team'`）+ 本人（`layer='personal' AND user_id=caller.user_id`）」拉取；`compile_rules` 支持补编该项目下团队 + 活跃个人规则；`check_rules` 只查团队 + 本人个人规则。
+   - **⚠️ SQL 陷阱（迁移 025，已代码核实）**：`migrations/025_rule_edits.sql:288–297` 的 `deskcore_rule_set_state`（及 `deskcore_rule_undo`）当前对 `scope='global'` 校验 `cur.user_id = _user_id`、对 `scope='project'` 只校验 `cur.project_id = _project_id`。迁移 027 须同步升级这两个函数：① `layer='team'` 校验调用者具备 `team_rule_admin`（且 `scope='global'` 核对 `cur.user_id = _team_id` 而非个人 `_user_id`）；② `layer='personal'`（无论 `project` 还是 `global`）一律校验 `cur.user_id = _user_id`，防止写手通过页面或接口改到同事的个人项目规则。
+   - **规定页与调校笔记的查看 / 编辑 / 整理（与 W-73 统一规划）**：owner 明确要求把「规则与调校笔记的查看、修改、清理、整理」作为核心功能之一纳入设计——`rules_page_data` 令牌绑定写手身份（并区分是否带 `team_rule_admin`），同时支持：① 团队层规则与项目共享基线（`projects.calibration_notes`）由 `team_rule_admin` 查看、编辑、清理与整理（普通写手只读）；② 写手个人层规则与个人调校笔记（`user_calibration_notes`）由写手本人查看、编辑、清理与整理，避免过时或冲突条目再次堆积。
+3. **存量清理迁移与配置切换**：
+   - **存量迁前清理**：切换前先导出 / 审阅各项目现有挂在原团队 UUID 下的 `user_calibration_notes`，**清理掉过时和互相冲突的条目**后，再迁入 `projects.calibration_notes` 作为项目共享基线（保留备份，遵循只读复核 + owner 点头跑一次 SQL 规矩）。两位写手各自的个人调校笔记和正 / 负例从零开始独立积累。
+   - `record_rule` / `my_rules` / `set_rule_state` 若新增 `layer` 参数，需要评估是否同步更新协议 / skill 说明；切换 Railway `DESKCORE_KEYS` 为独立 `user_id` + `team_id` + `team_rule_admin` 之前必须先完成代码部署与上述存量清理迁移，写手端**无需换钥匙字符串**（同一把 key 服务端改映射即可）。
+
+**owner 12-09 已全部拍板（1 / 2 / 3 / 4）**
+1. **`record_rule` 默认层（已定）**：按推荐——写手说「以后别这样写」默认记入**个人层**；只有明确说「项目公共规矩 / 客户红线 / 全队都守」且具有团队规则管理身份时才写入团队层。
+2. **团队层规则修改权限（已定）**：**只有「团队规则管理」身份能新增 / 修改 / 停用团队层规则**，需要单独配一个可叠加的身份标记（如 `DESKCORE_KEYS` 里在某位写手的钥匙上加 `"team_rule_admin": true`，保留其个人层的同时赋予团队层管理权）；普通写手对团队层规则只读、对自己个人层全权增删改（对话与 W-73 规定页同一口径）。
+3. **存量调校笔记与正 / 负例迁移 + 整理编辑能力（已定）**：
+   - 先核查确认库里无法按写手区分存量归属（`user_calibration_notes`、`style_edits`、`batches`、`items`、`calllog` 均只存同一团队 UUID、无 `caller_name` 列；`calibration_note_audit` 无 `user_id`；`deskcore/tools.py` 仅 `set_comment_mix` / `set_delivery_tags` / `export_to_feishu` 接收 `_caller_name`）。
+   - owner 拍板：**把现存 `user_calibration_notes` 迁入 `projects.calibration_notes` 作为项目共享基线，但迁入前必须先清理一次（处理掉过时或冲突条目）**；两位写手各自的个人调校笔记和正 / 负例从零开始独立攒；同时明确**规则与调校笔记的查看、修改、整理也是核心产品功能之一**，纳入 W-76 / W-73 统一实现。
+4. **防撞稿与同事草稿可见性（已定）**：按推荐——项目级查重指纹（`draft_fingerprints`）与角度冷却池（`recent_angle_keys`）保持团队共享防撞稿；撞到同事稿件只提示「项目里同事已写过类似稿 / 标题」而不透出同事原文；待补写欠账（`angle_debt` / `archive_pending`）、批次与导出归属严格按写手隔离。
+
+**D 号对接提醒**：本条占用 **D-208**，后续任意会话开新 D 号从 **D-209** 起。
+
