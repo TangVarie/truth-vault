@@ -52,11 +52,15 @@ import uuid
 from typing import Any
 
 from _common import (
+    brief_exc,
+    exc_for_log,
     fetch_all_pages,
     fetch_long_vanished,
     fetch_vanished_note_ids,
     get_supabase_client,
+    install_public_excepthook,
     load_mapping,
+    public_log,
     setup_logger,
     skip_on_demand_on_cron,
     _is_missing_column_error,
@@ -65,6 +69,10 @@ from _common import (
 
 
 logger = setup_logger("sync_tv_baokuan_to_ssll")
+# 公开日志 (Actions) 不打 note_id / 样本 id: 推了哪几篇在库里 truth_vault.notes.synced_to_ssll_at / synced_ssll_reference_sample_id,
+# 撤了哪几篇在 truth_vault.audit_log (notes 的 UPDATE 把 synced_to_ssll_at 清空), 大批首推闸的名单本地跑 --dry-run 看。
+_RETRACT_PTR = "note_id 公开日志不打, 在 truth_vault.audit_log 里 notes 那一行把 synced_to_ssll_at 清空的 UPDATE, 私下查"
+_BULK_PTR = "名单公开日志不打: 本地跑 python sync_truth_vault_baokuan_to_sanshengliubu.py --dry-run (不在 Actions 里会打全名单)"
 
 
 # TV canonical platform key (English, see schemas/notes_v1_2.sql) → sanshengliubu
@@ -237,7 +245,7 @@ def drop_on_demand_projects(
                 )
             except Exception as exc:      # noqa: BLE001 —— 判不了就照推
                 logger.warning(
-                    "读不出 %s 的 mapping(%s) → 判不了, 按【照推】处理", project_id, exc
+                    "读不出 %s 的 mapping(%s) → 判不了, 按【照推】处理", project_id, exc_for_log(exc)
                 )
                 sync_interval = None
             cache[project_id] = skip_on_demand_on_cron(sync_interval, True)
@@ -366,7 +374,10 @@ def _retract_one(sb, note_id: str, sample_ids: list[str], reason: str, *, dry_ru
     这篇以后再合格也永远推不回去, 看板还显示"已推"。check_ssll_retract.py 的假客户端钉着这条写序。
     """
     if dry_run:
-        logger.info("[dry-run] would retract from ssll: %s (%s, samples=%s)", note_id, reason, sample_ids)
+        if public_log():
+            logger.info("[dry-run] would retract from ssll: 一篇 (%s, %d 个样本; note_id 公开日志不打)", reason, len(sample_ids))
+        else:
+            logger.info("[dry-run] would retract from ssll: %s (%s, samples=%s)", note_id, reason, sample_ids)
         done.add(note_id)
         return
     sb.schema("truth_vault").table("notes").update(
@@ -374,7 +385,10 @@ def _retract_one(sb, note_id: str, sample_ids: list[str], reason: str, *, dry_ru
     ).eq("note_id", note_id).execute()
     for sid in sample_ids:
         sb.schema("public").table("reference_samples").delete().eq("id", sid).execute()
-    logger.warning("Retracted from ssll (%s 不污染飞轮): %s (samples=%s)", reason, note_id, sample_ids)
+    if public_log():
+        logger.warning("Retracted from ssll (%s 不污染飞轮): 一篇 (%d 个样本; %s)", reason, len(sample_ids), _RETRACT_PTR)
+    else:
+        logger.warning("Retracted from ssll (%s 不污染飞轮): %s (samples=%s)", reason, note_id, sample_ids)
     done.add(note_id)
 
 
@@ -514,6 +528,9 @@ def _retract_vanished_from_ssll(sb, *, project_filter: str | None, dry_run: bool
         _retract_one(sb, nid, by_note[nid], SSLL_VANISHED_REASON, dry_run=dry_run, done=done)
     if later:
         shown = ", ".join(later[:_VANISHED_SKIP_LIST_MAX]) + (" …" if len(later) > _VANISHED_SKIP_LIST_MAX else "")
+        if public_log():    # 公开日志不打 note_id: 名单 = v_notes_vanished 里、reference_samples 还有样本的篇
+            shown = ("名单公开日志不打, truth_vault.v_notes_vanished 和 public.reference_samples.source_truth_vault_note_id "
+                     "对一下, 私下查")
         logger.warning("飞书里已删、三省六部里还有样本的帖共 %d 篇, 一轮最多撤 %d 篇; 这一轮没轮到 %d 篇 (下一轮接着撤): %s",
                        len(todo), SSLL_VANISHED_RETRACT_MAX, len(later), shown)
     return len(now)
@@ -693,7 +710,11 @@ def preflight_check(sb) -> None:
     try:
         sb.schema("public").table("reference_samples").select(required).limit(0).execute()
     except Exception as exc:
-        msg = str(exc)
+        # 公开日志只放类名 + code (报错正文不打); 没接住的异常公开日志只打类名, 所以这段写给人看的话先打一行
+        msg = brief_exc(exc) if public_log() else str(exc)
+        if public_log():
+            logger.error("public.reference_samples preflight failed (%s): 三省六部的 reference_samples 少了本脚本要写的列, "
+                         "见 preflight_check 的说明", msg)
         raise RuntimeError(
             "public.reference_samples preflight failed. The live sanshengliubu "
             "schema is missing one of the columns this script writes. Confirm "
@@ -781,8 +802,9 @@ def insert_reference_sample(sb, sample: dict, dry_run: bool = False) -> str:
     """
     note_id = sample.get("source_truth_vault_note_id")
     if dry_run:
-        logger.info("[dry-run] would insert reference_sample id=%s for note %s",
-                    sample["id"], note_id or "(no note id)")
+        if not public_log():    # 公开日志不逐篇打 (Done 行里有 synced)
+            logger.info("[dry-run] would insert reference_sample id=%s for note %s",
+                        sample["id"], note_id or "(no note id)")
         return sample["id"]
     try:
         (
@@ -815,18 +837,22 @@ def insert_reference_sample(sb, sample: dict, dry_run: bool = False) -> str:
             # the row was deleted between INSERT and SELECT. Re-raise.
             raise
         winner_id = existing.data[0]["id"]
-        logger.info(
-            "race recovery: concurrent run inserted reference_sample %s for "
-            "note %s first; treating as success", winner_id, note_id,
-        )
+        if public_log():
+            logger.info("race recovery: concurrent run inserted the reference_sample first; treating as success")
+        else:
+            logger.info(
+                "race recovery: concurrent run inserted reference_sample %s for "
+                "note %s first; treating as success", winner_id, note_id,
+            )
         return winner_id
 
 
 def mark_synced(sb, note_id: str, sample_id: str, dry_run: bool = False) -> None:
     """Update truth_vault.notes with sync state for backward traceability."""
     if dry_run:
-        logger.info("[dry-run] would mark note %s synced to ssll sample %s",
-                    note_id, sample_id)
+        if not public_log():    # 公开日志不逐篇打 (Done 行里有 synced / recovered)
+            logger.info("[dry-run] would mark note %s synced to ssll sample %s",
+                        note_id, sample_id)
         return
     (
         sb.schema("truth_vault")
@@ -876,7 +902,10 @@ def plan_bulk_first_push(sb, todo: list[dict[str, Any]], *, allow: bool = False)
         try:
             sid = existing_ssll_sample_id(sb, nid)
         except Exception as exc:          # noqa: BLE001 —— 判不了就按新插算
-            logger.warning("大批首推闸: 查 %s 有没有旧样本失败(%s) → 按新插算", nid, exc)
+            if public_log():
+                logger.warning("大批首推闸: 查一篇有没有旧样本失败(%s) → 按新插算", brief_exc(exc))
+            else:
+                logger.warning("大批首推闸: 查 %s 有没有旧样本失败(%s) → 按新插算", nid, exc)
             sid = None
         (orphans if sid is not None else new).append(nid)
     over = len(new) > BULK_FIRST_PUSH_MAX
@@ -891,19 +920,21 @@ def report_bulk_first_push(plan: dict[str, Any], todo: list[dict[str, Any]], *, 
     for nid in new:
         by_project[pid_of.get(nid, "")] = by_project.get(pid_of.get(nid, ""), 0) + 1
     per_proj = json.dumps(by_project, ensure_ascii=False, sort_keys=True)
+    # 公开日志 (和 step summary, run 页上谁都看得见) 只打按项目的个数, 名单换成本地跑 --dry-run
+    names = _BULK_PTR if public_log() else " ".join(new)
     if allow:
         head = f"大批首推闸: 本轮新插 {len(new)} 篇 > {BULK_FIRST_PUSH_MAX}, 已放行 (--allow-bulk-push)"
-        logger.warning("%s。按项目: %s。名单: %s", head, per_proj, " ".join(new))
+        logger.warning("%s。按项目: %s。名单: %s", head, per_proj, names)
     elif dry_run:
         head = f"大批首推闸 [dry-run]: 本轮新插 {len(new)} 篇 > {BULK_FIRST_PUSH_MAX}, 真跑会整步不推、退出码 1"
-        logger.warning("%s。按项目: %s。名单: %s", head, per_proj, " ".join(new))
+        logger.warning("%s。按项目: %s。名单: %s", head, per_proj, names)
     else:
         head = (f"【大批首推被挡】本轮要往三生六部新插 {len(new)} 篇, 超过上限 {BULK_FIRST_PUSH_MAX} "
                 f"(D-119 第 14 条) —— 整步一篇不推")
         logger.error(
             "%s。按项目: %s。先看是不是映射事故 (飞书记录换号 / 状态列整批误标); 确认这批该推 → "
             "Run workflow 勾 allow_bulk_ssll_push 再跑一次 (本地: --allow-bulk-push)。名单: %s",
-            head, per_proj, " ".join(new))
+            head, per_proj, names)
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
         return
@@ -912,7 +943,10 @@ def report_bulk_first_push(plan: dict[str, Any], todo: list[dict[str, Any]], *, 
             f.write(f"### 通道 1 · {head}\n\n按项目: `{per_proj}`; 旧样本只补标记 {len(plan['orphans'])} 篇。\n\n")
             if not allow and not dry_run:
                 f.write("确认这批该推 → Run workflow 勾 `allow_bulk_ssll_push` 再跑一次。\n\n")
-            f.write("<details><summary>新插名单 (note_id)</summary>\n\n```\n" + "\n".join(new) + "\n```\n\n</details>\n\n")
+            if public_log():
+                f.write(f"{_BULK_PTR}\n\n")
+            else:
+                f.write("<details><summary>新插名单 (note_id)</summary>\n\n```\n" + "\n".join(new) + "\n```\n\n</details>\n\n")
     except OSError as exc:
         logger.warning("写 step summary 失败(%s), 名单见上面的日志行", exc)
 
@@ -984,11 +1018,12 @@ def main() -> int:
             if existing_id is not None:
                 mark_synced(sb, note["note_id"], existing_id, dry_run=args.dry_run)
                 stats["recovered"] += 1
-                logger.info(
-                    "Recovered orphan: ssll sample %s already existed for "
-                    "TV note %s; only marking synced",
-                    existing_id, note["note_id"],
-                )
+                if not public_log():    # 公开日志不逐篇打 (Done 行里有 recovered)
+                    logger.info(
+                        "Recovered orphan: ssll sample %s already existed for "
+                        "TV note %s; only marking synced",
+                        existing_id, note["note_id"],
+                    )
                 continue
 
             comments = fetch_top_comments(sb, note["note_id"], limit=5)
@@ -996,10 +1031,14 @@ def main() -> int:
             sample_id = insert_reference_sample(sb, sample, dry_run=args.dry_run)
             mark_synced(sb, note["note_id"], sample_id, dry_run=args.dry_run)
             stats["synced"] += 1
-            logger.info("Synced %s (tier=%s, project=%s) → ssll %s",
-                        note["note_id"], note["tier"], note["project_id"], sample_id)
+            if not public_log():    # 公开日志不逐篇打 (Done 行里有 synced; 库里 notes.synced_ssll_reference_sample_id)
+                logger.info("Synced %s (tier=%s, project=%s) → ssll %s",
+                            note["note_id"], note["tier"], note["project_id"], sample_id)
         except Exception as exc:
-            logger.exception("note_id=%s failed: %s", note["note_id"], exc)
+            if public_log():    # 插 reference_samples 被约束拒时 Failing row 是整篇 (正文、评论); 只打类名 + code
+                logger.error("一篇没推成: %s", brief_exc(exc))
+            else:
+                logger.exception("note_id=%s failed: %s", note["note_id"], exc)
             stats["errors"] += 1
 
     logger.info("Done: %s", json.dumps(stats, ensure_ascii=False))
@@ -1007,4 +1046,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    install_public_excepthook()   # 没接住的库错误 (回收 / 预检 / 读待推) 公开日志只打类名 + code, 退出码照旧 1
     sys.exit(main())

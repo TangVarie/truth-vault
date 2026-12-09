@@ -1433,9 +1433,9 @@ def fetch_acknowledged_quarantine(
             order_by="quarantine_id",
         )
     except Exception as exc:
-        logger.warning(
+        logging.getLogger(__name__).warning(
             "读取 %s 的已认领隔离行失败(%s) —— 本轮按「一条都没认领」处理, 隔离照常计错。",
-            project_id, exc,
+            project_id, exc_for_log(exc),
         )
         return set()
     return {
@@ -1753,6 +1753,44 @@ class SecretMaskingFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         return mask_secrets(super().format(record))
+
+
+# ── 公开日志只打项目代号和个数 (W-69 接新表前, 12-08) ─────────────────────────────────────────────
+# TV 仓库是公开的, Actions 日志也公开。mask_secrets 只盖密钥, 盖不住 note_id / record_id / 客户表里没声明的列名 / 格子里的字,
+# 也盖不住 PostgREST 的报错正文: 23514 / 23502 的 details 是「Failing row contains (…)」= 整行 (正文、账号、链接)。
+# 夜跑三个脚本 (入库 / 评论 / 通道 1) 在 Actions 里只打代号、个数、异常类名和 code; 名单在库里私下查, 或本地跑 (本地照旧全打)。
+_EXC_CODE_RE = re.compile(r"[A-Za-z0-9_.-]{1,16}")
+
+
+def public_log() -> bool:
+    """在 GitHub Actions 里跑 = 日志公开 → 只打个数。和上面 ::add-mask:: 那几处、preflight_mapping 用同一个判断。"""
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+def brief_exc(exc: BaseException) -> str:
+    """异常的公开写法: 类名 + code (PostgREST 的 SQLSTATE / HTTP 码), 不带正文。code 不像个码 (太长、带空格) 就不打。"""
+    code = getattr(exc, "code", None)
+    if isinstance(code, bool) or not isinstance(code, (str, int)) or not _EXC_CODE_RE.fullmatch(str(code)):
+        return type(exc).__name__
+    return f"{type(exc).__name__} code={code}"
+
+
+def exc_for_log(exc: BaseException):
+    """日志里放异常的那一格: 本地照旧是异常本身 (%s 出来就是原来的正文), 公开日志换成 brief_exc。"""
+    return brief_exc(exc) if public_log() else exc
+
+
+def install_public_excepthook() -> None:
+    """公开日志里没接住的异常只打类名 + code。默认的 excepthook 把整段 traceback 连同报错正文打到 stderr,
+    不经 SecretMaskingFormatter。只换打印: 解释器在 excepthook 之后照旧以 1 退出。
+    只在脚本入口 (if __name__ == "__main__") 装 —— 测试进程直接调 main() 的不受影响, 断言失败照常看得见。"""
+    if not public_log():
+        return
+
+    def _hook(exc_type, exc, tb):  # noqa: ARG001
+        print(f"没接住的异常: {brief_exc(exc)} (公开日志不打正文和 traceback; 本地重跑看全)", file=sys.stderr, flush=True)
+
+    sys.excepthook = _hook
 
 
 # ── 「迁移还没跑」只认这四个码 (owner 11-02: 代码要先能在没迁移的库上跑) ─────────────────────────

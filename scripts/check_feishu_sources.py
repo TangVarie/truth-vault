@@ -382,15 +382,22 @@ def check_last4() -> None:
     class FailFields:
         def list_field_names(self, app, tbl, view=None):
             raise RuntimeError(f"bad url /apps/{app}/tables/{tbl}?view_id={view}")
-    log = io.StringIO()
-    old = list(sync.logger.handlers)
-    sync.logger.handlers = [logging.StreamHandler(log)]
-    try:
-        assert sync.table_field_names(FailFields(), WANT) is None
-    finally:
-        sync.logger.handlers = old
-    assert f"…{TBL1[-4:]}" in log.getvalue(), log.getvalue()
-    _no_secret_values(log.getvalue(), "§6 读表结构失败")
+    for env in ({}, {"GITHUB_ACTIONS": "true"}):     # 本地跑: 报错文字照打、坐标换后 4 位; 公开日志: 不是飞书接口的错只打类名
+        log = io.StringIO()
+        old = list(sync.logger.handlers)
+        sync.logger.handlers = [logging.StreamHandler(log)]
+        try:
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("GITHUB_ACTIONS", None)
+                os.environ.update(env)
+                assert sync.table_field_names(FailFields(), WANT) is None
+        finally:
+            sync.logger.handlers = old
+        if env:
+            assert "读飞书表结构失败(RuntimeError)" in log.getvalue() and "bad url" not in log.getvalue(), log.getvalue()
+        else:
+            assert f"…{TBL1[-4:]}" in log.getvalue(), log.getvalue()
+        _no_secret_values(log.getvalue(), f"§6 读表结构失败 {env}")
     rc, out = run_preflight(_mapping({"coords": "db"}), lambda: FakeSB(ROWS), feishu=FailFeishu)
     assert rc == 1 and "读飞书或投影出错" in out and f"…{TBL1[-4:]}" in out, f"§6 preflight rc={rc}"
     _no_secret_values(out, "§6 preflight 读飞书失败")

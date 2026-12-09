@@ -26,7 +26,8 @@ preflight_mapping.py — 接新表前的【只读体检】(不写库、不调 LL
 退出 : 0 = 无阻断问题(可真跑); 1 = 有该先修的问题(品类非法 / transform 异常); 2 = 用法/配置错。
 日志 : 在 GitHub Actions 里跑(GITHUB_ACTIONS=true)= 日志公开(仓库是公开的), 只打项目代号和个数:
        不打品牌/产品名、record_id、表里的原值(tier 源取值、笔记状态取值、没命中的标、没拆解的方向、没声明的列名),
-       那些拿飞书表头和格子对着看。本地跑照旧全打。
+       那些拿飞书表头和格子对着看; 读飞书出错只打异常类名和飞书 code, 不打飞书回的 msg、log_id 和 traceback。
+       本地跑照旧全打。
        ⚠️ 未声明列自 D-055 起【不再阻断】—— 真 sync 会吸收它们、行照常入库, 体检必须照着投影。
 """
 from __future__ import annotations
@@ -43,6 +44,7 @@ from _common import (load_mapping, resolve_feishu_tables, _direction_key, _statu
 from sync_feishu_notes_to_truth_vault import (
     FeishuClient,
     transform_row,
+    _feishu_exc_public,
     _LINEAGE_COLS,
     _NOTE_DATA_SIGNALS,
 )
@@ -270,8 +272,15 @@ def main() -> int:
         records = (r for i, r in enumerate(records) if i < args.limit)
     try:
         s = project_rows(mapping, records, args.show)
-    except Exception:  # noqa: BLE001  读飞书 (或投影) 出错: 退出码同没接住时 (1); 报错里的坐标只留后 4 位 (W-69)
-        print(f"  ❌ 读飞书或投影出错: {scrub_feishu_coords(mask_secrets(traceback.format_exc()), configured)}")
+    except Exception as exc:  # noqa: BLE001  读飞书 (或投影) 出错: 退出码同没接住时 (1); 报错里的坐标只留后 4 位 (W-69)
+        # 公开日志只打类名 + code (FeishuAPIError 再加接口、第几页、HTTP 状态码), 和入库脚本抓表失败那行同一个写法:
+        # traceback 里有报错正文, 飞书回的 msg 会点到客户表里的列名、回显请求内容, log_id 拿去飞书能查到这一次请求。
+        # 本地照旧打整段 traceback。
+        if _public_log():
+            detail = f"{_feishu_exc_public(exc)} (公开日志不打报错正文和 traceback, 本地跑看全)"
+        else:
+            detail = traceback.format_exc()
+        print(f"  ❌ 读飞书或投影出错: {scrub_feishu_coords(mask_secrets(detail), configured)}")
         return 1
     print(f"  读到 {s['n']} 行")
     if s["n"] == 0:

@@ -28,6 +28,11 @@ dry_run 与真写两种模式都跑, 真写模式核对假客户端收到的 del
 
 §7 是 I-06 的大批首推闸 (D-119 第 14 条, D-130): 真的驱动 main(), 假客户端记下每一次 insert / update / delete,
 另把 daily-sync.yml 里通道 1 那一步和收尾的失败聚合垫假 python 真跑一遍。反证见 D-130 (每条改坏都红)。
+main() 每次跑两遍 (run_main): 照 Actions 里 (GITHUB_ACTIONS=true, 线上夜跑就是这样) 和按本地, 两遍的退出码和写必须一样,
+断言核的写是 Actions 那遍的, 日志和 step summary 用本地那遍 (名单只在本地打)。12-08 复审: 推送循环里每篇的打印旁边都有
+if not public_log(), 以前只按本地跑, 公开那条路上少一次 mark_synced 整个 CI 也是绿的。反证 (12-08 实跑, 本地跑和
+GITHUB_ACTIONS=true 都红): 补标记那次 / 新插后那次 mark_synced、insert_reference_sample、_retract_one 删样本, 套上
+if not public_log() (或公开时当 dry-run) → 红 (本地跑时红在 §7 的 run_main; 删样本那条 GITHUB_ACTIONS=true 时 §2 先红)。
 
 跑法: cd scripts && python check_ssll_retract.py
 """
@@ -323,6 +328,7 @@ assert s.existing_ssll_sample_id(sb6, "h_good") == "s-h_good", "push 侧要认�
 print("✓ D-087: 先清标记再删样本; 断在中间的残留, 不合格的下一夜撤、合格的 push 侧认出旧样本只补标记")
 # ══ §7 · 大批首推闸 (I-06, D-119 第 14 条, D-130): 一轮新插 > 30 篇 → 一篇不推、列名单、rc=1; 放行开关只放这一道 ═══
 #   真的驱动 main(): 假客户端记下每一次 insert (新插的样本) / update (TV 标记) / delete (回收)。
+import copy
 import io
 import logging
 import os
@@ -330,6 +336,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import uuid
 
 import yaml
 
@@ -339,13 +346,17 @@ ON_DEMAND = {"Q"}                 # 夹具里的 on_demand 项目; 其余项目�
 _summary = pathlib.Path(tempfile.mkdtemp()) / "step_summary.md"
 
 
-def run_main(sb: FakeSB, *argv: str):
-    """跑一次 main(), 返回 (rc, WARNING 以上的日志, step summary)。"""
+def _main_once(sb: FakeSB, argv, *, public: bool):
+    """跑一次 main(), 返回 (rc, WARNING 以上的日志, step summary)。public=True 照 Actions 里跑 (GITHUB_ACTIONS=true);
+    否则按本地跑 —— 真 CI 上 GITHUB_ACTIONS=true 是继承来的, 这里显式摘掉。"""
     install(sb)
     s.get_supabase_client = lambda: sb
     s.load_mapping = lambda pid: {"sync_config": {"sync_interval": "on_demand" if pid in ON_DEMAND else "daily"}}
     _summary.write_text("", encoding="utf-8")
     os.environ["GITHUB_STEP_SUMMARY"] = str(_summary)
+    saved_gha = os.environ.pop("GITHUB_ACTIONS", None)
+    if public:
+        os.environ["GITHUB_ACTIONS"] = "true"
     buf = io.StringIO()
     h = logging.StreamHandler(buf)
     h.setLevel(logging.WARNING)
@@ -360,7 +371,40 @@ def run_main(sb: FakeSB, *argv: str):
         s.logger.setLevel(old_level)
         sys.argv = old_argv
         os.environ.pop("GITHUB_STEP_SUMMARY", None)
+        os.environ.pop("GITHUB_ACTIONS", None)
+        if saved_gha is not None:
+            os.environ["GITHUB_ACTIONS"] = saved_gha
     return rc, buf.getvalue(), _summary.read_text(encoding="utf-8")
+
+
+def _writes(sb: FakeSB):
+    """假客户端收到的写和按键查: 新插 / 标记 / 删样本 / 查旧样本次数 / in_ 每批大小。新插样本的 id (uuid4) 和标记时间 (now)
+    两遍各生成各的, 抹成占位再比; orphan 补上的旧样本 id 是夹具里的, 照原样比。"""
+    def norm(k, v):
+        if k == "synced_to_ssll_at" and v is not None:
+            return "<now>"
+        try:
+            uuid.UUID(str(v))
+        except ValueError:
+            return v
+        return "<uuid>"
+    return (list(sb.inserted), list(sb.deleted), {nid: {k: norm(k, v) for k, v in p.items()} for nid, p in sb.updated.items()},
+            sb.lookups, list(sb.in_sizes))
+
+
+def run_main(sb: FakeSB, *argv: str):
+    """main() 跑两遍: sb 的深拷贝上按本地跑, sb 本身上照 Actions 里跑 (线上夜跑就是这样跑的)。
+    返回本地那遍的 (rc, WARNING 以上的日志, step summary): 名单只在本地打 (12-08), 公开日志那一侧 (只打个数) 由
+    check_public_log.py 钉。两遍的退出码和假客户端收到的写必须一样 (只换打印, 行为不变); 调用方核的 sb.inserted /
+    updated / deleted 是公开那遍的。复审 12-08: 以前只按本地跑, 主循环里每篇的打印旁边都有 if not public_log(),
+    公开那条路上少一次 mark_synced 整个 CI 也是绿的。"""
+    twin = copy.deepcopy(sb)
+    rc, log, summ = _main_once(twin, argv, public=False)
+    rc_pub, _, _ = _main_once(sb, argv, public=True)      # 后跑: 跑完 install 留在 sb 上, 同以前
+    assert rc_pub == rc, f"公开 / 本地两遍的退出码不一样: 公开 {rc_pub} · 本地 {rc}"
+    w_pub, w_loc = _writes(sb), _writes(twin)
+    assert w_pub == w_loc, f"公开 / 本地两遍写的不一样 (只该换打印): 公开 {w_pub} · 本地 {w_loc}"
+    return rc, log, summ
 
 
 BODY = "夹具正文-不该出现在名单里"
@@ -564,18 +608,22 @@ saved_env8 = os.environ.pop(s.SSLL_VANISHED_RETRACT_ENV, None)
 
 
 def retract8(sb, level=logging.WARNING, **kw):
-    """跑一次回收, 返回 (撤回篇数, level 以上的日志)。"""
+    """跑一次回收, 返回 (撤回篇数, level 以上的日志)。按本地跑 (日志带 note_id / 样本 id)。
+    回收照 Actions 里跑时写得对不对, 由 §8 末尾和 §7i 的 run_main 钉 (公开那遍核的就是 sb 上的删和清标记)。"""
     buf = io.StringIO()
     h = logging.StreamHandler(buf)
     h.setLevel(level)
     old_level = s.logger.level
     s.logger.setLevel(level)
     s.logger.addHandler(h)
+    saved_gha = os.environ.pop("GITHUB_ACTIONS", None)
     try:
         return s.retract_stale_synthetic_from_ssll(sb, **kw), buf.getvalue()
     finally:
         s.logger.removeHandler(h)
         s.logger.setLevel(old_level)
+        if saved_gha is not None:
+            os.environ["GITHUB_ACTIONS"] = saved_gha
 
 
 def world8():
