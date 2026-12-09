@@ -164,6 +164,8 @@ ssll 侧类似：在 `vibe_rewriter` 现有 DB 样本注入位（R-022）改为/
 4. **经验卡字段 + 策展 prompt 由设计方定** ✅。字段见 §4.1；策展 prompt **单独建 `prompts/flywheel_curator.md`**（实现于 `scripts/curate_flywheel_lessons.py`）。**修正早期"扩 essence_annotator.md"的说法**：本 pass 是 performance-AWARE（解释已知爆款为何爆），而 essence 是 performance-BLIND（D-028 盲标）——合进一个文件会破坏盲标隔离，故必须分开。
 5. **新增 · 馆员结果缓存** ✅（你提的）：内容寻址 + 库版本自动失效，见 §4.2，省 LLM 成本。
 
+> **D-191（owner 12-01）补：品类分层不是 §6.1 不许的那张表。** 预筛里同品类的卡给多少个位子（`librarian/tiers.py`：本品牌卡不到 12 张时同品类先补到 12 − 本品牌卡数张）是结构性的排序和名额，和「tier 只摆爆 / 大爆」一样零维护、不看内容；挑哪几张、借哪个部位还是模型每次看 brief 推理。`prompts/external_shelf_v1.json` 的 `internal_category` 只把外部品类名换成 TV 受控词表的品类词（两套词表的对齐），里面没有卡、没有品牌、不说「这个品类借什么」。别的客户的卡只借结构、不借原文（回包不带摘录、遮名字、切原句），见 `librarian/README.md`「品类分层」。
+
 **仍待定（不阻塞开建）**:
 - 库大了**是否加 embedding 粗筛**（现在库小不必；要加也是免维护那种，**永不碰手工规则表**）。
 - ssll 采纳馆员的细节（从现有 category-filter 切到馆员）：见 [R-033](10-sister-repo-followups.md#r-033)。

@@ -32,6 +32,11 @@ check_external_shelf.py —— 外部参考书架 (D-117 ②, D-138; prompts/ext
   §8 外部原文是资料不是指令 (X1): 定界符框起来且框合不上 · 提示词说明不照做 · 批注封顶 40 字 · 网址 / 联系方式整句丢
   §9 external_shelf (D-189): 带 explore 的回包说品牌在不在书架上 (registered / unregistered / off), 选卡崩了也说;
      三个词是和写作台 (aw librarian_client.EXTERNAL_SHELF_STATES) 的契约, 照字钉死
+  §10 internal_category (D-191): 外部品类 → TV 受控词表的品类词, 只做词表对齐 (D-038 §6.1)。键和 categories 一一对上、
+     值都在 schemas/controlled_vocab_v0_2.json 的 category 里、不是「其他」(认品类时不算)、值是一个词 (不是列表、不是品牌)、
+     整张表钉死;
+     librarian/tiers.py 里抄的那份词表和词表文件一致; 形状不对的配置整份不用。反证: 值改成 'OTC' (词表里是 OTC药) /
+     「其他」→ 红
 
 跑法: cd scripts && python check_external_shelf.py
 """
@@ -48,7 +53,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from librarian import core, external as X, patterns as P  # noqa: E402
+from librarian import core, external as X, patterns as P, tiers as T  # noqa: E402
 
 CFG = X.load_config()
 DAY = 86400
@@ -527,6 +532,11 @@ def _answer_reads(log) -> list[tuple[list, list]]:
     return out
 
 
+def _no_tiers(lib_v: str) -> str:
+    """版本串去掉品类分层的后缀 (D-191, 开着才有; 格式钉在 check_librarian_shortlist.py §13)。"""
+    return T.SUFFIX_RE.sub("", lib_v)
+
+
 def _sel(ids):
     return json.dumps({"selected": [{"source_note_id": i, "why_relevant": "r", "borrow_what": "b"} for i in ids]})
 
@@ -603,7 +613,8 @@ def s6_end_to_end() -> None:
     assert len(set(keys[-2:])) == 2, "两臂缓存仍分开"
     dry = core.librarian_select(dict(brief, explore=False), dry_run=True)
     want = X.digest(X.fetch_shelf(sb, ["鼻炎"], CFG))
-    assert dry["external"] == 3 and dry["library_version"].endswith(f":ext{want}m1"), \
+    # D-191: 品类分层开着时版本串最后还有 :ct… 那一段 (T.suffix), 外部那一段在它前面
+    assert dry["external"] == 3 and _no_tiers(dry["library_version"]).endswith(f":ext{want}m1"), \
         "外部书架换一批 / 遮挡词变了, 缓存键要跟着换; 这摞要求至少挑几张 (m1) 也在里面"
     assert asked and all(not str(i).startswith("ext:") for ids in asked for i in ids), "外部卡不查 note 的规律答案"
     assert any(t == "gte" and a[0] == "fetched_at" for t, a in sb.log), "只拉最近 45 天抓到的"
@@ -695,7 +706,7 @@ def s6_end_to_end() -> None:
         and f"[{E[0]}]" in seen["system"] and f"[{E[1]}]" not in seen["system"], \
         "遮挡表没建: 有结构的卡只给结构 (e0 / e2), 没结构的 (e1 / e3) 不上架"
     assert "最多挑 2 张" in seen["system"] and "至少挑" not in seen["system"]
-    assert core.librarian_select(dict(brief, project_id="p12", explore=False), dry_run=True)["library_version"].endswith("m0")
+    assert _no_tiers(core.librarian_select(dict(brief, project_id="p12", explore=False), dry_run=True)["library_version"]).endswith("m0")
     assert sum("还没建" in m for m in caught) == 1, f"遮挡表没建只 warning 一次: {caught}"
     sb.tables[X.MASK_TABLE] = masks
     X._shelf.clear()
@@ -895,6 +906,67 @@ def s9_shelf_state() -> None:
           "端点回包带上、选卡崩了也带 ✓")
 
 
+# 外部品类 → TV 品类词整张表 (D-191)。改这里 = 改 prompts/external_shelf_v1.json 的 internal_category; 加外部品类时同一个 PR 补一行。
+ALIAS_TABLE = {"戒烟": "OTC药", "鼻炎": "OTC药", "运动补给": "保健品", "术后营养": "保健品", "求职留学": "教育",
+               "家居家电": "家居家电", "个护": "个护", "藻油": "保健品"}
+
+
+def alias_problems(cfg: dict, vocab: list) -> list[str]:
+    """internal_category 哪里不对 (空列表 = 没问题)。CI 拿真配置跑一遍 (必须是空), 再拿改坏的跑 (必须不空)。"""
+    alias = cfg.get("internal_category")
+    if not isinstance(alias, dict):
+        return ["internal_category 不是一张表"]
+    out = []
+    if list(alias) != list(cfg["categories"]):
+        out.append(f"键和 categories 对不上: {sorted(set(alias) ^ set(cfg['categories']))}")
+    brands = {b.lower() for bs in cfg["categories"].values() for b in bs} | {t.lower() for t in cfg.get("mask_terms") or []}
+    for k, v in alias.items():
+        if not isinstance(v, str):
+            out.append(f"{k}: 值要是一个品类词, 不是 {type(v).__name__}")
+        elif v not in vocab:
+            out.append(f"{k}: {v!r} 不在受控词表的 category 里")
+        elif v in T.NO_TIER:
+            out.append(f"{k}: 「其他」认品类时不算 (librarian/tiers.py NO_TIER), 写了等于没写")
+        elif v.lower() in brands:
+            out.append(f"{k}: {v!r} 是个品牌, 不是品类词")
+    return out
+
+
+def s10_internal_category() -> None:
+    vocab = json.loads((ROOT / "schemas" / "controlled_vocab_v0_2.json").read_text(encoding="utf-8"))["sets"]["category"]["values"]
+    assert list(T.CATEGORY_VOCAB) == vocab, "librarian/tiers.py 抄的受控词表和 schemas/controlled_vocab_v0_2.json 不一致"
+    assert alias_problems(CFG, vocab) == [], alias_problems(CFG, vocab)
+    assert CFG["internal_category"] == ALIAS_TABLE, f"internal_category 变了 (W-62 窗口里冻结, D-191): {CFG['internal_category']}"
+    assert any("internal_category" in line and "D-038 §6.1" in line for line in CFG["_comment"]), "配置里要写明这张表只做词表对齐"
+    # 反证: 守卫本身要咬得住
+    for patch, why in (({"戒烟": "OTC"}, "不在受控词表"), ({"戒烟": ["OTC药"]}, "列表"), ({"戒烟": "NRT"}, "品牌"),
+                       ({"新品类": "教育"}, "多了键"), ({"戒烟": "其他"}, "其他")):
+        bad_cfg = {**CFG, "internal_category": {**CFG["internal_category"], **patch}}
+        assert alias_problems(bad_cfg, vocab), f"改坏 ({why}) 守卫要红"
+    missing = {**CFG, "internal_category": {k: v for k, v in CFG["internal_category"].items() if k != "藻油"}}
+    assert alias_problems(missing, vocab), "少了一行守卫要红 (加外部品类没补对齐)"
+    # 形状不对的配置整份不用 (和别的几条校验一样); 不写 internal_category 的老配置照用
+    bad = pathlib.Path(__file__).with_name("_bad_alias.json")
+    logging.disable(logging.WARNING)
+    try:
+        for alias in (["OTC药"], {"没登记的品类": "教育"}, {"戒烟": ["OTC药"]}, {"戒烟": " "}):
+            bad.write_text(json.dumps({**CFG, "internal_category": alias}), encoding="utf-8")
+            assert X.load_config(bad) is None, f"internal_category 形状不对 ({alias}) 就整份不用"
+            X._cache.pop(str(bad), None)
+        bad.write_text(json.dumps({k: v for k, v in CFG.items() if k != "internal_category"}), encoding="utf-8")
+        old = X.load_config(bad)
+        assert old and X.internal_categories_for({"brand": "途鸽"}, old) == [None], "不写这张表: 配置照用, 只是换不出品类"
+        X._cache.pop(str(bad), None)
+    finally:
+        logging.disable(logging.NOTSET)
+        bad.unlink(missing_ok=True)
+    assert X.internal_categories_for({"brand": "途鸽", "project_name": "途鸽D-4"}, CFG) == ["教育"]
+    assert X.internal_categories_for({"brand": "某没登记的品牌"}, CFG) == []
+    assert X.registered_brands_for({"brand": "路觅"}, CFG) == ["途鸽", "路觅"], "细分品类: 同一个外部品类里登记的品牌 (含自己)"
+    print(f"  §10 internal_category: {len(ALIAS_TABLE)} 行钉死 · 键和 categories 一一对上 · 值都在受控词表里、不是「其他」、不是品牌 · "
+          "tiers 抄的词表和文件一致 · 形状不对整份不用 · 反证 (OTC / 其他 / 列表 / 品牌 / 多一行 / 少一行) 都红 ✓")
+
+
 def main() -> int:
     s1_config()
     s2_match()
@@ -907,7 +979,8 @@ def main() -> int:
     s7_wiring()
     s8_untrusted_text()
     s9_shelf_state()
-    print("\ncheck_external_shelf: 11 节全过")
+    s10_internal_category()
+    print("\ncheck_external_shelf: 12 节全过")
     return 0
 
 
