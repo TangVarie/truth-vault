@@ -1,6 +1,6 @@
 # 四库交接 · 2026-12-09（现在的入口，先读这份）
 
-> 快照时间：**2026-12-09 约 05:00 UTC**；约 06:00 UTC 更新了 §2（第三个会话）、§6.1、§7、§8、§9；约 09:25 UTC 补记（**D-208 / W-76 写作台多写手团队层与个人层隔离 4 项口径已全部拍板**、TV#371 已合、linkcheck#123/#125 已合、#124 进行中、aw#201 自查核对）。owner 12-09：「各个库里面写一下项目进度和交接，要让后面的人能完整跟上，正在进行中的也写一下，这样就不会冲突了」。
+> 快照时间：**2026-12-09 约 05:00 UTC**；约 06:00 UTC 更新了 §2（第三个会话）、§6.1、§7、§8、§9；约 09:25 UTC 补记（D-208 / W-76 4 项口径拍板、TV#371 已合、linkcheck#123/#125 已合、#124 进行中、aw#201 自查核对）；约 16:00 UTC 补记（**W-76 / D-208 PR 1 `TangVarie/autowriter#202` `5a4cfe3` 已合入上线，生产迁移 027、存量调校笔记备份与清理迁移、`DESKCORE_KEYS` 多写手拆分与 `DESKCORE_WRITER_NOTICE` 全员通知全部生效核验，备份表已按 S-02 登记**）。owner 12-09：「各个库里面写一下项目进度和交接，要让后面的人能完整跟上，正在进行中的也写一下，这样就不会冲突了」。
 > 这份取代 [11-22 那份](handoff-2026-11-22-four-repos.md) 当入口。11-22 那份的 §1（怎么接上四个库）、§2（每个库先读什么）、§3（owner 定的规矩）、§5（本地命令）大部分还对，下面 §3、§4、§5 只写**变了的和新加的**；两份冲突时以这份为准。
 
 ## 0. 按这个顺序读
@@ -18,7 +18,7 @@
 | 库 | 管什么 | 默认分支 | 跑在哪 |
 |---|---|---|---|
 | truth-vault（TV） | 数据库房：飞书投放表每晚同步进 Supabase；评论、essence、内容特征、首图；闸一 / 二 / 三；经验卡书架（librarian）；工作台和策略版本表；四库共用的待办、决定、合并闸门 | `main` | GitHub Actions 夜跑（daily-sync、features-sync、首图）+ Railway（librarian、worker、onboarder） |
-| autowriter（aw） | 写手用的写作台 deskcore（FastAPI + MCP）：发牌、借卡、存稿查重、拼交付稿、查规则、导出飞书；12-08 起有项目背景卡（暗着）、读 TV 当前策略版本；规定页（#201 已合）；多写手团队层 / 个人层隔离与规则笔记整理（W-76 / D-208，口径已全部拍板，等 #197 合后开工） | `claude/xhs-content-workstation-BSEuH` | Railway（`/health` 看 `build.commit`） |
+| autowriter（aw） | 写手用的写作台 deskcore（FastAPI + MCP）：发牌、借卡、存稿查重、拼交付稿、查规则、导出飞书；12-08 起有项目背景卡（暗着）、读 TV 当前策略版本；规定页（#201 已合）；多写手团队层 / 个人层隔离与全员更新通知（W-76 / D-208 PR 1 `#202` 已合上线，PR 2 规则 / 笔记编辑整理接续） | `claude/xhs-content-workstation-BSEuH` | Railway（`/health` 看 `build.commit`） |
 | JevforCoentent（Jev） | 判定服务：规则编译和查稿（`/compile_rules`、`/judge_draft`）、评论题、外部语料（TikHub 搜索）；12-08 起跑 jev-1.14.0 | `main` | Railway（`/health` 要带 `-601c` 的那个） |
 | linkcheck | 已发帖巡查（链接还在不在、限流、评论、置顶、负面词），写回飞书；监控面板 + **策略面板**（爆了没置顶、72 小时新帖、评论区要动的、掉了的帖）；**搜索可见**（试跑 + 每日检查，月上限 owner 定）；流量看板、数据湖、人设帖子列表 | `main` | Railway：面板服务 + cron 服务（巡查、每日搜索检查） |
 
@@ -73,16 +73,16 @@
 - **TV**：`python scripts/ci_local.py <TV 的 git 克隆>`（见 11-22 §5）。
 - **Jev**：`pip install -r requirements.txt pytest && sha256sum -c banks/vendor/SHA256SUMS && python -m pytest -q`。
 
-## 6. 现在在哪（2026-12-09 约 09:25 UTC）
+## 6. 现在在哪（2026-12-09 约 16:00 UTC）
 
 ### 6.1 正在做、还没合的
 
 | 库 | 事 | 做到哪 | 下一步 |
 |---|---|---|---|
 | linkcheck | **品牌对外视图的小保护**（TangVarie/linkcheck#124，分支 `claude/loving-mccarthy-v6g9uk`） | draft PR 已开（补列自动藏新列 + 每天查露出的列）。 | 照 §4 过 CI / Codex 后合并。 |
-| aw / TV | **写作台多写手分层隔离：团队层 vs 个人层**（**W-76 / D-208**，12-09 owner 提出） | 根因已查清、**4 项口径已全部拍板**（默认落个人层；团队层仅叠加 `"team_rule_admin": true` 的写手可改；存量 `user_calibration_notes` 先清理过时与冲突项再迁入 `projects.calibration_notes` 作共享基线，写手个人笔记与正负例从零攒，且规则与笔记的查看 / 编辑 / 整理纳入 W-76 / W-73 统一实现；防撞稿团队共享、欠账与批次按写手隔离），并已定位迁移 `021` / `025` SQL 校验陷阱；**未动 aw 代码**（避让 aw#197）。 | 等 aw#197 合并后即开工：开 aw 身份解耦 + 迁移 027 PR（同步升级 021/025 RPC），并出存量调校笔记迁前清理方案，与 W-73 规定页写操作和笔记查看 / 编辑 / 整理统一推进。 |
 
 12-09 已合（原来在这张表里的几件）：
+- **aw 多写手团队层 / 个人层隔离与全员更新通知（W-76 PR 1 / D-208）**（TangVarie/autowriter#202）：14:31 UTC squash 合并，`5a4cfe3`（`/health` `build.commit` `5a4cfe38275b`；Railway `autowriter` 与 cron 服务 `victorious-delight` 均已部署）。生产已按序完成全链路切换：① 迁移 `migrations/027_writer_layers.sql`（`20261209150431 aw_027_writer_layers` + `NOTIFY pgrst, 'reload schema'`；`memories.layer` 595 行归 `'team'`、`memories_layer_ck`、2 条部分索引、6/10/8 参 RPC、Doctor 027 两项探测均为 `applied`）；② 建整表备份 `autowriter.user_calibration_notes_backup_w76`（8 行，RLS 开、anon/authenticated 无权限、表注释附回滚 SQL，已按 S-02 登记），清理迁入 7 个活跃项目到 `projects.calibration_notes`（`calibration_note_audit` 7 行，`source='w76_migrate_from_user_notes'`）、跳过 1 个过季项目；③ 15:43 UTC 切换 Railway `DESKCORE_KEYS` 部署 `SUCCESS`（6 把钥匙原样保留、各自独立 `user_id != team_id`、统一团队 `team_id`，3 把管理钥匙 `team_rule_admin: true`、3 把非管理 / 评论 / 试点钥匙 `false`，`/health` 与 `/ready` 200、`auth_rejections` 全 0）；④ 15:57 UTC 开启全员通知 `DESKCORE_WRITER_NOTICE`（`id: "w76-layers-2026-12-09"`、`audience: "all"`、`expires_at: "2026-12-23T23:59:59+08:00"`，`/health` 核验 `writer_notice.status = "active"`）。**下一步**：12-14 周检观察多写手分层实际使用、12-23 确认通知自动停播；规则与调校笔记交互式查看 / 编辑 / 整理接续进 W-76 PR 2 / W-73。
 - **linkcheck 列顺序第二步：监控面板拖动编辑默认列顺序 UI**（TangVarie/linkcheck#125）：08:33 UTC squash 合并，`22a3199`（CI 3539 OK、Codex 转 ready 二审 PASS，与 #124 无冲突；`main` CI 绿，面板、cron 两个 Railway 部署均 SUCCESS）。下一步：看一次面板 `/healthz` 与合并后第一趟 cron `run_end`；列顺序第三步待排。
 - **TV 12-09 夜跑闸三红**（TangVarie/truth-vault#371，D-207 / I-48）：07:20 UTC 合，`ac65ebd`（重发帖当新帖 + essence 自动重标冻结后标注器对不上的篇 + 公开日志只打个数）。**下一步**：12-10 约 02:17 UTC 夜跑后读 `GATE3` 绿（OPEN-ITEMS §0；12-09 07:53 UTC Sync watchdog 红是对 02:17 故障趟的预期告警）。
 - **aw 规定页**（TangVarie/autowriter#201，task #54）：04:53 UTC 合，`017ba0d`；05:10 UTC `/health` 是 `017ba0d`。还没做的：量一次规定页的耗时（要写手钥匙）；aw `HANDOFF.md` 里留下的 5 条自查疑点 12-09 已全部只读代码复核（5 条均成立，定位在 `deskcore/core.py:10055–10216` 与 `11607–11644`），等 aw#197 合并后再集中修，避免在 `core.py` 上撞冲突。
@@ -92,7 +92,7 @@
 ### 6.1b 排着、还没开工或没做完的（细节在 OPEN-ITEMS 对应条目）
 
 - linkcheck **列顺序**第三步（第一步 #118、第二步 #125 均已合）。
-- aw **W-76 多写手团队层 / 个人层隔离**（D-208，4 项口径已全部拍板）与 **W-73 规定页写操作 + 调校笔记查看 / 编辑 / 整理**协同排期：等 aw#197 合入后立刻开工；同时顺手修 aw#201 已核实成立的 5 条自查疑点。
+- aw **W-76 PR 2 / W-73 规则与调校笔记查看 / 编辑 / 整理**（W-76 PR 1 `#202` 已合入上线并完成全链路切换）：后续补齐规则与调校笔记（`projects.calibration_notes` / `user_calibration_notes`）的交互式编辑整理页面，并顺手修 aw#201 已核实成立的 5 条自查疑点。
 - aw **清旧名字**：当前文件里的客户名、人名清理还没做完；已经进了提交历史的（例如 linkcheck#119 的合并说明里有一个客户品牌名）改不了，只记下不再扩散。
 - **S-27**：Railway「Config as Code」2027-01-01 起不读了。12-08 第一步五个服务（librarian、tv-worker、onboarder、写作台、judge）的设置都写进了 Railway、逐个读回核过；librarian 已经只按设置部署（TV#365）。下一步：TV 的 tv-worker、onboarder 两份配置文件（约 12-10），再写作台，judge 最后，每次核部署和健康检查；目标约 12-18。linkcheck 没有配置文件，不涉及。
 - **S-26**：令牌 12-07 owner 配上了，夜跑由 tv-worker 准时派，GitHub 的定时只兜底。还欠一件：合并前查 features-sync 的说明要认 nightly 那趟（本文 §4 已改；11-22 那份没改，以本文为准）。令牌 2027-03-07 到期（§8）。
@@ -109,13 +109,13 @@
 ### 6.3 这一轮（12-02 到 12-09）已经合的
 
 - **TV**：工作台（每日清单、名字和链接、帖子状态块 F3）、策略版本表（只追加，一个写函数）、G-26 投流 11 列声明、新飞书表 id 不进库（D-204）、夜跑和 preflight 公开日志只打代号和个数、librarian 只从 Railway 设置部署（S-27 PR-a）、撤掉「结尾问读者」（D-199）、夜跑计时器（S-26，12-07 令牌配上，准时派）、闸三红自动重标（#371，D-207）。
-- **aw**：导出写「撰稿人」一格（缺列就建）、迁移 025（规则留痕 + 原子改动 / 撤销）、迁移 026（读 TV 当前策略版本）、W-62 ②③、项目背景卡（暗着，等试做）、规定页「用没用上」（#201）。
+- **aw**：导出写「撰稿人」一格（缺列就建）、迁移 025（规则留痕 + 原子改动 / 撤销）、迁移 026（读 TV 当前策略版本）、W-62 ②③、项目背景卡（暗着，等试做）、规定页「用没用上」（#201）、多写手团队层 / 个人层隔离 + 迁移 027 + 全员更新通知（#202，W-76 / D-208，已完成全链路切换）。
 - **Jev**：换到 jev-1.14.0（#52）、S-18 搜索探针（#53，12-10 读）、题库重新 vendor（#47）、清名字（#55）、LKN 未发稿清掉（#54）。
 - **linkcheck**：策略面板 1a–1d、面板拆分、流量看板 / 数据湖 / 人设列表、每日搜索检查（月上限 owner 定）、老帖继续查、空壳帖一轮定罪、日报计数和执行交接列、列顺序存默认（#118）与面板拖动编辑 UI（#125）、隐藏帖多查一次详情（#119）、TikHub 不扣费的 400 不记账 + 整轮 400 等一小时再试（#120）、搜索试跑修复与首份交接（#122）、查不到先疑似受限（#123）。
 
 ## 7. 等 owner 的（一次看完）
 
-1. **写作台多写手分层隔离（W-76 / D-208）**：4 项口径已全部拍板，现无需再回；等 aw 代码与迁移 027 备好上线前，需要你点头跑 SQL、配合审阅清理一次存量调校笔记，并切换 Railway `DESKCORE_KEYS`。
+1. ~~**写作台多写手分层隔离（W-76 / D-208）**~~（**12-09 已完成**：PR 1 `#202` 上线、迁移 027、存量调校笔记备份与清理迁移、`DESKCORE_KEYS` 多写手拆分与 `DESKCORE_WRITER_NOTICE` 全员通知均已生效核验，现无需操作）。
 2. **TV 闸三红那件**：三件 12-09 都回了（#371 已合）；只剩一件不急的（10-19、10-30、10-31、11-01 四趟旧日志里各一行帖子 ID，删不删），在 OPEN-ITEMS §8「12-09」那段。
 3. **linkcheck 试跑**：TangVarie/linkcheck#122 已合，现在可以点「接着跑」和「重新出报告」。
 4. **D-193 背景卡**：往两个试做项目贴资料（另一个会话跟）。
@@ -128,8 +128,9 @@
 |---|---|---|
 | 12-10 约 02:17 UTC 后 | 夜跑：ANSHEN_phase1 7 篇重标、打上分，GATE3 绿（OPEN-ITEMS §0） | 本会话 |
 | 12-10 | S-18：读 Jev#53 探针那一趟（TikHub 第一页为什么常没有翻页用的 session） | 另一个会话 |
-| 12-14 前 | W-67 ①② 拆开；12-14 周检 | 另一个会话 |
+| 12-14 前 | W-67 ①② 拆开；12-14 周检（含 W-76 多写手分层上线首周观察） | 另一个会话 / 谁做周检 |
 | 12-21 前后 | F-14；I-41 | 另一个会话 |
+| 12-23 15:59 UTC（北京 23:59） | W-76：`DESKCORE_WRITER_NOTICE`（`w76-layers-2026-12-09`）自动停播，确认 `/health` 状态切回非激活并择机清理变量 | 谁在就谁核 |
 | 12-28 | S-21 ②：读按角色计数 | 另一个会话 |
 | 约 12-10 → 12-18 | S-27：tv-worker、onboarder 的配置文件 → 写作台 → judge（2027-01-01 硬截止） | 本会话排着 |
 | 约 2027-02-28 | S-26 夜跑令牌 2027-03-07 到期，提醒 owner 换一把（只开 Actions 读写） | 谁在就谁提醒 |

@@ -18,7 +18,7 @@
 - owner 12-09 定：重发 = 原行换链接、换时间，换了时间就当新帖（同步不加闸）；这 7 篇用冻结的标注器重标；12-09 那趟公开日志删了（已删）。
 - PR TangVarie/truth-vault#371 **已于 12-09 07:20 UTC 合并**（`ac65ebd`）：essence 夜跑自动重标冻结后标注器对不上的篇 + 闸三公开日志只打个数。
 - 下一步：12-10 夜跑之后读 GATE3 绿（OPEN-ITEMS §0 第一行）。还等 owner 一件不急的：OPEN-ITEMS §8「12-09」那段（四趟旧日志删不删）。
-- 12-09 另补记：写作台多写手团队层与个人层隔离需求记为 **D-208 / W-76**（4 项口径 owner 已全部拍板，含存量调校笔记迁前清理及规则 / 笔记查看编辑整理，待 aw#197 合入后开工）。
+- 12-09 另补记：写作台多写手团队层与个人层隔离（**D-208 / W-76**）PR 1（`TangVarie/autowriter#202`，`5a4cfe3`）及生产迁移 `027_writer_layers.sql`、存量调校笔记清理迁移、Railway `DESKCORE_KEYS` 多写手拆分与 `DESKCORE_WRITER_NOTICE` 全员通知均已于 12-09 上线核验完成；快照备份表 `autowriter.user_calibration_notes_backup_w76` 已按 S-02 登记。后续推进 W-76 PR 2 / W-73 规则与笔记查看编辑整理及上线首周观察。
 
 ## 怎么测、怎么合
 

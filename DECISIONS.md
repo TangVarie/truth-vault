@@ -10974,3 +10974,11 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 
 **D 号对接提醒**：本条占用 **D-208**，后续任意会话开新 D 号从 **D-209** 起。
 
+**12-09 上线补记（W-76 PR 1 / `TangVarie/autowriter#202` 全链路切换完成）**
+- **Step 1 代码合入与部署**：`TangVarie/autowriter#202` 于 2026-12-09 14:31 UTC squash 合并至默认分支 `claude/xhs-content-workstation-BSEuH`（`5a4cfe3`，`/health` `build.commit` `5a4cfe38275b`），Railway `autowriter` 与 cron 服务（`victorious-delight`）均已部署到位。
+- **Step 2 生产迁移 027**：生产 Supabase 执行 `migrations/027_writer_layers.sql`（版本记录 `20261209150431 aw_027_writer_layers`）并执行 `NOTIFY pgrst, 'reload schema'`：`autowriter.memories` 新增 `layer` 列（存量 595 行全部归为 `'team'`）、`memories_layer_ck` 约束及 2 条部分索引；升级 6 参 `deskcore_save_style_cas`、10 参 `deskcore_rule_set_state`、8 参 `deskcore_rule_undo`；Doctor 对 027 的两项只读探测均为 `applied`。
+- **Step 3 存量调校笔记备份与清理迁移**：先建整表快照 `autowriter.user_calibration_notes_backup_w76`（8 行，开 RLS、收回 `anon` / `authenticated` 全部权限、授权 `service_role`，表注释附回滚 SQL，已按 S-02 / D-136 同步登记进 `docs/backup-registry.md` 与 `verify_supabase_state.sql` #92）；随后清理并迁入 7 个活跃项目到 `autowriter.projects.calibration_notes`（`autowriter.calibration_note_audit` 写入 7 行，`source = 'w76_migrate_from_user_notes'`），1 个过季项目跳过迁入（原值保留于备份表）。
+- **Step 4 多写手 `DESKCORE_KEYS` 切换**：15:43 UTC Railway 生产部署 `SUCCESS`，`/health` 与 `/ready` 均返回 HTTP 200（`ok: true`、`config.auth: {"ok": true, "note": "6 key(s)"}`、`auth_rejections` 全为 0）。6 把原有钥匙字符串原样保留（写手端无需换钥匙或重导 skill），各自拆分独立个人 `user_id != team_id` 并统一指向团队 owner `team_id`，其中 3 把管理钥匙设 `team_rule_admin: true`，3 把非管理 / 评论 / 试点钥匙设 `team_rule_admin: false`；各位写手个人调校笔记与正负例自此从零独立积累。
+- **Step 5 全员更新通知生效**：15:57 UTC Railway 生产部署 `SUCCESS`，开启可选环境变量 `DESKCORE_WRITER_NOTICE`（`id: "w76-layers-2026-12-09"`、`audience: "all"`、`expires_at: "2026-12-23T23:59:59+08:00"`，覆盖 `list_projects` / `open_project` / `comments_for` 含纯评论写手）；`/health` 核验 HTTP 200、`ok: true`、`build.commit: "5a4cfe38275b"`、`writer_notice: {"enabled": true, "status": "active", "id": "w76-layers-2026-12-09", "audience": "all"}`、`config.auth: {"ok": true, "note": "6 key(s)"}`、`config.supabase: {"ok": true}`、`auth_rejections` 全为 0。
+- **后续（未关）**：上线首周观察多写手分层使用效果（12-14 周检）、12-23 通知自动停播确认；W-76 PR 2 / W-73 规则与调校笔记交互式查看 / 编辑 / 整理页面按排期接续推进。本补记仍归 **D-208**，不占用新 D 号（下一个新号仍为 **D-209**）。
+
