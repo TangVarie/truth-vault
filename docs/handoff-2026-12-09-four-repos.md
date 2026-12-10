@@ -81,6 +81,7 @@
 截至 2026-12-10 约 06:40 UTC，TV、linkcheck、Jev 三个仓 **0 个未合 PR**；四仓仅剩另一个会话名下的 `TangVarie/autowriter#197`（draft，见 §6.2）。
 
 **12-10 已合 / 已核验**：
+- **W-69 ② 两张新表的映射 + 试读（TangVarie/truth-vault#394）**：`mappings/LUMI_phase1.yaml`、`mappings/LKN_phase1.yaml` 手写（只写代号、`coords: db`、`on_demand`），Preflight 跑了 4 遍（第 4 遍是最终版）、两张都读得到、无阻断。空跑之前等策略给方向拆解（两张表实际的方向写法都不在起草的两个键里），细节在 OPEN-ITEMS W-69。
 - **linkcheck 策略面板改版（D-209、L-11；12-10 起按 D-210 只交 Codex 审）**：PR-1 减负 TangVarie/linkcheck#130（`d5a3aa7`）；PR-3a 搜索指数表 TangVarie/linkcheck#131（`28834fd`）；PR-3b「这一期做出来没有」TangVarie/linkcheck#132（`0850f9e`）；PR-2a 读「方向」+ 数据大库按方向筛 + 「自己查」TangVarie/linkcheck#134（`57b65db`，16:04 UTC）；PR-2b「各方向这一期怎么样？」TangVarie/linkcheck#135（`f84e86b`，16:33 UTC）；PR-2c「近 3 天有没有冒头的帖？」TangVarie/linkcheck#136（`b7123b0`，17:02 UTC）；重发占行小修第一步（D-207，旧帖留下的起量时间、评估基线读成空着）TangVarie/linkcheck#137（`fcf4bdf`，17:30 UTC）。都是两个服务部署 SUCCESS、`/healthz` 200。重发占行小修第二步（重发后第一次检查当新帖）TangVarie/linkcheck#138（`5cecf07`，18:42 UTC）。第三步（读侧的巡查状态）TangVarie/linkcheck#144（`3fa9671`，20:17 UTC）。「投流平台」加「聚光-信息流」「聚光-搜索」两个选项 TangVarie/linkcheck#145（`54d9f26`，20:28 UTC）。文档对齐（补发写法、补选项、风控中、客户名换代号）TangVarie/linkcheck#146（`643574d`，20:49 UTC）。PR-4a 读投流记录 TangVarie/linkcheck#139（`468e87c`，18:52 UTC）。PR-4b 块③「爆帖之后搜索动没动？」TangVarie/linkcheck#140（`8089a53`，19:18 UTC）。PR-4c 块②图上画投流记录竖线和起量点 TangVarie/linkcheck#141（`7086a69`，19:28 UTC）。PR-5a 只调版面 TangVarie/linkcheck#142（`767d2f7`，19:45 UTC）。PR-5b 页头「复制小结」TangVarie/linkcheck#143（`e03141c`，19:58 UTC）。改版计划排的几步到这里做完；多项目总览条先不做，12-24 回看。顺带：linkcheck 有一个测试北京时间 12-11 起会红（日检数是 12-08 的、用的是真时钟），#134 里钉住了时钟。
 - **主会话接手核对（约 05:40–06:40 UTC）**：12-09～12-10 主会话额度用完期间，另一个代理以 owner 账号做了 8 个 PR（linkcheck #124～#127，TV #374～#376，aw #202）。逐个核：Codex 闸门都 PASS、没有未关的讨论、CI 绿；新增内容扫过敏感词，没有硬违规（TV 文档里有 4 处公司英文名，等 owner 定留不留，§7 第 7 条）；生产：linkcheck 面板和巡查 SUCCESS、品牌对外视图日检 11 张表 0 露出 0 失败，写作台 `/health` `/ready` 正常、全员通知在播，TV 两个服务 `/health` ok；Supabase 只读：迁移 027 在、`memories` 分层 595 / 5、备份表 8 行（RLS 开、anon / authenticated 无权限）、`calibration_note_audit` 7 行、三个函数 anon 不能执行；闸三重标收敛（ANSHEN、HATHERINE、BJS 还对不上的都是 0）。补的漏：
   - **TangVarie/linkcheck#128**（`f24babe`，06:16 UTC 合）：补列时对外视图没藏成，原来只打一行 ⚠、整趟还算成功；现在计数、总结写出来、整趟算失败；读回时把原来藏着的列弄丢了也判失败。3593 OK，Codex 两轮 0 意见；只改 `tools/` 和 `tests/`，路径过滤把两个服务的部署都跳过了（SKIPPED，对）。
@@ -107,7 +108,7 @@
 - ~~aw **清旧名字**~~（**12-10 做完**：TangVarie/autowriter#204，`86aabb0`，S-28 关）。已经进了提交历史的（例如 linkcheck#119 的合并说明里有一个客户品牌名）改不了，只记下不再扩散。
 - ~~**S-27**~~（**12-10 五个服务全部完成、已关**，见 §6.1）：Railway「Config as Code」2027-01-01 起不读了。TV 侧三服务（`librarian` TV#365、`tv-worker` 与 `onboarder` TV#374）已全部切换完成并清掉仓内配置文件、由 G8 守卫。剩余两服务：`autowriter`（`deskcore/railway.json`，Railway 侧设置已同步，需先清空 `railwayConfigFile` 再删文件）→ `judge`（`JevforCoentent/railway.json`，Railway 侧已未指向配置文件，确认后删文件并加守卫），每次核部署与 `/health`；目标约 12-18。linkcheck 没有配置文件，不涉及。
 - **S-26**：令牌 12-07 owner 配上了，夜跑由 tv-worker 准时派，GitHub 的定时只兜底。令牌 2027-03-07 到期（§8）。
-- **W-69 ②**（两张新表接进 TV）、**G-26**（已于 12-10 精简为 8 投流列 + `封面文案` + `撰稿人`，待按需推进各项目表补列与 mapping 声明）、**I-45**、**F3** 后续：状态以 OPEN-ITEMS 为准。
+- **W-69 ②**（两张新表接进 TV；12-10 映射和试读做完，等策略给方向拆解再空跑）、**G-26**（已于 12-10 精简为 8 投流列 + `封面文案` + `撰稿人`，待按需推进各项目表补列与 mapping 声明）、**I-45**、**F3** 后续：状态以 OPEN-ITEMS 为准。
 
 ### 6.2 另一个会话手上的（12-09 04:19 UTC 它发来的清单）
 
