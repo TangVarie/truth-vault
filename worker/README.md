@@ -47,7 +47,7 @@ staging)**没有任何症状** —— 服务照常 200、日志照常干净。�
 > (`/annotate-features`, features-sync / backfill-features 在用); 两个 essence / curate 端点保留可用但没有调用方。
 > 下面关于 GitHub 不再需要 `ANTHROPIC_*` 的那段已过时: **GitHub 又需要它们了**(repo secret, gateway-probe 共用那两把)。
 
-1. New service → 连本 repo;Settings → **Config file 指到 `/worker/railway.json`**(root = repo 根,让 subprocess 找得到 `scripts/`)。
+1. New service → 连本 repo（root = repo 根，让 subprocess 找得到 `scripts/`）。构建、启动、健康检查、重启策略、路径过滤都在 **Railway 服务设置**里，值照 [`docs/railway-service-settings.json`](../docs/railway-service-settings.json) 填（改设置先改 Railway，再改抄本，用 `get-service-config` 读回核对；`worker/railway.json` 已按 S-27 删除，不许加回）。
 2. 配 env:
    - `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`(service_role,绕 RLS 读写 truth_vault)
    - `ANTHROPIC_API_KEY` + `ANTHROPIC_BASE_URL` ← **能跑通的那条通道**(同 librarian/onboarder,别用挂掉的组)
@@ -110,8 +110,8 @@ curl -s -X POST localhost:8000/curate "${AUTH[@]}" -H 'content-type: application
 ## 互斥锁是进程内的；连崩三次服务会停着（审计 C-19，记在案）
 
 - `_script_lock` 是**本进程**的 `threading.Lock`：同一个脚本同一时刻只跑一个，抢不到锁 → 409。它挡不住"两个 worker 实例"——Railway 这个服务只配一个实例，别手滑开副本。
-- `worker/railway.json` 的 `restartPolicyType: ON_FAILURE` + `restartPolicyMaxRetries: 3`：进程连崩 3 次（OOM / 中转站把它拖死 / 启动即炸）之后 Railway **不再拉起**，服务就停在那里。那时 daily-sync / features-sync 的 curl 是连接级失败（curl_rc 6/7），退避三次仍失败 → 判 **systemic 红**。这是对的：它确实不是瞬时。
-- 修法：Railway → 这个服务 → Deployments → Redeploy（或推一次改到被监视路径的 commit：12-02 起 `worker/railway.json` 有 `watchPatterns`，按设计空提交和只改文档的提交不触发部署；线上还没核过，S-24 核过之前别靠这种提交拉起服务，合并时也照旧按会触发对待）。先看最后一次崩溃日志，别只是拉起来等它再崩三次。`/health` 回不来 ≠ 脚本在跑：`running[]` 空 + 连不上 = 服务停了。
+- Railway 服务设置里的 `restartPolicyType: ON_FAILURE` + `restartPolicyMaxRetries: 3`（抄本见 [`docs/railway-service-settings.json`](../docs/railway-service-settings.json)）：进程连崩 3 次（OOM / 中转站把它拖死 / 启动即炸）之后 Railway **不再拉起**，服务就停在那里。那时 daily-sync / features-sync 的 curl 是连接级失败（curl_rc 6/7），退避三次仍失败 → 判 **systemic 红**。这是对的：它确实不是瞬时。
+- 修法：Railway → 这个服务 → Deployments → Redeploy（或推一次改到被监视路径的 commit：Railway 服务设置里有 `watchPatterns`，只改文档的提交不触发部署，别靠纯文档提交拉起服务）。先看最后一次崩溃日志，别只是拉起来等它再崩三次。`/health` 回不来 ≠ 脚本在跑：`running[]` 空 + 连不上 = 服务停了。
 
 ## 按点派夜跑（S-26，D-198）
 
