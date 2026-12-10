@@ -35,7 +35,7 @@ field_mapping:
   素人编号: account_id              # → notes.account_id (FK to accounts)
 
   # ── 内容 ──
-  文案: raw_content                 # → notes.raw_content [NOT NULL]
+  笔记内容: raw_content             # → notes.raw_content [NOT NULL]。模板「文案」的老叫法(linkcheck schema.py aliases; Preflight 12-10 表里没有「文案」)
   发布时间: publish_time            # → notes.publish_time (datetime)
   反馈链接: publish_url             # → notes.publish_url (全库标准列名)
 
@@ -57,7 +57,7 @@ field_mapping:
 
   # ── 评论 ──
   随贴评论: _comment_text           # → comments 表
-  评论的素人编号: _commenter_codes  # 发这条随贴评论的素人编号, 不是评论; 模板的叫法(老表叫「随贴评论素人」, 映同一个目标)。
+  随贴评论素人: _commenter_codes    # 发这条随贴评论的素人编号, 不是评论。模板现在叫「评论的素人编号」, 这张表是老叫法(Preflight 12-10 第 2 遍试出来的)。
                                     #    存 raw_extra._commenter_codes 编号列表, 不进 comments
 
   # 「笔记状态」不映 _note_status_raw, 先进 raw_extra(见下面 raw_extra 那一节的注释)。
@@ -138,8 +138,8 @@ project_specific_fields_to_raw_extra:
   - 笔记状态
   - 已删除评论留底                  # 附件
   - 找人备注
-  - 内容配图
-  - 评论配图
+  - 笔记配图                        # 模板「内容配图」的老叫法(linkcheck schema.py aliases)
+  - 随贴评论配图                    # 模板「评论配图」的老叫法(linkcheck schema.py aliases)
   - 发布截图
   - 相关截图                        # 「数据整理」上的 AI 捷径读的就是这一列
   - 作者
