@@ -47,7 +47,8 @@ GitHub「Run workflow」填表 ──HTTP──▶ Railway /onboard/jobs(后台�
 > 服务端还没部署这一版时客户端会自动退回去(日志里有「退回同步」)。
 
 **① Railway:新建一个 service**(与 librarian 并存,同一 repo):
-- root = repo 根;build `pip install -r onboarder/requirements.txt`;
+- 构建、启动、健康检查、重启策略、路径过滤都在 **Railway 服务设置**里，值照 [`docs/railway-service-settings.json`](../docs/railway-service-settings.json) 填（改设置先改 Railway，再改抄本，用 `get-service-config` 读回核对；`onboarder/railway.json` 已按 S-27 删除，不许加回）：
+  root = repo 根;build `pip install -r onboarder/requirements.txt`;
   start `uvicorn onboarder.app:app --host 0.0.0.0 --port $PORT`;healthcheck `/health`
 - env:`ANTHROPIC_BASE_URL` + `ANTHROPIC_API_KEY`(**用能跑通的那条通道**)、
   `FEISHU_APP_ID` + `FEISHU_APP_SECRET`、**`ONBOARDER_API_KEY`**(自己定个口令,

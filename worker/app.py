@@ -53,7 +53,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 # 仓库根的共享鉴权闸(跨库审计 SUP-001)。三个服务的 Railway root 都是 repo
-# 根(见各自 railway.json 的 startCommand `uvicorn <svc>.app:app`), 所以顶层
+# 根(各自 Railway 服务设置里的启动命令都是 `uvicorn <svc>.app:app`), 所以顶层
 # 模块对三边都可导入; 它只用标准库, 不给任何一个服务加依赖。
 import service_auth
 # 仓库根的备用中转站 (D-148) 共享核心, 同 service_auth 只用标准库。worker 自己不调模型 (子进程调), 这里只为 /health 回显模式。

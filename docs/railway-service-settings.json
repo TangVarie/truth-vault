@@ -1,5 +1,5 @@
 {
-  "_note": "这是 Railway 服务设置的抄本。Railway 不读它，线上以服务设置为准。改设置时先在 Railway 改（update-service 或网页后台），再改这里，然后用 get-service-config 读回核对。这份放在 docs/ 下，改它不会触发部署；不要改名成 railway.json 或 railway.toml。librarian 是 2026-12-08 读回的。tv-worker 和 onboarder 还读各自的 railway.json，等那两份删掉时再加进来（S-27）。restartPolicyType 读回时不显示，ON_FAILURE 是 Railway 的默认值。scripts/check_system_map.py 的 G8 读这里的 watchPatterns。",
+  "_note": "这是 Railway 服务设置的抄本。Railway 不读它，线上以服务设置为准。改设置时先在 Railway 改（update-service 或网页后台），再改这里，然后用 get-service-config 读回核对。这份放在 docs/ 下，改它不会触发部署；不要改名成 railway.json 或 railway.toml。librarian 是 2026-12-08 读回的（S-27 PR-a，TV#365）；tv-worker 和 onboarder 是 2026-12-10 读回并删掉各自 railway.json 的（S-27 PR-c）。restartPolicyType 读回时不显示，ON_FAILURE 是 Railway 的默认值。scripts/check_system_map.py 的 G8 读这里的 watchPatterns。",
   "librarian": {
     "build": {
       "builder": "NIXPACKS",
@@ -28,6 +28,78 @@
     },
     "deploy": {
       "startCommand": "uvicorn librarian.app:app --host 0.0.0.0 --port $PORT",
+      "healthcheckPath": "/health",
+      "restartPolicyType": "ON_FAILURE",
+      "restartPolicyMaxRetries": 3,
+      "runtime": "V2",
+      "useLegacyStacker": false,
+      "ipv6EgressEnabled": false
+    }
+  },
+  "tv-worker": {
+    "build": {
+      "builder": "NIXPACKS",
+      "buildCommand": "pip install -r worker/requirements.txt",
+      "buildEnvironment": "V3",
+      "watchPatterns": [
+        "**",
+        "!/CURRENT_STATE.md",
+        "!/DECISIONS.md",
+        "!/HANDOFF.md",
+        "!/IMPLEMENTATION_GUIDE.md",
+        "!/MIGRATION_PLAN.md",
+        "!/ONBOARDING.md",
+        "!/OPEN-ITEMS.md",
+        "!/README.md",
+        "!/RISKS.md",
+        "!/docs",
+        "!/docs/**",
+        "!/data-analysis",
+        "!/data-analysis/**",
+        "!/dashboard",
+        "!/dashboard/**",
+        "!/.github",
+        "!/.github/**"
+      ]
+    },
+    "deploy": {
+      "startCommand": "uvicorn worker.app:app --host 0.0.0.0 --port $PORT",
+      "healthcheckPath": "/health",
+      "restartPolicyType": "ON_FAILURE",
+      "restartPolicyMaxRetries": 3,
+      "runtime": "V2",
+      "useLegacyStacker": false,
+      "ipv6EgressEnabled": false
+    }
+  },
+  "onboarder": {
+    "build": {
+      "builder": "NIXPACKS",
+      "buildCommand": "pip install -r onboarder/requirements.txt",
+      "buildEnvironment": "V3",
+      "watchPatterns": [
+        "**",
+        "!/CURRENT_STATE.md",
+        "!/DECISIONS.md",
+        "!/HANDOFF.md",
+        "!/IMPLEMENTATION_GUIDE.md",
+        "!/MIGRATION_PLAN.md",
+        "!/ONBOARDING.md",
+        "!/OPEN-ITEMS.md",
+        "!/README.md",
+        "!/RISKS.md",
+        "!/docs",
+        "!/docs/**",
+        "!/data-analysis",
+        "!/data-analysis/**",
+        "!/dashboard",
+        "!/dashboard/**",
+        "!/.github",
+        "!/.github/**"
+      ]
+    },
+    "deploy": {
+      "startCommand": "uvicorn onboarder.app:app --host 0.0.0.0 --port $PORT",
       "healthcheckPath": "/health",
       "restartPolicyType": "ON_FAILURE",
       "restartPolicyMaxRetries": 3,

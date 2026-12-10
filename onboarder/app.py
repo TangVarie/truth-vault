@@ -18,8 +18,8 @@
 丢了。先回包、后台跑、调用方轮询, 单个请求就都是秒级的。`/onboard` 同步那条留着,
 给本地调试和还没升级的调用方。
 
-作业放在进程内存里: 只在 Railway 单实例下成立 (railway.json 的 startCommand 是单个
-uvicorn 进程)。重启/重部署会丢正在跑的作业, 调用方轮询拿到 404 就当这张失败 ——
+作业放在进程内存里: 只在 Railway 单实例下成立 (Railway 服务设置里的启动命令是单个
+uvicorn 进程, 抄本见 docs/railway-service-settings.json)。重启/重部署会丢正在跑的作业, 调用方轮询拿到 404 就当这张失败 ——
 和以前超时一样, 不更坏。
 
 批量(多张表)**不在这里** —— 见 `onboarder/batch.py`:它在调用方(GH runner / 本地)
@@ -56,7 +56,7 @@ from fastapi.responses import JSONResponse
 from . import core
 
 # 仓库根的共享鉴权闸(跨库审计 SUP-001)。三个服务的 Railway root 都是 repo
-# 根(见各自 railway.json 的 startCommand `uvicorn <svc>.app:app`), 所以顶层
+# 根(各自 Railway 服务设置里的启动命令都是 `uvicorn <svc>.app:app`), 所以顶层
 # 模块对三边都可导入; 它只用标准库, 不给任何一个服务加依赖。
 import service_auth
 # 仓库根的备用中转站 (D-148) 共享核心, 同 service_auth 只用标准库。
