@@ -6,7 +6,7 @@
 ## TV 线上跑着什么
 
 - **GitHub Actions 夜跑**：daily-sync（飞书投放表 → Supabase，评论、essence；闸一 / 二 / 三）、features-sync（特征层，最长约 240 分钟，用 Railway worker）、First image sync（首图）。12-07 起由 tv-worker 准时派（S-26，`workflow_dispatch`，标题带「 (nightly)」）；GitHub 自己的定时还在，晚 20–26 小时才来，来了被闸判「不跑」。令牌 2027-03-07 到期。
-- **Railway**：librarian（12-08，S-27 PR-a）、tv-worker 与 onboarder（12-10，S-27 PR-c，TV#374 `1629a3b`）三服务已全部切换为仅从 Railway 服务设置部署，仓内 `railway.json` 已全部清理并由 `scripts/check_system_map.py` G8 + `docs/railway-service-settings.json` 守卫。
+- **Railway**：librarian（12-08，S-27 PR-a）、tv-worker 与 onboarder（12-10，S-27 PR-c，TV#374 `1629a3b`）三服务已全部切换为仅从 Railway 服务设置部署，仓内 `railway.json` 已全部清理并由 `scripts/check_system_map.py` G8 + `docs/railway-service-settings.json` 守卫。改部署设置：先改 Railway 服务设置，再改抄本，再读回核对。
 - **数据库**：Supabase 的 `truth_vault` schema（aw 用 `autowriter`，共用一个项目）。12-08 起有策略版本表（只追加，一个写函数）。
 - **公开日志只打项目代号和个数**（#362、#368）。要看细节在 Supabase 只读查，结果不进库。
 
@@ -14,7 +14,7 @@
 
 - **I-48 / D-207（12-09 闸三红）已于 12-10 验绿**：12-09 合并 `TV#371`（`ac65ebd`）后，12-10 `Daily TV sync (nightly)`（run `48455525849`，02:19–03:04 UTC）整趟 `success`：`essence` 第二趟重标 `ANSHEN_phase1` `gate3_relabel=11`、`HATHERINE_phase1` `content_changed=1, gate3_relabel=8`、`BJS_phase2` `content_changed=1`；`GATE3_SCORE_CHECK_DONE rc=0` 与其余各灯全部 `rc=0`。仅剩 OPEN-ITEMS §8「12-09」不急的一件（四趟旧日志删不删）。
 - **W-76 / D-208（写作台多写手团队层 / 个人层隔离与全员通知）已上线核验**：`autowriter#202`（`5a4cfe3`）、生产迁移 `027_writer_layers.sql`、存量调校笔记备份表 `autowriter.user_calibration_notes_backup_w76`（已按 S-02 登记）与清理迁移、Railway `DESKCORE_KEYS` 多写手拆分与 `DESKCORE_WRITER_NOTICE` 全员通知均于 12-09 生效（`TV#373` `c197edf`）。后续推进 W-76 PR 2 / W-73 及 12-14 首周观察、12-23 通知自动停播核验。
-- **S-27（TV 三服务脱离 `railway.json`）已完成**：`TV#374`（`1629a3b`）于 12-10 完成 `tv-worker` 与 `onboarder` 切流、删除两份 `railway.json`、扩展 G8 守卫并验证无配置文件首次部署与 `/health` 均正常。S-27 剩余两服务为 `autowriter`（`deskcore/railway.json`）与 `judge`（`JevforCoentent/railway.json`）。
+- **S-27（TV 三服务脱离 `railway.json`）已完成**：`TV#374`（`1629a3b`）于 12-10 完成 `tv-worker` 与 `onboarder` 切流、删除两份 `railway.json`、扩展 G8 守卫并验证无配置文件首次部署与 `/health` 均正常。12-10 写作台（TangVarie/autowriter#203，`8553c54`）和 judge（TangVarie/JevforCoentent#57，`856d3dd`）也迁完，S-27 五个服务全部完成、已关（OPEN-ITEMS「已关」）。
 - **G-26 投流列精简已完成**：`linkcheck#126`（`cee9d3e`）与 `TV#375`（`7ab6f58`）于 12-10 同步精简为 8 投流列 + `封面文案`（加 `撰稿人` 共 10 列），`_template.yaml` 与 `check_system_map.py` G5 已更新并全绿。
 - **其余仓 12-10 进展**：见 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md) §6（含 `linkcheck#124`、`#127` 与 `dsh-bywood` `2.0.3`）。
 

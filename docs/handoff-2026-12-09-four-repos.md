@@ -1,6 +1,6 @@
 # 四库交接 · 2026-12-09（现在的入口，先读这份）
 
-> 快照时间：**2026-12-09 约 05:00 UTC**；约 06:00 UTC 更新了 §2（第三个会话）、§6.1、§7、§8、§9；约 09:25 UTC 补记（D-208 / W-76 4 项口径拍板、TV#371 已合、linkcheck#123/#125 已合、#124 进行中、aw#201 自查核对）；约 16:00 UTC 补记（**W-76 / D-208 PR 1 `TangVarie/autowriter#202` `5a4cfe3` 已合入上线，生产迁移 027、存量调校笔记备份与清理迁移、`DESKCORE_KEYS` 多写手拆分与 `DESKCORE_WRITER_NOTICE` 全员通知全部生效核验，备份表已按 S-02 登记**）；**2026-12-10 约 04:25 UTC 补记**（**`linkcheck#124` 品牌对外视图保护已合上线；12-10 `Daily TV sync (nightly)` `48455525849` 全绿验毕 I-48/D-207；`TV#374` 完成 S-27 PR-c `tv-worker`/`onboarder` 脱离 `railway.json`；`linkcheck#126` + `TV#375` 完成 G-26 投流列精简；`linkcheck#127` 将「疑似受限」从巡查状态移入流量状态；另附并行会话 `0fac442b…` 在 GitHub 侧可见的 `dsh-bywood` `2.0.3` 落地记录**）。owner 12-09：「各个库里面写一下项目进度和交接，要让后面的人能完整跟上，正在进行中的也写一下，这样就不会冲突了」。
+> 快照时间：**2026-12-09 约 05:00 UTC**；约 06:00 UTC 更新了 §2（第三个会话）、§6.1、§7、§8、§9；约 09:25 UTC 补记（D-208 / W-76 4 项口径拍板、TV#371 已合、linkcheck#123/#125 已合、#124 进行中、aw#201 自查核对）；约 16:00 UTC 补记（**W-76 / D-208 PR 1 `TangVarie/autowriter#202` `5a4cfe3` 已合入上线，生产迁移 027、存量调校笔记备份与清理迁移、`DESKCORE_KEYS` 多写手拆分与 `DESKCORE_WRITER_NOTICE` 全员通知全部生效核验，备份表已按 S-02 登记**）；**2026-12-10 约 04:25 UTC 补记**（**`linkcheck#124` 品牌对外视图保护已合上线；12-10 `Daily TV sync (nightly)` `48455525849` 全绿验毕 I-48/D-207；`TV#374` 完成 S-27 PR-c `tv-worker`/`onboarder` 脱离 `railway.json`；`linkcheck#126` + `TV#375` 完成 G-26 投流列精简；`linkcheck#127` 将「疑似受限」从巡查状态移入流量状态；另附并行会话 `0fac442b…` 在 GitHub 侧可见的 `dsh-bywood` `2.0.3` 落地记录**）；**2026-12-10 约 06:40 UTC 补记**（主会话接手核对 12-09～12-10 另一个代理做的 8 个 PR，见 §6.1 第一条；`linkcheck#128`；**S-27 五个服务全部完成**：`JevforCoentent#57`、`autowriter#203`）。owner 12-09：「各个库里面写一下项目进度和交接，要让后面的人能完整跟上，正在进行中的也写一下，这样就不会冲突了」。
 > 这份取代 [11-22 那份](handoff-2026-11-22-four-repos.md) 当入口。11-22 那份的 §1（怎么接上四个库）、§2（每个库先读什么）、§3（owner 定的规矩）、§5（本地命令）大部分还对，下面 §3、§4、§5 只写**变了的和新加的**；两份冲突时以这份为准。
 
 ## 0. 按这个顺序读
@@ -68,18 +68,21 @@
 
 ## 5. 本地测试（12-09 ～ 12-10 实跑的数）
 
-- **aw**：`pip install -r requirements.lock -r requirements-dev.txt -r deskcore/requirements.txt httpx` 装进一个 venv（系统 python 没有 supabase，跑不起来）；`python -m pytest -q` → **6482 passed、7 xfailed**（#201 的 head）。CI 里的 smoke 是 `.github/workflows/ci.yml` 里十几段 `python - <<'PY'`，有几段是**读源码字符串**的（例如「soft 规则过了相关性过滤」）：把函数挪到别处会红，要跟着改那段检查。
-- **linkcheck**：只用标准库；`python3 -m unittest discover -s tests -t .` → **3591 OK**（12-10 `#127`；`#126` 后为 3586，`#124` 后为 3579）。
+- **aw**：`pip install -r requirements.lock -r requirements-dev.txt -r deskcore/requirements.txt httpx` 装进一个 venv（系统 python 没有 supabase，跑不起来）；`python -m pytest -q` → **6528 passed、7 xfailed**（12-10 #203 的 head；#201 时是 6482）。CI 里的 smoke 是 `.github/workflows/ci.yml` 里十几段 `python - <<'PY'`，有几段是**读源码字符串**的（例如「soft 规则过了相关性过滤」）：把函数挪到别处会红，要跟着改那段检查。
+- **linkcheck**：只用标准库；`python3 -m unittest discover -s tests -t .` → **3593 OK**（12-10 `#128`；`#127` 后为 3591，`#126` 后为 3586，`#124` 后为 3579）。
 - **TV**：`python scripts/ci_local.py <TV 的 git 克隆>`（见 11-22 §5）；系统 `/usr/bin/python3 scripts/check_system_map.py` 8/8 PASS。
-- **Jev**：`pip install -r requirements.txt pytest && sha256sum -c banks/vendor/SHA256SUMS && python -m pytest -q`。
+- **Jev**：`pip install -r requirements.txt pytest && sha256sum -c banks/vendor/SHA256SUMS && python -m pytest -q` → **1192 passed、1 skipped**（12-10 #57）。
 
 ## 6. 现在在哪（2026-12-10 约 04:25 UTC）
 
 ### 6.1 正在做、还没合的
 
-截至 2026-12-10 约 04:25 UTC，TV、linkcheck、Jev 三个仓 **0 个未合 PR**；四仓仅剩另一个会话名下的 `TangVarie/autowriter#197`（draft，见 §6.2）。
+截至 2026-12-10 约 06:40 UTC，TV、linkcheck、Jev 三个仓 **0 个未合 PR**；四仓仅剩另一个会话名下的 `TangVarie/autowriter#197`（draft，见 §6.2）。
 
 **12-10 已合 / 已核验**：
+- **主会话接手核对（约 05:40–06:40 UTC）**：12-09～12-10 主会话额度用完期间，另一个代理以 owner 账号做了 8 个 PR（linkcheck #124～#127，TV #374～#376，aw #202）。逐个核：Codex 闸门都 PASS、没有未关的讨论、CI 绿；新增内容扫过敏感词，没有硬违规（TV 文档里有 4 处公司英文名，等 owner 定留不留，§7 第 7 条）；生产：linkcheck 面板和巡查 SUCCESS、品牌对外视图日检 11 张表 0 露出 0 失败，写作台 `/health` `/ready` 正常、全员通知在播，TV 两个服务 `/health` ok；Supabase 只读：迁移 027 在、`memories` 分层 595 / 5、备份表 8 行（RLS 开、anon / authenticated 无权限）、`calibration_note_audit` 7 行、三个函数 anon 不能执行；闸三重标收敛（ANSHEN、HATHERINE、BJS 还对不上的都是 0）。补的漏：
+  - **TangVarie/linkcheck#128**（`f24babe`，06:16 UTC 合）：补列时对外视图没藏成，原来只打一行 ⚠、整趟还算成功；现在计数、总结写出来、整趟算失败；读回时把原来藏着的列弄丢了也判失败。3593 OK，Codex 两轮 0 意见；只改 `tools/` 和 `tests/`，路径过滤把两个服务的部署都跳过了（SKIPPED，对）。
+  - **S-27 收尾**：TangVarie/JevforCoentent#57（`856d3dd`，06:24 UTC 合，judge 部署 SUCCESS、`/health` 200）、TangVarie/autowriter#203（`8553c54`，06:29 UTC 合，写作台部署 06:32 UTC SUCCESS、`/health` 是 `8553c54`、`/ready` 200）；五个服务全部只按 Railway 服务设置部署，OPEN-ITEMS 的 S-27 关了。
 - **linkcheck「疑似受限」移入「流量状态」（TangVarie/linkcheck#127）**：`7fd3b2e`。按运营需求调整两击定罪第 1 击落表位置：第 1 次查不到 / 详情不可见改写 `流量状态 = 疑似受限`、`巡查状态` 保持 `正常`（第 2 次仍查不到判 `巡查状态 = 已失效` 并将 `流量状态` 换为 `待确认`），一次与两次均可在 `流量状态` 同列筛选；恢复可见自动摘除；过渡兼容旧版 `巡查状态 = 疑似受限`；老表尚未在 `流量状态` 建「疑似受限」选项前自动退回 `巡查状态 = 疑似受限` 防丢持久记号；`summary._report_row` 仅在 `评论数观测时间 == 最近检查时间` 时将疑似受限行算作 `successfully_checked`（3591 OK，Codex PASS，Railway 面板与 cron 部署均 `SUCCESS`）。**上线后提醒**：已有飞书表需在监控面板点一次「补齐缺的列」为 `流量状态` 补建「疑似受限」「待确认」选项。
 - **G-26 投流列精简（TangVarie/linkcheck#126 + TangVarie/truth-vault#375）**：`linkcheck#126`（`cee9d3e`，3586 OK，Railway `linkcheck` / `courageous-harmony` `SUCCESS`、`/healthz` `ok`）与 `TV#375`（`7ab6f58`，`main` CI 全绿、`check_system_map.py` 8/8 PASS、Railway 6/6 服务健康）同步将投流列精简为 8 投流列 + `封面文案`（`linkcheck` `BOOST_COLUMNS` 共 9 列、总模板 65 列；`TV` `_template.yaml` + G5 守卫含 `撰稿人` 共 10 列）。
 - **S-27 PR-c：TV 剩余两服务（`tv-worker`、`onboarder`）脱离 `railway.json`（TangVarie/truth-vault#374）**：`1629a3b`。先通过 Railway 生产服务配置清空两服务的 `railwayConfigFile`（保留全部 18 条 `watchPatterns` 及构建 / 启动 / 健康检查设置），再删除 `worker/railway.json` 与 `onboarder/railway.json`，记入 `docs/railway-service-settings.json` 并扩展 `check_system_map.py` G8 守卫全部 3 个 TV 服务（禁止根 / `worker/` / `onboarder/` 6 处 `railway.json/toml`，51 条反证 PASS）。合并后验证无配置文件首次部署 `tv-worker`、`onboarder`、`librarian` 全部 `SUCCESS`，`/health` 均 `ok: true`。
@@ -100,7 +103,7 @@
 - linkcheck **列顺序**第三步（第一步 #118、第二步 #125 均已合）。
 - aw **W-76 PR 2 / W-73 规则与调校笔记查看 / 编辑 / 整理**（W-76 PR 1 `#202` 已合入上线并完成全链路切换）：后续补齐规则与调校笔记（`projects.calibration_notes` / `user_calibration_notes`）的交互式编辑整理页面，并顺手修 aw#201 已核实成立的 5 条自查疑点。
 - aw **清旧名字**：当前文件里的客户名、人名清理还没做完；已经进了提交历史的（例如 linkcheck#119 的合并说明里有一个客户品牌名）改不了，只记下不再扩散。
-- **S-27**：Railway「Config as Code」2027-01-01 起不读了。TV 侧三服务（`librarian` TV#365、`tv-worker` 与 `onboarder` TV#374）已全部切换完成并清掉仓内配置文件、由 G8 守卫。剩余两服务：`autowriter`（`deskcore/railway.json`，Railway 侧设置已同步，需先清空 `railwayConfigFile` 再删文件）→ `judge`（`JevforCoentent/railway.json`，Railway 侧已未指向配置文件，确认后删文件并加守卫），每次核部署与 `/health`；目标约 12-18。linkcheck 没有配置文件，不涉及。
+- ~~**S-27**~~（**12-10 五个服务全部完成、已关**，见 §6.1）：Railway「Config as Code」2027-01-01 起不读了。TV 侧三服务（`librarian` TV#365、`tv-worker` 与 `onboarder` TV#374）已全部切换完成并清掉仓内配置文件、由 G8 守卫。剩余两服务：`autowriter`（`deskcore/railway.json`，Railway 侧设置已同步，需先清空 `railwayConfigFile` 再删文件）→ `judge`（`JevforCoentent/railway.json`，Railway 侧已未指向配置文件，确认后删文件并加守卫），每次核部署与 `/health`；目标约 12-18。linkcheck 没有配置文件，不涉及。
 - **S-26**：令牌 12-07 owner 配上了，夜跑由 tv-worker 准时派，GitHub 的定时只兜底。令牌 2027-03-07 到期（§8）。
 - **W-69 ②**（两张新表接进 TV）、**G-26**（已于 12-10 精简为 8 投流列 + `封面文案` + `撰稿人`，待按需推进各项目表补列与 mapping 声明）、**I-45**、**F3** 后续：状态以 OPEN-ITEMS 为准。
 
@@ -115,9 +118,9 @@
 ### 6.3 这一轮（12-02 到 12-10）已经合的
 
 - **TV**：工作台（每日清单、名字和链接、帖子状态块 F3）、策略版本表（只追加，一个写函数）、G-26 投流列声明与精简（#375）、新飞书表 id 不进库（D-204）、夜跑和 preflight 公开日志只打代号和个数、TV 三服务全部脱离 `railway.json` 只从 Railway 设置部署（S-27 PR-a #365 + PR-c #374）、撤掉「结尾问读者」（D-199）、夜跑计时器（S-26，12-07 令牌配上，准时派）、闸三红自动重标（#371，D-207，12-10 夜跑验绿）、W-76 上线台账与备份登记（#373）。
-- **aw**：导出写「撰稿人」一格（缺列就建）、迁移 025（规则留痕 + 原子改动 / 撤销）、迁移 026（读 TV 当前策略版本）、W-62 ②③、项目背景卡（暗着，等试做）、规定页「用没用上」（#201）、多写手团队层 / 个人层隔离 + 迁移 027 + 全员更新通知（#202，W-76 / D-208，已完成全链路切换）。
-- **Jev**：换到 jev-1.14.0（#52）、S-18 搜索探针（#53，12-10 读）、题库重新 vendor（#47）、清名字（#55）、LKN 未发稿清掉（#54）。
-- **linkcheck**：策略面板 1a–1d、面板拆分、流量看板 / 数据湖 / 人设列表、每日搜索检查（月上限 owner 定）、老帖继续查、空壳帖一轮定罪、日报计数和执行交接列、列顺序存默认（#118）与面板拖动编辑 UI（#125）、隐藏帖多查一次详情（#119）、TikHub 不扣费的 400 不记账 + 整轮 400 等一小时再试（#120）、搜索试跑修复与首份交接（#122）、两击定罪与待确认（#123）、品牌对外视图保护（#124）、G-26 投流列精简（#126）、「疑似受限」移入流量状态（#127）。
+- **aw**：导出写「撰稿人」一格（缺列就建）、迁移 025（规则留痕 + 原子改动 / 撤销）、迁移 026（读 TV 当前策略版本）、W-62 ②③、项目背景卡（暗着，等试做）、规定页「用没用上」（#201）、多写手团队层 / 个人层隔离 + 迁移 027 + 全员更新通知（#202，W-76 / D-208，已完成全链路切换）、删两份部署配置文件只按服务设置部署（#203，S-27）。
+- **Jev**：换到 jev-1.14.0（#52）、S-18 搜索探针（#53，12-10 读）、题库重新 vendor（#47）、清名字（#55）、LKN 未发稿清掉（#54）、删 `railway.json` 只按服务设置部署（#57，S-27）。
+- **linkcheck**：策略面板 1a–1d、面板拆分、流量看板 / 数据湖 / 人设列表、每日搜索检查（月上限 owner 定）、老帖继续查、空壳帖一轮定罪、日报计数和执行交接列、列顺序存默认（#118）与面板拖动编辑 UI（#125）、隐藏帖多查一次详情（#119）、TikHub 不扣费的 400 不记账 + 整轮 400 等一小时再试（#120）、搜索试跑修复与首份交接（#122）、两击定罪与待确认（#123）、品牌对外视图保护（#124）、G-26 投流列精简（#126）、「疑似受限」移入流量状态（#127）、对外视图没藏成算失败（#128）。
 - **dsh-bywood**：BYWOOD 主题 `2.0.0` ～ `2.0.3`（`40dbd79` / `8dfe0da` / `6996d42`，Antigravity-style 壳层与插件索引刷新）。
 
 ## 7. 等 owner 的（一次看完）
@@ -128,7 +131,8 @@
 4. **linkcheck 试跑**：TangVarie/linkcheck#122 已合，现在可以点「接着跑」和「重新出报告」。
 5. **D-193 背景卡**：往两个试做项目贴资料（另一个会话跟）。
 6. **S-14**：问题文件转出去（另一个会话跟）。
-7. 其余见 OPEN-ITEMS §8「你要做的」。
+7. **公司英文名留不留**：TV 的 `HANDOFF.md` 和这份交接里有 4 处公司英文名（都在写另一个仓的名字时带出来的；扫描词表里这一项标的是「留不留由 owner 定」）。留着就不动；不留，工程把它们换成中性说法，一次改完。
+8. 其余见 OPEN-ITEMS §8「你要做的」。
 
 ## 8. 排了日子的检查
 
@@ -140,7 +144,7 @@
 | 12-21 前后 | F-14；I-41 | 另一个会话 |
 | 12-23 15:59 UTC（北京 23:59） | W-76：`DESKCORE_WRITER_NOTICE`（`w76-layers-2026-12-09`）自动停播，确认 `/health` 状态切回非激活并择机清理变量 | 谁在就谁核 |
 | 12-28 | S-21 ②：读按角色计数 | 另一个会话 |
-| 约 12-10 → 12-18 | S-27：TV 三服务已全完（#365 / #374）；剩余 `autowriter`（`deskcore/railway.json`）→ `judge`（`JevforCoentent/railway.json`）（2027-01-01 硬截止） | 本会话排着 |
+| ~~约 12-10 → 12-18~~（**12-10 已完**） | S-27：TV 三服务（#365 / #374）、judge（Jev#57）、写作台（aw#203）五个服务全部只按服务设置部署 | 已完成 |
 | 约 2027-02-28 | S-26 夜跑令牌 2027-03-07 到期，提醒 owner 换一把（只开 Actions 读写） | 谁在就谁提醒 |
 
 ## 9. 已知的坑（新的）

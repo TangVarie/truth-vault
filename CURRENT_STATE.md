@@ -155,7 +155,7 @@
 - ① 策展库:`flywheel_lesson_annotations` 表 + `v_flywheel_lesson_cards` 视图(v1.4)
 - ② 策展 pass(策展员·单条爆款→经验卡):`scripts/curate_flywheel_lessons.py` + `prompts/flywheel_curator.md`,已上 daily-sync cron
 - ③ 缓存:`flywheel_librarian_cache`(v1.5,内容寻址 + 库版本自动失效)
-- ④⑤ 馆员服务(馆员·多卡→按 brief 推理选取):`librarian/`(core 选取 + FastAPI `POST /librarian` + dry-run CLI + `railway.json`)
+- ④⑤ 馆员服务(馆员·多卡→按 brief 推理选取):`librarian/`(core 选取 + FastAPI `POST /librarian` + dry-run CLI；部署设置在 Railway 服务设置里，抄本 `docs/railway-service-settings.json`，S-27)
 - ⑥ 契约 + 接入说明:R-032(aw)/ R-033(ssll) 写明 `POST /librarian` 契约;**aw 维护者一步步接入说明 = [docs/15](docs/15-autowriter-librarian-integration.md)**(config / httpx client / generate_batch 透传 / build_layered_system_prompt 注入 P2 / 降级语义 / 自测)
 
 **已部署上线**(本会话新增,超出原"待办=部署"):
