@@ -1,6 +1,6 @@
 # 四库交接 · 2026-12-09（现在的入口，先读这份）
 
-> 快照时间：**2026-12-09 约 05:00 UTC**；约 06:00 UTC 更新了 §2（第三个会话）、§6.1、§7、§8、§9；约 09:25 UTC 补记（D-208 / W-76 4 项口径拍板、TV#371 已合、linkcheck#123/#125 已合、#124 进行中、aw#201 自查核对）；约 16:00 UTC 补记（**W-76 / D-208 PR 1 `TangVarie/autowriter#202` `5a4cfe3` 已合入上线，生产迁移 027、存量调校笔记备份与清理迁移、`DESKCORE_KEYS` 多写手拆分与 `DESKCORE_WRITER_NOTICE` 全员通知全部生效核验，备份表已按 S-02 登记**）。owner 12-09：「各个库里面写一下项目进度和交接，要让后面的人能完整跟上，正在进行中的也写一下，这样就不会冲突了」。
+> 快照时间：**2026-12-09 约 05:00 UTC**；约 06:00 UTC 更新了 §2（第三个会话）、§6.1、§7、§8、§9；约 09:25 UTC 补记（D-208 / W-76 4 项口径拍板、TV#371 已合、linkcheck#123/#125 已合、#124 进行中、aw#201 自查核对）；约 16:00 UTC 补记（**W-76 / D-208 PR 1 `TangVarie/autowriter#202` `5a4cfe3` 已合入上线，生产迁移 027、存量调校笔记备份与清理迁移、`DESKCORE_KEYS` 多写手拆分与 `DESKCORE_WRITER_NOTICE` 全员通知全部生效核验，备份表已按 S-02 登记**）；**2026-12-10 约 04:25 UTC 补记**（**`linkcheck#124` 品牌对外视图保护已合上线；12-10 `Daily TV sync (nightly)` `48455525849` 全绿验毕 I-48/D-207；`TV#374` 完成 S-27 PR-c `tv-worker`/`onboarder` 脱离 `railway.json`；`linkcheck#126` + `TV#375` 完成 G-26 投流列精简；`linkcheck#127` 将「疑似受限」从巡查状态移入流量状态；另附并行会话 `0fac442b…` 在 GitHub 侧可见的 `dsh-bywood` `2.0.3` 落地记录**）。owner 12-09：「各个库里面写一下项目进度和交接，要让后面的人能完整跟上，正在进行中的也写一下，这样就不会冲突了」。
 > 这份取代 [11-22 那份](handoff-2026-11-22-four-repos.md) 当入口。11-22 那份的 §1（怎么接上四个库）、§2（每个库先读什么）、§3（owner 定的规矩）、§5（本地命令）大部分还对，下面 §3、§4、§5 只写**变了的和新加的**；两份冲突时以这份为准。
 
 ## 0. 按这个顺序读
@@ -17,10 +17,10 @@
 
 | 库 | 管什么 | 默认分支 | 跑在哪 |
 |---|---|---|---|
-| truth-vault（TV） | 数据库房：飞书投放表每晚同步进 Supabase；评论、essence、内容特征、首图；闸一 / 二 / 三；经验卡书架（librarian）；工作台和策略版本表；四库共用的待办、决定、合并闸门 | `main` | GitHub Actions 夜跑（daily-sync、features-sync、首图）+ Railway（librarian、worker、onboarder） |
+| truth-vault（TV） | 数据库房：飞书投放表每晚同步进 Supabase；评论、essence、内容特征、首图；闸一 / 二 / 三；经验卡书架（librarian）；工作台和策略版本表；四库共用的待办、决定、合并闸门 | `main` | GitHub Actions 夜跑（daily-sync、features-sync、首图）+ Railway（librarian、tv-worker、onboarder 三服务已全部脱离 `railway.json`，由 Railway 设置部署） |
 | autowriter（aw） | 写手用的写作台 deskcore（FastAPI + MCP）：发牌、借卡、存稿查重、拼交付稿、查规则、导出飞书；12-08 起有项目背景卡（暗着）、读 TV 当前策略版本；规定页（#201 已合）；多写手团队层 / 个人层隔离与全员更新通知（W-76 / D-208 PR 1 `#202` 已合上线，PR 2 规则 / 笔记编辑整理接续） | `claude/xhs-content-workstation-BSEuH` | Railway（`/health` 看 `build.commit`） |
 | JevforCoentent（Jev） | 判定服务：规则编译和查稿（`/compile_rules`、`/judge_draft`）、评论题、外部语料（TikHub 搜索）；12-08 起跑 jev-1.14.0 | `main` | Railway（`/health` 要带 `-601c` 的那个） |
-| linkcheck | 已发帖巡查（链接还在不在、限流、评论、置顶、负面词），写回飞书；监控面板 + **策略面板**（爆了没置顶、72 小时新帖、评论区要动的、掉了的帖）；**搜索可见**（试跑 + 每日检查，月上限 owner 定）；流量看板、数据湖、人设帖子列表 | `main` | Railway：面板服务 + cron 服务（巡查、每日搜索检查） |
+| linkcheck | 已发帖巡查（链接还在不在、限流、评论、置顶、负面词），写回飞书；监控面板 + **策略面板**（爆了没置顶、72 小时新帖、评论区要动的、掉了的帖）；**搜索可见**（试跑 + 每日检查，月上限 owner 定）；流量看板、数据湖、人设帖子列表；品牌对外视图保护（#124）；两击定罪第 1 击「疑似受限」与第 2 击「待确认」统一落入 `流量状态`（#123、#127） | `main` | Railway：面板服务 + cron 服务（巡查、每日搜索检查） |
 
 **主链**：飞书投放表 → TV 夜跑入库 → 经验卡书架 → 借给写作台 → 写手写稿、查规则（Jev）→ 导出回飞书 → 发帖后 linkcheck 巡查、搜索可见、策略面板 → 数回到 TV。
 
@@ -66,37 +66,43 @@
 
 **TV 合并前查 features-sync（改过了，11-22 §3 那两条只看 `event=schedule`，已经不对）**：12-07 起夜跑由 tv-worker 准时派（S-26），是 `workflow_dispatch`、标题带「 (nightly)」；GitHub 自己的定时还在，但晚 20–26 小时才来，来了会被闸判「不跑」。所以查：`gh api "repos/TangVarie/truth-vault/actions/workflows/features-sync.yml/runs?per_page=5" --jq '.workflow_runs[]|[.event,.display_title,.status,.created_at]|@tsv'`，今天（UTC）带「 (nightly)」的那一趟已经 `completed`，并且任何一趟都没有 `queued` / `in_progress`，就可以合；不用等晚到的定时那趟。
 
-## 5. 本地测试（12-09 实跑的数）
+## 5. 本地测试（12-09 ～ 12-10 实跑的数）
 
 - **aw**：`pip install -r requirements.lock -r requirements-dev.txt -r deskcore/requirements.txt httpx` 装进一个 venv（系统 python 没有 supabase，跑不起来）；`python -m pytest -q` → **6482 passed、7 xfailed**（#201 的 head）。CI 里的 smoke 是 `.github/workflows/ci.yml` 里十几段 `python - <<'PY'`，有几段是**读源码字符串**的（例如「soft 规则过了相关性过滤」）：把函数挪到别处会红，要跟着改那段检查。
-- **linkcheck**：只用标准库；`python3 -m unittest discover -s tests -t .` → **3539 OK**（#125 的 head `cee1e3b`；#120 合并后为 3449）。
-- **TV**：`python scripts/ci_local.py <TV 的 git 克隆>`（见 11-22 §5）。
+- **linkcheck**：只用标准库；`python3 -m unittest discover -s tests -t .` → **3591 OK**（12-10 `#127`；`#126` 后为 3586，`#124` 后为 3579）。
+- **TV**：`python scripts/ci_local.py <TV 的 git 克隆>`（见 11-22 §5）；系统 `/usr/bin/python3 scripts/check_system_map.py` 8/8 PASS。
 - **Jev**：`pip install -r requirements.txt pytest && sha256sum -c banks/vendor/SHA256SUMS && python -m pytest -q`。
 
-## 6. 现在在哪（2026-12-09 约 16:00 UTC）
+## 6. 现在在哪（2026-12-10 约 04:25 UTC）
 
 ### 6.1 正在做、还没合的
 
-| 库 | 事 | 做到哪 | 下一步 |
-|---|---|---|---|
-| linkcheck | **品牌对外视图的小保护**（TangVarie/linkcheck#124，分支 `claude/loving-mccarthy-v6g9uk`） | draft PR 已开（补列自动藏新列 + 每天查露出的列）。 | 照 §4 过 CI / Codex 后合并。 |
+截至 2026-12-10 约 04:25 UTC，TV、linkcheck、Jev 三个仓 **0 个未合 PR**；四仓仅剩另一个会话名下的 `TangVarie/autowriter#197`（draft，见 §6.2）。
 
-12-09 已合（原来在这张表里的几件）：
-- **aw 多写手团队层 / 个人层隔离与全员更新通知（W-76 PR 1 / D-208）**（TangVarie/autowriter#202）：14:31 UTC squash 合并，`5a4cfe3`（`/health` `build.commit` `5a4cfe38275b`；Railway `autowriter` 与 cron 服务 `victorious-delight` 均已部署）。生产已按序完成全链路切换：① 迁移 `migrations/027_writer_layers.sql`（`20261209150431 aw_027_writer_layers` + `NOTIFY pgrst, 'reload schema'`；`memories.layer` 595 行归 `'team'`、`memories_layer_ck`、2 条部分索引、6/10/8 参 RPC、Doctor 027 两项探测均为 `applied`）；② 建整表备份 `autowriter.user_calibration_notes_backup_w76`（8 行，RLS 开、anon/authenticated 无权限、表注释附回滚 SQL，已按 S-02 登记），清理迁入 7 个活跃项目到 `projects.calibration_notes`（`calibration_note_audit` 7 行，`source='w76_migrate_from_user_notes'`）、跳过 1 个过季项目；③ 15:43 UTC 切换 Railway `DESKCORE_KEYS` 部署 `SUCCESS`（6 把钥匙原样保留、各自独立 `user_id != team_id`、统一团队 `team_id`，3 把管理钥匙 `team_rule_admin: true`、3 把非管理 / 评论 / 试点钥匙 `false`，`/health` 与 `/ready` 200、`auth_rejections` 全 0）；④ 15:57 UTC 开启全员通知 `DESKCORE_WRITER_NOTICE`（`id: "w76-layers-2026-12-09"`、`audience: "all"`、`expires_at: "2026-12-23T23:59:59+08:00"`，`/health` 核验 `writer_notice.status = "active"`）。**下一步**：12-14 周检观察多写手分层实际使用、12-23 确认通知自动停播；规则与调校笔记交互式查看 / 编辑 / 整理接续进 W-76 PR 2 / W-73。
-- **linkcheck 列顺序第二步：监控面板拖动编辑默认列顺序 UI**（TangVarie/linkcheck#125）：08:33 UTC squash 合并，`22a3199`（CI 3539 OK、Codex 转 ready 二审 PASS，与 #124 无冲突；`main` CI 绿，面板、cron 两个 Railway 部署均 SUCCESS）。下一步：看一次面板 `/healthz` 与合并后第一趟 cron `run_end`；列顺序第三步待排。
-- **TV 12-09 夜跑闸三红**（TangVarie/truth-vault#371，D-207 / I-48）：07:20 UTC 合，`ac65ebd`（重发帖当新帖 + essence 自动重标冻结后标注器对不上的篇 + 公开日志只打个数）。**下一步**：12-10 约 02:17 UTC 夜跑后读 `GATE3` 绿（OPEN-ITEMS §0；12-09 07:53 UTC Sync watchdog 红是对 02:17 故障趟的预期告警）。
+**12-10 已合 / 已核验**：
+- **linkcheck「疑似受限」移入「流量状态」（TangVarie/linkcheck#127）**：`7fd3b2e`。按运营需求调整两击定罪第 1 击落表位置：第 1 次查不到 / 详情不可见改写 `流量状态 = 疑似受限`、`巡查状态` 保持 `正常`（第 2 次仍查不到判 `巡查状态 = 已失效` 并将 `流量状态` 换为 `待确认`），一次与两次均可在 `流量状态` 同列筛选；恢复可见自动摘除；过渡兼容旧版 `巡查状态 = 疑似受限`；老表尚未在 `流量状态` 建「疑似受限」选项前自动退回 `巡查状态 = 疑似受限` 防丢持久记号；`summary._report_row` 仅在 `评论数观测时间 == 最近检查时间` 时将疑似受限行算作 `successfully_checked`（3591 OK，Codex PASS，Railway 面板与 cron 部署均 `SUCCESS`）。**上线后提醒**：已有飞书表需在监控面板点一次「补齐缺的列」为 `流量状态` 补建「疑似受限」「待确认」选项。
+- **G-26 投流列精简（TangVarie/linkcheck#126 + TangVarie/truth-vault#375）**：`linkcheck#126`（`cee9d3e`，3586 OK，Railway `linkcheck` / `courageous-harmony` `SUCCESS`、`/healthz` `ok`）与 `TV#375`（`7ab6f58`，`main` CI 全绿、`check_system_map.py` 8/8 PASS、Railway 6/6 服务健康）同步将投流列精简为 8 投流列 + `封面文案`（`linkcheck` `BOOST_COLUMNS` 共 9 列、总模板 65 列；`TV` `_template.yaml` + G5 守卫含 `撰稿人` 共 10 列）。
+- **S-27 PR-c：TV 剩余两服务（`tv-worker`、`onboarder`）脱离 `railway.json`（TangVarie/truth-vault#374）**：`1629a3b`。先通过 Railway 生产服务配置清空两服务的 `railwayConfigFile`（保留全部 18 条 `watchPatterns` 及构建 / 启动 / 健康检查设置），再删除 `worker/railway.json` 与 `onboarder/railway.json`，记入 `docs/railway-service-settings.json` 并扩展 `check_system_map.py` G8 守卫全部 3 个 TV 服务（禁止根 / `worker/` / `onboarder/` 6 处 `railway.json/toml`，51 条反证 PASS）。合并后验证无配置文件首次部署 `tv-worker`、`onboarder`、`librarian` 全部 `SUCCESS`，`/health` 均 `ok: true`。
+- **12-10 `Daily TV sync (nightly)` 验绿（I-48 / D-207）**：run `48455525849`（02:19–03:04 UTC）整趟 `success`；`essence` `pass=stale` 重标 `ANSHEN_phase1` `gate3_relabel=11`、`HATHERINE_phase1` `content_changed=1, gate3_relabel=8`、`BJS_phase2` `content_changed=1`；`GATE3_SCORE_CHECK_DONE rc=0` 与其余各灯（`CONTENT_LAYER_BACKFILL`、`LIBRARIAN_TRAFFIC`、`EXTERNAL_CORPUS`、`EXTERNAL_MASK`、`ANGLE_LEDGER`）全部 `rc=0`。
+- **linkcheck 品牌对外视图的小保护（TangVarie/linkcheck#124）**：`87316cc`（修复 3 条 Codex P2：按 `(app_token, table_id, view_id)` 串行化并重读属性后重试 PATCH、未解析新列 ID 显式上报、`_fetch_fields` 分页缺少 `page_token` 时 fail-closed；3579 OK，Codex PASS，Railway 面板与 cron 部署均 `SUCCESS`，`/healthz` `ok`）。下一步：首次打开品牌对外视图时按 `docs/待验证清单.md` P16 核验一次。
+- **并行会话 `0fac442b…`（GitHub 侧可见落地：`TangVarie/dsh-bywood`）**：12-09 推送 BYWOOD 主题 `2.0.0` / `2.0.1` / `2.0.2`（`eb6e7e2` → `a0bb1b4`，适配 `DSH >=0.2.1-rc.1`）；12-10 03:08–03:13 UTC 推送 **`2.0.3`**（`40dbd79` Antigravity-style shell / lighter type scale / consistency pass、`8dfe0da` 注册至插件索引、`6996d42` 更新索引描述）。（注：跨会话私有对话记录彼此隔离不可读；若该会话另有未推仓的约定或待办，由 owner 或后续会话补记。）
+
+**12-09 已合（此前记录）**：
+- **aw 多写手团队层 / 个人层隔离与全员更新通知（W-76 PR 1 / D-208）**（TangVarie/autowriter#202，台账留痕 TangVarie/truth-vault#373 `c197edf`）：14:31 UTC squash 合并，`5a4cfe3`（`/health` `build.commit` `5a4cfe38275b`；Railway `autowriter` 与 cron 服务 `victorious-delight` 均已部署）。生产已按序完成全链路切换：① 迁移 `migrations/027_writer_layers.sql`（`20261209150431 aw_027_writer_layers` + `NOTIFY pgrst, 'reload schema'`；`memories.layer` 595 行归 `'team'`、`memories_layer_ck`、2 条部分索引、6/10/8 参 RPC、Doctor 027 两项探测均为 `applied`）；② 建整表备份 `autowriter.user_calibration_notes_backup_w76`（8 行，RLS 开、anon/authenticated 无权限、表注释附回滚 SQL，已按 S-02 登记），清理迁入 7 个活跃项目到 `projects.calibration_notes`（`calibration_note_audit` 7 行，`source='w76_migrate_from_user_notes'`）、跳过 1 个过季项目；③ 15:43 UTC 切换 Railway `DESKCORE_KEYS` 部署 `SUCCESS`（6 把钥匙原样保留、各自独立 `user_id != team_id`、统一团队 `team_id`，3 把管理钥匙 `team_rule_admin: true`、3 把非管理 / 评论 / 试点钥匙 `false`，`/health` 与 `/ready` 200、`auth_rejections` 全 0）；④ 15:57 UTC 开启全员通知 `DESKCORE_WRITER_NOTICE`（`id: "w76-layers-2026-12-09"`、`audience: "all"`、`expires_at: "2026-12-23T23:59:59+08:00"`，`/health` 核验 `writer_notice.status = "active"`）。**下一步**：12-14 周检观察多写手分层实际使用、12-23 确认通知自动停播；规则与调校笔记交互式查看 / 编辑 / 整理接续进 W-76 PR 2 / W-73。
+- **linkcheck 列顺序第二步：监控面板拖动编辑默认列顺序 UI**（TangVarie/linkcheck#125）：08:33 UTC squash 合并，`22a3199`（CI 3539 OK、Codex PASS；面板、cron 两个 Railway 部署均 SUCCESS）。列顺序第三步待排。
+- **TV 12-09 夜跑闸三红**（TangVarie/truth-vault#371，D-207 / I-48）：07:20 UTC 合，`ac65ebd`（已于 12-10 run `48455525849` 验绿）。
 - **aw 规定页**（TangVarie/autowriter#201，task #54）：04:53 UTC 合，`017ba0d`；05:10 UTC `/health` 是 `017ba0d`。还没做的：量一次规定页的耗时（要写手钥匙）；aw `HANDOFF.md` 里留下的 5 条自查疑点 12-09 已全部只读代码复核（5 条均成立，定位在 `deskcore/core.py:10055–10216` 与 `11607–11644`），等 aw#197 合并后再集中修，避免在 `core.py` 上撞冲突。
-- **linkcheck 搜索试跑的三个问题 + linkcheck 第一份交接**（TangVarie/linkcheck#122，task #62）：04:50 UTC 合，`cf5d332`；面板、cron 两个部署都 SUCCESS。还没做的：读合并后 cron 第一趟的 `run_end`。owner 现在可以点「接着跑」（K06 / K07 第一页会再付两次请求的钱）和「重新出报告」（不花钱）。
-- **linkcheck 查不到的帖先疑似受限、1 小时后判已失效**（TangVarie/linkcheck#123，第三个会话）：07:07 UTC 合，`96d2cc0`。
+- **linkcheck 搜索试跑的三个问题 + linkcheck 第一份交接**（TangVarie/linkcheck#122，task #62）：04:50 UTC 合，`cf5d332`；面板、cron 两个部署都 SUCCESS。owner 可点「接着跑」（K06 / K07 第一页会再付两次请求的钱）和「重新出报告」（不花钱）。
+- **linkcheck 查不到的帖先疑似受限、1 小时后判已失效**（TangVarie/linkcheck#123，第三个会话）：07:07 UTC 合，`96d2cc0`（12-10 `#127` 已将「疑似受限」移入 `流量状态`）。
 
 ### 6.1b 排着、还没开工或没做完的（细节在 OPEN-ITEMS 对应条目）
 
 - linkcheck **列顺序**第三步（第一步 #118、第二步 #125 均已合）。
 - aw **W-76 PR 2 / W-73 规则与调校笔记查看 / 编辑 / 整理**（W-76 PR 1 `#202` 已合入上线并完成全链路切换）：后续补齐规则与调校笔记（`projects.calibration_notes` / `user_calibration_notes`）的交互式编辑整理页面，并顺手修 aw#201 已核实成立的 5 条自查疑点。
 - aw **清旧名字**：当前文件里的客户名、人名清理还没做完；已经进了提交历史的（例如 linkcheck#119 的合并说明里有一个客户品牌名）改不了，只记下不再扩散。
-- **S-27**：Railway「Config as Code」2027-01-01 起不读了。12-08 第一步五个服务（librarian、tv-worker、onboarder、写作台、judge）的设置都写进了 Railway、逐个读回核过；librarian 已经只按设置部署（TV#365）。下一步：TV 的 tv-worker、onboarder 两份配置文件（约 12-10），再写作台，judge 最后，每次核部署和健康检查；目标约 12-18。linkcheck 没有配置文件，不涉及。
-- **S-26**：令牌 12-07 owner 配上了，夜跑由 tv-worker 准时派，GitHub 的定时只兜底。还欠一件：合并前查 features-sync 的说明要认 nightly 那趟（本文 §4 已改；11-22 那份没改，以本文为准）。令牌 2027-03-07 到期（§8）。
-- **W-69 ②**（两张新表接进 TV）、**G-26**（投流列：TV 已声明，linkcheck 新建表模板那半边）、**I-45**、**F3** 后续：状态以 OPEN-ITEMS 为准。
+- **S-27**：Railway「Config as Code」2027-01-01 起不读了。TV 侧三服务（`librarian` TV#365、`tv-worker` 与 `onboarder` TV#374）已全部切换完成并清掉仓内配置文件、由 G8 守卫。剩余两服务：`autowriter`（`deskcore/railway.json`，Railway 侧设置已同步，需先清空 `railwayConfigFile` 再删文件）→ `judge`（`JevforCoentent/railway.json`，Railway 侧已未指向配置文件，确认后删文件并加守卫），每次核部署与 `/health`；目标约 12-18。linkcheck 没有配置文件，不涉及。
+- **S-26**：令牌 12-07 owner 配上了，夜跑由 tv-worker 准时派，GitHub 的定时只兜底。令牌 2027-03-07 到期（§8）。
+- **W-69 ②**（两张新表接进 TV）、**G-26**（已于 12-10 精简为 8 投流列 + `封面文案` + `撰稿人`，待按需推进各项目表补列与 mapping 声明）、**I-45**、**F3** 后续：状态以 OPEN-ITEMS 为准。
 
 ### 6.2 另一个会话手上的（12-09 04:19 UTC 它发来的清单）
 
@@ -106,33 +112,35 @@
 - **排着、没定日子的**：awreads ③；fisurface；W-66（等 I-45 之后）；新项目成熟度（分品类卡片，只动结构，做了一半）。
 - 12-09 已合：TV#369（04:18 UTC）。sanshengliubu#57 已合，那边没开着的 PR。
 
-### 6.3 这一轮（12-02 到 12-09）已经合的
+### 6.3 这一轮（12-02 到 12-10）已经合的
 
-- **TV**：工作台（每日清单、名字和链接、帖子状态块 F3）、策略版本表（只追加，一个写函数）、G-26 投流 11 列声明、新飞书表 id 不进库（D-204）、夜跑和 preflight 公开日志只打代号和个数、librarian 只从 Railway 设置部署（S-27 PR-a）、撤掉「结尾问读者」（D-199）、夜跑计时器（S-26，12-07 令牌配上，准时派）、闸三红自动重标（#371，D-207）。
+- **TV**：工作台（每日清单、名字和链接、帖子状态块 F3）、策略版本表（只追加，一个写函数）、G-26 投流列声明与精简（#375）、新飞书表 id 不进库（D-204）、夜跑和 preflight 公开日志只打代号和个数、TV 三服务全部脱离 `railway.json` 只从 Railway 设置部署（S-27 PR-a #365 + PR-c #374）、撤掉「结尾问读者」（D-199）、夜跑计时器（S-26，12-07 令牌配上，准时派）、闸三红自动重标（#371，D-207，12-10 夜跑验绿）、W-76 上线台账与备份登记（#373）。
 - **aw**：导出写「撰稿人」一格（缺列就建）、迁移 025（规则留痕 + 原子改动 / 撤销）、迁移 026（读 TV 当前策略版本）、W-62 ②③、项目背景卡（暗着，等试做）、规定页「用没用上」（#201）、多写手团队层 / 个人层隔离 + 迁移 027 + 全员更新通知（#202，W-76 / D-208，已完成全链路切换）。
 - **Jev**：换到 jev-1.14.0（#52）、S-18 搜索探针（#53，12-10 读）、题库重新 vendor（#47）、清名字（#55）、LKN 未发稿清掉（#54）。
-- **linkcheck**：策略面板 1a–1d、面板拆分、流量看板 / 数据湖 / 人设列表、每日搜索检查（月上限 owner 定）、老帖继续查、空壳帖一轮定罪、日报计数和执行交接列、列顺序存默认（#118）与面板拖动编辑 UI（#125）、隐藏帖多查一次详情（#119）、TikHub 不扣费的 400 不记账 + 整轮 400 等一小时再试（#120）、搜索试跑修复与首份交接（#122）、查不到先疑似受限（#123）。
+- **linkcheck**：策略面板 1a–1d、面板拆分、流量看板 / 数据湖 / 人设列表、每日搜索检查（月上限 owner 定）、老帖继续查、空壳帖一轮定罪、日报计数和执行交接列、列顺序存默认（#118）与面板拖动编辑 UI（#125）、隐藏帖多查一次详情（#119）、TikHub 不扣费的 400 不记账 + 整轮 400 等一小时再试（#120）、搜索试跑修复与首份交接（#122）、两击定罪与待确认（#123）、品牌对外视图保护（#124）、G-26 投流列精简（#126）、「疑似受限」移入流量状态（#127）。
+- **dsh-bywood**：BYWOOD 主题 `2.0.0` ～ `2.0.3`（`40dbd79` / `8dfe0da` / `6996d42`，Antigravity-style 壳层与插件索引刷新）。
 
 ## 7. 等 owner 的（一次看完）
 
 1. ~~**写作台多写手分层隔离（W-76 / D-208）**~~（**12-09 已完成**：PR 1 `#202` 上线、迁移 027、存量调校笔记备份与清理迁移、`DESKCORE_KEYS` 多写手拆分与 `DESKCORE_WRITER_NOTICE` 全员通知均已生效核验，现无需操作）。
-2. **TV 闸三红那件**：三件 12-09 都回了（#371 已合）；只剩一件不急的（10-19、10-30、10-31、11-01 四趟旧日志里各一行帖子 ID，删不删），在 OPEN-ITEMS §8「12-09」那段。
-3. **linkcheck 试跑**：TangVarie/linkcheck#122 已合，现在可以点「接着跑」和「重新出报告」。
-4. **D-193 背景卡**：往两个试做项目贴资料（另一个会话跟）。
-5. **S-14**：问题文件转出去（另一个会话跟）。
-6. 其余见 OPEN-ITEMS §8「你要做的」。
+2. **linkcheck 已有飞书表补选项与 P16 核验**：`#127` 上线后，在监控面板对已有在管项目点一次「补齐缺的列」，为 `流量状态` 补建「疑似受限」「待确认」选项（未补前自动安全回退不写坏表）；首次打开品牌对外视图时顺手按 `docs/待验证清单.md` P16 核验一次（`#124`）。
+3. **TV 闸三红那件**：12-10 夜跑已绿；只剩一件不急的（10-19、10-30、10-31、11-01 四趟旧日志里各一行帖子 ID，删不删），在 OPEN-ITEMS §8「12-09」那段。
+4. **linkcheck 试跑**：TangVarie/linkcheck#122 已合，现在可以点「接着跑」和「重新出报告」。
+5. **D-193 背景卡**：往两个试做项目贴资料（另一个会话跟）。
+6. **S-14**：问题文件转出去（另一个会话跟）。
+7. 其余见 OPEN-ITEMS §8「你要做的」。
 
 ## 8. 排了日子的检查
 
 | 日子 | 事 | 谁 |
 |---|---|---|
-| 12-10 约 02:17 UTC 后 | 夜跑：ANSHEN_phase1 7 篇重标、打上分，GATE3 绿（OPEN-ITEMS §0） | 本会话 |
+| ~~12-10 约 02:17 UTC 后~~（**12-10 03:04 UTC 已验绿**） | 夜跑 run `48455525849` `success`，`ANSHEN_phase1` `gate3_relabel=11`，`GATE3_SCORE_CHECK_DONE rc=0`（OPEN-ITEMS §0） | 本会话（已完成） |
 | 12-10 | S-18：读 Jev#53 探针那一趟（TikHub 第一页为什么常没有翻页用的 session） | 另一个会话 |
 | 12-14 前 | W-67 ①② 拆开；12-14 周检（含 W-76 多写手分层上线首周观察） | 另一个会话 / 谁做周检 |
 | 12-21 前后 | F-14；I-41 | 另一个会话 |
 | 12-23 15:59 UTC（北京 23:59） | W-76：`DESKCORE_WRITER_NOTICE`（`w76-layers-2026-12-09`）自动停播，确认 `/health` 状态切回非激活并择机清理变量 | 谁在就谁核 |
 | 12-28 | S-21 ②：读按角色计数 | 另一个会话 |
-| 约 12-10 → 12-18 | S-27：tv-worker、onboarder 的配置文件 → 写作台 → judge（2027-01-01 硬截止） | 本会话排着 |
+| 约 12-10 → 12-18 | S-27：TV 三服务已全完（#365 / #374）；剩余 `autowriter`（`deskcore/railway.json`）→ `judge`（`JevforCoentent/railway.json`）（2027-01-01 硬截止） | 本会话排着 |
 | 约 2027-02-28 | S-26 夜跑令牌 2027-03-07 到期，提醒 owner 换一把（只开 Actions 读写） | 谁在就谁提醒 |
 
 ## 9. 已知的坑（新的）
