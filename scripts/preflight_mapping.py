@@ -311,7 +311,7 @@ def main() -> int:
     else:
         print("  ✅ 无未声明列(所有列都已 field_mapping 或 raw_extra 声明)")
 
-    # field_mapping 的列排前面、超出 --show 报总数: 拼错的核心列不被一串整列空的 raw_extra 列 (如 G-26 那 11 列) 挤出清单
+    # field_mapping 的列排前面、超出 --show 报总数: 拼错的核心列不被一串整列空的 raw_extra 列 (如 G-26 那 10 列) 挤出清单
     declared_absent = sorted(s["fm_and_allow"] - set(s["present_cols"]), key=lambda c: (c not in fm, c))
     if declared_absent:
         more = f" … 共 {len(declared_absent)} 个, 加 --show 看全" if len(declared_absent) > args.show else ""
