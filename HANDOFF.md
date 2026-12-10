@@ -12,7 +12,7 @@
 
 ## 近期进展与当前状态（2026-12-09 ～ 12-10）
 
-- **I-48 / D-207（12-09 闸三红）已于 12-10 验绿**：12-09 合并 `TV#371`（`ac65ebd`）后，12-10 `Daily TV sync (nightly)`（run `48455525849`，02:19–03:04 UTC）整趟 `success`：`essence` 第二趟重标 `ANSHEN_phase1` `gate3_relabel=11`、`HATHERINE_phase1` `content_changed=1, gate3_relabel=8`、`BJS_phase2` `content_changed=1`；`GATE3_SCORE_CHECK_DONE rc=0` 与其余各灯全部 `rc=0`。仅剩 OPEN-ITEMS §8「12-09」不急的一件（四趟旧日志删不删）。
+- **I-48 / D-207（12-09 闸三红）已于 12-10 验绿**：12-09 合并 `TV#371`（`ac65ebd`）后，12-10 `Daily TV sync (nightly)`（run `48455525849`，02:19–03:04 UTC）整趟 `success`：`essence` 第二趟重标 `ANSHEN_phase1` `gate3_relabel=11`、`HATHERINE_phase1` `content_changed=1, gate3_relabel=8`、`BJS_phase2` `content_changed=1`；`GATE3_SCORE_CHECK_DONE rc=0` 与其余各灯全部 `rc=0`。剩下那四趟旧日志 owner 12-10 说删，当天删了（I-48 关）。
 - **W-76 / D-208（写作台多写手团队层 / 个人层隔离与全员通知）已上线核验**：`autowriter#202`（`5a4cfe3`）、生产迁移 `027_writer_layers.sql`、存量调校笔记备份表 `autowriter.user_calibration_notes_backup_w76`（已按 S-02 登记）与清理迁移、Railway `DESKCORE_KEYS` 多写手拆分与 `DESKCORE_WRITER_NOTICE` 全员通知均于 12-09 生效（`TV#373` `c197edf`）。后续推进 W-76 PR 2 / W-73 及 12-14 首周观察、12-23 通知自动停播核验。
 - **S-27（TV 三服务脱离 `railway.json`）已完成**：`TV#374`（`1629a3b`）于 12-10 完成 `tv-worker` 与 `onboarder` 切流、删除两份 `railway.json`、扩展 G8 守卫并验证无配置文件首次部署与 `/health` 均正常。12-10 写作台（TangVarie/autowriter#203，`8553c54`）和 judge（TangVarie/JevforCoentent#57，`856d3dd`）也迁完，S-27 五个服务全部完成、已关（OPEN-ITEMS「已关」）。
 - **G-26 投流列精简已完成**：`linkcheck#126`（`cee9d3e`）与 `TV#375`（`7ab6f58`）于 12-10 同步精简为 8 投流列 + `封面文案`（加 `撰稿人` 共 10 列），`_template.yaml` 与 `check_system_map.py` G5 已更新并全绿。
