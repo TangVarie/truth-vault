@@ -1,0 +1,226 @@
+# ════════════════════════════════════════════════════════════════════
+# LUMI_phase1 · LUMI 第一期 —— 接表草稿(A 家族, 2026-12-10, W-69 第 2 步)
+# ════════════════════════════════════════════════════════════════════
+# 项目代号 LUMI(品类 教育)的发布表。表是 linkcheck 面板按标准模板新建的(xhsearch/provision.py 的
+# FULL_LAYOUT; 业务列定义在 xhsearch/schema.py), 列结构和 XIWU_phase2 那张同源。
+# 起草方法: 不走接表 agent(LLM 起草), 2026-12-10 工程照 linkcheck 模板的列名手写, 结构照 XIWU_phase2
+# (同是 A 家族、tier 源同是「流量状态」、方向同是 流量贴 / 产品贴 两个选项)。
+# 飞书坐标不进仓库: sync_config 只写 coords: db, 表标识在 truth_vault.feishu_sources(D-204)。
+# 2026-12-10 Preflight(只读飞书)对真表试读了几遍, 列名按结果改过; 结果见 onboarding_meta。
+# ════════════════════════════════════════════════════════════════════
+
+version: 1.0
+
+project_id: LUMI_phase1
+brand: LUMI
+product: LUMI                       # 用代号, 不写通用名词: 通用词会进馆员遮挡词表, 在别的项目卡里被遮成「某产品」
+category: 教育
+platform: xiaohongshu
+schema_family: A
+start_date: auto_from_publish_time_min
+end_date: auto_from_publish_time_max
+
+# ── 标题怎么拿 (docs/28 §3 第 4 条) ──
+# 模板没有独立标题列; 写作台导出的文案带「【标题】…【正文】…」标记 → markers。切不出来的单条标题类题目记 NULL
+title_extraction: markers
+
+# ════════════════════════════════════════════════════════════════════
+# 字段映射 — 13 列进 typed 列 / 中间变量; 其余模板列全进 raw_extra(见最后一节)
+# 列名全部照 linkcheck 模板; 模板里没有的列(如「观众分析」)不映
+# ════════════════════════════════════════════════════════════════════
+field_mapping:
+  # ── 标识 ──
+  素人编号: account_id              # → notes.account_id (FK to accounts)
+
+  # ── 内容 ──
+  文案: raw_content                 # → notes.raw_content [NOT NULL]
+  发布时间: publish_time            # → notes.publish_time (datetime)
+  反馈链接: publish_url             # → notes.publish_url (全库标准列名)
+
+  # ── tier 源 ──
+  流量状态: _status_raw             # → tier_extraction → notes.tier (巡查机器和运营共用的多选列)
+
+  # ── 方向 ──
+  方向: _direction_raw              # → direction_decomposition (模板单选: 流量贴 / 产品贴)
+
+  # ── 数据回收(模板的三个拆数公式列, 拆的是「数据整理」那行字; parse_numeric 自动转) ──
+  # 模板写法是「曝光量 / 阅读量 / 互动数」(互动是「数」, 不是「量」), 同 XIWU_phase2。
+  曝光量: impressions
+  阅读量: reads
+  互动数: interactions
+  实时数据.评论数: comments_count   # D-062: 判爆只看评论数(巡查机器人实时抓)
+
+  # ── 蓝词(事后命中蓝词, 巡查机器回填) ──
+  蓝词字段: hit_blue_keywords       # → notes.hit_blue_keywords
+
+  # ── 评论 ──
+  随贴评论: _comment_text           # → comments 表
+  评论的素人编号: _commenter_codes  # 发这条随贴评论的素人编号, 不是评论; 模板的叫法(老表叫「随贴评论素人」, 映同一个目标)。
+                                    #    Preflight 12-10: 表里现在两个叫法都没有, 留模板名(面板「补齐缺的列」建的就是这个名字)
+                                    #    存 raw_extra._commenter_codes 编号列表, 不进 comments
+
+  # 「笔记状态」不映 _note_status_raw, 先进 raw_extra(见下面 raw_extra 那一节的注释)。
+
+# ── intent ──
+# 模板没有「发布笔记」intent 列 → 不做意图分类, notes.intent 留空(同 XIWU_phase2)
+
+# ════════════════════════════════════════════════════════════════════
+# 方向拆解 —— 先写模板默认的两个选项(linkcheck 早先建表时「方向」只给这两个)
+# ════════════════════════════════════════════════════════════════════
+# 工程照 XIWU_phase2 的写法起草, 只写通用口径(不写产品 / 人群细分); 策略确认之后才把项目改成 daily。
+# ⚠️ Preflight 12-10: 这张表实际用的是另外 5 种写法, 一种都没落在这两个键上(原值公开日志不打)。空跑之前要策略给出
+#    每种写法的 content_format / 人群 / 痛点(D-056), 照原值加键; 写法里要是带品牌或产品字样, 先换掉再进仓库(仓库是公开的)。
+# 不写 layer: 只有 D-140 写明的几份 mapping 带 layer (scripts/check_content_layer.py), 这里按方向名的前缀判。
+direction_decomposition:
+  "流量贴":
+    content_format: 提问求助
+    target_audience: ["通用"]
+    user_pain_point: 拿不准怎么选, 想先听听过来人的经验
+
+  "产品贴":
+    content_format: 场景植入
+    target_audience: ["通用"]
+    user_pain_point: 想知道真实用过的人怎么说
+
+# ════════════════════════════════════════════════════════════════════
+# tier 抽取规则(流量状态 → tier) —— 照 _template 的 A/B 标准规则, 拼写照 XIWU_phase2(帖 / 贴都认)
+# ════════════════════════════════════════════════════════════════════
+# 多选格里各标各自命中, 取档位最高的(_common._TIER_RANK); 风控 一票否决(D-124)。
+# 列序: 长针在短针前(_common._reject_shadowed_tier_rules), 后加的 待确认 / 疑似受限 前面没有能遮住它们的针。
+# 「疑似限流」(linkcheck 机器打, 评论数异常)和「建议投流」(人打的待办)都不是表现档位, 映 未知: 不当 风控(D-177 第 3 条;
+#   data-analysis/signal-definitions.md), 也不写 null(那等于没命中, 每晚打 tier_unmapped)。同格有别的标时由别的标定档。
+tier_extraction:
+  source: 状态字段                  # 指示用 _status_raw (即「流量状态」列)
+  rules:
+    - match_contains: ["大爆"]
+      tier: 大爆
+    # 「爆帖预备」照 TUGE 的 I-46 (12-03) 映成 未知, 不照 _template 映 预备: 预备 是 I-01 C6 标了 DEPRECATED 的老口径
+    #   (新表不照抄), 而且评论数推断只推 空档 / 未知, 映 预备 会挡住按评论数定档 (≥50 爆 / ≥100 大爆, D-062)。
+    #   同格有 爆贴 / 无水花 / 评估中 等标时由它们定档。两种拼写都认, 必须在「爆贴 / 爆帖」之前 (长针在前)。
+    #   「参考」同理是 C6 的老口径、模板选项里也没有, 这里不抄。
+    - match_contains: ["爆帖预备", "爆贴预备"]
+      tier: 未知
+    - match_contains: ["爆贴", "爆帖"]          # 覆盖「爆贴」「爆帖」两种拼写
+      tier: 爆
+    - match_contains: ["风控"]                  # 覆盖「风控中」
+      tier: 风控
+    - match_contains: ["无水花"]
+      tier: 趴
+    - match_contains: ["评估中"]
+      tier: 评估中
+    - match_contains: ["观察中"]      # linkcheck 冷启动窗口 → 未知
+      tier: 未知
+    - match_contains: ["链接失效"]    # linkcheck 10-26 起给死链写的标(旧名, 历史值里还可能有)。→ 删除 (D-119 #13)。删除 的档位低于 爆 / 大爆 / 趴:
+      tier: 删除                        #    爆过的帖照旧是爆; 只有这个标、或配 观察中 / 评估中 → 删除
+    - match_contains: ["待确认"]      # linkcheck#123 把「链接失效」改名「待确认」(两击定罪第 2 击, 巡查状态同时判 已失效) → 删除, 口径同上
+      tier: 删除
+    - match_contains: ["疑似受限"]    # linkcheck#127 两击定罪第 1 击(查不到, 1 小时后再查), 意思同 观察中 → 未知
+      tier: 未知
+    - match_contains: ["疑似限流"]    # 见上: 评论数异常, 不是风控
+      tier: 未知
+    - match_contains: ["建议投流"]    # 见上: 人打的待办(linkcheck board.py BOOST_TAGS)
+      tier: 未知
+    - default: null
+
+# tier_thresholds 已废(D-062): 判爆只看评论数。
+
+# ════════════════════════════════════════════════════════════════════
+# 项目专属字段 → raw_extra (allowlist)
+# ════════════════════════════════════════════════════════════════════
+# linkcheck 模板里除上面 field_mapping 的 13 列以外的 52 列, 逐列照模板(标准顺序)声明, 全部留痕、不做二次处理;
+# 外加 G-26 的「撰稿人」(不是 linkcheck 模板列, 写作台导出时建)。只在老表里有的列不列。
+# 未声明的列照常入库, 值收在 raw_extra._undeclared(D-055), 每晚同步和 preflight 都会点名。
+project_specific_fields_to_raw_extra:
+  # ── 人工列(运营填 / 贴图) ──
+  # 「笔记状态」先只留痕, 不映 _note_status_raw。模板的选项是「已发布 / 重点关注⭐️ / 控评&置顶✅ / 已投流，等回收数据 /
+  #   待回复 / 待删除竞品评论」, 是维护那一套的叫法: 「重点关注⭐️」= 已做 50 条维护评论(data-analysis/ops-answers-2026-09-22.md),
+  #   不是 WTG 式的人工伪爆贴标。映 _note_status_raw 的话, 它含「关注」会被判成 synthetic, 把控评过的真爆贴剔出飞轮和看板,
+  #   正是 sync 脚本 _COMMENT_MAINTAINED 那段说的「控评不并进 synthetic」。这一列在这张表里怎么用, 等团队确认后再定要不要升格。
+  - 笔记状态
+  - 已删除评论留底                  # 附件
+  - 找人备注
+  - 内容配图
+  - 评论配图                        # 老表叫「随贴评论配图」; Preflight 12-10 表里两个叫法都没有, 留模板名
+  - 发布截图
+  - 相关截图                        # 「数据整理」上的 AI 捷径读的就是这一列
+  - 作者
+  - 父记录                          # 飞书同表自关联; 有链接的子行 sync 接父行正文(D-144)
+
+  # ── 截图读数 + 整理基线 ──
+  - 数据整理                        # 「曝光量：…；阅读量：…；互动量：…」一行字; 三个指标走上面的拆数公式列, 这一列只留痕
+  - 整理状态
+  - 整理时评论数                    # 【永不】映 comments_count(判爆只认「实时数据.评论数」, D-062)
+  - 整理时互动数
+
+  # ── 巡查机器写的列 ──
+  - 起量时间                        # 首次「评论比上次涨≥50% 且多≥20」的时刻, 只写一次; 不作 tier 源
+  - 评论状态
+  - 是否截图
+  - 蓝词图片
+  - 蓝词来源
+  - 负面词
+  - 评论关键词                      # 运营填的铺评关键词; 评论同步拿它认出快照里我们自己铺的评论 (D-155)
+  - 是否巡查
+  - 排队刷新
+  - 诊断信息
+  - 置顶状态
+  - 已确认存活
+  - 巡查状态
+  - 负面状态
+  - 负面评论快照
+  - 评论区快照                      # 评论区第一页 (文字, 每条截到 40 字); 评论同步读它 (D-155)
+  - 评论区明细                      # 评论区第一页的一行 JSON (带平台评论 ID), 评论同步优先读它 (D-155)
+  - 评论数观测时间                  # 「实时数据.评论数」是哪一刻量到的 (只在真量到时推进)
+  - 最近检查时间                    # 最近一次【去查】的时刻; 查失败的轮次也推进
+  - 下次检查时间                    # 飞书公式列
+  - 连续失败次数
+  - 平台
+  - 上次评论数                      # 巡查机器人上一轮快照; 【永不】映 comments_count
+  - 作品ID
+  - 评估基线评论数                  # 【永不】映 comments_count
+  - 评估基线时间
+  - 限流前评论数                    # 疑似限流之前的评论数; 【永不】映 comments_count
+
+  # ── 投流维护三列(人工) ──
+  # 引擎按取值分路(sync 的 _CM_MV_* 常量 / _common.PAID_*); 声明了「维护情况」, 留空的篇 paid_promoted 记 false。
+  # ⚠️ 这三列【永不】映 impressions/reads/interactions/comments_count(check_system_map G5)。
+  - 维护情况                        # 多选·多义: 铺评完成度 / 投流日期+🍟 / 控评置顶
+  - 维护时间                        # 日期粒度
+  - 维护效果                        # 数字: 投流前后的曝光量差额
+
+  # ── G-26 投流 8 列 + 封面文案 + 撰稿人 (D-201 第 6 条、D-202 第 2 条; 10 列一起声明, check_system_map G5) ──
+  # 前 9 列 linkcheck 新建表时自带; 撰稿人 是写作台导出时自动建的。值只进 raw_extra 顶层, 不升 typed 列。
+  # ⚠️ 这 10 列【永不】映 impressions/reads/interactions/comments_count, 也不进 field_mapping / computed_fields / metrics_from_kv_text.sources。
+  # ⚠️ 金额 (投流预算、投流消耗) 只留在库里的 raw_extra: 不进任何视图, 值不进仓库。
+  - 投流预算                # 数字 (金额)
+  - 投流人群                # 文本
+  - 投流平台                # 单选
+  - 开投时间                # 日期时间, 到分钟
+  - 开投时评论              # 数字: 第一单开始跑时帖子页上的评论数 (投流前的基数)
+  - 投流消耗                # 数字 (金额)
+  - 投流结果                # 单选
+  - 投流备注                # 文本
+  - 封面文案                # 文本; 写作台导出时写
+  - 撰稿人                  # 文本; 写作台导出时写调用者钥匙的简写, 运营不填
+
+# ════════════════════════════════════════════════════════════════════
+# Onboarding 元数据
+# ════════════════════════════════════════════════════════════════════
+onboarding_meta:
+  onboarded_by: 工程手写(照 linkcheck 模板列名 + XIWU_phase2 结构, 不走接表 agent)
+  notes: |
+    2026-12-10 W-69 第 2 步: 手写草稿, 还没入过库。
+    Preflight 12-10(只读飞书, 最后一遍): 读到 50 行, 会入库 33 篇、空占位 17 行, 无阻断; 爆 + 大爆 0 篇。
+      - 未声明列还剩 1 个(26 行有值, 列名公开日志不打): 值收进 raw_extra._undeclared, 不丢行(D-055); 真跑以后只读查键名再补声明。
+      - 声明了但表里没有的列: G-26 十列和几列巡查 / 维护列(表建在这些列进模板之前), 只提醒, 面板「补齐缺的列」建了就能读到。
+      - 方向: 表里实际用的 5 种、33 行 都不在上面两个键里。D-056 要 content_format, 空跑之前要策略给出每种方向的拆解。
+    下一步: 策略给方向拆解(含「笔记状态」在这张表里怎么用) → 空跑 → 真跑 → 只读核数 → tv-map add → 再改 daily。
+
+# ════════════════════════════════════════════════════════════════════
+# Sync 配置
+# ════════════════════════════════════════════════════════════════════
+sync_config:
+  # 飞书坐标在 truth_vault.feishu_sources (W-69, D-204), 不进仓库
+  coords: db
+  # on_demand = 夜间 cron 不碰; Preflight + 显式跑验证 OK 之后再改 daily
+  sync_interval: on_demand
