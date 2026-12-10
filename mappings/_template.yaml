@@ -270,14 +270,14 @@ project_specific_fields_to_raw_extra:
   - 评论关键词                    # 运营填的铺评关键词; 评论同步拿它认出快照里我们自己铺的评论 (D-155)
   - 评论数观测时间                # linkcheck 11-15 加的列: 「实时数据.评论数」是哪一刻量到的 (只在真量到时推进); 老表点一次「补齐缺的列」才有 (D-155)
   - 评论区明细                    # linkcheck 11-15 加的列: 评论区第一页的一行 JSON (带平台评论 ID), 评论同步优先读它 (D-155)
-  # ── G-26 投流 9 列 + 封面文案 + 撰稿人 (D-201 第 6 条、D-202 第 2 条; 2026-12-08 声明) ──
-  # 前 10 列 linkcheck 面板新建表时自带, 老表点「补齐缺的列」才有; 撰稿人 是写作台导出时自动建的。
+  # ── G-26 投流 8 列 + 封面文案 + 撰稿人 (D-201 第 6 条、D-202 第 2 条; 2026-12-08 声明; 2026-12-10 精简) ──
+  # 前 9 列 linkcheck 面板新建表时自带, 老表点「补齐缺的列」才有; 撰稿人 是写作台导出时自动建的。
   # 值只进 raw_extra 顶层, 不升 typed 列。声明之前填了也不丢 (先落 _undeclared); 整列空时夜跑同步不报、不红、不隔离,
   #    preflight 第 3 步会把它们列进「声明了但表里没有的列」(只提醒, 不阻断)。
-  # ⚠️ 这 11 列【永不】映 impressions/reads/interactions/comments_count, 也不进 field_mapping / computed_fields / metrics_from_kv_text.sources
+  # ⚠️ 这 10 列【永不】映 impressions/reads/interactions/comments_count, 也不进 field_mapping / computed_fields / metrics_from_kv_text.sources
   #    (CI: scripts/check_system_map.py G5)。「开投时评论」像评论数, 但它不是 comments_count。
   # ⚠️ 金额 (投流预算、投流消耗) 只留在库里的 raw_extra: 不进任何视图, 值不进仓库 (文档、日志、测试都不写)。
-  # 投流 9 列: 需求由项目负责人提, 一人集中执行并逐单记 (D-194 第 4 条)。
+  # 投流 8 列: 需求由项目负责人提, 一人集中执行并逐单记 (D-194 第 4 条)。
   - 投流预算                # 数字 (金额)
   - 投流人群                # 文本
   - 投流平台                # 单选
@@ -286,7 +286,6 @@ project_specific_fields_to_raw_extra:
   - 投流消耗                # 数字 (金额)
   - 投流结果                # 单选
   - 投流备注                # 文本
-  - 做数据方式              # 多选
   - 封面文案                # 文本; 用封面文案的项目才填
   - 撰稿人                  # 文本; 写作台导出时写调用者钥匙的简写, 运营不填
 # 注: autowriter 回灌 lineage 列 (R-031) —— `_source_autowriter_project_id`/`_batch_id`/

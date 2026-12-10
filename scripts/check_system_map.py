@@ -8,7 +8,7 @@ check_system_map.py
   G2  ci.yml 里的内联 heredoc 块数只许降不许升(棘轮)
   G3  每盏打哨兵行的夜跑灯必须在登记册里(docs/29-lights-registry.md)
   G4  features-sync 的每请求篇数与它注释里那句实测记录必须对得上
-  G5  投流/维护三列和 G-26 的 11 列不得映进指标列(金额两列不进 .sql)
+  G5  投流/维护三列和 G-26 的 10 列不得映进指标列(金额两列不进 .sql)
   G6  ci.yml 的字节数不得超过上限(体积棘轮)
   G7  每个 scripts/check_*.py 都得有一个 workflow 步骤用 python 跑它(不跑的要登记理由)
   G8  三个 Railway 服务的路径过滤(watchPatterns)先全包含、只排除运行时不读的路径;
@@ -280,11 +280,11 @@ def check_features_batch(verbose: bool = True) -> list[str]:
 # (两个数字长得一模一样)。
 # 今天没有任何一份 mapping 这么映, 这条是【前向】守卫: 新表按 _template 抄过去的时候
 # 很容易顺手把三列升成 typed。
-# 2026-12-08 G-26 (D-201 第 6 条、D-202 第 2 条) 加的 11 列 (投流 9 列 + 封面文案 + 撰稿人) 同走这一条:
-#   (a) _template 把 11 列全声明进 project_specific_fields_to_raw_extra; 项目 mapping 要么 11 列全声明, 要么一列都不声明
+# 2026-12-08 G-26 (D-201 第 6 条、D-202 第 2 条; 2026-12-10 精简) 加的 10 列 (投流 8 列 + 封面文案 + 撰稿人) 同走这一条:
+#   (a) _template 把 10 列全声明进 project_specific_fields_to_raw_extra; 项目 mapping 要么 10 列全声明, 要么一列都不声明
 #       (项目 mapping 这一步先不声明: preflight 第 3 步会把声明了但整列空的列列成提醒, 见 OPEN-ITEMS G-26)。
-#   (b) 11 列哪份 mapping 都不许当 field_mapping 的键 —— 映到哪里都不行, 不只是指标列。「开投时评论」像评论数, 不是。
-#   (c) 三列 + 11 列都不许经 computed_fields 的 sum 进指标列 (以前只看 field_mapping, 这里补上),
+#   (b) 10 列哪份 mapping 都不许当 field_mapping 的键 —— 映到哪里都不行, 不只是指标列。「开投时评论」像评论数, 不是。
+#   (c) 三列 + 10 列都不许经 computed_fields 的 sum 进指标列 (以前只看 field_mapping, 这里补上),
 #       也不许当 metrics_from_kv_text 的 sources (键值文本解析出来直接写指标列, 是第三条路)。
 #   (d) 金额两列 (投流预算、投流消耗) 不许出现在仓库里任何 .sql 的正文里 (去掉 -- 和 /* */ 注释后): 不进视图。
 # 反证每次都跑 (_g5_selftest): 上面每种改坏各造一份合成的 mapping / SQL, 都得红; 一份好的得绿。
@@ -292,12 +292,12 @@ def check_features_batch(verbose: bool = True) -> list[str]:
 #   · 挡不住运营在飞书那一端把投流后的数字填回「曝光量」—— 那是 audit_log 逐夜读数去对账的事
 #     (D-078 / D-133: 投流日期写在「维护情况」的 9/15🍟 值里, 前后读数见 truth_vault.v_paid_boost_readings;
 #     metric_snapshots 每个窗口只留最后一次, 当不了基线)。
-#   · 挡不住把三列映到【别的】typed 列(比如 raw 文本列), 只钉住这几个指标列 (11 列不在此列, 见 (b))。
-#   · 只认这 14 个列名: 运营改了名再映进指标列, 它认不出。
+#   · 挡不住把三列映到【别的】typed 列(比如 raw 文本列), 只钉住这几个指标列 (10 列不在此列, 见 (b))。
+#   · 只认这 13 个列名: 运营改了名再映进指标列, 它认不出。
 #   · (d) 只认 .sql 里的列名字面: Python 里拼的 SQL、按位置 / 动态键取 raw_extra 的写法它看不见; 金额的【值】进仓库是泄漏扫描的事。
 _PROMO_COLS = ("维护情况", "维护时间", "维护效果")
 _G26_COLS = ("投流预算", "投流人群", "投流平台", "开投时间", "开投时评论", "投流消耗",
-             "投流结果", "投流备注", "做数据方式", "封面文案", "撰稿人")
+             "投流结果", "投流备注", "封面文案", "撰稿人")
 _G26_AMOUNT_COLS = ("投流预算", "投流消耗")
 _G5_TEMPLATE = "_template.yaml"
 _METRIC_COLS = ("impressions", "reads", "interactions", "comments_count",
@@ -324,7 +324,7 @@ def _g5_problems(mappings: dict[str, dict], sql_texts: dict[str, str]) -> tuple[
         for col in _G26_COLS:                                                    # (b)
             if col in fm:
                 problems.append(
-                    f"{name}: field_mapping 映了 G-26 的「{col}」(→ {fm[col]})。这 11 列只进 raw_extra 顶层, "
+                    f"{name}: field_mapping 映了 G-26 的「{col}」(→ {fm[col]})。这 {len(_G26_COLS)} 列只进 raw_extra 顶层, "
                     f"不升 typed 列、不当中间量" + ("; 进指标列之后投流的人工量就和自然指标分不开了" if fm[col] in _METRIC_COLS
                                                     else "") + "。")
         for tgt, spec in (m.get("computed_fields") or {}).items():               # (c)
@@ -345,10 +345,10 @@ def _g5_problems(mappings: dict[str, dict], sql_texts: dict[str, str]) -> tuple[
         elif not have:
             n["g26_none"] += 1
         if name == _G5_TEMPLATE and missing:
-            problems.append(f"{name}: G-26 的 11 列没全声明进 project_specific_fields_to_raw_extra, 缺 {len(missing)} 列: "
+            problems.append(f"{name}: G-26 的 {len(_G26_COLS)} 列没全声明进 project_specific_fields_to_raw_extra, 缺 {len(missing)} 列: "
                             f"{'、'.join(missing)}。新表照模板抄, 模板不声明, 运营一填就落 _undeclared、每晚点名。")
         elif have and missing:
-            problems.append(f"{name}: G-26 的 11 列只声明了 {len(have)} 列, 缺 {'、'.join(missing)}。要么 11 列一起声明 "
+            problems.append(f"{name}: G-26 的 {len(_G26_COLS)} 列只声明了 {len(have)} 列, 缺 {'、'.join(missing)}。要么 {len(_G26_COLS)} 列一起声明 "
                             "(照 _template 那一段), 要么一列都不声明。")
     for name, text in sorted(sql_texts.items()):                                 # (d)
         hit = [c for c in _G26_AMOUNT_COLS if c in _SQL_COMMENT.sub("", text)]

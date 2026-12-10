@@ -94,7 +94,7 @@ end_date: YYYY-MM-DD（可填预估）
 | 「关键词」 | 容易和 hit_blue_keywords 混淆 | 这是**目标蓝词**（投放前定的），映射到 `target_blue_keywords` |
 | 「蓝词记录」 | 同上 | 这是**实际命中蓝词**（事后回收），映射到 `hit_blue_keywords` |
 | 「随贴评论」 | 容易当成无用 | **重要**：进 comments 表 |
-| 「投流预算」…「做数据方式」9 列、「封面文案」、「撰稿人」（G-26，12-08） | 「开投时评论」像评论数 | 照 `_template.yaml` 那一段只进 raw_extra，**永不**映指标列（CI：`check_system_map.py` G5）；金额两列不进任何视图 |
+| 「投流预算」…「投流备注」8 列、「封面文案」、「撰稿人」（G-26，12-08；12-10 精简） | 「开投时评论」像评论数 | 照 `_template.yaml` 那一段只进 raw_extra，**永不**映指标列（CI：`check_system_map.py` G5）；金额两列不进任何视图 |
 
 ### Step 3 · 方向拆解（最关键，5-15 分钟）
 
