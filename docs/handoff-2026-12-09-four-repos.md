@@ -104,7 +104,7 @@
 ### 6.1b 排着、还没开工或没做完的（细节在 OPEN-ITEMS 对应条目）
 
 - ~~linkcheck **列顺序**第三步~~（第一步 #118、第二步 #125 均已合；**12-11 第三步已合**：linkcheck#147，「体检一下」按存好的默认顺序列出缺的列，就是补列的先后）。
-- aw **W-76 PR 2 / W-73 规则与调校笔记查看 / 编辑 / 整理**（W-76 PR 1 `#202` 已合入上线并完成全链路切换）：后续补齐规则与调校笔记（`projects.calibration_notes` / `user_calibration_notes`）的交互式编辑整理页面，（aw#201 那 5 条自查疑点 12-10 已在 aw#205 修完）。**12-11 第一、二、三步已合**：规定页上停用 / 恢复（aw#206）、「最近改过的」清单 +「撤销」（aw#207）、对话里改档位也留痕（aw#208，`_via='chat'`）；新记规则、改原话还不留痕，改字 / 删除等 owner 三问。
+- aw **W-76 PR 2 / W-73 规则与调校笔记查看 / 编辑 / 整理**（W-76 PR 1 `#202` 已合入上线并完成全链路切换）：后续补齐规则与调校笔记（`projects.calibration_notes` / `user_calibration_notes`）的交互式编辑整理页面，（aw#201 那 5 条自查疑点 12-10 已在 aw#205 修完）。**12-11 第一～四步已合**：规定页上停用 / 恢复（aw#206）、「最近改过的」清单 +「撤销」（aw#207）、对话里改档位也留痕（aw#208，`_via='chat'`）、对话里新记 / 合并也留痕（aw#209）；改字 / 删除等 owner 三问。
 - ~~aw **清旧名字**~~（**12-10 做完**：TangVarie/autowriter#204，`86aabb0`，S-28 关）。已经进了提交历史的（例如 linkcheck#119 的合并说明里有一个客户品牌名）改不了，只记下不再扩散。
 - ~~**S-27**~~（**12-10 五个服务全部完成、已关**，见 §6.1）：Railway「Config as Code」2027-01-01 起不读了。TV 侧三服务（`librarian` TV#365、`tv-worker` 与 `onboarder` TV#374）已全部切换完成并清掉仓内配置文件、由 G8 守卫。剩余两服务：`autowriter`（`deskcore/railway.json`，Railway 侧设置已同步，需先清空 `railwayConfigFile` 再删文件）→ `judge`（`JevforCoentent/railway.json`，Railway 侧已未指向配置文件，确认后删文件并加守卫），每次核部署与 `/health`；目标约 12-18。linkcheck 没有配置文件，不涉及。
 - **S-26**：令牌 12-07 owner 配上了，夜跑由 tv-worker 准时派，GitHub 的定时只兜底。令牌 2027-03-07 到期（§8）。
