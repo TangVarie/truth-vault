@@ -64,6 +64,7 @@ jobs:
             scripts/gate1_labels.py \
             scripts/check_feature_parse.py \
             scripts/check_feature_orchestration.py \
+            scripts/check_feature_batch_body.py \
             scripts/check_secondary_bank.py \
             scripts/gate1_sample.py \
             scripts/gate1_models.py \
@@ -1102,6 +1103,9 @@ jobs:
         run: python check_gate1_ingest.py
       - name: Feature recovery keeps healthy batches moving and still alerts
         run: python scripts/check_feature_batch_loop.py
+      - name: Feature pass fetches note bodies for current todo batch only (Task L)
+        working-directory: scripts
+        run: python check_feature_batch_body.py
       - name: Daily sync renamed metrics and malformed essence JSON regression
         working-directory: scripts
         run: python check_daily_sync_compat.py

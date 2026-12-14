@@ -26,6 +26,10 @@ class Query:
         self.filters, self.bounds, self.payload = [], (0, 10**9), None
     def select(self, *a, **k): return self
     def eq(self, k, v): self.filters.append(lambda r:r.get(k)==v); return self
+    def in_(self, k, vals):
+        allowed = set(vals)
+        self.filters.append(lambda r:r.get(k) in allowed)
+        return self
     def like(self, k, v):
         pattern='^'+''.join('.*' if c=='%' else '.' if c=='_' else re.escape(c) for c in v)+'$'
         self.filters.append(lambda r:bool(re.match(pattern,str(r.get(k,''))))); return self
