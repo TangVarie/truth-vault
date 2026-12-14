@@ -78,6 +78,7 @@ jobs:
             scripts/check_gate1_ingest.py \
             scripts/check_ssll_retract.py \
             scripts/check_librarian_shortlist.py \
+            scripts/check_shelf_reads.py \
             scripts/check_ingest_guards.py \
             scripts/check_batch_upsert_columns.py \
             scripts/check_comments_sync_cost.py \
@@ -3048,7 +3049,7 @@ jobs:
         run: python check_ssll_retract.py && python check_channel2_retired.py   # §8 已删帖的样本撤回 + 通道 2 push 退役护栏 (D-154); 原 D-068 八条边界行逐字保留在 §1; D-087 的 B 路 / 分批 / 对称在 §2–§5 (D-075: 挪进 scripts/); §7 大批首推闸 (I-06) 驱动 main() + daily-sync 接线
       - name: 馆员冷路径预筛 —— 整架取回、按项目级字段挑 ≤24 张、rank 前 8 永远在、输出封顶 (D-088)
         working-directory: scripts
-        run: python check_librarian_shortlist.py && python check_desk_delivery.py && python check_external_shelf.py && python check_external_direction.py --selftest   # §1 上限/直通 · §2 同品牌全进 · §3 跨主题保留 · §4 只看项目级 · §5 确定性 · §6 版本看整架 · §7 LLM 所见 + max_tokens
+        run: python check_shelf_reads.py && python check_librarian_shortlist.py && python check_desk_delivery.py && python check_external_shelf.py && python check_external_direction.py --selftest   # §1 上限/直通 · §2 同品牌全进 · §3 跨主题保留 · §4 只看项目级 · §5 确定性 · §6 版本看整架 · §7 LLM 所见 + max_tokens
       - name: 季度找新特征 —— 只用发现半 / 例子不许抄原文 / 不许用发布后的信息 / 一个项目失败不拖垮整季 (D-120)
         working-directory: scripts
         run: python discover_feature_candidates.py --selftest
