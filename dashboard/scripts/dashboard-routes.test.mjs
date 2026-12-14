@@ -1,0 +1,338 @@
+/**
+ * 按路由取数与公开隔离单测 (Task K)。
+ * 跑法：node --test scripts/dashboard-routes.test.mjs
+ * 纯内存模拟，零联网、零数据库连接、零新增环境变量要求。
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DASH_ROOT = path.resolve(HERE, "..");
+const require = createRequire(path.join(DASH_ROOT, "package.json"));
+const ts = require("typescript");
+
+function loadTs(relPath, mocks = {}, cache = new Map()) {
+  if (mocks[relPath]) return mocks[relPath];
+  const absPath = path.join(DASH_ROOT, relPath);
+  if (cache.has(absPath)) return cache.get(absPath).exports;
+
+  const source = fs.readFileSync(absPath, "utf8");
+  const outputText = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      esModuleInterop: true,
+    },
+    fileName: absPath,
+  }).outputText;
+
+  const mod = { exports: {} };
+  cache.set(absPath, mod);
+  const localRequire = (spec) => {
+    if (mocks[spec]) return mocks[spec];
+    if (spec.startsWith("@/")) {
+      const targetRel = spec.slice(2);
+      if (mocks[targetRel]) return mocks[targetRel];
+      for (const ext of ["", ".ts", ".tsx"]) {
+        const p = path.join(DASH_ROOT, targetRel + ext);
+        if (fs.existsSync(p)) return loadTs(targetRel + ext, mocks, cache);
+      }
+    }
+    return require(spec);
+  };
+  new Function("exports", "require", "module", "__filename", "__dirname", outputText)(
+    mod.exports,
+    localRequire,
+    mod,
+    absPath,
+    path.dirname(absPath),
+  );
+  return mod.exports;
+}
+
+function makeFixtureViews(opts = {}) {
+  const highImpressions = Boolean(opts.highImpressions);
+  const withV7 = opts.withV7 !== false;
+  const mult = highImpressions ? 12 : 1;
+  const pulseRow = {
+    notes_total: 1850,
+    last_update: "2026-12-13T10:30:00Z",
+    last_ingest: "2026-12-13T02:28:00Z",
+    feishu_n: 1850,
+    annotated_n: 1420,
+    annotated_last: "2026-12-13T03:00:00Z",
+    ssll_n: 142,
+    ssll_last: "2026-12-13T03:02:00Z",
+    accounts_n: 320,
+    snaps_n: 6400,
+    snaps_last: "2026-12-13T02:29:00Z",
+    audit_n: 9800,
+    audit_last: "2026-12-13T10:30:00Z",
+    projects_n: 5,
+    pipeline_runs_n: 180,
+    server_now: "2026-12-13T12:00:00Z",
+  };
+  if (withV7) {
+    Object.assign(pulseRow, {
+      desk_lineage_n: 55,
+      desk_sync_last: "2026-12-13T06:00:00Z",
+      sync_run_last: "2026-12-13T02:29:00Z",
+      desk_state: opts.deskState ?? "online",
+      sync_run_state: "stale",
+      snaps_state: "unknown_value",
+    });
+  }
+  return {
+    v_dash_overview: {
+      projects: 5,
+      notes: 1850,
+      baokuan_real: 142,
+      cards: 96,
+      librarian: 96,
+      essence_done: 1420,
+      impressions: 18_500_000 * mult,
+      reads: 6_200_000 * mult,
+      interactions: 245_000 * mult,
+      top_interactions: 14_800,
+      levers: 12,
+      audiences: 8,
+    },
+    v_dash_levers: [{ lever: "认同感建立", n: 320 }],
+    v_dash_projects: [
+      { project_id: "P01_phase1", notes: 520, baokuan: 48, essence: 410, impressions: 8_200_000 * mult, category: "个护", seq: 1 },
+      { project_id: "P02_phase1", notes: 430, baokuan: 39, essence: 360, impressions: 6_100_000 * mult, category: "OTC药", seq: 2 },
+      { project_id: "P03_phase1", notes: 380, baokuan: 30, essence: 300, impressions: 4_200_000 * mult, category: "保健品", seq: 3 },
+      { project_id: "P04_phase1", notes: 520, baokuan: 25, essence: 350, impressions: 0, category: "食品饮料", seq: 4 },
+    ],
+    v_dash_matrix: [{ lever: "认同感建立", audience: "职场人群", n: 45 }],
+    v_dash_top_hits: [
+      { rank: 1, project_id: "P01_phase1", lever: "认同感建立", tier: "大爆", interactions: 14800, reads: 240000, impressions: 680000 },
+    ],
+    v_dash_lever_perf: [{ lever: "认同感建立", n: 320, hits: 42, hit_rate: 13.1, avg_inter: 260 }],
+    v_dash_valence_matrix: [{ valence: "negative", intensity: "high", n: 420, hits: 64, hit_rate: 15.2, avg_inter: 290 }],
+    v_dash_archetype_perf: [{ archetype: "AR_1", n: 180, hits: 22, hit_rate: 12.2, avg_inter: 210 }],
+    v_dash_intent_perf: [{ intent: "traffic", n: 1320, hits: 128, hit_rate: 9.7, read_rate: 34.2, inter_rate: 6.1 }],
+    v_dash_tier_funnel: [{ tier: "爆", n: 114, avg_imp: 96000, read_rate: 35.1, inter_rate: 6.4, avg_inter: 920, max_inter: 3800 }],
+    v_dash_project_perf: [
+      { project_id: "P01_phase1", category: "个护", notes: 520, hits: 55, hit_rate: 10.6, avg_imp: 15769, total_imp: 8_200_000 * mult, essence: 410 },
+    ],
+    v_dash_project_tier: [
+      { project_id: "P01_phase1", tier: "爆", n: 40 },
+      { project_id: "P01_phase1", tier: "大爆", n: 8 },
+      { project_id: "P02_phase1", tier: "爆", n: 39 },
+      { project_id: "P03_phase1", tier: "爆", n: 30 },
+      { project_id: "P04_phase1", tier: "爆", n: 25 },
+    ],
+    v_dash_audience_perf: [{ audience: "职场人群", n: 290, hits: 31, hit_rate: 10.7, avg_inter: 205 }],
+    v_dash_format_perf: [{ fmt: "测评叙事", n: 310, hits: 33, hit_rate: 10.6, avg_inter: 198 }],
+    v_dash_reach_concentration: [
+      { total_notes: 1850, total_imp: 18_500_000 * mult, top1_share: 31.4, top5_share: 58.2, top10_share: 73.6, hit_reach_share: 66.8, hit_note_pct: 7.7 },
+    ],
+    v_dash_system_pulse: [pulseRow],
+    v_dash_monthly: [
+      { ym: "2026-11", notes: 310, impressions: 3_200_000 * mult, hits: 24, cum_impressions: 14_000_000 * mult },
+      { ym: "2026-12", notes: 340, impressions: 4_500_000 * mult, hits: 31, cum_impressions: 18_500_000 * mult },
+    ],
+    v_dash_pub_activity: [
+      { ym: "2026-12", dow: 1, n: 42 },
+      { ym: "2026-12", dow: 3, n: 55 },
+    ],
+  };
+}
+
+function createFakeSb(views, failView = null) {
+  const calls = [];
+  return {
+    calls,
+    from(viewName) {
+      calls.push(viewName);
+      let single = false;
+      let lim = null;
+      const q = {
+        select() { return q; },
+        single() { single = true; return q; },
+        limit(n) { lim = n; return q; },
+        then(resolve, reject) {
+          if (failView === viewName) {
+            return Promise.reject(new Error(`synthetic failure on ${viewName}`)).then(resolve, reject);
+          }
+          let data = structuredClone(views[viewName] ?? null);
+          if (Array.isArray(data) && lim != null) data = data.slice(0, lim);
+          if (single && Array.isArray(data)) data = data[0] ?? null;
+          return Promise.resolve({ data, error: null }).then(resolve, reject);
+        },
+      };
+      return q;
+    },
+  };
+}
+
+test("各路由查询组数精确裁剪: / 为 3 组, /board 为 7 组, /console 为 13 组 (回退入口保留 18 组)", async () => {
+  const dash = loadTs("lib/dashboard-data.ts");
+  const views = makeFixtureViews();
+
+  const sbHome = createFakeSb(views);
+  await dash.getHomeDashboardData(sbHome);
+  assert.equal(sbHome.calls.length, 3);
+  assert.deepEqual(sbHome.calls, [...dash.HOME_QUERY_VIEWS]);
+
+  const sbBoard = createFakeSb(views);
+  await dash.getBoardDashboardData(sbBoard);
+  assert.equal(sbBoard.calls.length, 7);
+  assert.deepEqual(sbBoard.calls, [...dash.BOARD_QUERY_VIEWS]);
+
+  const sbConsole = createFakeSb(views);
+  await dash.getConsoleDashboardData(sbConsole);
+  assert.equal(sbConsole.calls.length, 13);
+  assert.deepEqual(sbConsole.calls, [...dash.CONSOLE_QUERY_VIEWS]);
+
+  const sbFull = createFakeSb(views);
+  await dash.getDashboardData(sbFull);
+  assert.equal(sbFull.calls.length, 18);
+  assert.deepEqual(sbFull.calls, [...dash.ALL_DASHBOARD_VIEWS]);
+});
+
+test("输出等价性: / 独立 3 组投影、/board 7 组投影、/console 13 组取数与全量 18 组旧版逐字段 0 差异", async () => {
+  const dash = loadTs("lib/dashboard-data.ts");
+  const pub = loadTs("lib/public-board-adjustments.ts");
+
+  for (const highImpressions of [false, true]) {
+    const views = makeFixtureViews({ highImpressions, withV7: true });
+
+    const fullRaw = await dash.getDashboardData(createFakeSb(views));
+    const fullAdjusted = pub.applyPublicBoardAdjustments(structuredClone(fullRaw));
+
+    // 1. `/` 首页输出等价 (含低于 1 亿保底区间与超过 1 亿线性叠加区间 + 0 曝光项目校准)
+    const homeData = await dash.getHomeDashboardData(createFakeSb(views));
+    const homeOverview = pub.applyPublicOverviewAdjustments(homeData);
+    assert.deepEqual(homeOverview, fullAdjusted.o);
+
+    // 2. `/board` 看板可见字段输出等价
+    const boardData = await dash.getBoardDashboardData(createFakeSb(views));
+    const boardAdjusted = pub.applyPublicBoardAdjustments(boardData);
+    assert.deepEqual(boardAdjusted.o, fullAdjusted.o);
+    assert.deepEqual(boardAdjusted.projects, fullAdjusted.projects);
+    assert.deepEqual(boardAdjusted.projectTier, fullAdjusted.projectTier);
+    assert.deepEqual(boardAdjusted.hits, fullAdjusted.hits);
+    assert.deepEqual(boardAdjusted.monthly, fullAdjusted.monthly);
+    assert.deepEqual(boardAdjusted.activity, fullAdjusted.activity);
+    const { v7: _omittedV7, ...expectedPublicPulse } = fullAdjusted.pulse;
+    assert.deepEqual(boardAdjusted.pulse, expectedPublicPulse);
+
+    // 3. `/console` 座舱全部 13 组字段输出等价
+    const consoleData = await dash.getConsoleDashboardData(createFakeSb(views));
+    for (const key of ["o", "projects", "matrix", "leverPerf", "valence", "archetypes", "intent", "funnel", "projectPerf", "audience", "formats", "reach", "pulse"]) {
+      assert.deepEqual(consoleData[key], fullRaw[key], `console field mismatch on ${key}`);
+    }
+  }
+});
+
+test("公开与内部边界严格隔离: 公开 JSON 无内部深挖或座舱心跳字段, /console 无合成展示战线", async () => {
+  const dash = loadTs("lib/dashboard-data.ts");
+  const pub = loadTs("lib/public-board-adjustments.ts");
+  const views = makeFixtureViews({ withV7: true });
+
+  const homeData = await dash.getHomeDashboardData(createFakeSb(views));
+  const boardAdjusted = pub.applyPublicBoardAdjustments(await dash.getBoardDashboardData(createFakeSb(views)));
+  const consoleData = await dash.getConsoleDashboardData(createFakeSb(views));
+
+  // 公开返回对象绝不包含座舱专属深挖字段或心跳字段
+  for (const internalKey of ["leverPerf", "valence", "archetypes", "intent", "funnel", "projectPerf", "matrix", "audience", "formats", "reach"]) {
+    assert.equal(internalKey in homeData, false, `home leaked ${internalKey}`);
+    assert.equal(internalKey in boardAdjusted, false, `board leaked ${internalKey}`);
+  }
+  assert.equal("desk_state" in (boardAdjusted.pulse ?? {}), false);
+  assert.equal(Object.keys(boardAdjusted.pulse ?? {}).some((k) => k.includes("desk_") || k.includes("_state")), false);
+
+  // /console 保持真实底座，不含 SHOWCASE_EXT_* 合成战线，且正确解析心跳与未知状态词 -> "none"
+  assert.equal(consoleData.projects.some((p) => p.project_id.startsWith("SHOWCASE_EXT_")), false);
+  assert.equal(consoleData.o.impressions, 18_500_000);
+  assert.equal(consoleData.pulse?.v7?.desk_state, "online");
+  assert.equal(consoleData.pulse?.v7?.sync_run_state, "stale");
+  assert.equal(consoleData.pulse?.v7?.snaps_state, "none");
+
+  // v5 旧视图(尚未跑 v7 SQL)下 pulse.v7 === null
+  const legacyViews = makeFixtureViews({ withV7: false });
+  const legacyConsole = await dash.getConsoleDashboardData(createFakeSb(legacyViews));
+  assert.equal(legacyConsole.pulse?.v7, null);
+});
+
+test("最小权限 anon 优先、no-store 实时防陈旧、空库/异常安全兜底与定时快照开销对比", async () => {
+  let capturedOptions = null;
+  let capturedKey = null;
+  const supa = loadTs("lib/supabase.ts", {
+    "@supabase/supabase-js": {
+      createClient(_url, key, options) {
+        capturedKey = key;
+        capturedOptions = options;
+        return { _mock: true };
+      },
+    },
+  });
+
+  // 1. 同时配置 anon 与 service_role 时严格优先 anon; 仅配 service_role 时兼容回退 (D-153 零新增必填变量)
+  assert.equal(
+    supa.resolveSupabaseKeyRole({ SUPABASE_URL: "https://example.invalid", SUPABASE_ANON_KEY: "anon-k", SUPABASE_SERVICE_ROLE_KEY: "srv-k" }),
+    "anon",
+  );
+  assert.equal(
+    supa.resolveSupabaseKeyRole({ SUPABASE_URL: "https://example.invalid", SUPABASE_SERVICE_ROLE_KEY: "srv-k" }),
+    "service_role_fallback",
+  );
+  assert.equal(supa.resolveSupabaseKeyRole({}), "unconfigured");
+
+  const prevEnv = {
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+  };
+  try {
+    process.env.SUPABASE_URL = "https://example.invalid";
+    process.env.SUPABASE_ANON_KEY = "anon-token-synthetic";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "srv-token-synthetic";
+    supa.getPublicSupabase();
+    assert.equal(capturedKey, "anon-token-synthetic");
+    assert.equal(capturedOptions.auth.persistSession, false);
+    assert.equal(capturedOptions.auth.autoRefreshToken, false);
+
+    // 验证自定义 fetch 强制写入 cache: "no-store"
+    let seenInit = null;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (_input, init) => { seenInit = init; return { ok: true }; };
+    try {
+      await capturedOptions.global.fetch("https://example.invalid/rest/v1/v_dash_overview", { headers: {} });
+      assert.equal(seenInit.cache, "no-store");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+
+  // 2. 未配库或上游报错时各路由均优雅回退空数据，绝不抛未捕获异常
+  const dash = loadTs("lib/dashboard-data.ts");
+  const pub = loadTs("lib/public-board-adjustments.ts");
+  assert.equal((await dash.getHomeDashboardData(null)).o.ok, false);
+  assert.equal((await dash.getBoardDashboardData(null)).o.ok, false);
+  assert.equal((await dash.getConsoleDashboardData(null)).o.ok, false);
+
+  const views = makeFixtureViews();
+  const brokenSb = createFakeSb(views, "v_dash_projects");
+  const fallbackHome = await dash.getHomeDashboardData(brokenSb);
+  assert.equal(fallbackHome.o.ok, false);
+  assert.equal(pub.applyPublicOverviewAdjustments(fallbackHome).impressions, 0);
+
+  // 3. 15 分钟定时小快照 (96 轮/天 × 7 组 = 672 次) 在低中流量下高于按路由实时裁剪查询
+  const lowTraffic = pub.comparePublicSnapshotRefreshCost(40, 20, 15);
+  assert.equal(lowTraffic.baselineQueries, 1080);
+  assert.equal(lowTraffic.prunedOnDemandQueries, 260);
+  assert.equal(lowTraffic.periodicSnapshotQueries, 672);
+  assert.equal(lowTraffic.preferOnDemandReadOnly, true);
+});
