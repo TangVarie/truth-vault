@@ -566,11 +566,13 @@ BEGIN
     --     (不分大小写); false、否、没有这一格都不算。发布时间不限 (面板也不看; 传了 p_day 也不卡: 读的是同步进来的现值,
     --     拍不回那一天); 飞书里已经删了的行 (v_notes_vanished) 不算。
     --   · 流量状态 = raw_extra 的 _tier_source_raw (夜跑存的多选原值, Python 列表的写法), 用 tv_pyrepr_elements 拆成选项、
-    --     整项比: 「链接失效」「风控中」「爆贴」「大爆」。「爆帖预备」「伪爆贴500」这种只是含这几个字的不算。
+    --     整项比: 「风控中」「爆贴」「大爆」, 失效 = 「待确认」或旧名「链接失效」(12-14 起; linkcheck#123 12-09 把死链标改名「待确认」,
+    --     还没建这个选项的表照旧写旧名; 面板的失效也是两个都认, 一行两个都有算一行)。「爆帖预备」「伪爆贴500」「待确认中」这种只是含这几个字的不算;
+    --     「疑似受限」(查不到第 1 次, 1 小时后再查; linkcheck#127) 不算失效, 面板日报也单列。
     --     选项前后的空格去掉再比 (TV 拆选项一向这样); 面板不去, 只有选项名本身前后带空格时两边会差。
     --   · 置顶状态 = raw_extra 的「置顶状态」原值 (置顶成功 / 置顶掉了 / 无置顶)。两格没声明时在 _undeclared 里, 一起读。
     --   · 读不到就是 NULL (页面写「待核实」), 不当 0: 本项目勾着巡查的行里一行都没有这一格, 这一格的计数全是 NULL。
-    -- 列出来的行按组排: 置顶掉了 → 爆了没上置顶 (爆贴或大爆、置顶状态 = 无置顶) → 链接失效 → 风控中; 一行只进最前面那一组,
+    -- 列出来的行按组排: 置顶掉了 → 爆了没上置顶 (爆贴或大爆、置顶状态 = 无置顶) → 失效 → 风控中; 一行只进最前面那一组,
     --   组里发布日期新的在前。只存前 c_post_list_max 行, 一共几行记在 b6.listed。不记账号。
     CREATE TEMP TABLE wb_ps ON COMMIT DROP AS
     WITH t AS (
@@ -585,26 +587,26 @@ BEGIN
         WHERE lower(coalesce(n.raw_extra -> '是否巡查', n.raw_extra -> '_undeclared' -> '是否巡查') #>> '{}') IN ('true', '1', '是')
           AND NOT EXISTS (SELECT 1 FROM truth_vault.v_notes_vanished v WHERE v.note_id = n.note_id)
     ), u AS (
-        SELECT t.*, t.tags && ARRAY['爆贴', '大爆'] AS hot FROM t
+        SELECT t.*, t.tags && ARRAY['爆贴', '大爆'] AS hot, t.tags && ARRAY['待确认', '链接失效'] AS dead FROM t
     )
     SELECT u.*,
            CASE WHEN u.pin = '置顶掉了' THEN 1
                 WHEN u.hot AND u.pin = '无置顶' THEN 2
-                WHEN '链接失效' = ANY(u.tags) THEN 3
+                WHEN u.dead THEN 3
                 WHEN '风控中' = ANY(u.tags) THEN 4 END AS grp,
            array_remove(ARRAY[
                CASE WHEN u.pin = '置顶掉了' THEN '置顶掉了' END,
                CASE WHEN '爆贴' = ANY(u.tags) THEN '爆贴' END,
                CASE WHEN '大爆' = ANY(u.tags) THEN '大爆' END,
                CASE WHEN u.hot AND u.pin = '无置顶' THEN '没上置顶' END,
-               CASE WHEN '链接失效' = ANY(u.tags) THEN '链接失效' END,
+               CASE WHEN u.dead THEN '失效' END,
                CASE WHEN '风控中' = ANY(u.tags) THEN '风控中' END]::text[], NULL) AS states
     FROM u;
 
     INSERT INTO workbench.snapshot_items (day, block, project_id, item_key, note_id, data)
     SELECT v_d0, 'post_status', x.project_id, x.note_id, x.note_id,
            jsonb_build_object('rank', x.rk, 'publish_day', (x.publish_time + interval '8 hours')::date,
-                              'grp', (ARRAY['置顶掉了', '爆了没上置顶', '链接失效', '风控中'])[x.grp],
+                              'grp', (ARRAY['置顶掉了', '爆了没上置顶', '失效', '风控中'])[x.grp],
                               'states', to_jsonb(x.states))
     FROM (SELECT p.*, row_number() OVER (PARTITION BY p.project_id
                                          ORDER BY p.grp, p.publish_time DESC NULLS LAST, p.note_id) AS rk
@@ -810,16 +812,16 @@ BEGIN
                                       WHEN c.hot IS NULL AND c.pin_lost IS NULL THEN '流量状态、置顶状态都没有值'
                                       WHEN c.listed > 0 THEN '有'
                                       -- 只有一格读不到: 读得到的那几样说没有, 读不到的那几样写待核实 (不说「没有」)
-                                      WHEN c.hot IS NULL THEN '没有置顶掉了的行；流量状态没有值，爆了没上置顶、链接失效、风控中待核实'
-                                      WHEN c.pin_lost IS NULL THEN '没有链接失效、风控中的行；置顶状态没有值，置顶掉了、爆了没上置顶待核实'
-                                      ELSE '没有置顶掉了、爆了没上置顶、链接失效、风控中的行' END) AS j
+                                      WHEN c.hot IS NULL THEN '没有置顶掉了的行；流量状态没有值，爆了没上置顶、失效、风控中待核实'
+                                      WHEN c.pin_lost IS NULL THEN '没有失效、风控中的行；置顶状态没有值，置顶掉了、爆了没上置顶待核实'
+                                      ELSE '没有置顶掉了、爆了没上置顶、失效、风控中的行' END) AS j
             FROM (
                 SELECT count(*) AS patrolled,
                        count(*) FILTER (WHERE p.grp IS NOT NULL) AS listed,
                        CASE WHEN bool_or(p.has_tags) THEN count(*) FILTER (WHERE '爆贴' = ANY(p.tags)) END AS hot,
                        CASE WHEN bool_or(p.has_tags) THEN count(*) FILTER (WHERE '大爆' = ANY(p.tags)) END AS super_hot,
                        CASE WHEN bool_or(p.has_tags) THEN count(*) FILTER (WHERE p.hot) END AS hot_rows,
-                       CASE WHEN bool_or(p.has_tags) THEN count(*) FILTER (WHERE '链接失效' = ANY(p.tags)) END AS link_dead,
+                       CASE WHEN bool_or(p.has_tags) THEN count(*) FILTER (WHERE p.dead) END AS link_dead,
                        CASE WHEN bool_or(p.has_tags) THEN count(*) FILTER (WHERE '风控中' = ANY(p.tags)) END AS risk,
                        CASE WHEN bool_or(p.has_pin) THEN count(*) FILTER (WHERE p.pin = '置顶掉了') END AS pin_lost,
                        CASE WHEN bool_or(p.has_tags) AND bool_or(p.has_pin)
@@ -1226,7 +1228,7 @@ COMMENT ON VIEW workbench.v_watch_72h IS '块 3b 「72h」曝光排序: 快照�
 COMMENT ON VIEW workbench.v_exposure_hints IS '块 4 曝光提示: 近 14 天每篇三条发布前提示; NULL = 不知道 (不当成「没有」)。';
 COMMENT ON VIEW workbench.v_boost_curves IS '块 5 投流前后: 近 30 天每个事件一行; NULL 是缺, 画线时断开。没有效果结论。';
 COMMENT ON VIEW workbench.v_post_status IS
-    '块 6 帖子状态 (12-07, docs/35 第 2.6 节): 每个项目勾着「是否巡查」的行里值得看的, 按 置顶掉了 → 爆了没上置顶 → 链接失效 → 风控中、'
+    '块 6 帖子状态 (12-07, docs/35 第 2.6 节): 每个项目勾着「是否巡查」的行里值得看的, 按 置顶掉了 → 爆了没上置顶 → 失效 (「待确认」或旧名「链接失效」) → 风控中、'
     '组里新发的在前, 最多 5 行; 计数和一共几行在 v_status.b6。口径和监控面板日报一样, 数是 TV 夜跑同步那一刻的。只给人看, 不进影子核对。';
 COMMENT ON VIEW workbench.v_shadow_check IS '影子核对, 只有计数: 每块每组 n (结果知道的) 和 n_yes; 3b 的 value 是项目内排序能力 (AUC)。满了之后晚 2 天以上才记的, measure 带「晚记」单独数。';
 COMMENT ON VIEW workbench.v_labels IS
