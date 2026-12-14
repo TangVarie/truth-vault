@@ -61,10 +61,6 @@ on:
         description: "放行整批 tier 翻转闸 (D-091)。默认一个项目一晚超过 max(15, 10% 存量) 篇在 爆/大爆/参考 与非正例之间翻转, 这些篇只写内容不写 tier 并红 (08-18 OKMAN 285 篇误标那种)。去飞书确认是真的批量改标之后, 勾上它再跑一次。"
         type: boolean
         default: false
-      allow_bulk_ssll_push:
-        description: "放行通道 1 的大批首推闸 (I-06 / D-130)。默认一晚要往三生六部新插超过 30 篇, 通道 1 这一步一篇不推、列名单 (日志 + 步骤摘要) 并红 (映射事故: 飞书记录换号、整批误标)。看过名单确认该推之后, 勾上它再跑一次。不放行 on_demand 项目。"
-        type: boolean
-        default: false
       nightly:
         description: "只给 tv-worker 的夜跑定时器用 (S-26 / D-198), 手动别勾: 勾了就按定时那一趟跑, 带了别的输入直接判红"
         type: boolean
@@ -278,7 +274,7 @@ jobs:
           # 避开 daily-sync 的时段; 撞上了也只是同一篇被标两次 (幂等, 后写的赢), 不坏数据。
           # 两趟 + 时限 (11-03): 先给所有项目标没标过的 (pass new), 再回头重标正文改过的 (pass stale, D-137);
           # 每个项目两趟加起来照旧不超过 $WORKER_LIMIT 篇。essence 最晚到开工后 180 分钟 (job 上限 240, 后面 gate3 /
-          # 策展 / ssll / 内容层 / 外部帖遮名字还要 ~35 分钟): 到点之后不再开新项目, 正在标的那个项目标完手上这一篇就停,
+          # 策展 / 内容层 / 外部帖遮名字还要 ~35 分钟): 到点之后不再开新项目, 正在标的那个项目标完手上这一篇就停,
           # 剩下的下一晚幂等续标。起因: D-137 之后 OKMAN 268 篇真改过正文的旧篇要几晚才消完, 中转站慢的那一小时
           # (11-03 09:40–10:42 约 96 秒一篇) 赶上的话, 按字母序排在后面的 TUGE / XIWU 当晚的新篇会被挤掉。
           # 模型: repo variable ESSENCE_MODEL 覆盖; 没设 = 代码默认 claude-sonnet-5-5 (D-098)。GitHub 会把没设的
@@ -464,34 +460,7 @@ jobs:
             exit 1
           fi
 
-      - name: TV 爆款 → sanshengliubu.reference_samples (通道 1)
-        id: ssll_sync
-        continue-on-error: true
-        if: steps.check.outputs.skip != 'true'
-        working-directory: scripts
-        run: |
-          DRYRUN=""
-          [ "${{ github.event.inputs.dry_run }}" = "true" ] && DRYRUN="--dry-run"
-          # workflow 的 project 输入写着"只跑某个项目", 但这一步以前不认它 —— 定向跑
-          # 一个项目照样全局推。补上(脚本本来就有 --project)。
-          PROJ=""
-          [ -n "$PROJECT_FILTER" ] && PROJ="--project $PROJECT_FILTER"
-          # ── on_demand 闸 (D-047 第三张嘴) ──
-          # 这道闸【在脚本里】, 不在这儿的 bash 里: 本脚本跑在 GitHub runner 上, 判据
-          # (mapping 的 sync_interval)读得到; 不像 curate 跑在 Railway worker 上、
-          # 只能在调用方按项目循环。判据在哪儿跑决定闸装在哪儿。
-          # 也不看 TV_SCHEDULED_RUN —— 与 essence/curate 那两道故意不同: 那两道写在
-          # truth_vault 自己家里、幂等, 只挡 cron 不挡人工就够; 这一道跨库单向
-          # (写进三生六部生产检索池, 推过去追不回来), 手动触发并不会让 mapping 里的
-          # [待确认] 变成已拍板, 所以【任何一次跑】都挡, 直到该项目翻 daily。
-          # 要单推某个还没翻 daily 的项目: 加 --include-on-demand(指名道姓的那条路)。
-          # ── 大批首推闸 (I-06, D-119 第 14 条; D-130) ── 也在脚本里: 一轮新插 > 30 篇 → 一篇不推、列名单、
-          # 退出码 1, 这一步 outcome=failure, 收尾的失败聚合点名 ssll_sync、整轮红。放行开关只在手动触发时
-          # 可能为 true; 定时跑永远不放行。它不放行 on_demand 项目 (那是 --include-on-demand, 这里不传)。
-          ALLOWBULK=""
-          [ "${{ github.event.inputs.allow_bulk_ssll_push }}" = "true" ] && ALLOWBULK="--allow-bulk-push"
-          python sync_truth_vault_baokuan_to_sanshengliubu.py $DRYRUN $PROJ $ALLOWBULK
-
+      # D-217 旧提示词工具的参考表停止推送和回收。保留现有样本，策展与背景卡不受影响。
       # 通道2 push 已退役 (D-038 / docs/15): TV 不再写 autowriter.items;
       # aw 改为 write-time 主动 pull 馆员书架 (见上 curate_sync 步骤策展经验卡)。
       # 历史脚本 sync_truth_vault_baokuan_to_autowriter_items.py 保留在 repo 备查。
@@ -662,10 +631,7 @@ jobs:
         if: steps.check.outputs.skip != 'true' && always()
         working-directory: scripts
         run: |
-          # C-20 (L-01, 10-23): 原来整段 `|| true`、只打印不断言 —— D-087 定「stale 连续两周全 0 再拿掉」。
-          # 10-09 ~ 10-22 十四晚每个项目都是 stale 0、这一段没崩过一次, 所以现在:
-          # stale_in_ssll > 0 (推过三省六部、现在不合格、回收没清掉) → 红; 读不到视图或没有这一列 → 红。
-          # gated 照旧只打印: 被闸挡住本来就是对的, 不是故障。
+          # D-217 继续检查视图可读性。旧参考表冻结，历史样本不再参与夜跑成败判定。
           python - <<'PY'
           import sys
           from _common import get_supabase_client
@@ -676,27 +642,17 @@ jobs:
               print(
                 f"  {r['project_id']:<16} "
                 f"baokuan={r['total_baokuan']:>3} | "
-                f"→ssll {r['synced_to_ssll']:>3}/{r['pending_ssll_sync']:>3} "
-                # v1.19 (D-087): gated = 被闸挡的、没推是对的; stale = 推过但现在不合格的, 回收每晚清, 非零要人看。
-                # .get: 迁移还没 apply 的库上照常打印, 不让这一行把整段 try 掉。
-                f"(gated {r.get('gated_ssll_sync', '?')}, stale {r.get('stale_in_ssll', '?')}) | "
-                f"ref={r['total_reference']:>3}(→ssll {r['synced_reference_to_ssll']}/{r['pending_reference_ssll']}) | "
-                f"last_ssll={r['last_baokuan_sync_to_ssll_at']}"
+                f"ref={r['total_reference']:>3}"
               )
           if not rows:
               print("::error title=飞轮同步状态读不到::v_flywheel_sync_status 一行都没有 —— 视图坏了或库连不上")
               sys.exit(1)
-          missing = [r["project_id"] for r in rows if "stale_in_ssll" not in r]
-          if missing:
-              print("::error title=飞轮同步状态缺列::v_flywheel_sync_status 没有 stale_in_ssll(v1_19 被覆盖了?), "
-                    "推出去后不合格的样本看不见了")
+          if any("stale_in_ssll" not in r for r in rows):
+              print("::error title=飞轮同步状态缺列::v_flywheel_sync_status 缺少 stale_in_ssll，请检查视图版本")
               sys.exit(1)
-          stale = {r["project_id"]: r["stale_in_ssll"] for r in rows if (r["stale_in_ssll"] or 0) > 0}
+          stale = sum(r.get("stale_in_ssll") or 0 for r in rows)
           if stale:
-              print("::error title=三省六部里有不合格的样本没撤掉::"
-                    + ", ".join(f"{p} {n}" for p, n in sorted(stale.items()))
-                    + " —— 标着已推、现在不合格(D-087), 回收应当每晚清掉。先看上面同步三省六部那一步的回收日志")
-              sys.exit(1)
+              print(f"已停用的旧参考表有 {stale} 条历史样本不再符合条件，按 D-217 保留。")
           PY
 
       - name: "夜跑用时离超时还有多远 (advisory, 不 fail · D-073)"
@@ -749,8 +705,7 @@ jobs:
                     "comments_sync:${{ steps.comments_sync.outcome }}" \
                     "essence_sync:${{ steps.essence_sync.outcome }}" \
                     "gate3_score:${{ steps.gate3_score.outcome }}" \
-                    "curate_sync:${{ steps.curate_sync.outcome }}" \
-                    "ssll_sync:${{ steps.ssll_sync.outcome }}"; do
+                    "curate_sync:${{ steps.curate_sync.outcome }}"; do
             name="${kv%%:*}"; outcome="${kv#*:}"
             case "$outcome" in
               failure)   failed_steps="$failed_steps $name" ;;

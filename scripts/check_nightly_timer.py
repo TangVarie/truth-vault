@@ -131,7 +131,7 @@ class FakeGH:
 NOW = datetime(2026, 12, 5, 2, 20, tzinfo=UTC)
 DS, FS = "daily-sync.yml", "features-sync.yml"
 NIGHTLY_IN = {"project": "", "dry_run": False, "skip_essence": False, "allow_mass_tier_flip": False,
-              "allow_bulk_ssll_push": False, "nightly": True}
+              "nightly": True}
 
 
 def decide(event, runs, *, wf=DS, inputs=None, own=None):
@@ -163,7 +163,7 @@ def check_gate() -> None:
         verdict, gh = decide("workflow_dispatch", [], inputs=inputs)
         assert verdict == "run" and gh.calls == [], inputs
     # nightly 带了别的输入: 判红, 不读 GitHub
-    for odd in ({"project": "WTG"}, {"dry_run": True}, {"skip_essence": "true"}, {"allow_bulk_ssll_push": True},
+    for odd in ({"project": "WTG"}, {"dry_run": True}, {"skip_essence": "true"}, {"allow_mass_tier_flip": True},
                 {"limit": "50"}):
         verdict, gh = decide("workflow_dispatch", [], inputs=dict(NIGHTLY_IN, **odd))
         assert verdict == "fail" and gh.calls == [], odd

@@ -1909,17 +1909,8 @@ jobs:
           assert "fail_count" in cbody and "exit 1" in cbody, "curate 失败要计数并在收尾判红"
           print("  ✓ curate 步骤: 已接闸 / 按项目循环 / 预算共享递减 / 截断不静默 / 逐项目隔离")
 
-          # ⑥ 通道1(TV 爆款 → 三生六部 reference_samples)是【第三张嘴】, 也是唯一跨库的一张。
-          #    前两张的后果还留在 truth_vault 自己家里, 这张把内容写进另一个 Supabase 的
-          #    检索池、直接喂写作引擎 —— 推过去就追不回来(只有 synthetic 有自愈回收路径)。
-          #    它在 daily-sync 里【连项目循环都没有】: 一句全局调用, 而 fetch_pending_baokuan
-          #    只按 tier/publish_time/synced_to_ssll_at 取, sync_interval 全程不出现。
-          ssll = [s for s in steps if "sync_truth_vault_baokuan_to_sanshengliubu.py" in s["run"]]
-          assert ssll, "找不到通道1(→ 三生六部)那一步"
-          sbody = ssll[0]["run"]
-          # workflow 的 project 输入写着"只跑某个项目" —— 这一步以前不认, 定向跑也全局推
-          assert "PROJECT_FILTER" in sbody and "--project" in sbody, \
-              "通道1 步骤要认 PROJECT_FILTER(workflow 的 project 输入承诺了'只跑某个项目')"
+          # D-217 旧工具仅保留离线脚本和回归用例，夜跑不能再写它的参考表。
+          assert not any("sync_truth_vault_baokuan_to_sanshengliubu.py" in s["run"] for s in steps)
           import sync_truth_vault_baokuan_to_sanshengliubu as ss
           import inspect
           m = inspect.getsource(ss.main)
@@ -1950,7 +1941,7 @@ jobs:
           assert "args.include_on_demand" in argv, "豁免开关没接到闸上"
           assert "args.project" not in argv.split("drop_on_demand_projects(")[1].split(")")[0], \
               "--project 不许自带豁免: 一个开关一个意思, 免得'定向跑一下'变成'同意推进写作引擎'"
-          print("  ✓ 通道1(跨库)步骤: 认 PROJECT_FILTER / 闸在写入前 / 回收不受闸管 /"
+          print("  ✓ 通道1 已退出夜跑，离线脚本: 闸在写入前 / 回收不受闸管 /"
                 " 任何一次跑都拦 on_demand 且点名 / 判不了照推 / 豁免不被 --project 带出")
 
           # ⑦ 特征层是【第四张嘴】, 而且 D-073 把它从 daily-sync 拆去了 features-sync.yml ——
