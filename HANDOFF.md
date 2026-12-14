@@ -3,6 +3,11 @@
 > **先读 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md)**：四个库、两个会话的分工、每件事做到哪、等 owner 的、排了日子的都在那份里。这一页只写 TV 自己的。
 > 以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 
+## 12-14 分支进度（尚未发布）
+
+- D-217 只停旧提示词工具的参考表同步。定时和手动 daily-sync 都不再触发通道 1，不再提供首推放行选项，不清空历史数据。原脚本保留离线测试。夜跑仍检查视图和字段，旧样本的资格变化只报数量。
+- 通道 2 策展、借阅流量检查、三省六部背景卡 worker 保持原样。发布后核对首次夜跑的任务列表、策展与失败汇总。继续按 [OPEN-ITEMS](OPEN-ITEMS.md) 跟踪验收。
+
 ## TV 线上跑着什么
 
 - **GitHub Actions 夜跑**：daily-sync（飞书投放表 → Supabase，评论、essence；闸一 / 二 / 三）、features-sync（特征层，最长约 240 分钟，用 Railway worker）、First image sync（首图）。12-07 起由 tv-worker 准时派（S-26，`workflow_dispatch`，标题带「 (nightly)」）；GitHub 自己的定时还在，晚 20–26 小时才来，来了被闸判「不跑」。令牌 2027-03-07 到期。

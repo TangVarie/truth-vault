@@ -510,16 +510,17 @@ assert rc == 1 and sb.inserted == [] and sb.deleted == ["s-P_old_pa"] and list(s
     f"挡推送的那一晚回收照跑、推送一篇不做: 删 {sb.deleted} 标记 {list(sb.updated)} 新插 {sb.inserted}"
 print("✓ §7i 挡住的那一晚回收照跑")
 
-# §7j daily-sync 接线: 通道 1 那一步垫假 python 真跑 —— 定时跑 / 手动不勾 不放行, 手动勾了才带 --allow-bulk-push;
-#     脚本退出码 1 → 这一步失败 → 收尾的失败聚合点名 ssll_sync 并 exit 1 (D-073)
+# §7j D-217 夜跑和手动入口都不再向旧提示词工具写数据。
 wf = yaml.safe_load((pathlib.Path(__file__).resolve().parent.parent / ".github/workflows/daily-sync.yml").read_text(encoding="utf-8"))
 inputs = wf[True]["workflow_dispatch"]["inputs"] if True in wf else wf["on"]["workflow_dispatch"]["inputs"]
-assert inputs["allow_bulk_ssll_push"]["type"] == "boolean" and inputs["allow_bulk_ssll_push"]["default"] is False, \
-    "放行开关要是默认关的 boolean 输入"
+assert "allow_bulk_ssll_push" not in inputs
 steps = wf["jobs"]["sync"]["steps"]
-st = [x for x in steps if x.get("id") == "ssll_sync"]
-assert len(st) == 1 and "sync_truth_vault_baokuan_to_sanshengliubu.py" in st[0]["run"], "找不到通道 1 那一步 (id: ssll_sync)"
-assert st[0].get("continue-on-error") is True, "通道 1 要 continue-on-error, 由收尾聚合判红 (否则后面的灯一步都不跑)"
+assert all(x.get("id") != "ssll_sync" for x in steps)
+for x in steps:
+    body = x.get("run", "")
+    assert "sync_truth_vault_baokuan_to_sanshengliubu" not in body
+    assert "steps.ssll_sync." not in body
+assert any(x.get("id") == "curate_sync" for x in steps)
 agg = [x for x in steps if x.get("name", "").startswith("Fail job on any sync failure")]
 assert len(agg) == 1, "找不到收尾的失败聚合"
 
@@ -540,27 +541,16 @@ def sh(script: str, subst: dict[str, str], env: dict[str, str] | None = None):
         return p.returncode, (out.read_text().split() if out.exists() else None), p.stdout + p.stderr
 
 
-ssll_run = st[0]["run"]
-for allow, want in (("", False), ("false", False), ("true", True)):   # "" = 定时跑 (没有 inputs)
-    rc_, argv_, _ = sh(ssll_run, {"github.event.inputs.dry_run": "", "github.event.inputs.allow_bulk_ssll_push": allow},
-                       {"PROJECT_FILTER": ""})
-    assert rc_ == 0 and argv_ is not None, f"通道 1 那一步没跑起来 (allow={allow!r}): rc={rc_}"
-    assert ("--allow-bulk-push" in argv_) == want, f"allow_bulk_ssll_push={allow!r} 时参数不对: {argv_}"
-    assert "--include-on-demand" not in argv_, "放行大批首推不许顺手放行 on_demand"
-rc_, _, _ = sh(ssll_run, {"github.event.inputs.dry_run": "", "github.event.inputs.allow_bulk_ssll_push": ""},
-               {"PROJECT_FILTER": "", "STUB_RC": "1"})
-assert rc_ == 1, f"脚本退出码 1 时这一步要失败 (continue-on-error 之后 outcome=failure), 实得 {rc_}"
-outcomes = {k: "success" for k in ("feishu_sync", "comments_sync", "essence_sync", "gate3_score", "curate_sync", "ssll_sync")}
+outcomes = {k: "success" for k in ("feishu_sync", "comments_sync", "essence_sync", "gate3_score", "curate_sync")}
 agg_tpl = agg[0]["run"].replace("${{ github.repository }}", "o/r").replace("${{ github.run_id }}", "1")
 # 聚合按触发方式区分 skipped (外部审计 11-02 F01: 定时跑 skipped 算失败, 手动不算); 两种触发都跑一遍
 for event in ("schedule", "workflow_dispatch"):
     agg_run = agg_tpl.replace("${{ github.event_name }}", event)
-    rc_, _, out_ = sh(agg_run, {f"steps.{k}.outcome": v for k, v in dict(outcomes, ssll_sync="failure").items()})
-    assert rc_ == 1 and "ssll_sync" in out_, f"通道 1 被挡 (failure) 时失败聚合要红并点名 ssll_sync ({event}): rc={rc_}"
+    rc_, _, out_ = sh(agg_run, {f"steps.{k}.outcome": v for k, v in dict(outcomes, curate_sync="failure").items()})
+    assert rc_ == 1 and "curate_sync" in out_, f"策展失败时聚合要红并点名 curate_sync ({event}): rc={rc_}"
     rc_, _, _ = sh(agg_run, {f"steps.{k}.outcome": v for k, v in outcomes.items()})
     assert rc_ == 0, f"全绿时失败聚合不该红 ({event})"
-print("✓ §7j daily-sync: 定时跑 / 不勾不放行、勾了才放行且不带 --include-on-demand; 退出码 1 → 这一步红 → 聚合点名 ssll_sync")
-
+print("✓ §7j daily-sync 旧推送已退役，策展失败仍使整轮失败")
 
 # §7k 闸查旧样本出错 → 按新插算 (D-130 第 1 条: 宁可多数一篇也不让闸漏)。
 #     PostgREST 一时 5xx: 闸里那一次查炸了, 到主循环再查就好了 —— 闸要是把出错当 orphan (或干脆跳过),
