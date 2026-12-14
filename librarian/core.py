@@ -146,6 +146,45 @@ def fetch_candidates(sb, limit: int = SHELF_FETCH_CAP) -> list[dict]:
     ).data or []
 
 
+# 只合并正在进行的整架读取。取完即摘掉，不缓存选卡、分组、回流闸或写手的 brief。
+_SHELF_LOCK = threading.Lock()
+_SHELF_READS: dict = {}
+
+
+class _ShelfRead:
+    def __init__(self):
+        self.done = threading.Event()
+        self.cards: Optional[list] = None
+
+
+def _read_shelf(sb) -> list[dict]:
+    """仅供 get_supabase() 创建的同库同服务身份使用。超时或首读失败，各自按原路径读。"""
+    key = getattr(sb, "supabase_key", None)
+    url = str(getattr(sb, "supabase_url", "")).rstrip("/")
+    if (not key or key != os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+            or not url or url != os.environ.get("SUPABASE_URL", "").rstrip("/")):
+        return fetch_candidates(sb)
+    scope = (url, hashlib.sha256(key.encode()).digest())
+    with _SHELF_LOCK:
+        read = _SHELF_READS.get(scope)
+        lead = read is None
+        if lead:
+            read = _SHELF_READS[scope] = _ShelfRead()
+    if not lead:
+        if read.done.wait(1.0) and read.cards is not None:
+            return copy.deepcopy(read.cards)
+        return fetch_candidates(sb)
+    try:
+        cards = fetch_candidates(sb)
+        # 不让后续筛选或附加字段污染另一份响应。
+        read.cards = copy.deepcopy(cards)
+        return cards
+    finally:
+        with _SHELF_LOCK:
+            del _SHELF_READS[scope]
+            read.done.set()
+
+
 def _drop_blocked(cards: list[dict], blocked) -> tuple[list[dict], int]:
     """把出处帖在 blocked 里的卡拿掉 → (留下的卡, 保底留了几个品牌)。回流闸和「出处帖已经删了」两个筛子共用。
     品牌保底: 某个品牌 (卡上写了品牌的) 的卡全在 blocked 里 → 这个品牌的卡全留。没写品牌的卡不算一个品牌, 照筛。"""
@@ -1493,7 +1532,8 @@ def librarian_select(brief: dict, *, model: Optional[str] = None,
 
     # D-154: 出处帖在飞书里删了满 36 小时的卡先拿掉 (默认开; 名单 10 分钟读一次, 读不到就不筛)。
     # D-151: 出处帖被回流闸挡下的卡再拿掉, 然后算版本串、预筛。回流闸 2026-11-16 起默认开 (D-156); 关着原样返回, 库一次都不读。
-    cards = _drop_gated(sb, _drop_vanished(sb, fetch_candidates(sb)))
+    raw_cards = _read_shelf(sb) if use_cache and not dry_run else fetch_candidates(sb)
+    cards = _drop_gated(sb, _drop_vanished(sb, raw_cards))
     if not cards:
         return {"_dry_run": True, "candidate_count": 0, "shelf_count": 0, "note": "空库 → 返回 []"} if dry_run else []
 
