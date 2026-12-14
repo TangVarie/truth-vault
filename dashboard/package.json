@@ -10,7 +10,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "check:public": "node scripts/check-public-wording.mjs",
-    "test:check": "node --test scripts/check-public-wording.test.mjs"
+    "test:check": "node --test scripts/check-public-wording.test.mjs",
+    "test:routes": "node --test scripts/dashboard-routes.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",

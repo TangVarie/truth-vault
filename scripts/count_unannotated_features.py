@@ -31,7 +31,7 @@ from typing import Optional
 from _common import fetch_all_pages, get_supabase_client
 import feature_bank as fb
 from annotate_feature_pass import (blocked_ids, done_patterns, fetch_done_ids, fetch_recovery_rows,
-                                   parse_done_by)
+                                   parse_done_by, plan_todo_note_ids)
 
 
 def count_remaining(project_id: str, *, run_tag: str = "primary",
@@ -40,14 +40,22 @@ def count_remaining(project_id: str, *, run_tag: str = "primary",
     sb = get_supabase_client()
     q = (sb.schema("truth_vault").table("notes").select("note_id")
          .eq("project_id", project_id))
-    note_ids = {r["note_id"] for r in fetch_all_pages(q, order_by="note_id")}
+    note_ids = [r["note_id"] for r in fetch_all_pages(q, order_by="note_id")]
     done = fetch_done_ids(sb, project_id, run_tag=run_tag, code_only=code_only,
                           extractor=extractor or None, done_by=done_by or None)
-    blocked: set[str] = set()
+    blocked_map: dict[str, str] = {}
     if not code_only:
         patterns = done_patterns(extractor=extractor or None, done_by=done_by or None)
-        blocked = set(blocked_ids(fetch_recovery_rows(sb, project_id, fb.load_bank()["_sha256"], run_tag, patterns)))
-    return len(note_ids - done - blocked)
+        blocked_map = blocked_ids(fetch_recovery_rows(sb, project_id, fb.load_bank()["_sha256"], run_tag, patterns))
+    _batch_ids, remaining_total, _retry_counts = plan_todo_note_ids(
+        note_ids,
+        done_ids=done,
+        blocked_map=blocked_map,
+        reannotate=False,
+        need_llm=not code_only,
+        limit=0,
+    )
+    return remaining_total
 
 
 def main(argv: Optional[list[str]] = None) -> int:

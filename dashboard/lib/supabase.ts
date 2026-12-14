@@ -11,9 +11,20 @@ import { createClient } from "@supabase/supabase-js";
  * ⚠️ 本共享库的 `public` schema(三生六部)当前 RLS-off 且 anon 可读 —— 故 anon key 仍属敏感、
  *    勿外泄;看板只在服务端拿它读聚合视图,不把 key 发给前端。
  */
+export type SupabaseKeyRole = "anon" | "service_role_fallback" | "unconfigured";
+
+export function resolveSupabaseKeyRole(
+  env: Record<string, string | undefined> = process.env,
+): SupabaseKeyRole {
+  if (!env.SUPABASE_URL) return "unconfigured";
+  if (env.SUPABASE_ANON_KEY) return "anon";
+  if (env.SUPABASE_SERVICE_ROLE_KEY) return "service_role_fallback";
+  return "unconfigured";
+}
+
 export function getSupabase() {
   const url = process.env.SUPABASE_URL;
-  // 优先最小权限 anon key;兼容历史上配过的 service_role。
+  // 优先最小权限 anon key;兼容历史上配过的 service_role(D-153:不新增必填环境变量)。
   const key = process.env.SUPABASE_ANON_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
   return createClient(url, key, {
@@ -26,4 +37,9 @@ export function getSupabase() {
       fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
     },
   });
+}
+
+/** 公开路由(`/` 与 `/board`)专用只读入口:显式走最小权限 anon 优先策略,绝不接触工作台凭据。 */
+export function getPublicSupabase() {
+  return getSupabase();
 }
