@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { AMPLIFY, cnNum, comma, frontLabel, frontShort } from "@/config/showcase";
-import { getDashboardData } from "@/lib/dashboard-data";
+import { getBoardDashboardData } from "@/lib/dashboard-data";
 import { applyPublicBoardAdjustments } from "@/lib/public-board-adjustments";
 import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
@@ -63,7 +63,7 @@ function tsFmt(s: string | null | undefined): string {
 const DOW = ["一", "二", "三", "四", "五", "六", "日"];
 
 export default async function BoardPage() {
-  const { o, projects, projectTier, hits, monthly, activity, pulse } = applyPublicBoardAdjustments(await getDashboardData());
+  const { o, projects, projectTier, hits, monthly, activity, pulse } = applyPublicBoardAdjustments(await getBoardDashboardData());
   const hitRate = o.notes ? Math.round((o.baokuanReal / o.notes) * 1000) / 10 : 0;
   // 每战线对外「爆款」= 该战线全部 爆+大爆(含数值推断)—— 让没有人工状态标注的早期表(如 TGV)
   // 也能露出它真实的高赞帖,而不是 0。注:严格「展示爆款」(o.baokuanReal,= tier_source 状态字段)

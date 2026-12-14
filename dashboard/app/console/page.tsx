@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/auth";
 import { WB_COOKIE, isWorkbenchConfigured, verifyWorkbenchToken } from "@/lib/workbench-auth";
-import { getDashboardData } from "@/lib/dashboard-data";
+import { getConsoleDashboardData } from "@/lib/dashboard-data";
 import { cnNum, comma, consoleLabel } from "@/config/showcase";
 import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
@@ -75,7 +75,7 @@ export default async function ConsolePage() {
   if (!(await verifySessionToken((await cookies()).get(SESSION_COOKIE)?.value))) redirect("/login?next=%2Fconsole");
   // 工作台入口只给 owner 看 (owner 闸的 cookie 有效才显示; docs/35 第 3.2 节)
   const showWorkbench = isWorkbenchConfigured() && (await verifyWorkbenchToken((await cookies()).get(WB_COOKIE)?.value));
-  const d = await getDashboardData();
+  const d = await getConsoleDashboardData();
   const { o, projects, matrix, valence, leverPerf, archetypes, audience, formats, reach, intent, funnel, projectPerf, pulse } = d;
   const flabel = (id: string) => consoleLabel({ project_id: id });
   // 对内诚实口径:验证级爆款=运营在飞书人工标「爆贴/大爆」(tier_source=状态字段, 已剔伪爆贴);

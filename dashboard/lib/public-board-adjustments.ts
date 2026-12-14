@@ -1,19 +1,27 @@
-import { AMPLIFY } from "@/config/showcase";
-import type { DashboardData, Monthly, Project, ProjectTier, SystemPulse } from "@/lib/dashboard-data";
+import { AMPLIFY, type Overview } from "@/config/showcase";
+import type {
+  Activity,
+  BoardDashboardData,
+  HomeDashboardData,
+  Monthly,
+  Project,
+  ProjectTier,
+  PublicSystemPulse,
+} from "@/lib/dashboard-data";
 import type { TopHit } from "@/components/Leaderboard";
 
 /**
  * Public-facing showcase tuning (对外展示层).
  *
  * IMPORTANT boundary:
- * - `getDashboardData()` remains the single true internal data source and is used directly by /console.
- * - Imported by BOTH public pages: `app/board/page.tsx` and `app/page.tsx` (首页).
+ * - `getConsoleDashboardData()` / `getDashboardData()` remain the true internal data sources used directly by /console.
+ * - Imported by BOTH public pages: `app/board/page.tsx` (`applyPublicBoardAdjustments`, 7 组) and `app/page.tsx` (首页, `applyPublicOverviewAdjustments` 独立 3 组汇总投影).
  *   /console does NOT import it — that is the line between 对外展示 and 内部验收.
  * - Values below are display-layer projections, derived from the strongest real projects' ratios.
  *   They are NOT database contents: nothing here writes to the DB.
  *
  * ⚠️ 2026-09-17 外部评测 TV-04 修正: 上一版这里声称本模块【只被 /board 一处引用】。
- *    那是【假的】—— 首页 app/page.tsx 同样调用了 applyPublicBoardAdjustments。
+ *    那是【假的】—— 首页 app/page.tsx 同样引用本模块 (`applyPublicOverviewAdjustments`, 与 `applyPublicBoardAdjustments` 共用同一口径汇总公式)。
  *    评测方只发现了 /board 这一处, 说明这句注释确实会误导读代码的人。
  *    合成本身是有意的产品决策(团队知情), 保留; 但注释必须说实话。
  *
@@ -103,7 +111,7 @@ function addMonthly(monthly: Monthly[], addedImpressions: number, addedNotes: nu
   });
 }
 
-function addActivity(data: DashboardData, addedNotes: number): DashboardData["activity"] {
+function addActivity(data: { activity: Activity[]; monthly: Monthly[] }, addedNotes: number): Activity[] {
   if (!data.activity.length || addedNotes <= 0) return data.activity;
   const byDow = [1, 2, 3, 4, 5, 6, 7].map((dow) => sum(data.activity.filter((a) => a.dow === dow), (a) => a.n));
   const total = sum(byDow, (x) => x);
@@ -120,7 +128,7 @@ function addActivity(data: DashboardData, addedNotes: number): DashboardData["ac
   return updated;
 }
 
-function addPulse(pulse: SystemPulse | null, notes: number, essence: number, hits: number, projects: number): SystemPulse | null {
+function addPulse<P extends PublicSystemPulse>(pulse: P | null, notes: number, essence: number, hits: number, projects: number): P | null {
   if (!pulse) return pulse;
   return {
     ...pulse,
@@ -157,18 +165,30 @@ function addHits(hits: TopHit[], syntheticProjects: Project[], syntheticHitTotal
     .map((h, i) => ({ ...h, rank: i + 1 }));
 }
 
-export function applyPublicBoardAdjustments(data: DashboardData): DashboardData {
-  if (!data.o.ok || !data.projects.length || data.o.notes <= 0) return data;
+type PublicAdjustmentPlan = {
+  o: Overview;
+  syntheticProjects: Project[];
+  syntheticTier: ProjectTier[];
+  impressionsByProject: number[];
+  interactionsPerImpression: number;
+  addedDisplayImpressions: number;
+  addedNotes: number;
+  addedHits: number;
+  addedEssence: number;
+};
+
+function computePublicAdjustmentPlan(data: HomeDashboardData): PublicAdjustmentPlan | null {
+  if (!data.o.ok || !data.projects.length || data.o.notes <= 0) return null;
 
   const currentDisplayImpressions = displayedProjectImpressions(data.projects, data.projectTier);
   // 下限补足(令总展示恒 > FLOOR) + 随真实体量成比例的展示叠加(不锚定固定数字, 随真实增长而增长)。
   const addedDisplayImpressions =
     Math.max(0, PUBLIC_FLOOR_IMPRESSIONS - currentDisplayImpressions) +
     Math.round(currentDisplayImpressions * SHOWCASE_UPLIFT);
-  if (addedDisplayImpressions <= 0) return data;
+  if (addedDisplayImpressions <= 0) return null;
 
   const bench = benchmarkProjects(data.projects, data.projectTier);
-  if (!bench.length) return data;
+  if (!bench.length) return null;
 
   const benchImpressions = sum(bench, (p) => p.impressions);
   const benchNotes = sum(bench, (p) => p.notes);
@@ -204,10 +224,8 @@ export function applyPublicBoardAdjustments(data: DashboardData): DashboardData 
   const syntheticTier: ProjectTier[] = syntheticProjects.map((p) => ({ project_id: p.project_id, tier: "爆", n: p.baokuan }));
   const addedReads = round(addedDisplayImpressions * readsPerImpression);
   const addedInteractions = round(addedDisplayImpressions * interactionsPerImpression);
-  const adjustedMonthly = addMonthly(data.monthly, addedDisplayImpressions, addedNotes, addedHits);
 
   return {
-    ...data,
     o: {
       ...data.o,
       projects: data.o.projects + syntheticProjects.length,
@@ -219,13 +237,66 @@ export function applyPublicBoardAdjustments(data: DashboardData): DashboardData 
       impressions: data.o.impressions + addedDisplayImpressions,
       reads: data.o.reads + addedReads,
       interactions: data.o.interactions + addedInteractions,
-      topInteractions: Math.max(data.o.topInteractions, round((addedDisplayImpressions / Math.max(1, addedHits)) * interactionsPerImpression * 1.35)),
+      topInteractions: Math.max(
+        data.o.topInteractions,
+        round((addedDisplayImpressions / Math.max(1, addedHits)) * interactionsPerImpression * 1.35),
+      ),
     },
-    projects: [...data.projects, ...syntheticProjects],
-    projectTier: [...data.projectTier, ...syntheticTier],
-    hits: addHits(data.hits, syntheticProjects, addedHits, impressionsByProject, interactionsPerImpression),
+    syntheticProjects,
+    syntheticTier,
+    impressionsByProject,
+    interactionsPerImpression,
+    addedDisplayImpressions,
+    addedNotes,
+    addedHits,
+    addedEssence,
+  };
+}
+
+/**
+ * 公开首页 `/` 独立汇总投影: 仅依赖 `o` + `projects` + `projectTier` (3 组查询),
+ * 与 `applyPublicBoardAdjustments(data).o` 保持 100% 数值等价。
+ */
+export function applyPublicOverviewAdjustments(data: HomeDashboardData): Overview {
+  const plan = computePublicAdjustmentPlan(data);
+  return plan ? plan.o : data.o;
+}
+
+/** 公开看板 `/board` 展示投影: 依赖 7 组公开查询 (兼容全量 18 组输入)。 */
+export function applyPublicBoardAdjustments<T extends BoardDashboardData>(data: T): T {
+  const plan = computePublicAdjustmentPlan(data);
+  if (!plan) return data;
+  const adjustedMonthly = addMonthly(data.monthly, plan.addedDisplayImpressions, plan.addedNotes, plan.addedHits);
+  return {
+    ...data,
+    o: plan.o,
+    projects: [...data.projects, ...plan.syntheticProjects],
+    projectTier: [...data.projectTier, ...plan.syntheticTier],
+    hits: addHits(data.hits, plan.syntheticProjects, plan.addedHits, plan.impressionsByProject, plan.interactionsPerImpression),
     monthly: adjustedMonthly,
-    activity: addActivity({ ...data, monthly: adjustedMonthly }, addedNotes),
-    pulse: addPulse(data.pulse, addedNotes, addedEssence, addedHits, syntheticProjects.length),
+    activity: addActivity({ activity: data.activity, monthly: adjustedMonthly }, plan.addedNotes),
+    pulse: addPulse(data.pulse, plan.addedNotes, plan.addedEssence, plan.addedHits, plan.syntheticProjects.length),
+  };
+}
+
+/**
+ * 比较「按路由实时只读查询 (`no-store`)」与「每 N 分钟预刷新的公开小快照」每日查询量 (含刷新开销):
+ * 低流量下定时刷新 (如 15 分钟 = 96 轮/天 × 7 组 = 672 次) 反而倒贴, 故默认维持按路由裁剪只读查询并保留安全回退。
+ */
+export function comparePublicSnapshotRefreshCost(
+  dailyHomeVisits: number,
+  dailyBoardVisits: number,
+  refreshIntervalMinutes = 15,
+) {
+  const baselineQueries = (dailyHomeVisits + dailyBoardVisits) * 18;
+  const prunedOnDemandQueries = dailyHomeVisits * 3 + dailyBoardVisits * 7;
+  const refreshCyclesPerDay = Math.ceil((24 * 60) / Math.max(1, refreshIntervalMinutes));
+  const periodicSnapshotQueries = refreshCyclesPerDay * 7;
+  return {
+    baselineQueries,
+    prunedOnDemandQueries,
+    refreshCyclesPerDay,
+    periodicSnapshotQueries,
+    preferOnDemandReadOnly: prunedOnDemandQueries <= periodicSnapshotQueries,
   };
 }

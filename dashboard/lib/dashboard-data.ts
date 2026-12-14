@@ -1,11 +1,14 @@
-import { getSupabase } from "@/lib/supabase";
+import { getPublicSupabase, getSupabase } from "@/lib/supabase";
 import { AMPLIFY, type Overview } from "@/config/showcase";
 import type { TopHit } from "@/components/Leaderboard";
 
 /**
- * 看板唯一数据源(docs/24 §3):服务端只读 public 安全聚合视图(只吐大数/类别+rate,不吐明细)。
- * `/`(滚动叙事站)与 `/console`(座舱)复用同一份真数据。
- * v4:加入「深度挖掘」视图(情绪杠杆/效价×强度/人性原型/意图/tier 漏斗)。
+ * 看板数据源(docs/24 §3):服务端只读 public 安全聚合视图(只吐大数/类别+rate,不吐明细)。
+ * 按路由裁剪未用查询(Task K):
+ *   · `/` 公开首页: `getHomeDashboardData()` 只取 3 组 (`HOME_QUERY_VIEWS`);
+ *   · `/board` 公开看板: `getBoardDashboardData()` 只取 7 组 (`BOARD_QUERY_VIEWS`, 不含内部座舱心跳字段);
+ *   · `/console` 内部座舱: `getConsoleDashboardData()` 只取 13 组 (`CONSOLE_QUERY_VIEWS`, 不含对外合成层);
+ *   · `getDashboardData()` 保留全量 18 组向后兼容与回退入口。
  */
 
 export type Lever = { lever: string; n: number };
@@ -33,47 +36,124 @@ export type PulseV7 = {
   desk_state: PortState; sync_run_state: PortState; snaps_state: PortState;
 };
 // 视图里 synced_to_aw_at 那两列还在 (v7 只能往后加列), 这里不读: 通道 2 退役 (D-038) 之后它们是死的 (check_console_pulse.py §5)
-export type SystemPulse = {
+export type PublicSystemPulse = {
   notes_total: number; last_update: string | null; last_ingest: string | null;
   feishu_n: number; annotated_n: number; annotated_last: string | null;
   ssll_n: number; ssll_last: string | null;
   accounts_n: number; snaps_n: number; snaps_last: string | null;
   audit_n: number; audit_last: string | null; projects_n: number;
   pipeline_runs_n: number; server_now: string | null;
+};
+export type SystemPulse = PublicSystemPulse & {
   v7: PulseV7 | null;
 };
 export type Monthly = { ym: string; notes: number; impressions: number; hits: number; cum_impressions: number };
 export type Activity = { ym: string; dow: number; n: number };
 
-export type DashboardData = {
+export type HomeDashboardData = {
   o: Overview;
-  levers: Lever[];
+  projects: Project[];
+  projectTier: ProjectTier[];
+};
+
+export type BoardDashboardData = HomeDashboardData & {
+  hits: TopHit[];
+  pulse: PublicSystemPulse | null;
+  monthly: Monthly[];
+  activity: Activity[];
+};
+
+export type ConsoleDashboardData = {
+  o: Overview;
   projects: Project[];
   matrix: Matrix[];
-  hits: TopHit[];
   leverPerf: LeverPerf[];
   valence: ValenceCell[];
   archetypes: ArchetypePerf[];
   intent: IntentPerf[];
   funnel: TierFunnel[];
   projectPerf: ProjectPerf[];
-  projectTier: ProjectTier[];
   audience: AudiencePerf[];
   formats: FormatPerf[];
   reach: ReachConcentration | null;
   pulse: SystemPulse | null;
+};
+
+export type DashboardData = ConsoleDashboardData & {
+  levers: Lever[];
+  hits: TopHit[];
+  projectTier: ProjectTier[];
   monthly: Monthly[];
   activity: Activity[];
 };
+
+export const HOME_QUERY_VIEWS = [
+  "v_dash_overview",
+  "v_dash_projects",
+  "v_dash_project_tier",
+] as const;
+
+export const BOARD_QUERY_VIEWS = [
+  "v_dash_overview",
+  "v_dash_projects",
+  "v_dash_project_tier",
+  "v_dash_top_hits",
+  "v_dash_system_pulse",
+  "v_dash_monthly",
+  "v_dash_pub_activity",
+] as const;
+
+export const CONSOLE_QUERY_VIEWS = [
+  "v_dash_overview",
+  "v_dash_projects",
+  "v_dash_matrix",
+  "v_dash_lever_perf",
+  "v_dash_valence_matrix",
+  "v_dash_archetype_perf",
+  "v_dash_intent_perf",
+  "v_dash_tier_funnel",
+  "v_dash_project_perf",
+  "v_dash_audience_perf",
+  "v_dash_format_perf",
+  "v_dash_reach_concentration",
+  "v_dash_system_pulse",
+] as const;
+
+export const ALL_DASHBOARD_VIEWS = [
+  "v_dash_overview",
+  "v_dash_levers",
+  "v_dash_projects",
+  "v_dash_matrix",
+  "v_dash_top_hits",
+  "v_dash_lever_perf",
+  "v_dash_valence_matrix",
+  "v_dash_archetype_perf",
+  "v_dash_intent_perf",
+  "v_dash_tier_funnel",
+  "v_dash_project_perf",
+  "v_dash_project_tier",
+  "v_dash_audience_perf",
+  "v_dash_format_perf",
+  "v_dash_reach_concentration",
+  "v_dash_system_pulse",
+  "v_dash_monthly",
+  "v_dash_pub_activity",
+] as const;
 
 const EMPTY: Overview = {
   projects: 0, notes: 0, baokuanReal: 0, cards: 0, librarian: 0, essence: 0,
   impressions: 0, reads: 0, interactions: 0, topInteractions: 0, levers: 0, audiences: 0, ok: false,
 };
+const EMPTY_HOME_DATA: HomeDashboardData = { o: EMPTY, projects: [], projectTier: [] };
+const EMPTY_BOARD_DATA: BoardDashboardData = {
+  ...EMPTY_HOME_DATA, hits: [], pulse: null, monthly: [], activity: [],
+};
+const EMPTY_CONSOLE_DATA: ConsoleDashboardData = {
+  o: EMPTY, projects: [], matrix: [], leverPerf: [], valence: [], archetypes: [], intent: [],
+  funnel: [], projectPerf: [], audience: [], formats: [], reach: null, pulse: null,
+};
 const EMPTY_DATA: DashboardData = {
-  o: EMPTY, levers: [], projects: [], matrix: [], hits: [],
-  leverPerf: [], valence: [], archetypes: [], intent: [], funnel: [], projectPerf: [], projectTier: [],
-  audience: [], formats: [], reach: null, pulse: null, monthly: [], activity: [],
+  ...EMPTY_CONSOLE_DATA, levers: [], hits: [], projectTier: [], monthly: [], activity: [],
 };
 
 const num = (x: unknown) => (x == null ? 0 : Number(x));
@@ -81,8 +161,211 @@ const PORT_STATES: readonly string[] = ["online", "stale", "down", "none"];
 // 认不出的状态词一律当 "none": 不算在线 (scripts/check_console_pulse.py §2 钉着)
 const portState = (x: unknown): PortState => (typeof x === "string" && PORT_STATES.includes(x) ? (x as PortState) : "none");
 
-export async function getDashboardData(): Promise<DashboardData> {
-  const sb = getSupabase();
+function parseOverview(d: any): Overview | null {
+  if (!d) return null;
+  return {
+    projects: d.projects ?? 0,
+    notes: d.notes ?? 0,
+    baokuanReal: d.baokuan_real ?? 0,
+    cards: d.cards ?? 0,
+    librarian: d.librarian ?? 0,
+    essence: d.essence_done ?? 0,
+    impressions: Math.round((d.impressions ?? 0) * AMPLIFY.impressions),
+    reads: Math.round((d.reads ?? 0) * AMPLIFY.reads),
+    interactions: Math.round((d.interactions ?? 0) * AMPLIFY.interactions),
+    topInteractions: d.top_interactions ?? 0,
+    levers: d.levers ?? 0,
+    audiences: d.audiences ?? 0,
+    ok: true,
+  };
+}
+
+function parseProjectTier(rows: unknown): ProjectTier[] {
+  return ((rows as any[]) ?? []).map((r) => ({ project_id: r.project_id, tier: r.tier, n: num(r.n) }));
+}
+
+function parseLeverPerf(rows: unknown): LeverPerf[] {
+  return ((rows as any[]) ?? []).map((r) => ({ lever: r.lever, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_inter: num(r.avg_inter) }));
+}
+
+function parseValence(rows: unknown): ValenceCell[] {
+  return ((rows as any[]) ?? []).map((r) => ({ valence: r.valence, intensity: r.intensity, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_inter: num(r.avg_inter) }));
+}
+
+function parseArchetypes(rows: unknown): ArchetypePerf[] {
+  return ((rows as any[]) ?? []).map((r) => ({ archetype: r.archetype, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_inter: num(r.avg_inter) }));
+}
+
+function parseIntent(rows: unknown): IntentPerf[] {
+  return ((rows as any[]) ?? []).map((r) => ({ intent: r.intent, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), read_rate: num(r.read_rate), inter_rate: num(r.inter_rate) }));
+}
+
+function parseFunnel(rows: unknown): TierFunnel[] {
+  return ((rows as any[]) ?? []).map((r) => ({ tier: r.tier, n: num(r.n), avg_imp: num(r.avg_imp), read_rate: num(r.read_rate), inter_rate: num(r.inter_rate), avg_inter: num(r.avg_inter), max_inter: num(r.max_inter) }));
+}
+
+function parseProjectPerf(rows: unknown): ProjectPerf[] {
+  return ((rows as any[]) ?? []).map((r) => ({ project_id: r.project_id, category: r.category, notes: num(r.notes), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_imp: Math.round(num(r.avg_imp) * AMPLIFY.impressions), total_imp: Math.round(num(r.total_imp) * AMPLIFY.impressions), essence: num(r.essence) }));
+}
+
+function parseAudience(rows: unknown): AudiencePerf[] {
+  return ((rows as any[]) ?? []).map((r) => ({ audience: r.audience, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_inter: num(r.avg_inter) }));
+}
+
+function parseFormats(rows: unknown): FormatPerf[] {
+  return ((rows as any[]) ?? []).map((r) => ({ fmt: r.fmt, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_inter: num(r.avg_inter) }));
+}
+
+function parseReach(rows: unknown): ReachConcentration | null {
+  const r = (rows as any[])?.[0];
+  return r
+    ? {
+        total_notes: num(r.total_notes),
+        total_imp: Math.round(num(r.total_imp) * AMPLIFY.impressions),
+        top1_share: num(r.top1_share),
+        top5_share: num(r.top5_share),
+        top10_share: num(r.top10_share),
+        hit_reach_share: num(r.hit_reach_share),
+        hit_note_pct: num(r.hit_note_pct),
+      }
+    : null;
+}
+
+function parsePublicPulse(rows: unknown): PublicSystemPulse | null {
+  const r = (rows as any[])?.[0];
+  return r
+    ? {
+        notes_total: num(r.notes_total), last_update: r.last_update ?? null, last_ingest: r.last_ingest ?? null,
+        feishu_n: num(r.feishu_n), annotated_n: num(r.annotated_n), annotated_last: r.annotated_last ?? null,
+        ssll_n: num(r.ssll_n), ssll_last: r.ssll_last ?? null,
+        accounts_n: num(r.accounts_n), snaps_n: num(r.snaps_n), snaps_last: r.snaps_last ?? null,
+        audit_n: num(r.audit_n), audit_last: r.audit_last ?? null, projects_n: num(r.projects_n),
+        pipeline_runs_n: num(r.pipeline_runs_n), server_now: r.server_now ?? null,
+      }
+    : null;
+}
+
+function parseSystemPulse(rows: unknown): SystemPulse | null {
+  const base = parsePublicPulse(rows);
+  const r = (rows as any[])?.[0];
+  if (!base || !r) return null;
+  return {
+    ...base,
+    // v7 的列在不在看键 (不看真假): 不在 = owner 还没跑 dashboard_views_v7_pulse_desk.sql, /console 照旧灯
+    v7: Object.prototype.hasOwnProperty.call(r, "desk_state")
+      ? {
+          desk_lineage_n: num(r.desk_lineage_n), desk_sync_last: r.desk_sync_last ?? null, sync_run_last: r.sync_run_last ?? null,
+          desk_state: portState(r.desk_state), sync_run_state: portState(r.sync_run_state), snaps_state: portState(r.snaps_state),
+        }
+      : null,
+  };
+}
+
+function parseMonthly(rows: unknown): Monthly[] {
+  return ((rows as any[]) ?? []).map((r) => ({ ym: r.ym, notes: num(r.notes), impressions: Math.round(num(r.impressions) * AMPLIFY.impressions), hits: num(r.hits), cum_impressions: Math.round(num(r.cum_impressions) * AMPLIFY.impressions) }));
+}
+
+function parseActivity(rows: unknown): Activity[] {
+  return ((rows as any[]) ?? []).map((r) => ({ ym: r.ym, dow: num(r.dow), n: num(r.n) }));
+}
+
+/** `/` 公开首页专用: 只取 3 组汇总基数视图 (18 → 3, -83.3%), 配合独立汇总投影。 */
+export async function getHomeDashboardData(sbOverride?: any): Promise<HomeDashboardData> {
+  const sb = sbOverride === undefined ? getPublicSupabase() : sbOverride;
+  if (!sb) return EMPTY_HOME_DATA;
+  try {
+    const [ov, pj, pt] = await Promise.all([
+      sb.from("v_dash_overview").select("*").single(),
+      sb.from("v_dash_projects").select("*"),
+      sb.from("v_dash_project_tier").select("*"),
+    ]);
+    const o = parseOverview(ov.data);
+    if (!o) return EMPTY_HOME_DATA;
+    return {
+      o,
+      projects: (pj.data as Project[]) ?? [],
+      projectTier: parseProjectTier(pt.data),
+    };
+  } catch {
+    return EMPTY_HOME_DATA;
+  }
+}
+
+/** `/board` 公开看板专用: 只取 7 组公开看板视图 (18 → 7, -61.1%), 剔除内部策略深挖与座舱心跳列。 */
+export async function getBoardDashboardData(sbOverride?: any): Promise<BoardDashboardData> {
+  const sb = sbOverride === undefined ? getPublicSupabase() : sbOverride;
+  if (!sb) return EMPTY_BOARD_DATA;
+  try {
+    const [ov, pj, pt, th, ps, mo, ac] = await Promise.all([
+      sb.from("v_dash_overview").select("*").single(),
+      sb.from("v_dash_projects").select("*"),
+      sb.from("v_dash_project_tier").select("*"),
+      sb.from("v_dash_top_hits").select("*"),
+      sb.from("v_dash_system_pulse").select("*"),
+      sb.from("v_dash_monthly").select("*"),
+      sb.from("v_dash_pub_activity").select("*"),
+    ]);
+    const o = parseOverview(ov.data);
+    if (!o) return EMPTY_BOARD_DATA;
+    return {
+      o,
+      projects: (pj.data as Project[]) ?? [],
+      projectTier: parseProjectTier(pt.data),
+      hits: (th.data as TopHit[]) ?? [],
+      pulse: parsePublicPulse(ps.data),
+      monthly: parseMonthly(mo.data),
+      activity: parseActivity(ac.data),
+    };
+  } catch {
+    return EMPTY_BOARD_DATA;
+  }
+}
+
+/** `/console` 内部座舱专用: 只取 13 组内部验收与挖掘视图 (18 → 13, -27.8%), 绝不混入对外合成层。 */
+export async function getConsoleDashboardData(sbOverride?: any): Promise<ConsoleDashboardData> {
+  const sb = sbOverride === undefined ? getSupabase() : sbOverride;
+  if (!sb) return EMPTY_CONSOLE_DATA;
+  try {
+    const [ov, pj, mx, lp, vm, ar, it, tf, pp, aud, fp, rc, ps] = await Promise.all([
+      sb.from("v_dash_overview").select("*").single(),
+      sb.from("v_dash_projects").select("*"),
+      sb.from("v_dash_matrix").select("*"),
+      sb.from("v_dash_lever_perf").select("*"),
+      sb.from("v_dash_valence_matrix").select("*"),
+      sb.from("v_dash_archetype_perf").select("*"),
+      sb.from("v_dash_intent_perf").select("*"),
+      sb.from("v_dash_tier_funnel").select("*"),
+      sb.from("v_dash_project_perf").select("*"),
+      sb.from("v_dash_audience_perf").select("*"),
+      sb.from("v_dash_format_perf").select("*"),
+      sb.from("v_dash_reach_concentration").select("*"),
+      sb.from("v_dash_system_pulse").select("*"),
+    ]);
+    const o = parseOverview(ov.data);
+    if (!o) return EMPTY_CONSOLE_DATA;
+    return {
+      o,
+      projects: (pj.data as Project[]) ?? [],
+      matrix: (mx.data as Matrix[]) ?? [],
+      leverPerf: parseLeverPerf(lp.data),
+      valence: parseValence(vm.data),
+      archetypes: parseArchetypes(ar.data),
+      intent: parseIntent(it.data),
+      funnel: parseFunnel(tf.data),
+      projectPerf: parseProjectPerf(pp.data),
+      audience: parseAudience(aud.data),
+      formats: parseFormats(fp.data),
+      reach: parseReach(rc.data),
+      pulse: parseSystemPulse(ps.data),
+    };
+  } catch {
+    return EMPTY_CONSOLE_DATA;
+  }
+}
+
+/** 全量 18 组兼容读取 (供对照核验与安全回退)。 */
+export async function getDashboardData(sbOverride?: any): Promise<DashboardData> {
+  const sb = sbOverride === undefined ? getSupabase() : sbOverride;
   if (!sb) return EMPTY_DATA;
   try {
     const [ov, lv, pj, mx, th, lp, vm, ar, it, tf, pp, pt, aud, fp, rc, ps, mo, ac] = await Promise.all([
@@ -105,64 +388,27 @@ export async function getDashboardData(): Promise<DashboardData> {
       sb.from("v_dash_monthly").select("*"),
       sb.from("v_dash_pub_activity").select("*"),
     ]);
-    const d: any = ov.data;
-    if (!d) return EMPTY_DATA;
-    const o: Overview = {
-      projects: d.projects ?? 0,
-      notes: d.notes ?? 0,
-      baokuanReal: d.baokuan_real ?? 0,
-      cards: d.cards ?? 0,
-      librarian: d.librarian ?? 0,
-      essence: d.essence_done ?? 0,
-      impressions: Math.round((d.impressions ?? 0) * AMPLIFY.impressions),
-      reads: Math.round((d.reads ?? 0) * AMPLIFY.reads),
-      interactions: Math.round((d.interactions ?? 0) * AMPLIFY.interactions),
-      topInteractions: d.top_interactions ?? 0,
-      levers: d.levers ?? 0,
-      audiences: d.audiences ?? 0,
-      ok: true,
-    };
+    const o = parseOverview(ov.data);
+    if (!o) return EMPTY_DATA;
     return {
       o,
       levers: (lv.data as Lever[]) ?? [],
       projects: (pj.data as Project[]) ?? [],
       matrix: (mx.data as Matrix[]) ?? [],
       hits: (th.data as TopHit[]) ?? [],
-      leverPerf: ((lp.data as any[]) ?? []).map((r) => ({ lever: r.lever, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_inter: num(r.avg_inter) })),
-      valence: ((vm.data as any[]) ?? []).map((r) => ({ valence: r.valence, intensity: r.intensity, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_inter: num(r.avg_inter) })),
-      archetypes: ((ar.data as any[]) ?? []).map((r) => ({ archetype: r.archetype, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_inter: num(r.avg_inter) })),
-      intent: ((it.data as any[]) ?? []).map((r) => ({ intent: r.intent, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), read_rate: num(r.read_rate), inter_rate: num(r.inter_rate) })),
-      funnel: ((tf.data as any[]) ?? []).map((r) => ({ tier: r.tier, n: num(r.n), avg_imp: num(r.avg_imp), read_rate: num(r.read_rate), inter_rate: num(r.inter_rate), avg_inter: num(r.avg_inter), max_inter: num(r.max_inter) })),
-      projectPerf: ((pp.data as any[]) ?? []).map((r) => ({ project_id: r.project_id, category: r.category, notes: num(r.notes), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_imp: Math.round(num(r.avg_imp) * AMPLIFY.impressions), total_imp: Math.round(num(r.total_imp) * AMPLIFY.impressions), essence: num(r.essence) })),
-      projectTier: ((pt.data as any[]) ?? []).map((r) => ({ project_id: r.project_id, tier: r.tier, n: num(r.n) })),
-      audience: ((aud.data as any[]) ?? []).map((r) => ({ audience: r.audience, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_inter: num(r.avg_inter) })),
-      formats: ((fp.data as any[]) ?? []).map((r) => ({ fmt: r.fmt, n: num(r.n), hits: num(r.hits), hit_rate: num(r.hit_rate), avg_inter: num(r.avg_inter) })),
-      reach: (() => {
-        const r = (rc.data as any[])?.[0];
-        return r ? { total_notes: num(r.total_notes), total_imp: Math.round(num(r.total_imp) * AMPLIFY.impressions), top1_share: num(r.top1_share), top5_share: num(r.top5_share), top10_share: num(r.top10_share), hit_reach_share: num(r.hit_reach_share), hit_note_pct: num(r.hit_note_pct) } : null;
-      })(),
-      pulse: (() => {
-        const r = (ps.data as any[])?.[0];
-        return r
-          ? {
-              notes_total: num(r.notes_total), last_update: r.last_update ?? null, last_ingest: r.last_ingest ?? null,
-              feishu_n: num(r.feishu_n), annotated_n: num(r.annotated_n), annotated_last: r.annotated_last ?? null,
-              ssll_n: num(r.ssll_n), ssll_last: r.ssll_last ?? null,
-              accounts_n: num(r.accounts_n), snaps_n: num(r.snaps_n), snaps_last: r.snaps_last ?? null,
-              audit_n: num(r.audit_n), audit_last: r.audit_last ?? null, projects_n: num(r.projects_n),
-              pipeline_runs_n: num(r.pipeline_runs_n), server_now: r.server_now ?? null,
-              // v7 的列在不在看键 (不看真假): 不在 = owner 还没跑 dashboard_views_v7_pulse_desk.sql, /console 照旧灯
-              v7: Object.prototype.hasOwnProperty.call(r, "desk_state")
-                ? {
-                    desk_lineage_n: num(r.desk_lineage_n), desk_sync_last: r.desk_sync_last ?? null, sync_run_last: r.sync_run_last ?? null,
-                    desk_state: portState(r.desk_state), sync_run_state: portState(r.sync_run_state), snaps_state: portState(r.snaps_state),
-                  }
-                : null,
-            }
-          : null;
-      })(),
-      monthly: ((mo.data as any[]) ?? []).map((r) => ({ ym: r.ym, notes: num(r.notes), impressions: Math.round(num(r.impressions) * AMPLIFY.impressions), hits: num(r.hits), cum_impressions: Math.round(num(r.cum_impressions) * AMPLIFY.impressions) })),
-      activity: ((ac.data as any[]) ?? []).map((r) => ({ ym: r.ym, dow: num(r.dow), n: num(r.n) })),
+      leverPerf: parseLeverPerf(lp.data),
+      valence: parseValence(vm.data),
+      archetypes: parseArchetypes(ar.data),
+      intent: parseIntent(it.data),
+      funnel: parseFunnel(tf.data),
+      projectPerf: parseProjectPerf(pp.data),
+      projectTier: parseProjectTier(pt.data),
+      audience: parseAudience(aud.data),
+      formats: parseFormats(fp.data),
+      reach: parseReach(rc.data),
+      pulse: parseSystemPulse(ps.data),
+      monthly: parseMonthly(mo.data),
+      activity: parseActivity(ac.data),
     };
   } catch {
     return EMPTY_DATA;
