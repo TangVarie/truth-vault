@@ -8,7 +8,10 @@
   §2 链接失效 → 删除 (D-119 #13), 档位低于 爆 / 大爆 / 趴、高于 评估中 / 未知:
      ['大爆','链接失效'] → 大爆 · ['链接失效'] → 删除 · ['链接失效','观察中'] → 删除 · ['链接失效','无水花'] → 趴 ·
      ['爆贴','风控中','链接失效'] → 风控 (否决位照旧) · ['爆贴','疑似限流'] → 爆、HATHERINE ['大爆','疑似限流'] → 大爆 (疑似限流不当风控, 不扩 D-124; HATHERINE 那条 11-25 拿掉)。
-  §3 每张每天同步、状态格进 _status_raw 的表 (和 _template) 都有 观察中、链接失效 两条规则。
+  §2b 待确认 (linkcheck#123 把「链接失效」改名, 12-09) → 删除, 口径和 链接失效 一样; 疑似受限 (linkcheck#127 第 1 击) → 未知, 同 观察中 (12-14):
+     ['待确认'] → 删除 · ['爆贴','待确认'] → 爆 · ['大爆','待确认'] → 大爆 · ['待确认','无水花'] → 趴 · ['爆贴','风控中','待确认'] → 风控 ·
+     ['疑似受限'] → 未知 · ['爆贴','疑似受限'] → 爆 · ['待确认','疑似受限'] → 删除; 评论数 80 时 ['待确认'] 仍是 删除、不推回 爆。
+  §3 每张每天同步、状态格进 _status_raw 的表 (和 _template) 都有 观察中、链接失效、待确认 (→ 删除)、疑似受限 (→ 未知) 四条规则。
   §4 preflight: 状态格里没命中任何规则的标列进 warnings, 退出码不变 (0)。
   §5 爆贴门槛对不上: 这一晚新升 爆 / 大爆、档来自 爆贴 / 大爆 标、评论数不到 50 / 100 → 列出来; 诊断信息带「保留高档位」、
      伪爆、库里本来就是 爆 / 大爆、数值推断、没有评论数的 → 不列。
@@ -29,6 +32,7 @@
   ⑤ 绊线只认 爆 (漏了 大爆), 或把 删除 / 未知 也当正例 → §7 红
   ⑥ 绊线跳过数值推断的 爆 (tier_source='数值推断'), 或数值推断把 删除 也推回 爆 → §7 评论数 80 那几条红
   ⑦ 拿掉TUGE的「爆贴预备」规则             → §8 红 (本文件 §8 末尾实跑这条反证)
+  ⑧ 拿掉任一份每天同步的 mapping 里的 待确认 / 疑似受限 规则 → §3 红; 拿掉 TUGE 的 → §2b 也红
 
 跑法: cd scripts && python check_tier_vocab.py
 """
@@ -89,7 +93,32 @@ def check_dead_link() -> None:
     print(f"  §2 链接失效 → 删除: {len(cases)} 个形状 (爆过的照旧是爆、否决位照旧、疑似限流不当风控), 评论数 80 也不推回 ✓")
 
 
-# ── §3 lint: 每天同步的表都有这两条 ──────────────────────────────────────────
+# ── §2b 待确认 → 删除、疑似受限 → 未知 (12-14) ───────────────────────────────
+def check_renamed_dead_tags() -> None:
+    cases = [
+        ("TUGE_phase1", ["待确认"], "删除"),
+        ("BJS_phase2", ["待确认"], "删除"),
+        ("HATHERINE_phase1", ["爆贴", "待确认"], "爆"),
+        ("TUGE_phase1", ["大爆", "待确认"], "大爆"),
+        ("TUGE_phase1", ["待确认", "观察中"], "删除"),
+        ("TUGE_phase1", ["待确认", "无水花"], "趴"),
+        ("TUGE_phase1", ["爆贴", "风控中", "待确认"], "风控"),
+        ("TUGE_phase1", ["疑似受限"], "未知"),
+        ("TUGE_phase1", ["爆贴", "疑似受限"], "爆"),
+        ("TUGE_phase1", ["待确认", "疑似受限"], "删除"),
+        ("LUMI_phase1", ["待确认"], "删除"),
+    ]
+    for pid, status, want in cases:
+        got = tier_of(pid, status)
+        assert got == want, f"§2b {pid} {status} → {got}, 应为 {want}"
+    tuge = c.load_mapping("TUGE_phase1")
+    note, _, _ = engine.transform_row(tuge, "r", {"笔记内容": "正文", "流量状态": ["待确认"], "实时数据.评论数": 80})
+    assert note.get("tier") == "删除" and note.get("tier_source") == "状态字段", (note.get("tier"), note.get("tier_source"))
+    assert "tier_unmapped" not in (note.get("data_quality_flags") or {}), "§2b 待确认 不该再打 tier_unmapped"
+    print(f"  §2b 待确认 → 删除、疑似受限 → 未知: {len(cases)} 个形状, 评论数 80 的 ['待确认'] 也不推回 ✓")
+
+
+# ── §3 lint: 每天同步的表都有这四条 ──────────────────────────────────────────
 def check_daily_rules() -> None:
     import yaml
     n = 0
@@ -104,9 +133,11 @@ def check_daily_rules() -> None:
         got = {needle: r.get("tier") for r in rules for needle in (r.get("match_contains") or [])}
         assert got.get("观察中") == "未知", f"§3 {f.name}: 缺「观察中 → 未知」"
         assert got.get("链接失效") == "删除", f"§3 {f.name}: 缺「链接失效 → 删除」"
+        assert got.get("待确认") == "删除", f"§3 {f.name}: 缺「待确认 → 删除」(linkcheck#123 改名)"
+        assert got.get("疑似受限") == "未知", f"§3 {f.name}: 缺「疑似受限 → 未知」(linkcheck#127)"
         n += 1
-    assert n >= 13, f"§3 只核到 {n} 份 (12 张每天同步的表 + _template), 路径不对?"
-    print(f"  §3 {n} 份 mapping (每天同步 + _template) 都有 观察中 / 链接失效 两条 ✓")
+    assert n >= 15, f"§3 只核到 {n} 份 (14 张每天同步的表 + _template), 路径不对?"
+    print(f"  §3 {n} 份 mapping (每天同步 + _template) 都有 观察中 / 链接失效 / 待确认 / 疑似受限 四条 ✓")
 
 
 # ── §4 preflight: 没命中的标只告警 ─────────────────────────────────────────
@@ -265,13 +296,14 @@ def check_prep_label() -> None:
 def main() -> int:
     check_observing()
     check_dead_link()
+    check_renamed_dead_tags()
     check_daily_rules()
     check_preflight_unmatched()
     check_threshold()
     check_wiring()
     check_tripwire_tiers()
     check_prep_label()
-    print("\ncheck_tier_vocab: 8 节全过")
+    print("\ncheck_tier_vocab: 9 节全过 (含 §2b)")
     return 0
 
 

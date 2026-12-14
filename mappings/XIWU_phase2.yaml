@@ -118,6 +118,10 @@ tier_extraction:
       tier: 未知
     - match_contains: ["链接失效"]    # linkcheck 10-26 起给死链写的标, 热度标照留。→ 删除 (D-119 #13)。删除 的档位低于 爆 / 大爆 / 趴:
       tier: 删除                        #    爆过的帖照旧是爆 (运营要它留在参考库); 只有这个标、或配 观察中 / 评估中 → 删除。2026-11-25 (I-01)
+    - match_contains: ["待确认"]      # linkcheck#123 把「链接失效」改名「待确认」(两击定罪第 2 击, 巡查状态同时判 已失效) → 删除, 口径同上 (12-14 补, 同 LUMI / LKN)
+      tier: 删除
+    - match_contains: ["疑似受限"]    # linkcheck#127 两击定罪第 1 击(查不到, 1 小时后再查), 意思同 观察中 → 未知 (12-14 补)
+      tier: 未知
     - default: null
 
 # tier_thresholds 已废(D-062): 判爆只看评论数。
