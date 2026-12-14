@@ -129,14 +129,166 @@ def parse_done_by(spec: str) -> tuple[str, ...]:
 # 库 I/O
 # ─────────────────────────────────────────────────────────────────────────
 
+NOTE_SELECT_FIELDS = (
+    "note_id, project_id, title, raw_content, target_blue_keywords, "
+    "projects(brand, product)"
+)
+
+
 def fetch_notes(sb, project_id: str) -> list[dict]:
     q = (
         sb.schema("truth_vault").table("notes")
-        .select("note_id, project_id, title, raw_content, target_blue_keywords, "
-                "projects(brand, product)")
+        .select(NOTE_SELECT_FIELDS)
         .eq("project_id", project_id)
     )
     return fetch_all_pages(q, order_by="note_id")
+
+
+_DEFAULT_FETCH_NOTES = fetch_notes
+
+
+def fetch_note_ids(sb, project_id: str) -> list[str]:
+    """只读轻量扫描: 仅拉取 note_id 列 (不传 raw_content 正文), 供待办集合求差与计数共用。"""
+    q = (
+        sb.schema("truth_vault").table("notes")
+        .select("note_id")
+        .eq("project_id", project_id)
+    )
+    return [r["note_id"] for r in fetch_all_pages(q, order_by="note_id")]
+
+
+def fetch_notes_by_ids(sb, project_id: str, note_ids: list[str], *, chunk_size: int = 200) -> list[dict]:
+    """只取当前待办批次的正文及关联品牌词, 保持输入 note_ids 顺序。"""
+    if not note_ids:
+        return []
+    by_id: dict[str, dict] = {}
+    for start in range(0, len(note_ids), max(1, chunk_size)):
+        chunk = note_ids[start : start + max(1, chunk_size)]
+        base = (
+            sb.schema("truth_vault").table("notes")
+            .select(NOTE_SELECT_FIELDS)
+            .eq("project_id", project_id)
+        )
+        if hasattr(base, "in_"):
+            rows = fetch_all_pages(base.in_("note_id", chunk), order_by="note_id")
+            for r in rows:
+                by_id[r["note_id"]] = r
+        else:
+            for nid in chunk:
+                q = (
+                    sb.schema("truth_vault").table("notes")
+                    .select(NOTE_SELECT_FIELDS)
+                    .eq("project_id", project_id)
+                    .eq("note_id", nid)
+                )
+                for r in fetch_all_pages(q, order_by="note_id"):
+                    by_id[r["note_id"]] = r
+    return [by_id[nid] for nid in note_ids if nid in by_id]
+
+
+def plan_todo_note_ids(
+    all_note_ids: list[str],
+    *,
+    keep_ids: Optional[set[str]] = None,
+    done_ids: Optional[set[str]] = None,
+    blocked_map: Optional[dict[str, str]] = None,
+    reannotate: bool = False,
+    need_llm: bool = True,
+    limit: int = 0,
+) -> tuple[list[str], int, dict[str, int]]:
+    """统一只读待办规划: 返回 (当前批待办 note_ids, 全部可立即执行剩余数, 恢复队列跳过计数)。"""
+    candidates = [nid for nid in all_note_ids if keep_ids is None or nid in keep_ids]
+    if not reannotate and done_ids:
+        candidates = [nid for nid in candidates if nid not in done_ids]
+    retry_counts = {"deferred": 0, "quarantined": 0}
+    if need_llm and not reannotate and blocked_map:
+        eligible: list[str] = []
+        for nid in candidates:
+            state = blocked_map.get(nid, "ready")
+            if state == "ready":
+                eligible.append(nid)
+            else:
+                retry_counts[state] += 1
+        candidates = eligible
+    remaining_total = len(candidates)
+    batch_ids = candidates[:limit] if limit > 0 else candidates
+    return batch_ids, remaining_total, retry_counts
+
+
+def feature_input_digest(
+    note: dict,
+    mapping: dict,
+    bank: dict,
+    *,
+    extractor: str,
+    code_extractor: str = fb.CODE_EXTRACTOR,
+) -> str:
+    """独立只读特征输入摘要 (Task L): 覆盖原始标点、话题标签(v1/v2)、标题抽取映射、品牌词典、题库版本/sha 与抽取器。
+    区别于剥离标点与话题标签的 notes.content_sha, 仅供只读差异核查, 绝不自动改写冻结答案或触发付费重标。"""
+    project = note.get("projects") or {}
+    mode = mapping.get("title_extraction") or "none"
+    raw_content = note.get("raw_content") or ""
+    title_col = note.get("title")
+    spans = fb.build_spans(raw_content, mode=mode, title_col=title_col)
+    untruncated = spans.get("_body_untruncated") or ""
+    payload = {
+        "title_col": title_col,
+        "raw_content": raw_content,
+        "title_extraction": mode,
+        "spans": {
+            "title": spans.get("title"),
+            "first_sentence": spans.get("first_sentence"),
+            "last_para": spans.get("last_para"),
+            "body": spans.get("body"),
+            "full": spans.get("full"),
+            "title_how": spans.get("_title_how"),
+            "truncated": bool(spans.get("_truncated")),
+        },
+        "hashtags_v1": fb.extract_hashtags(untruncated),
+        "hashtags_v2": fb.extract_hashtags_v2(untruncated),
+        "brand_dictionary": fb.brand_dictionary(project, note, mapping),
+        "bank_version": bank.get("bank_version"),
+        "bank_sha256": bank.get("_sha256"),
+        "bank_role": bank.get("role") or "primary",
+        "extractor": extractor,
+        "code_extractor": code_extractor,
+    }
+    encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def summarize_feature_input_digest_diffs(
+    notes: list[dict],
+    baseline_digests: dict[str, str],
+    *,
+    mapping: dict,
+    bank: dict,
+    extractor: str,
+    code_extractor: str = fb.CODE_EXTRACTOR,
+) -> dict[str, int]:
+    """只读比较笔记当前特征输入摘要与历史摘要快照, 仅返回聚合差异数量 (不输出单篇 ID/正文、不改库、不调模型)。"""
+    compared = 0
+    changed = 0
+    unchanged = 0
+    new_without_baseline = 0
+    for note in notes:
+        nid = str(note.get("note_id") or "")
+        cur = feature_input_digest(note, mapping, bank, extractor=extractor, code_extractor=code_extractor)
+        prev = baseline_digests.get(nid)
+        if prev is None:
+            new_without_baseline += 1
+            continue
+        compared += 1
+        if cur != prev:
+            changed += 1
+        else:
+            unchanged += 1
+    return {
+        "compared": compared,
+        "changed": changed,
+        "unchanged": unchanged,
+        "new_without_baseline": new_without_baseline,
+    }
 
 
 def fetch_done_ids(sb, project_id: str, *, run_tag: str = "primary",
@@ -502,10 +654,13 @@ def fb_parse(parse_fn, raw: str) -> Optional[dict]:
 
 def annotate_note(bank: dict, note: dict, mapping: dict, *, model: str, extractor: str,
                   run_tag: str, single: bool, code_only: bool, dry_run: bool, llm=None,
-                  sleep_s: float = 0.0, code_extractor: str = fb.CODE_EXTRACTOR) -> dict:
+                  sleep_s: float = 0.0, code_extractor: str = fb.CODE_EXTRACTOR,
+                  early_stop_systemic: bool = False) -> dict:
     """返回 {rows, raw_counts, stats}。stats: groups_ok / groups_retry / systemic / invalid。
 
-    llm 默认取模块级 _llm（运行时查, 不在 def 时绑定 —— CI 自检 monkeypatch 它走假模型）。"""
+    llm 默认取模块级 _llm（运行时查, 不在 def 时绑定 —— CI 自检 monkeypatch 它走假模型）。
+    early_stop_systemic=True 时: 仅在某组历经格式纠错、单题兜底与底层退避切换后仍确认为不可恢复基础设施故障
+    (fb.INVALID_API, 不含敏感词拦截 gateway_filtered 或 JSON 解析失败) 时停止后续模型题组, 整篇按 systemic 不落行。"""
     llm = llm or _llm
     project = note.get("projects") or {}
     mode = (mapping.get("title_extraction") or "none")
@@ -519,7 +674,8 @@ def annotate_note(bank: dict, note: dict, mapping: dict, *, model: str, extracto
 
     idx = fb.question_index(bank)
     errors: list[str] = []
-    for qids in fb.plan_calls(bank, single=single):
+    planned_groups = list(fb.plan_calls(bank, single=single))
+    for group_idx, qids in enumerate(planned_groups):
         call = fb.render_call(bank, qids, spans)   # 守卫 2 / 4 在这里断言
         for q, reason in call["skipped"].items():
             rows.append(_row(bank, note["note_id"], q, idx[q]["version"], extractor, run_tag, None, None, reason))
@@ -534,7 +690,8 @@ def annotate_note(bank: dict, note: dict, mapping: dict, *, model: str, extracto
         # 组里【任一】题最后停在 api_error 就算 systemic: 整篇不落行, 下轮重跑。以前是"全组都 api"才算,
         # 重问 / 单问阶段的 api 故障会漏成"组成功、格子 api_error"落库, 标记题一落这篇就永远补不回来
         # (codex review on #141 说的洞, 自审 on #156 又找到一条路)。
-        if any(r.get("invalid_reason") == fb.INVALID_API for r in results.values()):
+        group_is_api_error = any(r.get("invalid_reason") == fb.INVALID_API for r in results.values())
+        if group_is_api_error:
             stats["systemic"] += 1
         elif any(r.get("invalid_reason") == fb.INVALID_FILTERED for r in results.values()):
             stats["filtered"] += 1   # D-125: 被中转站拦的组, 这几题 NULL 落库, 不拖累整篇
@@ -552,6 +709,9 @@ def annotate_note(bank: dict, note: dict, mapping: dict, *, model: str, extracto
                 stats["invalid"] += 1
             else:
                 stats["answered"] += 1
+        if early_stop_systemic and group_is_api_error:
+            stats["early_stopped_groups"] = len(planned_groups) - (group_idx + 1)
+            break
         if sleep_s:
             time.sleep(sleep_s)
     stats["errors"] = errors
@@ -624,6 +784,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--bank", choices=tuple(fb.BANKS), default="primary",
                     help="题库键 (D-128, feature_bank.BANKS): primary = 冻结的 fq-v0.1 (默认, 夜跑); "
                          "reader = 副题库, 只许 fqr-* run_tag + --note-ids + 显式 --model")
+    ap.add_argument("--early-stop-systemic", action="store_true",
+                    help="可选: 首组历经格式纠错/单题兜底/退避后仍不可恢复失败 (api_error) 时停止其余五组")
     args = ap.parse_args(argv)
 
     if not _RUN_TAG_RE.match(args.run_tag):
@@ -697,10 +859,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             q_patterns = tuple(dict.fromkeys((*(done_by or DEFAULT_DONE_BY), extractor)))
         blocked = blocked_ids(fetch_recovery_rows(sb, args.project_id, bank["_sha256"], args.run_tag, q_patterns))
     recovery_on = need_llm and _RECOVERY_READY.get("ready", True)
-    notes = fetch_notes(sb, args.project_id)
-    if args.note_ids:
-        keep = _read_note_ids(args.note_ids)
-        notes = [n for n in notes if n["note_id"] in keep]
+    keep = _read_note_ids(args.note_ids) if args.note_ids else None
+    done: set[str] = set()
     if not args.reannotate:
         if secondary:
             # 副题库: 本库的标记题 + 精确 extractor + 本库 sha。主题库的 has_specific_time 行不会把这篇算成跑过,
@@ -717,19 +877,41 @@ def main(argv: Optional[list[str]] = None) -> int:
         else:
             done = fetch_done_ids(sb, args.project_id, run_tag=args.run_tag, code_only=args.code_only,
                                   extractor=extractor if args.model else None)
-        notes = [n for n in notes if n["note_id"] not in done]
-    retry_counts = {"deferred": 0, "quarantined": 0}
-    if need_llm and not args.reannotate:
-        eligible = []
-        for note in notes:
-            state = blocked.get(note["note_id"], "ready")
-            if state == "ready":
-                eligible.append(note)
-            else:
-                retry_counts[state] += 1
-        notes = eligible
-    if args.limit:
-        notes = notes[: args.limit]
+
+    if fetch_notes is _DEFAULT_FETCH_NOTES:
+        all_note_ids = fetch_note_ids(sb, args.project_id)
+        batch_ids, _remaining_eligible, retry_counts = plan_todo_note_ids(
+            all_note_ids,
+            keep_ids=keep,
+            done_ids=done,
+            blocked_map=blocked,
+            reannotate=args.reannotate,
+            need_llm=need_llm,
+            limit=args.limit,
+        )
+        try:
+            notes = fetch_notes_by_ids(sb, args.project_id, batch_ids)
+            if len(notes) != len(batch_ids):
+                raise ValueError(f"batch body read returned {len(notes)}/{len(batch_ids)} rows")
+        except Exception as exc:  # noqa: BLE001 —— 按批取正文异常时安全回退原全表扫描, 按旧标记幂等续作
+            logger.warning("按批取正文回退全表扫描 (%s): %s", args.project_id, exc)
+            full_by_id = {n["note_id"]: n for n in fetch_notes(sb, args.project_id)}
+            notes = [full_by_id[nid] for nid in batch_ids if nid in full_by_id]
+    else:
+        # 兼容单测对 fetch_notes 的打桩
+        all_notes = fetch_notes(sb, args.project_id)
+        full_by_id = {n["note_id"]: n for n in all_notes}
+        batch_ids, _remaining_eligible, retry_counts = plan_todo_note_ids(
+            [n["note_id"] for n in all_notes],
+            keep_ids=keep,
+            done_ids=done,
+            blocked_map=blocked,
+            reannotate=args.reannotate,
+            need_llm=need_llm,
+            limit=args.limit,
+        )
+        notes = [full_by_id[nid] for nid in batch_ids if nid in full_by_id]
+
     if v2_code:
         logger.info("code_extractor=%s (G-24): 只写这个抽取器的代码题 + 占位题, 不写 note_features", args.code_extractor)
     logger.info("Found %d notes to annotate for project %s", len(notes), args.project_id)
@@ -773,7 +955,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         try:
             res = annotate_note(bank, note, mapping, model=model, extractor=extractor,
                                 run_tag=args.run_tag, single=args.single, code_only=args.code_only,
-                                dry_run=args.dry_run, sleep_s=sleep_s, code_extractor=args.code_extractor)
+                                dry_run=args.dry_run, sleep_s=sleep_s, code_extractor=args.code_extractor,
+                                early_stop_systemic=args.early_stop_systemic)
         except AssertionError as exc:
             logger.error("Hygiene assertion failed on %s: %s", note["note_id"], exc)
             stats["hygiene_failed"] += 1
@@ -819,6 +1002,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             finish(False, "systemic")
             continue   # 下轮幂等重跑整篇
         try:
+            if any(r.get("bank_sha256") != bank["_sha256"] or r.get("bank_version") != bank["bank_version"] for r in res["rows"]):
+                raise RuntimeError("bank version or sha256 drifted before write")
             # ⚠️ 写序: 数值原值在前, 带标记题的答案在后。反过来的话 note_features 那一写
             # 失败时标记题已经落库 → 下轮 resume 跳过这篇, 原值永远缺 (codex review on #141)。
             # 副题库不写 note_features (D-128): 一篇一行、主键没有 run_tag, 写了会把 extractor_version 改成副题库的。
