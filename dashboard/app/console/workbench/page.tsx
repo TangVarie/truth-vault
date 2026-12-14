@@ -609,12 +609,12 @@ function PostStatus({ st, d, nm }: { st: StatusRow; d: WorkbenchData; nm: Names 
   const more = (nv(b, "listed") ?? rows.length) - rows.length;
   return (
     <div className="wb-today">
-      <h3>帖子状态 <span className="n">（勾了「是否巡查」的行；爆贴、大爆是飞书「流量状态」的选项，口径和监控面板一样）</span></h3>
+      <h3>帖子状态 <span className="n">（勾了「是否巡查」的行；爆贴、大爆是飞书「流量状态」的选项，失效是「流量状态」里的「待确认」（12-09 以前叫「链接失效」），口径和监控面板一样）</span></h3>
       {patrolled === 0 ? <p className="say">{why(b, "没有勾「是否巡查」的行")}。</p> : (
         <>
           <p className="say">
             巡查 {patrolled} 行：爆贴 {q(nv(b, "hot"))}、大爆 {q(nv(b, "super_hot"))}{pin}；
-            置顶掉了 {q(nv(b, "pin_lost"))}、链接失效 {q(nv(b, "link_dead"))}、风控中 {q(nv(b, "risk"))}。
+            置顶掉了 {q(nv(b, "pin_lost"))}、失效 {q(nv(b, "link_dead"))}、风控中 {q(nv(b, "risk"))}。
           </p>
           {rows.length === 0 ? (word(b) && word(b) !== "有" ? <p className="say">{word(b)}。</p> : null) : (
             <ul>

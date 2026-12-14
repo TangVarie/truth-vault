@@ -50,9 +50,11 @@
 --     _undeclared 里的都算; false、「否」、「yes」、没有这一格都不算); 飞书里删了的行 (v_notes_vanished) 不算; 发布时间不限 (40 天前的、没有发布时间的都算);
 --     流量状态整项比: 「爆帖预备」「伪爆贴500」「爆贴预备」不算爆贴; 爆贴、大爆两个都打的算一行; 爆了的行按置顶状态分四种;
 --     置顶掉了数全部巡查的行; 本项目勾着巡查的行里一行都没有置顶状态 (F; 没勾的那一行有也不算) → 置顶的数是 NULL, 不是 0;
---     没有勾着巡查的行 (D) → 计数全是 NULL、状态词说为什么; 巡查行有置顶状态、一行都没有流量状态 (G) → 爆贴、大爆、链接失效、
+--     没有勾着巡查的行 (D) → 计数全是 NULL、状态词说为什么; 巡查行有置顶状态、一行都没有流量状态 (G) → 爆贴、大爆、失效、
 --     风控中是 NULL, 置顶掉了照数; 有流量状态、没有置顶状态、什么都没列出来 (H) → 状态词不说「没有…爆了没上置顶」, 写待核实;
---     列出来的按 置顶掉了 → 爆了没上置顶 → 链接失效 → 风控中、
+--     失效 (12-14) = 「待确认」或旧名「链接失效」整项比: E 一行新名 (dead)、一行旧名 (dead2); F 的 both 两个都有只算一行、只列一次「失效」;
+--     「疑似受限」(susp)、「待确认中」(pend_like) 不算失效、不列;
+--     列出来的按 置顶掉了 → 爆了没上置顶 → 失效 → 风控中、
 --     组里新发的在前 (没有发布日期的排最后), 只存前 5 行, 一共几行在 b6.listed; 以 tv_workbench_ro 读 v_post_status 对得上
 -- 反证 (改坏之后必须变红):
 --   函数里把 c_hit_lag_days 改成 0 → B 红 (3 天前爆的号进一档); other 那段去掉 platform 条件 → B 红 (抖音号进二档);
@@ -80,6 +82,8 @@
 --   去掉 v_notes_vanished 那一条 → J 红; 发布日期改成 NULLS FIRST / 前两组换了先后 → J 红;
 --   流量状态的数去掉「一行都没有就是 NULL」(CASE WHEN count(*) > 0) → J 红 (G 成了 0); 状态词只在两格都读不到时才说待核实 → J 红 (G、H);
 --   块名 CHECK 不 DROP 就 ADD → 这一步红 (ADD 撞名); v_labels 不取块 6 的帖 → I2 (a) 红。
+--   失效 (12-14): 只认「链接失效」或只认「待确认」→ J 红 (E 的 link_dead 成了 1); 改成 LIKE '%待确认%' → J 红 (pend_like 算进去);
+--   两个名字各数一遍再相加 → J 红 (F 成了 3); 「疑似受限」也算失效 → J 红 (F 的 link_dead、listed 都多一)。
 --   (3a 只取 collected_at 在 v_d0 当天以内的 24h 快照: 这个夹具抓不到, 不算反证。生产不传 p_day, 快照都早于今天结束, 加不加一样。)
 --   (11-29 实跑以上 38 条, 也在一份塞满别的项目的帖 —— 有账号、有爆、有评论数、有 24h / 72h 快照、有投流, 发布日从 11-25 往前
 --    铺 46 天 —— 的库上跑过, 全红、不改时全过; 改之前的夹具在那份库上 B、H、I 都红。按 clock_timestamp() 的三条又用 libfaketime
@@ -254,7 +258,7 @@ CROSS JOIN LATERAL (VALUES
                                                      '置顶状态', '无置顶')),
     ('E', 'dead2',     40,   E'【标题】合成标题庚\n【正文】合成正文庚',
                              jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['链接失效', '风控中']$q$)),
-    ('E', 'dead',      NULL, 'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['链接失效']$q$)),
+    ('E', 'dead',      NULL, 'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['待确认']$q$)),
     ('E', 'risk',      0,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['风控中']$q$)),
     ('E', 'risk_off',  1,    'c', jsonb_build_object('是否巡查', false, '_tier_source_raw', $q$['风控中', '链接失效']$q$, '置顶状态', '置顶掉了')),
     ('E', 'risk_no',   1,    'c', jsonb_build_object('是否巡查', '否', '_tier_source_raw', $q$['链接失效']$q$)),
@@ -267,6 +271,9 @@ CROSS JOIN LATERAL (VALUES
     ('F', 'str_true',  5,    'c', jsonb_build_object('是否巡查', 'TRUE', '_tier_source_raw', $q$['无水花']$q$)),
     ('F', 'num_one',   5,    'c', jsonb_build_object('是否巡查', 1, '_tier_source_raw', $q$['无水花']$q$)),
     ('F', 'str_yes',   5,    'c', jsonb_build_object('是否巡查', 'yes', '_tier_source_raw', $q$['链接失效']$q$)),
+    ('F', 'both',      2,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['待确认', '链接失效']$q$)),
+    ('F', 'susp',      1,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['疑似受限']$q$)),
+    ('F', 'pend_like', 1,    'c', jsonb_build_object('是否巡查', true, '_tier_source_raw', $q$['待确认中']$q$)),
     ('G', 'ok',        1,    'c', jsonb_build_object('是否巡查', true, '置顶状态', '置顶成功')),
     ('G', 'none',      2,    'c', jsonb_build_object('是否巡查', '是', '置顶状态', '无置顶')),
     ('H', 'hot',       1,    'c', jsonb_build_object('是否巡查', '是', '_tier_source_raw', $q$['爆贴']$q$))
@@ -819,20 +826,21 @@ DECLARE
 BEGIN
     -- E: 10 行勾着巡查 (false、「否」、没有这一格、飞书里删了的都不算; 40 天前的、没有发布时间的都算);
     --   爆贴 4 (prep 那一行只有像爆贴的选项, 不算)、大爆 2, 两个都打的 both_none 算一行 → 爆了的 5 行 = 置顶成功 1 + 没上 2 + 掉了 1 + 没记 1;
-    --   置顶掉了数全部巡查的行 = 2; 链接失效 2、风控中 3; 列得出来的 7 行
+    --   置顶掉了数全部巡查的行 = 2; 失效 2 (待确认 1 + 链接失效 1)、风控中 3; 列得出来的 7 行
     SELECT b6 INTO j FROM wb_seen_status WHERE project_id = 'CI_WB_E';
     IF j IS DISTINCT FROM '{"patrolled": 10, "hot": 4, "super_hot": 2, "hot_rows": 5, "hot_pin_ok": 1, "hot_pin_none": 2,
                            "hot_pin_lost": 1, "hot_pin_unknown": 1, "pin_lost": 2, "link_dead": 2, "risk": 3, "listed": 7,
                            "status": "有"}'::jsonb THEN
         RAISE EXCEPTION 'J: CI_WB_E 的 b6 不对 (像爆贴的选项算成爆贴? 没勾巡查的、删了的行算进来了?), 实得 %', j;
     END IF;
-    -- F: 勾着巡查的 5 行 (und 的「是否巡查」在 _undeclared 里; 字串 TRUE、数字 1 也算; 字串 yes 不算) 一行都没有置顶状态
-    --   → 置顶的数是 NULL, 不是 0 (off 没勾巡查, 它的「置顶掉了」不算, 也不让置顶变成「读得到」)
+    -- F: 勾着巡查的 8 行 (und 的「是否巡查」在 _undeclared 里; 字串 TRUE、数字 1 也算; 字串 yes 不算) 一行都没有置顶状态
+    --   → 置顶的数是 NULL, 不是 0 (off 没勾巡查, 它的「置顶掉了」不算, 也不让置顶变成「读得到」);
+    --   失效 2 = und (旧名) + both (两个名字都有, 算一行); susp (疑似受限)、pend_like (待确认中) 不算
     SELECT b6 INTO j FROM wb_seen_status WHERE project_id = 'CI_WB_F';
-    IF j IS DISTINCT FROM '{"patrolled": 5, "hot": 1, "super_hot": 0, "hot_rows": 1, "hot_pin_ok": null, "hot_pin_none": null,
-                           "hot_pin_lost": null, "hot_pin_unknown": null, "pin_lost": null, "link_dead": 1, "risk": 1, "listed": 2,
+    IF j IS DISTINCT FROM '{"patrolled": 8, "hot": 1, "super_hot": 0, "hot_rows": 1, "hot_pin_ok": null, "hot_pin_none": null,
+                           "hot_pin_lost": null, "hot_pin_unknown": null, "pin_lost": null, "link_dead": 2, "risk": 1, "listed": 3,
                            "status": "有"}'::jsonb THEN
-        RAISE EXCEPTION 'J: CI_WB_F 的 b6 不对 (没有置顶状态时置顶的数该是 NULL, 不是 0; 「是否巡查」只认 true / 1 / 是), 实得 %', j;
+        RAISE EXCEPTION 'J: CI_WB_F 的 b6 不对 (没有置顶状态时置顶的数该是 NULL, 不是 0; 「是否巡查」只认 true / 1 / 是; 失效两个名字都有算一行, 疑似受限、待确认中不算), 实得 %', j;
     END IF;
     -- D: 没有勾着巡查的行 → 计数全是 NULL, 状态词说为什么
     SELECT b6 INTO j FROM wb_seen_status WHERE project_id = 'CI_WB_D';
@@ -841,21 +849,21 @@ BEGIN
                            "status": "没有勾「是否巡查」的行"}'::jsonb THEN
         RAISE EXCEPTION 'J: CI_WB_D 没有勾着巡查的行, b6 该全是 NULL, 实得 %', j;
     END IF;
-    -- G: 巡查行有置顶状态、一行都没有流量状态 → 流量状态的数是 NULL (不是 0), 置顶掉了照数; 状态词不说「没有链接失效、风控中」
+    -- G: 巡查行有置顶状态、一行都没有流量状态 → 流量状态的数是 NULL (不是 0), 置顶掉了照数; 状态词不说「没有失效、风控中」
     SELECT b6 INTO j FROM wb_seen_status WHERE project_id = 'CI_WB_G';
     IF j IS DISTINCT FROM '{"patrolled": 2, "hot": null, "super_hot": null, "hot_rows": null, "hot_pin_ok": null, "hot_pin_none": null,
                            "hot_pin_lost": null, "hot_pin_unknown": null, "pin_lost": 0, "link_dead": null, "risk": null, "listed": 0,
-                           "status": "没有置顶掉了的行；流量状态没有值，爆了没上置顶、链接失效、风控中待核实"}'::jsonb THEN
+                           "status": "没有置顶掉了的行；流量状态没有值，爆了没上置顶、失效、风控中待核实"}'::jsonb THEN
         RAISE EXCEPTION 'J: CI_WB_G 的 b6 不对 (没有流量状态时那几样该是 NULL、状态词写待核实), 实得 %', j;
     END IF;
     -- H: 有流量状态、没有置顶状态、什么都没列 → 状态词不说「没有置顶掉了、爆了没上置顶」
     SELECT b6 INTO j FROM wb_seen_status WHERE project_id = 'CI_WB_H';
     IF j IS DISTINCT FROM '{"patrolled": 1, "hot": 1, "super_hot": 0, "hot_rows": 1, "hot_pin_ok": null, "hot_pin_none": null,
                            "hot_pin_lost": null, "hot_pin_unknown": null, "pin_lost": null, "link_dead": 0, "risk": 0, "listed": 0,
-                           "status": "没有链接失效、风控中的行；置顶状态没有值，置顶掉了、爆了没上置顶待核实"}'::jsonb THEN
+                           "status": "没有失效、风控中的行；置顶状态没有值，置顶掉了、爆了没上置顶待核实"}'::jsonb THEN
         RAISE EXCEPTION 'J: CI_WB_H 的 b6 不对 (没有置顶状态时状态词该写待核实), 实得 %', j;
     END IF;
-    -- 列出来的: 置顶掉了 (新的在前) → 爆了没上置顶 → 链接失效 (没有发布日期的排最后) → 风控中; 只存前 5 行
+    -- 列出来的: 置顶掉了 (新的在前) → 爆了没上置顶 → 失效 (没有发布日期的排最后) → 风控中; 只存前 5 行
     SELECT string_agg(item_key || ':' || (data ->> 'rank') || ':' || (data ->> 'grp') || ':' || coalesce(data ->> 'publish_day', '-')
                       || ':' || (SELECT string_agg(x, '+') FROM jsonb_array_elements_text(data -> 'states') AS x),
                       ',' ORDER BY (data ->> 'rank')::int)
@@ -863,13 +871,16 @@ BEGIN
      WHERE day = DATE '2026-11-25' AND block = 'post_status' AND project_id = 'CI_WB_E';
     IF got IS DISTINCT FROM 'CI_WB_E_lost_new:1:置顶掉了:2026-11-24:置顶掉了+爆贴+风控中,CI_WB_E_lost_old:2:置顶掉了:2026-11-20:置顶掉了,'
                             'CI_WB_E_both_none:3:爆了没上置顶:2026-11-23:爆贴+大爆+没上置顶,'
-                            'CI_WB_E_super_none:4:爆了没上置顶:2026-11-22:大爆+没上置顶,CI_WB_E_dead2:5:链接失效:2026-10-16:链接失效+风控中' THEN
+                            'CI_WB_E_super_none:4:爆了没上置顶:2026-11-22:大爆+没上置顶,CI_WB_E_dead2:5:失效:2026-10-16:失效+风控中' THEN
         RAISE EXCEPTION 'J: CI_WB_E 列出来的行 / 先后不对, 实得 %', got;
     END IF;
-    SELECT string_agg(item_key || ':' || (data ->> 'rank') || ':' || (data ->> 'grp'), ',' ORDER BY (data ->> 'rank')::int)
+    -- F 带上这几样: both 两个名字都有, 只写一次「失效」
+    SELECT string_agg(item_key || ':' || (data ->> 'rank') || ':' || (data ->> 'grp')
+                      || ':' || (SELECT string_agg(x, '+') FROM jsonb_array_elements_text(data -> 'states') AS x),
+                      ',' ORDER BY (data ->> 'rank')::int)
       INTO got FROM workbench.snapshot_items
      WHERE day = DATE '2026-11-25' AND block = 'post_status' AND project_id = 'CI_WB_F';
-    IF got IS DISTINCT FROM 'CI_WB_F_und:1:链接失效,CI_WB_F_risk:2:风控中' THEN
+    IF got IS DISTINCT FROM 'CI_WB_F_both:1:失效:失效,CI_WB_F_und:2:失效:失效,CI_WB_F_risk:3:风控中:风控中' THEN
         RAISE EXCEPTION 'J: CI_WB_F 列出来的行不对, 实得 %', got;
     END IF;
     IF EXISTS (SELECT 1 FROM workbench.snapshot_items
@@ -885,8 +896,8 @@ BEGIN
      WHERE v.project_id = 'CI_WB_E';
     IF got IS DISTINCT FROM 'CI_WB_E_lost_new:1:置顶掉了:2026-11-24:置顶掉了+爆贴+风控中,CI_WB_E_lost_old:2:置顶掉了:2026-11-20:置顶掉了,'
                             'CI_WB_E_both_none:3:爆了没上置顶:2026-11-23:爆贴+大爆+没上置顶,'
-                            'CI_WB_E_super_none:4:爆了没上置顶:2026-11-22:大爆+没上置顶,CI_WB_E_dead2:5:链接失效:2026-10-16:链接失效+风控中'
-       OR (SELECT count(*) FROM wb_seen_post) <> 7 THEN
+                            'CI_WB_E_super_none:4:爆了没上置顶:2026-11-22:大爆+没上置顶,CI_WB_E_dead2:5:失效:2026-10-16:失效+风控中'
+       OR (SELECT count(*) FROM wb_seen_post) <> 8 THEN
         RAISE EXCEPTION 'J: v_post_status 和快照对不上, 实得 %', got;
     END IF;
 END $$;
