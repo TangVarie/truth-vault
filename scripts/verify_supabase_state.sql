@@ -721,7 +721,7 @@ SELECT '92b', 'I · 数据一致性',
     )::TEXT, 'N/A'),
     '0',
     '> 0 = 有备份表能被看板 / 公网的 key 读写 (备份里有正文和评论)。11-25 生产 0: 有 16 张备份没开 RLS, 但都没有授权, '
-    'truth_vault 也不给 anon 用, 所以不用补开 RLS。真 > 0 时: REVOKE ALL ON <表> FROM anon, authenticated。'
+    'truth_vault 也不给 anon 用; 12-15 这 16 张已补开 RLS (D-222, 不建策略、授权未变)。真 > 0 时: REVOKE ALL ON <表> FROM anon, authenticated。'
 
 UNION ALL
 SELECT '105', 'J · 看板与权限',

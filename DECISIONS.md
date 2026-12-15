@@ -11398,3 +11398,19 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 **出处**：owner 12-14 两段话（见上）；TangVarie/truth-vault#419、TangVarie/truth-vault#420；D-220、D-184、D-179、D-213、D-208；交付材料 35（不进仓）。
 
 **以后照这样做**：写手对卡的改动只放写手自己名下的行，不碰运营那张卡。本条起，下一个新号从 **D-222** 起。
+
+## D-222 · 16 张备份表补开 RLS（2026-12-15，工程按 owner 明确同意；S-02）
+
+**1. 来源**：Supabase 集成的 advisor 一直报 D-172 第 2 条点名的那 16 张备份表 RLS 关闭。12-15 先只读核过，结论是这条告警是 advisor 只看「开没开 RLS」、不看授权：16 张表对 `anon` / `authenticated` 都没有任何表级或列级权限（`truth_vault` schema 连 USAGE 都没给这两个角色；`autowriter` schema 虽给了 USAGE，但这 7 张表没有任何表级授权），用 publishable key 实测 REST（带 `Accept-Profile`）全部 401；只有 TOAST 依赖，没有视图 / 函数 / 触发器引用；四个仓的线上服务代码都没有读写它们；`verify_supabase_state.sql` #92b 生产为 0。owner 问对现有服务、调用、功能有没有影响，答完说「可以的，开启 RLS 吧」。
+
+**2. 改了**：12-15 用 MCP 在生产库对下面 16 张表执行 `ALTER TABLE ... ENABLE ROW LEVEL SECURITY`，**不建策略、不改授权、不加迁移**：
+- `truth_vault`（9 张）：`backup_inverted_lineage_20261009`、`backup_notes_vanished_20261009`、`backup_nfa_vanished_20261009`、`backup_comments_vanished_20261009`、`backup_metric_snapshots_vanished_20261009`、`backup_quarantine_resolve_20261016`、`backup_gate3_preannotated_20261019`、`repair_notes_essence_cols_20261020`、`backup_notes_essence_cols_20261020`
+- `autowriter`（7 张）：`backup_tv_note_links_inverted_20261009`、`backup_items_self_review_20261009`、`backup_tv_note_links_vanished_20261009`、`backup_tv_note_links_twins_20261010`、`backup_orphan_ingest_tuge_20261010`、`backup_memory_xiwu_contam_20261012`、`backup_global_shorten_rules_20261020`
+
+**3. 复核**（改完只读查）：16 张 `relrowsecurity = true`、`pg_policy` 都是 0；`anon` / `authenticated` 的 SELECT 仍是 false；`service_role` 授权与改前一致（`truth_vault` 9 张仍可读写，`autowriter` 7 张照旧没授权）；五个 schema（`public` / `autowriter` / `truth_vault` / `workbench` / `strategy`）RLS 未开的表数都是 0。
+
+**4. 影响**：对现有服务、调用、功能没有影响。能访问这些表的角色（`postgres` owner、`service_role`、`supabase_admin`、`supabase_read_only_user`）都带 `BYPASSRLS` 或是 owner，没建策略也照常读写；`anon` / `authenticated` 本来零权限；`tv_workbench_ro` / `tv_strategy_rw` 不碰这些表。本条与 D-172 第 2 条「不补开 RLS」相反，以本条为准；`docs/backup-registry.md` 的 #92b 说明和 `scripts/verify_supabase_state.sql` #92b 的提示同步改成现状。
+
+**以后照这样做**：备份表继续只授权 `service_role`，客户端角色保持零授权；advisor 报 RLS-off 的备份表可以直接开 RLS（不建策略），不影响任何服务；新备份表仍照 D-172 登记。本条起，下一个新号从 **D-223** 起。
+
+**出处**：owner 12-15 两句话（问影响、答「可以的，开启 RLS 吧」）；Supabase advisor；D-172、D-136；`scripts/verify_supabase_state.sql` #92b。
