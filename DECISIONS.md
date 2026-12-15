@@ -11602,3 +11602,31 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 **出处**：owner 12-15 的 ROC 前端质感升级第四批方案（`roc_2026_12_15_ui_phase4_craft_motion_plan.md`）；`linkcheck/xhsearch/panel_view.py`、`tests/test_design.py`、`tests/test_period_view.py`、`truth-vault/scripts/first_image_pass.py`、`scripts/recompute_first_image_title_match.py`、`scripts/check_first_image_pass.py`、`.github/workflows/ci.yml`、`autowriter/deskcore/feishuexport.py`、`tests/test_export_audit.py`；D-225、D-226、D-227、D-228。
 
 **以后照这样做**：宽屏信息层级继续用 Token 化材质 / 语义色胶囊 / 可折叠口径，不写色板外 hex、不把整段正文加粗；动效只用 transform / opacity / 受控阴影与受控 `grid-template-rows`，任何新增强必须在 `prefers-reduced-motion` 下降级且离线单测不依赖布局；`first_image_pass` 任何读 `notes` 的扩展只许只读、按 id 分批，重算与回填必须可 dry-run 且输出只含计数；`export-audit` 只读、脱敏、向后兼容，新增分诊字段不得读取稿件标题 / 人名；下一新号从 **D-230** 起。
+
+
+## D-230 · 策略/运营工作台对齐监控重构：侧栏 App Shell + 四格 KPI + 结构化决断台 + 静默收拢（W1～W6）（2026-12-15，owner 定 + 工程）
+
+**1. 范围与硬边界**：按 owner 的 D-230 方案在 `linkcheck` 落地 `/strategy` 与 `/ops` 工作台重构（合并提交 `2845464b36f3d65714936b806a8083a859fe31af`，PR #187）；`truth-vault` 仅追加本决定记录；`autowriter` / `JevforCoentent` 无改动；全程 **0 数据库迁移、0 新增付费请求、0 新依赖**；不删除/不改写原有 SSR 数据节点与 `#copySummary` 内容，不改变策略页/运营页只读与三面板不互相跳转边界。
+
+**2. W1 App Shell**：`strategy_page` 与 `ops_view.page` 外层统一为 `<div class='app strat-app|ops-app'>` + 240px `<aside class=side>`（品牌 + `#stratSideMount` / `#opsSideMount` 空挂载点）；SSR 空态不出现章节/项目 ID。策略脚本在侧栏渲染 `#stratProjFilter` 聚焦项目筛选、「正在看」提示与显示全部、分组图标导航（`#strategyJump`，保留 `#s-pin` / `#s-period` 锚点与 `window.bwReveal` 展开折叠、数量角标、ScrollSpy `.on`）；运营脚本渲染 `#opsSideNav` 项目切换（全部项目 / 各代号 / `!` 未对上 / `未存` 草稿角标），与 `#opsJump`、`#opsProject` 联动并在 applyRegions 后 `refreshDraftMenu()` 同步链接告警。窄屏 `<=1100px` 侧栏 sticky 顶部；新增 `bwSyncAnchorOffsets()` 按 sticky 侧栏高度 + `#opsJump` 高度计算移动端锚点避让（运营 `<=900px` 保留 184px 下限），桌面保留 CSS ops 144px / strategy 72px。
+
+**3. W2/W3 四格 KPI + 结构化决断双栏**：`_TIP_SCRIPT` 首帧隐藏原 SSR 页头节点（保留供复制/测试）并渲染 `.strat-kpi`（`.lead` 今日待策略拍板 + 3 `.box`：近 72h 冒头/临线、14 天内到期节点、指数与执行期配置）与 `.strat-cockpit`（左宽右窄）：
+- 左卡按实际提示边界解析决策：先对 `_strat_decide()` 追加提示句式（高曝低评 / 冷方向）补分隔符再拆句，覆盖多结期项目逐条 `.decide-row`、冒头/临线、高曝低评、冷方向按项目聚合 `.decide-proj-group` + 语义胶囊 + 右对齐动作链；失败/刷新/未计入结论/缺数 caveat 独立渲染 `.problem` 并计入待核状态，未知态不显示全清零；同项目多条冷方向合并。
+- 右上卡 `14 天内到期的节点与指标` 拆为日期 / 项目+事项 / 倒计时胶囊三列 `.due-row`，克隆原节点保留 `<a href>` / `target` / `rel` / `title` 与截断全文提示；无到期列表且文案为「这次没读到 / 这次没算出来」时 KPI 显示 `— 待核实` 而不是 `0 项 / 未来 14 天无到期节点或指标`。
+- 右下卡 `搜索指数与执行期配置`：明确不可用态（还没贴 / 表还没建 / 表找不到了 / 在读 / 这一趟没读到 / 表缺列）与有效读数「搜索指数填到 …（N 处没算）」分开处理，后者保留日期与问题提示；未设执行期项目支持「前 6 个 等 N 个」缩写并读取显式总数；执行期或指数未读到/未知时显示「待核实」而非已配齐/就绪。
+- 项目筛选对 `.due-row` / 决策行按选中标签归一出的项目代号匹配（如选 `DEMO_phase2` 仍显示 `DEMO` 截止项），卡片/项目表继续按全标签匹配；无 `td.which b` 的进度副行归属上一条项目行一并保留。
+
+**4. W4 正则修复**：`.pc-say` 语义胶囊改为上下文安全匹配，`10-23`、`11-02`、`2026-12-15`、`180-200` 不再被劈成 `-23` / `-02` / `-200`；带符号涨跌仅在前一字符非数字/字母/连字符时高亮，补 `N 篇 0 爆`（bad）、`曝光过千但评论偏少`（warn）等词。
+
+**5. W5 静默项目收拢**：块①～④扫描 `.pc`，无 `.pc-cards` / `.pc-chart` / `.pc-svg` / `.pc-do` / `details` 且 `.pc-say` 命中静默句式（零计数用 `(?:^|[^0-9])0\s*篇新帖` 边界，不误伤 10 篇新帖）判定为静默；静默 ≥2 时移入 `.pc-quiet-grid`（全静默默认展开并保留章节原位；混有重点卡时装入默认收起的 `.pc-quiet-fold`），项目筛选可联动展开。
+
+**6. W6 计算口径**：章节 `h2` 最右嵌入 `.sub-toggle`（`aria-expanded`），原 `p.sub` 转为默认收起通栏浅青 `.sub-drawer` 说明块；策略页 `h2[id]` 桌面 `scroll-margin-top` 恢复 72px。
+
+**7. 验证与复核**：
+- 新增 `tests/test_strategy_workbench.py`（Python SSR / Node 语法守卫 + Playwright 6 项断言：7 个决策分组、日期不劈裂、KPI `9/0/6/5`、到期三列、静默多列网格、侧栏项目筛选；另验子页口径折叠）共 10 项通过；`tests.test_design` / `test_strategy_layout` / `test_strategy_summary` 142 项通过；`tests.test_portal` / `tests.test_index_marks` / `tests.test_site_nav` 通过；本机 Chromium 真实 fixture 1440/390 截图与 390/1366 `check_panel_interactions` 等价 Playwright 检查通过（无横向溢出、无 pageerror）。
+- 本 PR 经 Codex 多轮复核并逐条修完 P2（提示句边界解析、告警保留、链接与标题保真、指数不可用态、进度副行归属、零计数边界、未设执行期缩写总数、批次 `ingest` / 查询未知态等及随后追加的混合 caveat、指数有效行、多结期、筛选代号归一、到期未知态、桌面/移动锚点避让、运营侧栏链接告警同步），最终 commit `9fba8f8b02` Codex 无意见、CI `unittest` 5557+ 项成功。
+- 合并后 Railway `linkcheck`（cron）与 `courageous-harmony`（面板）生产部署确认 SUCCESS；0 SQL 迁移、0 新依赖。
+
+**出处**：owner 2026-12-15 D-230 方案；`linkcheck/xhsearch/panel_view.py`、`xhsearch/ops_view.py`、`tests/test_strategy_workbench.py`、`linkcheck/HANDOFF.md`；D-229、D-228、D-227。
+
+**以后照这样做**：面板新增首屏块优先沿用监控 `.app/.side` + `.kpi` 骨架与现有 Token / 语义色胶囊，SSR 原节点保留隐藏供复制/测试；任何追加文本解析必须按服务端实际拼接边界与未知/不可用态建模，不把缺失当 0/已配齐；筛选匹配需区分全项目标签与归一项目代号；所有隐藏/覆盖移动端 sticky 的锚点必须按实际 sticky 高度计算避让；下一新号从 **D-231** 起。
