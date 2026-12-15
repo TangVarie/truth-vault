@@ -920,25 +920,29 @@ def cache_key(brief: dict, lib_version: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def get_cache(sb, key: str) -> Optional[list]:
+def get_cache(sb, key: str, *, touch: bool = True) -> Optional[list]:
     res = (
         sb.schema("truth_vault").table("flywheel_librarian_cache")
         .select("selected").eq("cache_key", key).limit(1).execute()
     ).data or []
     if not res:
         return None
-    # best-effort 命中时间 (LRU 观测; 失败不影响返回)
-    try:
-        sb.schema("truth_vault").table("flywheel_librarian_cache") \
-          .update({"last_hit_at": iso_now()}).eq("cache_key", key).execute()
-    except Exception:
-        pass
+    if touch:
+        # best-effort 命中时间 (LRU 观测; 失败不影响返回)。预热(warm)命中不刷 last_hit_at ——
+        # 那一列是 check_librarian_traffic 判断真有写作台来借过卡片的信号, 不能拿合成预热冒充。
+        try:
+            sb.schema("truth_vault").table("flywheel_librarian_cache") \
+              .update({"last_hit_at": iso_now()}).eq("cache_key", key).execute()
+        except Exception:
+            pass
     return res[0].get("selected")
 
 
 def put_cache(sb, key: str, brief: dict, lib_version: str, selected: list,
-              select_ms: int | None = None) -> None:
+              select_ms: int | None = None, *, touch: bool = True) -> None:
     """写缓存行。``select_ms`` = 这次 LLM 选卡跑了多久(毫秒)。
+    ``touch=False``: D-232 预热写行 —— ``last_hit_at`` 留 NULL, 等第一次真写作台命中时由 get_cache 刷上;
+    这样 check_librarian_traffic 的「写作台来借过」信号不会把合成预热算成真实借阅。
 
     ⚠️ 只有【冷路径】才传它 —— 命中缓存那次压根没调 LLM, 记个 0 会把分布污染成
        一堆 0, 而这一列存在的唯一理由就是拿它定超时值(v1.16 / D-074)。
@@ -951,7 +955,7 @@ def put_cache(sb, key: str, brief: dict, lib_version: str, selected: list,
         "library_version": lib_version,
         "selected": selected,
         "created_at": iso_now(),
-        "last_hit_at": iso_now(),
+        "last_hit_at": iso_now() if touch else None,
     }
     if select_ms is not None:
         row["select_ms"] = int(select_ms)
@@ -1509,7 +1513,8 @@ def librarian_select_detailed(brief: dict, *, model: Optional[str] = None,
 
 def librarian_select(brief: dict, *, model: Optional[str] = None,
                      _status_out: Optional[dict] = None,
-                     use_cache: bool = True, dry_run: bool = False) -> Any:
+                     use_cache: bool = True, dry_run: bool = False,
+                     warm: bool = False) -> Any:
     """馆员选取主入口。见模块 docstring。
 
     返回: dry_run → {_dry_run, prompt, ...} 诊断 dict; 否则 → list[选中卡]。
@@ -1587,7 +1592,8 @@ def librarian_select(brief: dict, *, model: Optional[str] = None,
         # 那一句在缓存写完之后加 (缓存行里没有它): 后到的、并到这一次上的请求拿到的也是标过的。
         # D-191: 只借结构在投流那一句之前 (写作台 card_v 摘掉的是那一句前缀, 先遮后加那一句才对得上); 是不是本品牌按书架现算。
         _paid_kick(sb)
-        chosen = _cached_or_select(sb, brief, key, lib_v, cards, shown, delivery, model, use_cache, st, tctx)
+        chosen = _cached_or_select(sb, brief, key, lib_v, cards, shown, delivery, model, use_cache, st, tctx,
+                                   warm=warm)
         selected = _label_paid(T.structure_only(chosen, tctx), _paid_boosted(sb))
         outcome = (selected, st.get("status"))
         return selected
@@ -1598,10 +1604,11 @@ def librarian_select(brief: dict, *, model: Optional[str] = None,
 
 def _cached_or_select(sb, brief: dict, key: str, lib_v: str, cards: list[dict], shown: list[dict],
                       delivery: Optional[dict], model: str, use_cache: bool, _status_out: dict,
-                      tiers: Optional["T.Ctx"] = None) -> list:
-    """命中缓存 → 那一行; 没命中 → 调模型选、写缓存。每条返回路径都把 status 写进 _status_out (在飞合并靠它)。"""
+                      tiers: Optional["T.Ctx"] = None, *, warm: bool = False) -> list:
+    """命中缓存 → 那一行; 没命中 → 调模型选、写缓存。每条返回路径都把 status 写进 _status_out (在飞合并靠它)。
+    ``warm=True``: D-232 预热 —— 命中不刷 last_hit_at, 写新行 last_hit_at 留空, 不影响真实借阅流量灯。"""
     if use_cache:
-        cached = get_cache(sb, key)
+        cached = get_cache(sb, key, touch=False) if warm else get_cache(sb, key)
         if cached is not None:
             # 部署前写的缓存行没有这两个键; 文档承诺选中的卡都带 (缺 = 没有命中 / 不是外部卡)
             now = time.time()
@@ -1645,7 +1652,10 @@ def _cached_or_select(sb, brief: dict, key: str, lib_v: str, cards: list[dict], 
     logger.info("librarian select ok: %s n=%d ms=%d", _shape_text(shape), len(selected), select_ms)
     if use_cache and hits_ok:
         try:
-            put_cache(sb, key, brief, lib_v, selected, select_ms=select_ms)
+            if warm:
+                put_cache(sb, key, brief, lib_v, selected, select_ms=select_ms, touch=False)
+            else:
+                put_cache(sb, key, brief, lib_v, selected, select_ms=select_ms)
         except Exception:
             # 缓存写失败不影响本次返回,但记一条 warning 便于发现持续写不进的问题。
             logger.warning("librarian 结果缓存写入失败 (key=%s); 不影响本次返回", key, exc_info=True)
@@ -1663,7 +1673,7 @@ def build_warm_brief(project: dict) -> dict:
     """写作台项目行 → 空 delta 的规律臂(explore=False) brief, 字段集与 autowriter librarian_client.build_brief
     + _borrow_request 完全一致(tactic / draft_topic 等 delta 为空; 不带 explore 才不参与分臂的键由缓存键外决定)。"""
     return {
-        "consumer": "autowriter",
+        "consumer": "deskcore",          # Codex review P2: 写作台借卡实际发 consumer="deskcore"(aw _borrow_request), 预热键要对上
         "project_id": project.get("id"),
         "brand": project.get("brand"),
         "project_name": project.get("name"),
@@ -1755,13 +1765,15 @@ def warm_active_projects(sb=None, *, days: int = WARM_DEFAULT_DAYS, model: Optio
         logger.warning("warm_active_projects: 读活跃映射项目失败(%s)", type(exc).__name__)
         return out
     out["active_projects"] = len(projects)
-    fn = select_fn or librarian_select
     for proj in projects:
         brief = build_warm_brief(proj)
         holder: dict = {}
         out["attempted"] += 1
         try:
-            got = fn(brief, model=model, _status_out=holder)
+            if select_fn is None:
+                got = librarian_select(brief, model=model, _status_out=holder, warm=True)
+            else:
+                got = select_fn(brief, model=model, _status_out=holder)
             status = str(holder.get("status") or (STATUS_OK if got else STATUS_NO_MATCH))
         except Exception as exc:  # noqa: BLE001 — 单个项目失败不拖垮整晚预热
             status = "error"

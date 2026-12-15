@@ -153,10 +153,12 @@ def gather_paid(sb, since7_iso: str) -> dict:
         ids |= got
     try:
         rows = (sb.schema("truth_vault").table("flywheel_librarian_cache")
-                .select("selected")
+                .select("selected, last_hit_at")
                 .gte("created_at", since7_iso)
                 .in_("consumer", list(_DESK_CONSUMERS))
                 .execute()).data or []
+        # D-232: 预热写入的行 last_hit_at 留空, 等写作台真命中才刷; 空值不算真借阅, 在 Python 里筛(假件也认)
+        rows = [r for r in rows if isinstance(r, dict) and r.get("last_hit_at") is not None]
     except Exception as exc:  # noqa: BLE001
         out["errors"].append(("cache", type(exc).__name__))
         return out
@@ -218,10 +220,12 @@ def gather_tiers(sb, since7_iso: str) -> dict:
                  "leaks": 0, "projects": {}}
     try:
         rows = (sb.schema("truth_vault").table("flywheel_librarian_cache")
-                .select("project_id, library_version, selected")
+                .select("project_id, library_version, selected, last_hit_at")
                 .gte("created_at", since7_iso)
                 .in_("consumer", list(_DESK_CONSUMERS))
                 .execute()).data or []
+        # D-232: 预热写入的行 last_hit_at 留空, 等写作台真命中才刷; 空值不算真借阅, 在 Python 里筛(假件也认)
+        rows = [r for r in rows if isinstance(r, dict) and r.get("last_hit_at") is not None]
     except Exception as exc:  # noqa: BLE001 — 只读只报, 不许带崩上面那盏灯
         out["error"] = type(exc).__name__
         return out

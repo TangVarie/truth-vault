@@ -959,9 +959,14 @@ class PaidSB:
             return types.SimpleNamespace(data=[dict(self.gate[v]) for v in q["in"][1] if v in self.gate])
         assert q["schema"] == "truth_vault", q
         if q["table"] == "flywheel_librarian_cache":
-            assert q["cols"] == "selected" and q["gte"][0] == "created_at" and q["in"][0] == "consumer", q
-            return types.SimpleNamespace(data=[{"selected": r["selected"]} for r in self.cache
-                                               if r["created_at"] >= q["gte"][1] and r["consumer"] in q["in"][1]])
+            # D-232: gather_paid 多取 last_hit_at 以排除预热行(last_hit_at 为空 = 还没有真写作台命中)
+            assert q["cols"] in ("selected", "selected, last_hit_at"), q
+            assert q["gte"][0] == "created_at" and q["in"][0] == "consumer", q
+            return types.SimpleNamespace(data=[{
+                "selected": r["selected"],
+                "last_hit_at": r.get("last_hit_at", "2026-11-11T00:00:00"),
+            } for r in self.cache
+                if r["created_at"] >= q["gte"][1] and r["consumer"] in q["in"][1]])
         if q["table"] == "notes":
             assert q["order"] == "note_id", q
             rows = [{"note_id": n} for n in sorted(self.notes) if self.notes[n] or q["eq"] != FLAG_FILTER]
@@ -1270,6 +1275,8 @@ CACHE_ROWS = [
     {"consumer": "deskcore", "created_at": "2026-11-11T00:00:00", "selected": []},          # 作废过的行 (D-126)
     {"consumer": "deskcore", "created_at": "2026-11-01T00:00:00", "selected": [{"source_note_id": "B_00"}]},   # 7 天以前
     {"consumer": "sanshengliubu", "created_at": "2026-11-11T00:00:00", "selected": [{"source_note_id": "B_00"}]},  # 不是写作台
+    {"consumer": "deskcore", "created_at": "2026-11-11T00:00:00", "last_hit_at": None,
+     "selected": [{"source_note_id": "B_00"}, {"source_note_id": "A_00"}]},   # D-232 预热行: 没真命中, 不算借阅
 ]
 
 
@@ -2299,6 +2306,9 @@ CROWS = [
      "selected": [{"source_note_id": "g", "rel": "other", "excerpt": "部署前的行"}]},          # 没有后缀: 不算
     {"consumer": "sanshengliubu", "created_at": "2026-12-10T00:00:00", "project_id": "d-4",
      "library_version": "x:ct1.map.12.abcdef", "selected": [{"source_note_id": "h", "rel": "same"}]},   # 不是写作台
+    {"consumer": "deskcore", "created_at": "2026-12-10T00:00:00", "project_id": PID,
+     "library_version": "x:ct1.map.12.abcdef", "last_hit_at": None,
+     "selected": [{"source_note_id": "w", "rel": "other"}]},   # D-232 预热行: 没真命中, 不算借阅
 ]
 
 
@@ -2323,9 +2333,13 @@ saved_run = PaidSB._run
 
 def _run_with_cols(self, q):
     if q["table"] == "flywheel_librarian_cache" and q["table"] not in self.fail:
-        assert q["cols"] == "project_id, library_version, selected" and q["in"][0] == "consumer", q
-        return types.SimpleNamespace(data=[{k: r.get(k) for k in ("project_id", "library_version", "selected")}
-                                           for r in self.cache if r["created_at"] >= q["gte"][1] and r["consumer"] in q["in"][1]])
+        assert q["cols"] in ("project_id, library_version, selected",
+                             "project_id, library_version, selected, last_hit_at"), q
+        assert q["in"][0] == "consumer", q
+        return types.SimpleNamespace(data=[{
+            **{k: r.get(k) for k in ("project_id", "library_version", "selected")},
+            "last_hit_at": r.get("last_hit_at", "2026-12-10T00:00:00"),
+        } for r in self.cache if r["created_at"] >= q["gte"][1] and r["consumer"] in q["in"][1]])
     return saved_run(self, q)
 
 
