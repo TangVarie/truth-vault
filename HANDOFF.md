@@ -3,7 +3,14 @@
 > **先读 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md)**：四个库、两个会话的分工、每件事做到哪、等 owner 的、排了日子的都在那份里。这一页只写 TV 自己的。
 > 以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 
-## 12-15 前端质感升级第三批（D-228，最新）
+## 12-15 面板第四批与首图标题修复（D-229，最新）
+
+- **U6 首图标题漏取修复**：`scripts/first_image_pass.py` 新增 `resolve_note_title(project_id, title_col, raw_content, mode_cache=...)`，按 mapping 的 `title_extraction` 走 `feature_bank.split_title_body`（21/22 个项目为 `markers`，`notes.title` 恒为 NULL）；`SupabaseStore.candidates()` 对 `title` 为空的候选帖按 `<=100` 个 note_id 分批只读查询 `truth_vault.notes` 原地补标题；`schemas/notes_v1_28_first_image.sql` 函数签名不改；`check_first_image_pass.py` 守卫改为只允许这一处只读 `notes` 查询并新增 §12 测试。
+- **0 元历史重算脚本**：新增 `scripts/recompute_first_image_title_match.py`（`--selftest` / `--dry-run` / `--apply`），只用已落库的 `img_main_text` + `notes.raw_content` 重算 `fi-v0.3` `img_text_matches_title` 的 `no_title` 行；`--apply` 仅按主键更新 `answer` 并清空 `invalid_reason`，仍缺标题保持不动，其余题不碰，`surfaced_questions` 一字不动（严守 W-62 冻结至 2027-02-08）；终端只打印汇总计数，不打印标题 / 封面文字 / raw_content。（CI 工作流步骤待有 workflow 权限的提交补入）。
+- 其余 U1～U5（`linkcheck` 全宽层级 + 触感动效 + View Transitions）与 U7（`autowriter` `export-audit` 只读分诊增强）见 `DECISIONS.md` D-229；本批 0 SQL 迁移、0 模型调用、0 飞书下载、0 新依赖；`JevforCoentent` 未改；新号从 **D-230** 起。
+- 验证：`python scripts/check_title_match_readiness.py --selftest` PASS、`python scripts/recompute_first_image_title_match.py --selftest` PASS、`python scripts/check_first_image_pass.py` 12 节全过（本机 venv）。 生产库只读 `recompute --dry-run` 实测扫描 `no_title=103`、可修复 `101`、仍缺 `2`（未执行 `--apply`，0 写）。
+
+## 12-15 前端质感升级第三批（D-228）
 
 - **T1 公首页 `/`**：新增 `dashboard/components/PublicHomeInteractive.tsx`（客户端）：`PublicNavBusy` 对 `a[data-pub-navlink]` 主点击满 300ms 才锁宽 + 呼吸，4s / `pageshow` 复原；`BookSolveGrid` 4 张 WE SOLVE 大卡按现有动作标题 / 步骤生成 3 层书页微翻（点击 / 键盘 / `Escape`，reduced-motion 只动封面）；`RocScrollStack` 保留 R-O-C 字段与文案，3 卡 `sticky` + rAF 被动滚动驱动 `--roc-k` 缩放 / 遮罩（不劫持滚动），`max-height:559px` 或 reduced-motion 回退静态等距卡。`app/page.tsx` 与 `globals.css`：`!o.ok` 战绩置 `—` 并注「公开战绩快照同步中」；LINK 卡 `.pub-rise` 错峰 40ms；挂载 `PublicNavBusy` 与 `HoverTip`。
 - **T2 对外看板 `/board`**：新增 `dashboard/components/BoardFrontScope.tsx`（客户端）：保持 12 列网格顺序 / SSR 视觉；Hero 默认 `totalImp`；战线 Pill / 分段条 / `s3` 卡可点击筛选，共享指示层滑移 240ms；选中战线 Hero 换 `cnNum(dImp)` 与备注 / 爆款副标题 +「返回全部战线」；Top hits 按 `project_id` 过滤最多 8 条并 25ms 错峰；空态用双色搜索图标砖 + 引导文案 + 幽灵复位按钮；`!o.ok` 显示静态「快照同步暂缓」、Top hits 空态写「公开样本同步中 · 稍后刷新查看」。`app/board/page.tsx` 数据驱动 props、周活跃 `data-tip`、`data-pub-navlink` 与 `PublicNavBusy`。
@@ -76,7 +83,7 @@
 ## 先读什么
 
 1. `OPEN-ITEMS.md`（四个库唯一的待办）：顶上那一段 + §0「按时间」+ §8「你要做的」。
-2. `DECISIONS.md`（唯一的决定日志，只追加；最新 **D-228**（12-15 记入），下一个新号从 **D-229** 起）。
+2. `DECISIONS.md`（唯一的决定日志，只追加；最新 **D-229**（12-15 记入），下一个新号从 **D-230** 起）。
 3. `docs/00-START-HERE.md`、`docs/29-lights-registry.md`（每盏灯谁看、红了谁管）、`docs/12-daily-sync-troubleshooting.md`。
 4. owner 定的长期规矩：四库交接 §3 + [11-22 交接 §3](docs/handoff-2026-11-22-four-repos.md)。
 5. [`TEAM-UPDATES.md`](TEAM-UPDATES.md)（12-10 起）：12-07 会议以后每个改到团队用法的改动、影响哪个岗位、要他们做什么、跟团队说了没有。**以后每合一个改了某个岗位看到的东西或要做的事的 PR，就在同一个 PR 或下一个台账 PR 里给它加一行**，「同步了没有」先写「待同步」，owner 说告诉团队了才改。

@@ -50,6 +50,7 @@ owner 11-16 同意的小的那一版:
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import re
 import sys
@@ -279,6 +280,46 @@ def validate_bank(bank: dict) -> list[str]:
 # 库 (三个函数; 测试里换成假的)
 # ════════════════════════════════════════════════════════════════════
 
+def resolve_note_title(project_id: str, title_col: Optional[str], raw_content: Optional[str], *,
+                       mode_cache: Optional[dict] = None) -> str:
+    """按项目 mapping 的 title_extraction 解析标题（column / markers / none）。
+
+    markers 项目（21/22 个）的 notes.title 常为 NULL，标题嵌在 raw_content 的
+    「【标题】…【正文】…」或「标题：…\\n正文：…」里；这里统一走 feature_bank.split_title_body。
+    找不到 mapping 时回退 title_col，或按 markers 尝试切一次。无标题回 ""。"""
+    title_col_s = (title_col or "").strip()
+    raw = raw_content or ""
+    if mode_cache is not None and project_id in mode_cache:
+        mode = mode_cache[project_id]
+    else:
+        mode = None
+        if project_id:
+            try:
+                from _common import load_mapping
+                mapping = load_mapping(str(project_id)) or {}
+                mode = mapping.get("title_extraction") or "none"
+            except Exception:                                   # noqa: BLE001 — 缺 YAML 走回退
+                mode = None
+        if mode_cache is not None:
+            mode_cache[project_id] = mode
+    if mode == "column":
+        return title_col_s
+    if mode == "none":
+        return ""
+    try:
+        import feature_bank as fb
+        if mode == "markers":
+            title, _body, _how = fb.split_title_body(raw, "markers", title_col_s or None)
+            return (title or "").strip() or title_col_s
+        # 找不到 mapping（mode is None）：有独立列先用列，否则按 markers 试切
+        if title_col_s:
+            return title_col_s
+        title, _body, _how = fb.split_title_body(raw, "markers", None)
+        return (title or "").strip()
+    except Exception:                                           # noqa: BLE001
+        return title_col_s
+
+
 class SupabaseStore:
     """生产用: 走 PostgREST 调 v1.28 的三个函数。别的表一概不碰。"""
 
@@ -296,10 +337,45 @@ class SupabaseStore:
             "p_surfaced": surfaced_questions(bank)})
 
     def candidates(self, bank: dict, cards_only: bool, limit: int) -> list[dict]:
-        return list(self._rpc("first_image_candidates", {
+        rows = list(self._rpc("first_image_candidates", {
             "p_bank_version": bank["bank_version"], "p_new_since": NEW_SINCE,
             "p_excluded": list(bank.get("excluded_projects") or []),
             "p_cards_only": bool(cards_only), "p_limit": int(limit)}) or [])
+        self._fill_missing_titles(rows)
+        return rows
+
+    def _fill_missing_titles(self, rows: list[dict]) -> None:
+        """候选帖 title 为空时，按 mapping + notes.raw_content 补标题（只读，不改 SQL 函数签名）。"""
+        need = [c for c in rows if isinstance(c, dict) and c.get("note_id")
+                and not str(c.get("title") or "").strip()]
+        if not need or not hasattr(self.sb, "schema"):
+            return
+        ids = sorted({str(c["note_id"]) for c in need})
+        notes: dict[str, tuple] = {}
+        for i in range(0, len(ids), 100):
+            chunk = ids[i:i + 100]
+            try:
+                res = (self.sb.schema("truth_vault").table("notes")
+                       .select("note_id, project_id, title, raw_content")
+                       .in_("note_id", chunk).execute())
+                data = getattr(res, "data", None) or []
+            except Exception:                                   # noqa: BLE001 — 表不可用 / 测试桩：跳过补标题
+                logging.getLogger("first_image_pass").warning("candidates title lookup failed")
+                continue
+            for n in data:
+                nid = str(n.get("note_id") or "")
+                if nid:
+                    notes[nid] = (n.get("project_id"), n.get("title"), n.get("raw_content"))
+        mode_cache: dict = {}
+        for c in need:
+            info = notes.get(str(c["note_id"]))
+            if not info:
+                continue
+            pid, title_col, raw_content = info
+            title = resolve_note_title(str(pid or c.get("project_id") or ""), title_col, raw_content,
+                                       mode_cache=mode_cache)
+            if title:
+                c["title"] = title
 
     def write(self, state: dict, rows: list[dict]) -> str:
         out = self._rpc("write_first_image_result", {"p_state": state, "p_rows": rows})
