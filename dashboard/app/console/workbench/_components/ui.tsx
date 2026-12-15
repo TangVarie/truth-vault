@@ -38,7 +38,7 @@ export const css = `
 .wb-fold.shadow>summary{font-size:15px;font-weight:800}
 .wb-nw{white-space:nowrap}
 .wb-fold .n{font-weight:500;font-size:12.5px;color:${MUTE}}
-.wb-today{border:1px solid ${BORD};border-radius:14px;padding:10px 14px;margin-top:10px}
+.wb-today{border:1px solid ${BORD};border-radius:12px;padding:10px 14px;margin-top:10px}
 .wb-today h3{font-size:14px}
 .wb-today .n{font-weight:500;font-size:12px;color:${MUTE}}
 .wb-today ul{list-style:none;margin-top:4px}
@@ -54,17 +54,17 @@ export const css = `
 .wb h4{font-size:13.5px;font-weight:700;margin-top:12px}
 .wb-sub{font-size:12.5px;color:#cfd3da;margin-top:4px;line-height:1.6}
 .wb-mute{font-size:12px;color:${MUTE};margin-top:6px;line-height:1.6}
-.wb-tw{overflow-x:auto;margin-top:10px;-webkit-overflow-scrolling:touch}
+.wb-tw{overflow-x:auto;margin-top:10px;-webkit-overflow-scrolling:touch;background:linear-gradient(to right,${PANEL} 30%,rgba(20,20,22,0)) left center/24px 100% no-repeat local,linear-gradient(to left,${PANEL} 30%,rgba(20,20,22,0)) right center/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,rgba(0,0,0,0.32),transparent) left center/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,0.32),transparent) right center/12px 100% no-repeat scroll}
 .wb table{border-collapse:collapse;font-size:12.5px;min-width:100%}
 .wb th{font-weight:600;color:${MUTE};text-align:left;padding:6px 10px;border-bottom:1px solid ${BORD};white-space:nowrap}
 .wb td{padding:6px 10px;border-bottom:1px solid rgba(255,255,255,0.04);vertical-align:top;white-space:nowrap}
 .wb td.wrap{white-space:normal;min-width:160px}
-.wb .num{font-family:${mono};text-align:right}
+.wb .num{font-family:${mono};text-align:right;font-variant-numeric:tabular-nums}
 .wb .code{font-family:${mono};font-size:12px;color:#e8e6e3}
-.wb-empty{font-size:12.5px;color:${MUTE};border:1px dashed ${BORD};border-radius:12px;padding:10px 12px;margin-top:10px}
+.wb-empty{font-size:12.5px;color:${MUTE};border:1px dashed ${BORD};border-radius:8px;padding:10px 12px;margin-top:10px}
 .wb-tag{display:inline-block;border:1px solid rgba(255,255,255,0.18);border-radius:999px;padding:1px 8px;font-size:11.5px;margin:0 4px 2px 0}
 .wb-curves{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-top:10px}
-.wb-curve{border:1px solid ${BORD};border-radius:14px;padding:10px 12px}
+.wb-curve{border:1px solid ${BORD};border-radius:12px;padding:10px 12px}
 .wb-anchor{scroll-margin-top:74px}
 @media(max-width:560px){.wb{padding:0 16px 48px}.wb-sec{padding:14px 14px}.wb h2{font-size:19px}}
 `;

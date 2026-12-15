@@ -91,7 +91,7 @@ export default function Editorial({ data }: { data: DashboardData }) {
               <Link href="/board" className="btn-ink inline-flex items-center gap-2 px-7 py-4 text-base font-medium">
                 查看数据看板 →
               </Link>
-              <Link href="/console" className="ed-mini transition hover:opacity-70" style={{ color: "#8A7F6D" }}>团队登录 →</Link>
+              <Link href="/console" className="ed-mini transition-opacity duration-200 ease-out hover:opacity-70" style={{ color: "#8A7F6D" }}>团队登录 →</Link>
             </motion.div>
           </motion.div>
           <ScrollCue />

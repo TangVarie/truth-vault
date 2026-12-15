@@ -3,7 +3,14 @@
 > **先读 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md)**：四个库、两个会话的分工、每件事做到哪、等 owner 的、排了日子的都在那份里。这一页只写 TV 自己的。
 > 以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 
-## 12-15 工作流缺口补齐（D-225，最新）
+## 12-15 前端质感底座第一批（D-226，最新）
+
+- **F1 `truth-vault/dashboard`**：`globals.css` 统一动效曲线与时长 Token、`scrollbar-gutter:stable`、`:lang(zh)` 中西文自动留白 / 标点修剪、标题均衡换行与段落孤字抑制、`@supports (corner-shape:superellipse(1.25))` 渐进连续曲率，组件内散落硬编码曲线与裸 `transition` 全部换 Token；首页 / 看板 / 登录 / 座舱 / 工作台圆角归入 4px 网格（30→32、3→4、5/6→8、14→12、12→8），登录外卡 `rounded-[28px] p-6` 并预留固定提示槽；新增 `components/HoverTip.tsx`（仅挂 `/console` 与 `/board`，指针停驻 500ms / 相邻 400ms 内 0ms 换字 / 60ms 退场 / 16px 安全区与顶栏避让 / 24px 迟滞换侧，不改服务端 HTML）；工作台保持零客户端脚本，仅纯 CSS 同心圆角、纯 CSS 横向滚动阴影与数字等宽，端口脉搏四行锚点未动。
+- **F2 `autowriter/deskcore/viewpage.py`**：交付页 `_CSS` 与规定页 `_RULES_CSS` / `_RULES_EDIT_CSS` 补动效 Token、排版开关、等宽数字、4px 网格同心圆角（徽标 6→4、按钮 / 输入 / `.say` 6→8）与 `prefers-reduced-motion` 降级；交付页复制按钮点击锁 `minWidth` 防抖（成功后不缩宽、失败长文案临时放开、1.8s 还原）；规定页 v4 结果横幅按语义加 `.result.ok` / `.result.err` 类（文案与 `<p>` 标签不变），对应更新渲染断言与 v3 快照哈希；规定页仍 0 脚本 / 0 内联 `style`，`protocol_version` 仍 `00ff79b30fcc`。
+- **F3 `linkcheck`**：`panel_view.py` / `ops_view.py` 补 `scrollbar-gutter`、标题均衡换行、计数最小宽度（侧栏计数 / `#dueCost` / 分段按钮计数）、Tab 名称同字重防粗体挤动、成功状态条悬停 / 聚焦暂停淡出、`@supports` 连续曲率；`.tablewrap` 横滚边缘 24px 透明遮罩（`mask-image`，`test_design.py` 仅豁免遮罩渐变）+ `ResizeObserver` / 被动 `scroll` 更新 `data-fade`；忙碌按钮锁宽；`sayKeep` / `sayStandby` 缺局部容器时回退 `.top-status`；共享单实例 `#bwTip` 悬停提示（500ms 停驻 / 90ms 速度阈值 / 相邻 0ms / 60ms 退场 / 16px 安全区 + 56px 顶栏避让 / `Escape`、排除 `.todoPick`、不改服务端 `title`）；渐进确认层（高影响操作用限高吸顶底栏 `<dialog>`、单行删除用锚定 Popconfirm，主按钮直写动作动词，无 `HTMLDialogElement` 沙箱同步回退 `confirm()`）；抽屉关闭还焦点；`#opsToast` 错误态点击跳到出错槽位、再点一次收起。
+- 本批 0 数据库迁移、0 新增付费请求、0 新增依赖；`JevforCoentent` 无改动；后续新号从 **D-227** 起。详见 DECISIONS D-226。
+
+## 12-15 工作流缺口补齐（D-225）
 
 - **P4 封面大字与标题差异题只读核验**：新增 `scripts/check_title_match_readiness.py`（`--selftest` 接入 `.github/workflows/ci.yml` python 作业与 py_compile 清单；`--db` 只读生产库、只输出项目代号与汇总计数、不打印 note_id / 标题原文），统计 `fi-v0.3` 下 `img_text_matches_title` 有效样本、三取值分布、`source_invalid` 占比与各项目 2×2；判据 `READY_AFTER_W62`（有效带字样本 ≥ 150、少数类 ≥ 15%、`source_invalid` < 15%）。**W-62 留出期至 2027-02-08，到期前不改 `surfaced_questions`。**
 - **其余三仓同批落地**：`linkcheck` P1 数据大库曝光排序筛选 + 策略面板高曝光低评论卡片与页首提示；`linkcheck` P2 监控面板负面待办同屏项目背景；`autowriter` P3 本周方向并轨背景卡 + 个人层评论规则提醒 + 已配导出项目 next_step 提示 + 只读 `export-audit` CLI。详见 DECISIONS D-225。
@@ -55,7 +62,7 @@
 ## 先读什么
 
 1. `OPEN-ITEMS.md`（四个库唯一的待办）：顶上那一段 + §0「按时间」+ §8「你要做的」。
-2. `DECISIONS.md`（唯一的决定日志，只追加；最新 **D-225**（12-15 记入），下一个新号从 **D-226** 起）。
+2. `DECISIONS.md`（唯一的决定日志，只追加；最新 **D-226**（12-15 记入），下一个新号从 **D-227** 起）。
 3. `docs/00-START-HERE.md`、`docs/29-lights-registry.md`（每盏灯谁看、红了谁管）、`docs/12-daily-sync-troubleshooting.md`。
 4. owner 定的长期规矩：四库交接 §3 + [11-22 交接 §3](docs/handoff-2026-11-22-four-repos.md)。
 5. [`TEAM-UPDATES.md`](TEAM-UPDATES.md)（12-10 起）：12-07 会议以后每个改到团队用法的改动、影响哪个岗位、要他们做什么、跟团队说了没有。**以后每合一个改了某个岗位看到的东西或要做的事的 PR，就在同一个 PR 或下一个台账 PR 里给它加一行**，「同步了没有」先写「待同步」，owner 说告诉团队了才改。

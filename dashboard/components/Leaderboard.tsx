@@ -37,7 +37,7 @@ export default function Leaderboard({ hits, max = 6 }: { hits: TopHit[]; max?: n
         return (
           <div
             key={i}
-            className={`rise grid grid-cols-[40px_56px_1fr_90px_90px_90px] items-center gap-3 rounded-2xl border px-3 py-3 transition hover:-translate-y-0.5 ${
+            className={`rise grid grid-cols-[40px_56px_1fr_90px_90px_90px] items-center gap-3 rounded-2xl border px-3 py-3 transition duration-200 ease-out hover:-translate-y-0.5 ${
               isTop
                 ? "border-coral/40 bg-coral/10"
                 : "border-white/8 bg-white/[0.02] hover:bg-white/[0.04]"

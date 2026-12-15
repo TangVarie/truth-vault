@@ -11491,3 +11491,32 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 **出处**：owner 12-15 的 D-225 批次方案；12-02 / 12-07 团队工作流会议待办；D-213、D-214、D-223、D-224；W-71、W-73、W-75、I-38、L-11、W-62。
 
 **以后照这样做**：W-62 冻结期（至 2027-02-08）内不动对照口径与写手借卡可见字段集；付费翻页 / 详情类开关未得 owner 点头保持默认；`img_text_matches_title` 放开只走核验脚本 READY_AFTER_W62 + owner 点头；本条起，下一个新号从 **D-226** 起。
+
+## D-226 · 前端质感升级第一批：排版开关、连续曲率圆角、零抖动与渐进确认层（F1～F3）（2026-12-15，owner 定 + 工程）
+
+**1. 范围与硬边界**：按 ROC 前端质感升级第一批方案（对照 10 项底座技能：type-switches、easing-curves、continuous-corners、layout-shift、text-overflow、toast-or-notification、overlays、overlay-avoidance、hover-timing、choice-controls），在 `truth-vault/dashboard`（F1）、`autowriter/deskcore/viewpage.py`（F2）、`linkcheck/xhsearch/panel_view.py` 与 `ops_view.py`（F3）落地底座改造，拆成三个独立可回滚批次。全程 **0 数据库迁移、0 新增外部付费请求、0 新增第三方运行时依赖、不改 `autowriter` MCP 工具名 / 签名与 `protocol_version`（仍为 `00ff79b30fcc`）**；所有注释与文档按公开仓脱敏（只写岗位名 / 项目代号）。方案里两处待确认默认项按默认执行：Q1 保留 `#opsToast` 错误态原位镜像并加点击直达出错槽位 / 再点一次收起；Q2 单行删除用锚定按钮的就地 Popconfirm，其余高影响操作用共享 `<dialog>`，无 `HTMLDialogElement.showModal` 的离线单测沙箱自动回退同步 `confirm()`。
+
+**2. F1 `truth-vault/dashboard`**：
+- `app/globals.css`：`:root` 新增 `--ease-out` / `--ease-out-strong` / `--ease-in` / `--ease-in-out` / `--ease-overshoot` 与 `--duration-sm/md/lg`；`html{scrollbar-gutter:stable}`；`:lang(zh)` 开启 `text-autospace` 与 `text-spacing-trim:trim-start`（代码 / 表单 / 数字豁免）；标题与编辑字阶 `text-wrap:balance`、段落 `text-wrap:pretty`；追加 `@supports (corner-shape:superellipse(1.25))` 渐进圆角（胶囊保持 `round`）；`.brut/.panel/.btn-*` 过渡改用动效 Token。
+- `/` 首页：Hero 与方法论大卡 `30px -> 32px`、问题前色点 `3px -> 4px`；Pill / 导航 / CTA 统一 `whiteSpace:nowrap; flexShrink:0`；战绩数字 `tabular-nums`。`/board`：图例色块 `3px -> 4px`、Pill 防折行。`/login`：外卡 `rounded-[28px] p-6` + `login-card`、输入与按钮 `login-ctrl`，裸 `transition` 改为明确的颜色过渡，口令框下预留 `min-h-[20px]` 提示槽（报错不顶高卡片）。`/console`：热力格圆角 `5/6px -> 8px`；`/console/workbench/*` 保持零客户端脚本，仅纯 CSS：`.wb-today/.wb-curve` 圆角 `14 -> 12px`、`.wb-empty` `12 -> 8px`、`.wb-tw` 纯 CSS 滚动阴影渐隐提示、`.wb .num` 等宽数字；不触碰端口脉搏四行锚点注释块。
+- 新增 `components/HoverTip.tsx`（`"use client"`，仅挂 `/console` 与 `/board`，不进工作台）：事件委托接管页面既有 `title`（不改服务端 HTML）；记录近 90ms 指针速度，速度 < 0.1px/ms 停驻满 500ms 首次打开，离开后 400ms 内移至相邻项 0ms 换字，60ms 退场；纯截断备份仅 `scrollWidth > clientWidth` 时触发；键盘 `focusin` 立即显示、`Escape` 立即隐藏；单实例浮层 `position:fixed; pointer-events:none; z-index:90`，视窗内缩 16px、顶栏避让与 24px 迟滞换侧、左右自动平移；展示期间暂存并移除原生 `title`，离开 / 关闭即还原。
+- 组件内散落的硬编码 `cubic-bezier(.22,1,.36,1)` 与裸 `transition`（`Editorial`、`Leaderboard`、`LiveMonitor`、`Reveal`、`GrowthCurve`、`SystemDeconstruct`、`/board`、`/console` 内联样式）换成统一动效 Token。
+
+**3. F2 `autowriter/deskcore/viewpage.py`**：
+- `_CSS` / `_RULES_CSS` / `_RULES_EDIT_CSS`：新增 `--ease-out` / `--ease-strong` / `--err`（深浅两套）与 `scrollbar-gutter:stable`、`:lang(zh)` 排版开关、中文标题与段落换行策略、等宽数字（`.sub/.count/.badge/.chip/.use/.fresh`）；同心圆角归入 4px 网格：`.badge/.chip` `6 -> 4px`、`.copy/.say/.act button/.writer-card textarea` `6 -> 8px`，`.copy` 居中并加颜色过渡（`user-select:none` 仍只在 `.copy{` 上）；追加 `@supports (corner-shape:superellipse(1.25))` 与 `prefers-reduced-motion` 降级；`.writer-card select` 补足可点高度 / 边框 / 圆角，`.act button` 最小高度 34px 且不折行。
+- `_JS`（仅交付页）：点击 `button.copy` 前记录原宽并写 `minWidth`，成功态「已复制」在原宽内居中不缩宽，失败长文案临时放开，1.8s 恢复原标签时清掉锁宽；服务端静态 HTML 仍 0 内联 `style` 属性，脚本语法仍满足现有 raw 字符串与单段脚本守卫。
+- 规定页 v4 结果横幅 `EDIT_RESULTS` 按语义加类但标签仍为 `<p>`、文案一字不改：成功类 `{"card_saved","muted","unmuted","undone"}` 用 `class="result ok"`（`--ok` 左边框），未成功 / 告警类（`card_stale`、`card_invalid`、`card_audit`、`stale_read`、`changed_again`、`outside_log`、`moved`、`unsupported`、`not_found`、`forbidden`、`bad`、`rate`、`busy`、`off`）用 `class="result err"`（`--err` 左边框），中性类（`noop`、`already_undone`）保持 `class="result"`；对应更新 `tests/test_rules_page_edit.py` 的渲染断言与 v3 字节快照哈希（D-226 有意改过一次 CSS）。
+- 规定页 v2/v3 仍 0 `<script>` / 0 `<svg>` / 0 `url(` / 0 `@import`，HTML 标签白名单、响应头与 CSP 均未动。
+
+**4. F3 `linkcheck`（`panel_view.py` + `ops_view.py` + `tests/test_design.py`）**：
+- 样式：`html` 补 `scrollbar-gutter:stable`；`h1,h2,h3` 补 `text-wrap:balance`；侧栏计数 `.cnt`、`#dueCost`、`.seg button b` 补 `min-width:2.5ch; text-align:right`；`.tabs .tab-name` 激活态与常态统一 600 字重（靠浅底 / 主色 / 左缘条区分）消除切项目时的粗体挤动；`.top-status[data-state=ok]:hover` / `:focus-within` 暂停淡出动画；追加 `@supports (corner-shape:superellipse(1.25))` 渐进圆角；`.tablewrap[data-fade=right|left|both]` 用 `mask-image` / `-webkit-mask-image` 透明度渐变做 24px 横滚边缘渐隐，并在 `tests/test_design.py` 的渐变守卫中仅豁免属性名为 `mask-image` / `-webkit-mask-image` 的声明（仍严抓背景色渐变）。
+- 脚本（`panel_view._SCRIPT` + 页面共享 `_TIP_SCRIPT` + `ops_view._OPS_SCRIPT`）：`lockBtnWidth` / `setBusy` 在取数与 ops 提交忙碌时锁按钮 `minWidth`，结束清空；`sayKeep` / `sayStandby` 在局部状态容器缺失时优先写 `.top-status`，仅连 `.top-status` 都不存在的纯函数单测环境保留 `alert()` 回退；单个 `ResizeObserver` + 被动 `scroll` 为全部 `.tablewrap` 更新 `data-fade`；单实例 `#bwTip`（无阴影、全 Token、`border-radius:var(--radius-container)` 过设计守卫）按 500ms 停驻 / 90ms 速度 < 0.1px/ms / 400ms 相邻 0ms 切换 / 60ms 退场 / 16px 安全区 + 56px 顶栏避让 + 24px 迟滞换侧，`focusin` 即时、`Escape` 隐藏、排除 `.todoPick`，不改任何服务端 `title=` 属性；抽屉关闭（含 Esc）将焦点归还触发按钮。
+- 渐进增强确认层：页面末尾提示脚本提供 `window.bwAskOr` / `window.bwCanAsk`；支持 `<dialog>.showModal` 的浏览器里，单行删除弹锚定删除按钮的 Popconfirm（`8px` 间距、视窗 16px + 顶栏避让、主按钮直写「删掉这一行」、Esc / 外部点击关闭并还焦点），建表 / 开备用通道 / 批量排队刷新 / 未存草稿切项目离开或退出等高影响操作复用单实例限高 `<dialog>`（`max-height:calc(100vh - 32px)`、吸顶标题栏与底栏、主按钮写具体动作动词、Esc 取消还焦点），错误态 `#opsToast` 点击直达出错槽位、再点一次收起；无 `HTMLDialogElement` 的离线单测环境同步回退原 `confirm()`，全部既有断言与切片脚本测试保持通过。
+
+**5. 未做 / 明确不动**：`autowriter/app.py`（Streamlit 写作台）的 `--r-sm:0px` 硬直角体系保持不动；`linkcheck` 三面板互不跳与「截图发 owner」口径不动；W-62 单双号留出至 2027-02-08 不改；`truth-vault` 端口脉搏锚点、工作台零客户端脚本红线、`JevforCoentent` 无改动。
+
+**6. 验证与落盘**：`truth-vault` 本地 `python scripts/check_workbench.py`、`python scripts/check_console_pulse.py`、`node dashboard/scripts/check-public-wording.mjs`（源码 / 钥匙 / 成品三层）、`node dashboard/scripts/dashboard-routes.test.mjs`、`npm run typecheck`、`npm run build`、`python scripts/check_system_map.py`、`python scripts/check_public_log.py` 全过；`autowriter` 规定页 / 交付页定向单测 556 项通过（5 项本机 Python 3.14 日志捕获差异为既有环境问题）、`sync-skill --check` 协议哈希不变；`linkcheck` `test_design`、`test_owner_words_guard`、`test_plain_words`、`test_strategy_layout`、列顺序编辑器脚本 / 流程、keep 抽屉脚本及 ops 相关单测通过，全量以 CI 为准。
+
+**出处**：owner 12-15 的 ROC 前端质感升级第一批（F1～F3）方案；`truth-vault/dashboard`、`autowriter/deskcore/viewpage.py`、`linkcheck/xhsearch/panel_view.py`、`linkcheck/xhsearch/ops_view.py`、`linkcheck/tests/test_design.py`；D-219、D-225。
+
+**以后照这样做**：前端底座后续批次继续直接沿用本批 Token / 守卫（禁裸 hex、禁默认 ease、禁布局属性过渡、禁新增阴影与毛玻璃、连续曲率只用 `@supports` 渐进增强、工作台零客户端脚本）；任何新增弹窗 / 浮层必须保留无 `HTMLDialogElement` 的同步 `confirm()` 回退与 `title` 服务端原文；本条起，下一个新号从 **D-227** 起。

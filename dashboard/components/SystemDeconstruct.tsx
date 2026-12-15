@@ -145,7 +145,7 @@ export default function SystemDeconstruct() {
         {LAT.map((n, i) => {
           const lit = (i * 3 + sweep) % 19 < 2;
           const fill = n.kind === 2 ? CORAL : lit || n.kind === 1 ? LIME : "#565b66";
-          return <circle key={`ln${i}`} cx={n.x} cy={n.y} r={lit ? n.r + 0.5 : n.r} fill={fill} opacity={n.kind === 0 && !lit ? 0.5 : 1} filter={n.kind || lit ? "url(#sx-glow)" : undefined} style={{ transition: "fill .5s, r .5s" }} />;
+          return <circle key={`ln${i}`} cx={n.x} cy={n.y} r={lit ? n.r + 0.5 : n.r} fill={fill} opacity={n.kind === 0 && !lit ? 0.5 : 1} filter={n.kind || lit ? "url(#sx-glow)" : undefined} style={{ transition: "fill .5s var(--ease-out), r .5s var(--ease-out)" }} />;
         })}
         {LAT.filter((n) => n.kind === 2).map((n, i) => <circle key={`lc${i}`} cx={n.x} cy={n.y} r={n.r * 0.58} fill={CORAL} />)}
         <text x="1150" y="148" textAnchor="end" style={{ fontSize: 9.5, fill: CORAL, fontFamily: mono }}>新爆款结晶 →</text>

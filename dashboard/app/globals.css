@@ -25,12 +25,32 @@
   --lavender: #A6A2D8;
   --bone:     #EFE9DC;
   --carbon:   #1c1c22;
+
+  /* 动效曲线与时长（D-226 第一批底座） */
+  --ease-out: cubic-bezier(0, 0, 0.58, 1);
+  --ease-out-strong: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.42, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);
+  --ease-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --duration-sm: 180ms;
+  --duration-md: 280ms;
+  --duration-lg: 420ms;
 }
 
 html, body { background: var(--ink); color: #e5e7eb; }
+html { scrollbar-gutter: stable; }
 body {
   font-feature-settings: "ss01", "cv11", "tnum";
 }
+
+/* 中西文混排开关：自动留白、行首标点修剪；代码、输入与数字豁免 */
+:lang(zh) {
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
+}
+code, pre, input, textarea, select, .mn, .num, .tabular-nums { text-autospace: no-autospace; }
+h1, h2, h3, .huge, .title, .h1, .h2, .ed-title, .ed-h2 { text-wrap: balance; }
+p, li { text-wrap: pretty; }
 
 /* ── 编辑级排版工具(极端字阶) ── */
 .huge   { font-size: clamp(72px, 14vw, 200px); line-height: 0.86; letter-spacing: -0.04em; font-weight: 900; }
@@ -51,7 +71,7 @@ body {
 .brut-ink      { background: #131319;          color: #f3f4f6; border: 1px solid var(--line); }
 
 /* hover 微动 */
-.brut, .panel { transition: transform .35s cubic-bezier(.22,1,.36,1), box-shadow .35s; }
+.brut, .panel { transition: transform var(--duration-md) var(--ease-out-strong), box-shadow var(--duration-md) var(--ease-out); }
 .brut:hover  { transform: translateY(-2px); }
 
 /* 内部"线 / 上线"圆点指示 */
@@ -174,6 +194,14 @@ body { overflow-x: clip; }
   }
 }
 
+/* 渐进式连续曲率圆角（不支持 superellipse 的浏览器保留原圆弧） */
+@supports (corner-shape: superellipse(1.25)) {
+  .brut, .panel, .bb-card, .bb-tile, .cc, .ct, .wb-sec, .wb-today, .wb-curve, .wb-empty, .login-card, .login-ctrl {
+    corner-shape: superellipse(1.25);
+  }
+  .pill-round { corner-shape: round; }
+}
+
 /* ═════════════════════════════════════════════════════════════
  * 「Bone & Ink」编辑级世界(仅 / 落地页;/console 仍是暗色座舱)
  * 暖骨白纸底 + 暖墨黑 + coral 点睛 + 黄铜发丝线 · Fraunces 衬线 + Hanken 正文
@@ -235,7 +263,7 @@ body { overflow-x: clip; }
 .ed-draw { animation: ed-draw 1.8s cubic-bezier(.22,1,.36,1) forwards; }
 
 /* coral 块按钮(纸上唯一实色) */
-.btn-ink { background: var(--ink); color: var(--bone); border-radius: 999px; transition: transform .3s cubic-bezier(.22,1,.36,1), background .3s; }
+.btn-ink { background: var(--ink); color: var(--bone); border-radius: 999px; transition: transform var(--duration-md) var(--ease-out-strong), background var(--duration-md) var(--ease-out); }
 .btn-ink:hover { transform: translateY(-2px); background: #000; }
-.btn-ghost { border: 1px solid rgba(20,17,15,0.2); border-radius: 999px; transition: border-color .3s, transform .3s; }
+.btn-ghost { border: 1px solid rgba(20,17,15,0.2); border-radius: 999px; transition: border-color var(--duration-md) var(--ease-out), transform var(--duration-md) var(--ease-out-strong); }
 .btn-ghost:hover { border-color: rgba(20,17,15,0.5); transform: translateY(-2px); }

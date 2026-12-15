@@ -147,7 +147,7 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
         @keyframes lm-wig{0%,100%{height:28%}50%{height:100%}}
         @keyframes lm-in{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:translateY(0)}}
         .lm-dot{animation:lm-dot 1.6s ease-in-out infinite}
-        .lm-in{animation:lm-in .42s cubic-bezier(.22,1,.36,1)}
+        .lm-in{animation:lm-in .42s var(--ease-out-strong)}
         .lm-bar{animation:lm-wig 1.1s ease-in-out infinite}
         @keyframes lm-shim{0%{transform:translateX(-130%)}100%{transform:translateX(330%)}}
         .lm-shim{animation:lm-shim 2.6s ease-in-out infinite}
@@ -190,7 +190,7 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
           <div style={{ marginBottom: 14 }}>
             <div style={{ fontSize: 24, fontWeight: 800, fontFamily: mono, color: "#fff", letterSpacing: "-0.02em" }} suppressHydrationWarning>{pct.toFixed(1)}%</div>
             <div style={{ position: "relative", height: 5, background: "rgba(255,255,255,0.08)", borderRadius: 999, marginTop: 6, overflow: "hidden" }}>
-              <div style={{ width: `${pct}%`, height: "100%", background: LIME, borderRadius: 999, transition: "width .8s cubic-bezier(.22,1,.36,1)" }} />
+              <div style={{ width: `${pct}%`, height: "100%", background: LIME, borderRadius: 999, transition: "width .8s var(--ease-out-strong)" }} />
               <div className="lm-shim" style={{ position: "absolute", inset: 0, width: "38%", background: "linear-gradient(90deg,transparent,rgba(255,255,255,0.3),transparent)" }} />
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: MUTE, marginTop: 5 }}><span className="lm-dot" style={{ width: 5, height: 5, borderRadius: 99, background: LIME }} /><span suppressHydrationWarning>结构化解析 · 待 {remaining.toLocaleString()} 篇</span></div>

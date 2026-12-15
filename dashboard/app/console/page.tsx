@@ -9,6 +9,7 @@ import { cnNum, comma, consoleLabel } from "@/config/showcase";
 import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
 import type { PortState } from "@/lib/dashboard-data";
+import HoverTip from "@/components/HoverTip";
 
 /** /console = 内部座舱(登录后)· BOLD BLOCKS · 含策略机理。数据全来自真库聚合视图。 */
 export const metadata: Metadata = { robots: { index: false, follow: false }, title: "内部座舱 · BYWOOD" };
@@ -32,7 +33,7 @@ const css = `
 @media(max-width:920px){.cg{grid-template-columns:repeat(6,1fr)}.s12,.s8{grid-column:span 6}.s6{grid-column:span 6}.s4,.s3{grid-column:span 3}}
 @media(max-width:560px){.cg{grid-template-columns:repeat(2,1fr);gap:12px}.s12,.s8,.s6,.s4,.s3{grid-column:span 2}}
 @keyframes c-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-.c-bar{transform-origin:left;animation:c-grow .9s cubic-bezier(.22,1,.36,1) both}
+.c-bar{transform-origin:left;animation:c-grow .9s var(--ease-out-strong) both}
 `;
 
 // 实时监测条里事件流的内部叫法(对外看板用组件自带的对外说法, 见 components/LiveMonitor.tsx)
@@ -263,6 +264,7 @@ export default async function ConsolePage() {
           })}
         </div>
       </div>
+      <HoverTip />
     </main>
   );
 }
@@ -274,7 +276,7 @@ function Cells({ lev, audOrder, mIdx, mMax }: { lev: string; audOrder: string[];
       {audOrder.map((a) => {
         const n = mIdx.get(`${lev}|${a}`) ?? 0;
         const r = n / mMax;
-        return <span key={a} title={`${lev} × ${a}: ${n}`} style={{ aspectRatio: "1", borderRadius: 5, background: n === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 9.5, fontWeight: 700, color: r > 0.5 ? "#0E0E0E" : "#cfd3da" }}>{n || ""}</span>;
+        return <span key={a} title={`${lev} × ${a}: ${n}`} style={{ aspectRatio: "1", borderRadius: 8, background: n === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 9.5, fontWeight: 700, color: r > 0.5 ? "#0E0E0E" : "#cfd3da" }}>{n || ""}</span>;
       })}
     </>
   );
@@ -287,7 +289,7 @@ function Fragmentish({ va, intOrder, vIdx, vMax }: { va: string; intOrder: strin
         const cell = vIdx.get(`${va}|${it}`);
         const rate = cell?.hit_rate ?? 0;
         const r = rate / vMax;
-        return <span key={it} title={`${VAL[va] ?? va} · ${INT[it] ?? it}: ${rate}%`} style={{ aspectRatio: "1.4", borderRadius: 6, background: rate === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: r > 0.5 ? "#0E0E0E" : "#cfd3da" }}>{rate ? rate + "%" : ""}</span>;
+        return <span key={it} title={`${VAL[va] ?? va} · ${INT[it] ?? it}: ${rate}%`} style={{ aspectRatio: "1.4", borderRadius: 8, background: rate === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: r > 0.5 ? "#0E0E0E" : "#cfd3da" }}>{rate ? rate + "%" : ""}</span>;
       })}
     </>
   );

@@ -6,6 +6,7 @@ import { applyPublicBoardAdjustments } from "@/lib/public-board-adjustments";
 import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
 import SystemDeconstruct from "@/components/SystemDeconstruct";
+import HoverTip from "@/components/HoverTip";
 
 /**
  * /board = 对外数据看板(公开、只读)。BOLD BLOCKS 设计体系 · 公开展示口径。
@@ -34,8 +35,8 @@ const css = `
 @keyframes bb-pulse{0%,100%{opacity:.4;transform:scale(.85)}50%{opacity:1;transform:scale(1.2)}}
 @keyframes bb-breathe{0%,100%{opacity:.65}50%{opacity:1}}
 @keyframes bb-marq{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
-.bb-seg{transform-origin:left;animation:bb-grow 1s cubic-bezier(.22,1,.36,1) both}
-.bb-bar{transform-origin:bottom;animation:bb-growy .9s cubic-bezier(.22,1,.36,1) both}
+.bb-seg{transform-origin:left;animation:bb-grow 1s var(--ease-out-strong) both}
+.bb-bar{transform-origin:bottom;animation:bb-growy .9s var(--ease-out-strong) both}
 .bb-dot{animation:bb-pulse 1.8s ease-in-out infinite}
 .bb-streams{animation:bb-breathe 6s ease-in-out infinite}
 @keyframes bb-flow{to{stroke-dashoffset:-20}}
@@ -53,7 +54,7 @@ function streamPaths(n: number, W: number, H: number) {
 
 // ── 去中心化创作网络:确定性生成(SSR 稳定)—— 真实分散的多层真人节点,无中心。──
 function Pill({ children, dark = false }: { children: React.ReactNode; dark?: boolean }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: 7, border: `1.5px solid ${dark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.42)"}`, color: dark ? "#fff" : INKC, borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, alignSelf: "flex-start" }}>{children}</span>;
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 7, border: `1.5px solid ${dark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.42)"}`, color: dark ? "#fff" : INKC, borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, alignSelf: "flex-start", whiteSpace: "nowrap", flexShrink: 0 }}>{children}</span>;
 }
 function tsFmt(s: string | null | undefined): string {
   if (!s) return "—";
@@ -149,7 +150,7 @@ export default async function BoardPage() {
               <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 18px", marginTop: 12 }}>
                 {fronts.map((p, i) => (
                   <span key={p.project_id} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600 }}>
-                    <span style={{ width: 9, height: 9, borderRadius: 3, background: FRONT[i % FRONT.length] }} />{frontLabel(p)}<span style={{ opacity: 0.55 }}>{Math.round((p.dImp / pctDenom) * 100)}%</span>
+                    <span style={{ width: 9, height: 9, borderRadius: 4, background: FRONT[i % FRONT.length] }} />{frontLabel(p)}<span style={{ opacity: 0.55 }}>{Math.round((p.dImp / pctDenom) * 100)}%</span>
                   </span>
                 ))}
               </div>
@@ -282,6 +283,7 @@ export default async function BoardPage() {
           <span>BYWOOD · ROC 增长智能中台 · 公开数据看板</span><span>公开展示口径 · 内部真实验收</span>
         </footer>
       </div>
+      <HoverTip />
     </main>
   );
 }

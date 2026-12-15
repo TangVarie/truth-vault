@@ -18,7 +18,7 @@ function Eyebrow({ children }: { children: React.ReactNode }) {
   return <div style={{ fontFamily: mono, fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: MUTE }}>{children}</div>;
 }
 function Pill({ children, dark = false }: { children: React.ReactNode; dark?: boolean }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: 7, border: `1.5px solid ${dark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.45)"}`, color: dark ? "#fff" : INKC, borderRadius: 999, padding: "7px 16px", fontSize: 13, fontWeight: 600 }}>{children}</span>;
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 7, border: `1.5px solid ${dark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.45)"}`, color: dark ? "#fff" : INKC, borderRadius: 999, padding: "7px 16px", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>{children}</span>;
 }
 
 const LINK = [
@@ -62,13 +62,13 @@ export default async function Page() {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
           <span style={{ fontWeight: 800, fontSize: 19, letterSpacing: "-0.01em" }}>BYWOOD <span style={{ color: "#6b7280" }}>芭梧</span></span>
           <div style={{ display: "flex", gap: 8 }}>
-            <Link href="/board" style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "7px 16px", fontSize: 13, fontWeight: 600, color: "#fff", textDecoration: "none" }}>数据看板</Link>
-            <Link href="/console" style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "7px 16px", fontSize: 13, fontWeight: 600, color: "#fff", textDecoration: "none" }}>团队登录</Link>
+            <Link href="/board" style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "7px 16px", fontSize: 13, fontWeight: 600, color: "#fff", textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>数据看板</Link>
+            <Link href="/console" style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "7px 16px", fontSize: 13, fontWeight: 600, color: "#fff", textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>团队登录</Link>
           </div>
         </div>
 
         {/* ── 身份 hero(sage 大卡)── */}
-        <section style={{ background: SAGE, color: INKC, borderRadius: 30, padding: "clamp(28px,4vw,52px)" }}>
+        <section style={{ background: SAGE, color: INKC, borderRadius: 32, padding: "clamp(28px,4vw,52px)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <Pill>体系化增长服务商 · SYSTEMATIC GROWTH</Pill>
             <span style={{ fontFamily: mono, fontSize: 11, letterSpacing: "0.16em", opacity: 0.5 }}>WHAT WE DO</span>
@@ -80,13 +80,13 @@ export default async function Page() {
             把策略翻译成可滚动执行、可独立交付、可累积加固的增长动作 —— 解决新品教育、品类占位、口碑建设、搜索拦截。
           </p>
           <div style={{ display: "flex", gap: 12, marginTop: 28, flexWrap: "wrap" }}>
-            <Link href="/board" style={{ background: INKC, color: "#fff", borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none" }}>查看真实战绩 →</Link>
+            <Link href="/board" style={{ background: INKC, color: "#fff", borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>查看真实战绩 →</Link>
             <span style={{ display: "inline-flex", alignItems: "center", fontSize: 13, fontWeight: 600, opacity: 0.6 }}>全域阵地 · 小红书 / 播客 / 知乎 / 今日头条 / 微博</span>
           </div>
           {/* 极简战绩证明 */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))", gap: 18, marginTop: 32, borderTop: "1px solid rgba(14,14,14,0.14)", paddingTop: 24 }}>
             {proof.map((p) => (
-              <div key={p.k}><div style={{ fontSize: "clamp(24px,2.6vw,38px)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1 }}>{p.v}</div><div style={{ fontFamily: mono, fontSize: 11, letterSpacing: "0.08em", opacity: 0.55, marginTop: 6 }}>{p.k}</div></div>
+              <div key={p.k}><div style={{ fontSize: "clamp(24px,2.6vw,38px)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{p.v}</div><div style={{ fontFamily: mono, fontSize: 11, letterSpacing: "0.08em", opacity: 0.55, marginTop: 6 }}>{p.k}</div></div>
             ))}
           </div>
         </section>
@@ -110,7 +110,7 @@ export default async function Page() {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16, marginTop: 16 }}>
             {SOLVE.map((s) => (
               <div key={s.t} style={{ background: PANEL, border: `1px solid ${BORD}`, borderRadius: 20, padding: "22px 24px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 12 }}><span style={{ width: 10, height: 10, borderRadius: 3, background: s.c }} /><span style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.01em" }}>{s.t}</span></div>
+                <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 12 }}><span style={{ width: 10, height: 10, borderRadius: 4, background: s.c }} /><span style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.01em" }}>{s.t}</span></div>
                 <p style={{ fontSize: 14, lineHeight: 1.6, color: "#aeb4bd" }}>{s.d}</p>
               </div>
             ))}
@@ -119,7 +119,7 @@ export default async function Page() {
         </section>
 
         {/* ── 扶摇 ROC 方法论 ── */}
-        <section style={{ marginTop: 40, background: PANEL, border: `1px solid ${BORD}`, borderRadius: 30, padding: "clamp(28px,4vw,48px)" }}>
+        <section style={{ marginTop: 40, background: PANEL, border: `1px solid ${BORD}`, borderRadius: 32, padding: "clamp(28px,4vw,48px)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
             <div><Eyebrow>核心方法论 · OUR METHOD</Eyebrow><h2 style={{ fontSize: "clamp(40px,6vw,80px)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1, marginTop: 10 }}>扶摇 <span style={{ color: LIME }}>ROC</span></h2></div>
             <p style={{ fontSize: 14, lineHeight: 1.6, color: "#aeb4bd", maxWidth: 360 }}>自研体系化执行框架 —— 围绕品牌目标设计策略、滚动执行,<b style={{ color: "#fff" }}>三步为一轮、每轮递进</b>。</p>
@@ -158,8 +158,8 @@ export default async function Page() {
             不是堆人头,<span style={{ color: CORAL }}>是结构性复利。</span>
           </h2>
           <div style={{ display: "flex", gap: 12, marginTop: 28, flexWrap: "wrap" }}>
-            <Link href="/board" style={{ background: LIME, color: INKC, borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none" }}>查看数据看板 →</Link>
-            <Link href="/console" style={{ border: "1.5px solid rgba(255,255,255,0.25)", color: "#fff", borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none" }}>团队登录</Link>
+            <Link href="/board" style={{ background: LIME, color: INKC, borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>查看数据看板 →</Link>
+            <Link href="/console" style={{ border: "1.5px solid rgba(255,255,255,0.25)", color: "#fff", borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>团队登录</Link>
           </div>
         </section>
 

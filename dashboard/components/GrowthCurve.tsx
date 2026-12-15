@@ -115,7 +115,7 @@ export default function GrowthCurve({ total }: { total: number }) {
           style={{
             strokeDasharray: len ?? undefined,
             strokeDashoffset: len ?? undefined,
-            animation: len ? `dash 1.8s cubic-bezier(.22,1,.36,1) forwards` : undefined,
+            animation: len ? `dash 1.8s var(--ease-out-strong) forwards` : undefined,
           }}
           filter="url(#gc-glow)"
         />

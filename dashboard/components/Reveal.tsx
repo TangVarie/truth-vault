@@ -57,7 +57,7 @@ export default function Reveal({
       style={{
         opacity: shown ? 1 : 0,
         transform: shown ? "none" : `translateY(${y}px)`,
-        transition: `opacity .8s cubic-bezier(.22,1,.36,1) ${delay}ms, transform .8s cubic-bezier(.22,1,.36,1) ${delay}ms`,
+        transition: `opacity .8s var(--ease-out-strong) ${delay}ms, transform .8s var(--ease-out-strong) ${delay}ms`,
         willChange: "opacity, transform",
       }}
     >
