@@ -967,6 +967,57 @@ def s10_internal_category() -> None:
           "tiers 抄的词表和文件一致 · 形状不对整份不用 · 反证 (OTC / 其他 / 列表 / 品牌 / 多一行 / 少一行) 都红 ✓")
 
 
+
+
+def s11_secondary_mask() -> None:
+    """F-14 (D-184 12-07 补 #5, D-223): 同品类 >= 2 篇有效遮挡行出现的品牌 / 产品词零成本二次补遮 + 通用词停用表 + 提示词补充。"""
+    import mask_external_names as MEN
+    assert X.MASK_RULES == "m2", f"二次补遮上线后 MASK_RULES 应升为 m2: {X.MASK_RULES}"
+    assert "产品系列名和昵称也要遮" in MEN.SYSTEM, "mask_external_names.SYSTEM 要补「产品系列名和昵称也要遮」"
+
+    now = time.time()
+    r1 = ext_row(501, 80, 10, now=now, category="运动补给",
+                 body="比赛前半小时吃一支 AlphaGel 竞速系列, 人类幼崽在家加油, 小红书双11买套装很划算")
+    r2 = ext_row(502, 70, 10, now=now, category="运动补给",
+                 body="跑全马带了两支 alphagel 竞速系列 和 SoloOneX, 人类幼崽也想尝, 小红书上套装很多")
+    r3 = ext_row(503, 65, 10, now=now, category="运动补给",
+                 body="后半程全靠 AlphaGel 竞速系列 顶住, SoloOneX 也不错, 家里人类幼崽在小红书看全马套装")
+    r4 = ext_row(504, 60, 10, now=now, category="运动补给",
+                 body="这篇还没跑遮挡 AlphaGel 竞速系列")
+    slow = [ext_row(510 + i, 5, 10, now=now, category="运动补给") for i in range(4)]
+    all_rows = [r1, r2, r3, r4] + slow
+    ans = [_ans(r["note_id"], "efficacy_promise", "否") for r in [r1, r2, r3, r4]] + [
+        _ans(r4["note_id"], "opening_type", "具体事件")
+    ]
+    # r1, r2 都列了 AlphaGel (品牌) + 竞速系列 (产品), 还误列了「人类幼崽」「小红书」「全马」「套装」「运动补给」;
+    # SoloOneX 只在 r2 出现 1 次; r3 模型漏列了 (terms=[]); r4 没有遮挡行 (只给结构)。
+    masks = [
+        _mask(r1, [{"t": "AlphaGel", "k": "品牌"}, {"t": "竞速系列", "k": "产品"},
+                   {"t": "人类幼崽", "k": "产品"}, {"t": "小红书", "k": "品牌"},
+                   {"t": "套装", "k": "产品"}, {"t": "运动补给", "k": "产品"}]),
+        _mask(r2, [{"t": "alphagel", "k": "品牌"}, {"t": "竞速系列", "k": "产品"}, {"t": "SoloOneX", "k": "产品"},
+                   {"t": "人类幼崽", "k": "产品"}, {"t": "小红书", "k": "品牌"},
+                   {"t": "全马", "k": "品牌"}, {"t": "套装", "k": "产品"}]),
+        _mask(r3, []),
+    ]
+    m_by_id = {m["note_id"]: m for m in masks}
+    sec = X.secondary_mask_terms([r1, r2, r3, r4], m_by_id, CFG)
+    assert {(d["t"].lower(), d["k"]) for d in sec} == {("alphagel", "品牌"), ("竞速系列", "产品")}, f"只收 >=2 帖且不在停用表的词: {sec}"
+
+    sb = _SB({"external_notes": all_rows, "note_feature_answers": ans, X.MASK_TABLE: masks})
+    cards = {c["source_note_id"]: c for c in X.fetch_shelf(sb, ["运动补给"], CFG, now=now)}
+    c3 = cards[f"ext:{r3['note_id']}"]
+    assert "AlphaGel" not in c3["raw_excerpt"] and "竞速系列" not in c3["raw_excerpt"], f"r3 漏列的词被二次补遮: {c3['raw_excerpt']}"
+    assert "某品牌 某产品" in c3["raw_excerpt"], c3["raw_excerpt"]
+    assert "SoloOneX" in c3["raw_excerpt"], "只在 1 篇列过的词不跨帖乱遮"
+    for keep in ("人类幼崽", "小红书", "全马", "套装"):
+        assert keep in c3["raw_excerpt"], f"停用表里的通用词 / 俗称 {keep!r} 不能被二次误遮: {c3['raw_excerpt']}"
+    c4 = cards[f"ext:{r4['note_id']}"]
+    assert c4["masked"] is False and c4["raw_excerpt"] == "", "没有有效遮挡行的卡照旧只给结构、不出摘录"
+    print("  §11 二次补遮 (F-14): 同品类 >=2 帖品牌/产品词补遮漏列卡 · 1 帖孤立词不跨帖 · 母婴俗称/平台/赛事/套装停用表不误遮 · "
+          "无遮挡行照旧只给结构 · MASK_RULES=m2 · 提示词已补 ✓")
+
+
 def main() -> int:
     s1_config()
     s2_match()
@@ -980,7 +1031,8 @@ def main() -> int:
     s8_untrusted_text()
     s9_shelf_state()
     s10_internal_category()
-    print("\ncheck_external_shelf: 12 节全过")
+    s11_secondary_mask()
+    print("\ncheck_external_shelf: 13 节全过")
     return 0
 
 

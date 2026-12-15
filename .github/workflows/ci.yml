@@ -6749,6 +6749,8 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -q -f scripts/check_audience_inferred_at_backfill_setup.sql -f schemas/notes_v1_40_audience_inferred_at_backfill.sql -f scripts/check_audience_inferred_at_backfill.sql -f schemas/notes_v1_40_audience_inferred_at_backfill.sql -f scripts/check_audience_inferred_at_backfill.sql
       - name: v1.41 新表的飞书坐标表 feishu_sources (W-69; 先模拟最坏默认授权, 跑两遍, 文件末尾自己核 RLS 和权限)
         run: G="ALTER DEFAULT PRIVILEGES IN SCHEMA truth_vault"; psql -v ON_ERROR_STOP=1 -q -c "$G GRANT SELECT, INSERT ON TABLES TO anon, authenticated" -f schemas/notes_v1_41_feishu_sources.sql -f schemas/notes_v1_41_feishu_sources.sql -c "$G REVOKE SELECT, INSERT ON TABLES FROM anon, authenticated"
+      - name: "v1.42 投流视图补 G-26 开投时间与开投时评论 (G-26; 跑两遍幂等 + 夹具 check_paid_boost_v1_42.sql)"
+        run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_42_paid_boost_g26_columns.sql -f schemas/notes_v1_42_paid_boost_g26_columns.sql -f scripts/check_paid_boost_v1_42.sql
       - name: Verify rows + AU-F02b owner SQL on PG (batch 1)
         run: python3 scripts/check_verify_rows_pg.py
       - name: strategy v1 策略版本 (owner 12-08; 先模拟最坏默认授权、跑两遍; 夹具 check_strategy_pg.sql; 同一项目两路并发编号 1,2; 列级授权和 policy 让自检报错; 再跑一遍什么都不变)

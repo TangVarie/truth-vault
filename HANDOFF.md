@@ -3,7 +3,17 @@
 > **先读 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md)**：四个库、两个会话的分工、每件事做到哪、等 owner 的、排了日子的都在那份里。这一页只写 TV 自己的。
 > 以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 
-## 12-14 分支进度（尚未发布）
+## 12-15 四仓收口与待办落地（D-223，最新）
+
+- **可靠性分支与五项收口修补已全部落地并验绿**：
+  - 合入 `#426`（`fffd7d6`）：`features-sync` 调用 `tv-worker` 遇 HTTP 5xx/502/503/504 或连接中断自动指数退避重试，4xx 配置错误仍快速失败。
+  - **首图小修补（I-36 / I-37 / I-38）+ S-23**：`fi-v0.3` 题库将配对过线的 `img_text_has_number`、`img_text_kind` 放回 `surfaced_questions`（恢复 7 道，`trial: paired_pass`），`cover_confirmed_projects` 设为 `BJS_phase1`、`BJS_phase2`、`SPX_phase1`、`TUGE_phase1`、`XIWU_phase2`，`excluded_projects` 移除 `RIO_phase1`、`TXQ_phase1`（仅留 `WTG_phase1`）；`scripts/requirements-first-image.txt` 钉死 `Pillow==13.0.0`。无需跑 SQL、不重问已答完的 `fi-v0.3` 帖，下一晚首图步骤同步镜像后自动生效。
+  - **F-14 外部参考卡零成本二次补遮**：`librarian/external.py` 在借出前对同品类 `>= 2` 篇有效遮挡行出现的品牌 / 产品词做确定性二次补遮（配母婴俗称 / 平台 / 赛事 / 套装通用词停用表），`MASK_RULES` 升至 `m2`；`scripts/mask_external_names.py` 提示词补入「产品系列名和昵称也要遮」（只管新帖，0 元）。
+  - **G-26 投流视图补列幂等 SQL**：新增 `schemas/notes_v1_42_paid_boost_g26_columns.sql`（附 `scripts/check_paid_boost_v1_42.sql`），在 `v_paid_boost_events` 与 `v_paid_boost_evidence` 末尾追加 `开投时间`、`开投时评论`，严守 G5 金额两列不进任何 `.sql`。**部署后请 owner 在 Supabase SQL Editor 整份执行一次该文件**（0 元、可重跑）。
+  - **W-66 读者评论拆分列映射声明**：`_template.yaml` 与 13 份含 `评论区明细` 的项目映射已声明 `读者评论拆分`、`本轮可见评论数`、`素人评论数`、`路人评论数`、`贴主评论数` 进 `raw_extra` 顶层，避免 `linkcheck` 回写新列后落 `_undeclared` 告警。
+- **跨仓同步完成**：`autowriter`（合入 `#222` + 放开 12-09 前本团队存量老稿同团队替换与单查）、`linkcheck`（合入 `#185` + `W-66` 0 元首页拆分与默认关闭的多翻页预算闸）、`JevforCoentent`（合入 `#61` + vendor 校验与交接更新）均已完成收口。详见 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md)。
+
+## 12-14 分支进度（已随 #422 / #425 合入）
 
 - D-217 只停旧提示词工具的参考表同步。定时和手动 daily-sync 都不再触发通道 1，不再提供首推放行选项，不清空历史数据。原脚本保留离线测试。夜跑仍检查视图和字段，旧样本的资格变化只报数量。
 - 通道 2 策展、借阅流量检查、三省六部背景卡 worker 保持原样。发布后核对首次夜跑的任务列表、策展与失败汇总。继续按 [OPEN-ITEMS](OPEN-ITEMS.md) 跟踪验收。
@@ -40,7 +50,7 @@
 ## 先读什么
 
 1. `OPEN-ITEMS.md`（四个库唯一的待办）：顶上那一段 + §0「按时间」+ §8「你要做的」。
-2. `DECISIONS.md`（唯一的决定日志，只追加；最新 **D-221**（12-14 记入），下一个新号从 **D-222** 起）。
+2. `DECISIONS.md`（唯一的决定日志，只追加；最新 **D-223**（12-15 记入），下一个新号从 **D-224** 起）。
 3. `docs/00-START-HERE.md`、`docs/29-lights-registry.md`（每盏灯谁看、红了谁管）、`docs/12-daily-sync-troubleshooting.md`。
 4. owner 定的长期规矩：四库交接 §3 + [11-22 交接 §3](docs/handoff-2026-11-22-four-repos.md)。
 5. [`TEAM-UPDATES.md`](TEAM-UPDATES.md)（12-10 起）：12-07 会议以后每个改到团队用法的改动、影响哪个岗位、要他们做什么、跟团队说了没有。**以后每合一个改了某个岗位看到的东西或要做的事的 PR，就在同一个 PR 或下一个台账 PR 里给它加一行**，「同步了没有」先写「待同步」，owner 说告诉团队了才改。

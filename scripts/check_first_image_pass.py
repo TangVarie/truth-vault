@@ -294,8 +294,8 @@ def check_bank() -> None:
     assert "img_colour" not in idx and len(BANK["questions"]) == 13
     assert len(FI.model_question_ids(BANK)) == 11 and FI.code_question_ids(BANK) == ["img_text_matches_title", "img_text_has_number"]
     assert BANK["bank_version"] == "fi-v0.3" and BANK["status"] == "draft" and BANK["run_tag_prefix"] == "img-"
-    assert BANK["cover_confirmed_projects"] == [] and BANK["excluded_projects"] == ["RIO_phase1", "TXQ_phase1", "WTG_phase1"]
-    for p in BANK["excluded_projects"]:
+    assert BANK["cover_confirmed_projects"] == ["BJS_phase1", "BJS_phase2", "SPX_phase1", "TUGE_phase1", "XIWU_phase2"] and BANK["excluded_projects"] == ["WTG_phase1"]
+    for p in BANK["excluded_projects"] + BANK["cover_confirmed_projects"]:
         assert (ROOT / "mappings" / f"{p}.yaml").is_file(), f"{p} 不是 mappings/ 里的项目名"
     units = P.call_units(BANK)
     assert [len(u) for u in units] == [2, 2, 3, 1, 1, 1, 1] and units[0] == ["img_kind", "img_text_amount"]
@@ -303,14 +303,15 @@ def check_bank() -> None:
     # fi-v0.3 (D-162): 试跑里「要单独问」的五道里, 改了问法的两道和代码从 img_main_text 算的那一道换成 reworded_unverified,
     # 剩下单独问的两道; 另一道代码题 (img_text_matches_title, 原来 kappa_undefined) 也是 reworded_unverified
     assert sorted(q["id"] for q in BANK["questions"] if q["trial"] == "pass_ask_alone") == ["img_brand_readable", "img_decoration"]
-    assert sorted(q["id"] for q in BANK["questions"] if q["trial"] == UNVERIFIED) == sorted(REWORDED + FROM_MAIN_TEXT)
+    assert sorted(q["id"] for q in BANK["questions"] if q["trial"] == PAIRED) == ["img_main_text", "img_text_has_number", "img_text_kind"]
+    assert [q["id"] for q in BANK["questions"] if q["trial"] == UNVERIFIED] == ["img_text_matches_title"]
     assert set(REWORDED) | {"img_brand_readable", "img_decoration"} == set(BANK["ask_alone"]), "单独问的四道没变"
     assert sorted(q["id"] for q in BANK["questions"] if q["trial"] == "pass") == ["img_layout", "img_person", "img_product"]
     assert sorted(P.surfaced_questions(BANK)) == sorted(
-        q["id"] for q in BANK["questions"] if q["trial"] in P.SURFACE_TRIALS and q["type"] != "text"), "往外给的就是过线的五道闭集题"
-    assert len(P.surfaced_questions(BANK)) == 5
+        q["id"] for q in BANK["questions"] if q["trial"] in P.SURFACE_TRIALS and q["type"] != "text"), "往外给的就是过线的七道闭集题"
+    assert len(P.surfaced_questions(BANK)) == 7
     assert "img_main_text" not in P.surfaced_questions(BANK) and "img_kind" not in P.surfaced_questions(BANK)
-    assert not set(REWORDED + FROM_MAIN_TEXT) & set(P.surfaced_questions(BANK)), "试跑结论不再作数的题不往外给"
+    assert "img_text_matches_title" not in P.surfaced_questions(BANK) and {"img_text_kind", "img_text_has_number"} <= set(P.surfaced_questions(BANK))
 
     # 和 fi-v0.1 比: 留下的题问法、选项、版本一个字没动; 改了问法的两道 (D-162) 只差问句和版本 (+1), 选项、类型、字数上限没动
     old = FI.load_bank()
@@ -337,7 +338,7 @@ def check_bank() -> None:
     bad(lambda b: (b["call_groups"]["A_kind"].append("img_text_kind"), b["call_groups"].pop("S_text_kind")), "单独占一个调用组")
     bad(lambda b: b["surfaced_questions"].append("img_text_matches_title"), "surfaced_questions")
     bad(lambda b: b["surfaced_questions"].append("img_main_text"), "surfaced_questions")
-    bad(lambda b: b["cover_confirmed_projects"].append("RIO_phase1"), "既在")
+    bad(lambda b: b["cover_confirmed_projects"].append("WTG_phase1"), "既在")
     bad(lambda b: b.__setitem__("cover_confirmed_projects", None), "cover_confirmed_projects")
     bad(lambda b: b["call_groups"]["C_content"].extend(["img_layout", "img_finish"]), "最多 4 题")
 
@@ -572,14 +573,14 @@ def check_pass() -> None:
         _cand("big1", size=FI.MAX_INPUT_BYTES + 1),
         _cand("GONE1"), _cand("NET1"), _cand("HUGE1"), _cand("BROKEN1"),
         _cand("NOKIND1"), _cand("CONTRA1"), _cand("OOV1"),
-        _cand("rio1", project="RIO_phase1"),                     # 先不做的项目: 库不该给, 给了也不碰
+        _cand("wtg1", project="WTG_phase1"),                     # 先不做的项目: 库不该给, 给了也不碰
         _cand("heic1", typ="", name=f"{NAME_CANARY}.HEIC"),
     ]
     fk, store = Fakes(), FakeStore(cands)
     res, out = _run(store, fk, workers=3)
     assert res["ended"] == "done", res
     by = {s["note_id"].split("-", 1)[1]: (s, rows) for s, rows in store.writes}
-    assert set(by) == {c["note_id"].split("-", 1)[1] for c in cands} - {"rio1"}, sorted(by)
+    assert set(by) == {c["note_id"].split("-", 1)[1] for c in cands} - {"wtg1"}, sorted(by)
     calls = {}
     for _m, key, prompt in fk.asks:
         calls.setdefault(key.replace(TOKEN_CANARY, ""), []).append(re.findall(r"id: (img_[a-z_]+)", prompt))
@@ -629,7 +630,7 @@ def check_pass() -> None:
     s, rows = by["OOV1"]
     oov = {r["question_id"]: r for r in rows}["img_layout"]
     assert s["status"] == "answered" and oov["answer"] is None and oov["invalid_reason"] == "out_of_vocab", "闭集外记无效, 不修补"
-    assert tok("rio1") not in fk.downloads and "rio1" not in calls, "先不做的项目不下载、不问"
+    assert tok("wtg1") not in fk.downloads and "wtg1" not in calls, "先不做的项目不下载、不问"
     assert by["heic1"][0]["file_kind"] == "empty_type" and by["heic1"][0]["status"] == "answered"
 
     assert res["no_answer_why"] == {"first_call:oov_other": 1}, res["no_answer_why"]
@@ -654,7 +655,7 @@ def check_pass() -> None:
     assert f"{PER_CALL_HEAD}37 次）：最小 1,500、中位 1,500、最大 1,500；超过 3,000（写死的门槛）的 0 次" in out
     assert f"{REPLY_FROM_HEAD}模型 【没回】=37；id 前缀 【没回】=37" in out
     assert _usage_lines_problems(out) == [], _usage_lines_problems(out)
-    assert store.synced == [{"confirmed": [], "excluded": ["RIO_phase1", "TXQ_phase1", "WTG_phase1"],
+    assert store.synced == [{"confirmed": BANK["cover_confirmed_projects"], "excluded": ["WTG_phase1"],
                              "surfaced": P.surfaced_questions(BANK)}] and store.asked == [(False, 80)]
     for _m, _k, prompt in fk.asks:
         assert TITLE_CANARY not in prompt and NOTE_CANARY not in prompt, "标题和 note_id 不进提示词"
@@ -2312,7 +2313,7 @@ FILE_SHA256 = {   # 整个文件 (含注释) 的 sha256, 一个字节都不许�
     #               v0.3 每晚在用的 (改名单、把题放回 surfaced_questions 也算改: 连这个钉子和 _v03_diff 的白名单一起改, 改动在守卫里看得见)
     V01_PATH.name: "34959ef29036d59f5e7b20f337f345785efd39c70b7eb6229169ceba88380786",
     V02_PATH.name: "73385566e3d64456d59354f63e837949ba508431a37bd3bb0553d220fb069d2a",
-    V03_PATH.name: "e08f0fd3ca111a636317bbe20d3f05dc58fb0114cf44d68cfbf05928df1b0faa"}
+    V03_PATH.name: "cc5c8621025446b61487e58a176479d12682c300ac76f1ace562c2e60a512d0a"}
 EXCLUSION = "只算加在图上的字，产品包装、招牌、商标上本来就有的字不算。"       # 两道改了问法的题后面加的同一句; 不带「屏幕」
 REWORDED = ("img_main_text", "img_text_kind")
 FROM_MAIN_TEXT = ("img_text_matches_title", "img_text_has_number")              # 代码从 img_main_text 算的两道
@@ -2322,15 +2323,22 @@ RULE4 = {"name": "text_kind_without_text", "if": {"img_text_amount": ["没有字
          "then_not": {"img_text_kind": ["提问", "结果或结论", "清单或教程标题", "只是名称"]},
          "void": ["img_text_amount", "img_main_text", "img_text_kind"]}
 UNVERIFIED = "reworded_unverified"
+PAIRED = "paired_pass"
+PAIRED_QIDS = ("img_main_text", "img_text_has_number", "img_text_kind")
+V03_CONFIRMED = ["BJS_phase1", "BJS_phase2", "SPX_phase1", "TUGE_phase1", "XIWU_phase2"]
+V03_EXCLUDED = ["WTG_phase1"]
 # 不是注释的行 (注释不进提示词, 只进 bank_sha256), v0.2 → v0.3 只许这几处: 拿掉的行 / 加上的行 (按行计数, 和顺序无关; 顺序看 _v03_diff)
-V03_LINES_REMOVED = {"bank_version: fi-v0.2": 1, "  - img_text_has_number": 1, "  - img_text_kind": 1, "    version: 1": 2,
-                     "    trial: pass_ask_alone": 3, "    trial: kappa_undefined": 1,
+V03_LINES_REMOVED = {"bank_version: fi-v0.2": 1, "  - RIO_phase1": 1, "  - TXQ_phase1": 1, "cover_confirmed_projects: []": 1,
+                     "    version: 1": 2, "    trial: pass_ask_alone": 3, "    trial: kappa_undefined": 1,
                      "    ask: 把图上后期加的、最大的那一行（或那一句）字照抄下来，最多 40 个字；没有就给空字符串。": 1,
                      "    ask: 图上最大的那句字是哪一种？": 1}
-V03_LINES_ADDED = {"bank_version: fi-v0.3": 1, "  - name: text_kind_without_text": 1, "    if: {img_text_amount: [没有字]}": 1,
+V03_LINES_ADDED = {"bank_version: fi-v0.3": 1, "cover_confirmed_projects:": 1,
+                   **{f"  - {p}": 1 for p in V03_CONFIRMED},
+                   "  - name: text_kind_without_text": 1, "    if: {img_text_amount: [没有字]}": 1,
                    "    then_not: {img_text_kind: [提问, 结果或结论, 清单或教程标题, 只是名称]}": 1,
                    "    void: [img_text_amount, img_main_text, img_text_kind]": 1, "    version: 2": 2,
-                   f"    trial: {UNVERIFIED}": 4, "    ask: " + V03_ASK["img_main_text"]: 1, "    ask: " + V03_ASK["img_text_kind"]: 1}
+                   f"    trial: {PAIRED}": 3, f"    trial: {UNVERIFIED}": 1,
+                   "    ask: " + V03_ASK["img_main_text"]: 1, "    ask: " + V03_ASK["img_text_kind"]: 1}
 
 
 def _code_lines(raw: str) -> list[str]:
@@ -2378,8 +2386,12 @@ def _v03_diff(old: dict, new: dict) -> list[str]:
         errs.append("bank_version")
     if n.pop("consistency", None) != list(o.pop("consistency", None) or []) + [RULE4]:
         errs.append("consistency: 前三条要一字不差, 后面恰好多 text_kind_without_text 一条")
-    if n.pop("surfaced_questions", None) != [q for q in o.pop("surfaced_questions", None) or [] if q not in REWORDED + FROM_MAIN_TEXT]:
-        errs.append("surfaced_questions: 只许拿掉试跑结论不再作数的题, 顺序不变")
+    if (o.pop("excluded_projects", None), n.pop("excluded_projects", None)) != (["RIO_phase1", "TXQ_phase1", "WTG_phase1"], V03_EXCLUDED):
+        errs.append("excluded_projects: 只许按 I-37 移除 RIO_phase1、TXQ_phase1, 留 WTG_phase1")
+    if (o.pop("cover_confirmed_projects", None), n.pop("cover_confirmed_projects", None)) != ([], V03_CONFIRMED):
+        errs.append("cover_confirmed_projects: 只许按 I-36 设为判过的 5 个项目")
+    if n.pop("surfaced_questions", None) != o.pop("surfaced_questions", None):
+        errs.append("surfaced_questions: 配对过线放回两道后应与 fi-v0.2 七道及顺序一致")
     if list((o.pop("call_groups", None) or {}).items()) != list((n.pop("call_groups", None) or {}).items()):
         errs.append("call_groups: 调用组、组里的题、先后顺序都不许动 (dict 的 == 不看顺序, 这里按顺序比)")
     oq, nq = o.pop("questions", None) or [], n.pop("questions", None) or []
@@ -2389,8 +2401,9 @@ def _v03_diff(old: dict, new: dict) -> list[str]:
         qid, a, b = a.get("id"), dict(a), dict(b)
         if qid in REWORDED + FROM_MAIN_TEXT:
             a.pop("trial", None)
-            if b.pop("trial", None) != UNVERIFIED:
-                errs.append(f"{qid}.trial 要是 {UNVERIFIED}")
+            want_t = PAIRED if qid in PAIRED_QIDS else UNVERIFIED
+            if b.pop("trial", None) != want_t:
+                errs.append(f"{qid}.trial 要是 {want_t}")
         if qid in REWORDED:
             a.pop("ask", None)
             if b.pop("ask", None) != V03_ASK[qid]:
@@ -2440,8 +2453,9 @@ def check_v03_switched() -> None:
     assert _v03_line_diff(raw02, raw03) == [], _v03_line_diff(raw02, raw03)
 
     # ② 新的结论词: 在 TRIAL_VERDICTS 里, 不在 SURFACE_TRIALS 里; v0.2 一道题都没用它
-    assert UNVERIFIED in P.TRIAL_VERDICTS and UNVERIFIED not in P.SURFACE_TRIALS and P.SURFACE_TRIALS == ("pass", "pass_ask_alone")
-    assert all(q["trial"] != UNVERIFIED for q in v02["questions"])
+    assert UNVERIFIED in P.TRIAL_VERDICTS and UNVERIFIED not in P.SURFACE_TRIALS
+    assert PAIRED in P.TRIAL_VERDICTS and PAIRED in P.SURFACE_TRIALS and P.SURFACE_TRIALS == ("pass", "pass_ask_alone", PAIRED)
+    assert all(q["trial"] not in (UNVERIFIED, PAIRED) for q in v02["questions"])
 
     # ③ 换了版本号的题库检查: v0.3 过、v0.2 的文件不收; 两个常量只改回一个 (BANK_VERSION 改回 fi-v0.2、文件还是 v0.3,
     #   或者反过来) → 不收 (首图步骤打一行「题库不合法」, 不花钱)
@@ -2461,8 +2475,8 @@ def check_v03_switched() -> None:
         errs = P.validate_bank(b)
         assert any(needle in e for e in errs), (needle, errs)
     idx = lambda b: FI.question_index(b)  # noqa: E731
-    bad(lambda b: b["surfaced_questions"].append("img_text_kind"), "surfaced_questions")        # 没核过的不往外给
-    bad(lambda b: b["surfaced_questions"].append("img_text_has_number"), "surfaced_questions")
+    bad(lambda b: b["surfaced_questions"].append("img_text_matches_title"), "surfaced_questions")  # 没核过的不往外给
+    bad(lambda b: (idx(b)["img_text_kind"].__setitem__("trial", UNVERIFIED)), "surfaced_questions")
     bad(lambda b: idx(b)["img_text_kind"].__setitem__("trial", "reworded"), "trial 只能是")
     bad(lambda b: b["consistency"][3]["void"].remove("img_text_kind"), "规则里提到的题都要在 void 里")
     bad(lambda b: b["consistency"][3].pop("void"), "要写 void")
@@ -2472,9 +2486,10 @@ def check_v03_switched() -> None:
     # ④ 和 v0.2 比只差白名单里的几处 (读出来的比一遍, 不是注释的行再比一遍; 两道比较在 ① 后面已经做了)
     i2, i3 = FI.question_index(v02), FI.question_index(v03)
     assert V03_ASK["img_main_text"] == i2["img_main_text"]["ask"] + EXCLUSION, "抄字题: 原来那句 (最多 40 个字 / 空字符串) 一字不动, 后面加一句"
-    assert {q["id"] for q in v03["questions"] if q["trial"] == UNVERIFIED} == set(REWORDED + FROM_MAIN_TEXT)
+    assert {q["id"] for q in v03["questions"] if q["trial"] == PAIRED} == set(PAIRED_QIDS)
+    assert {q["id"] for q in v03["questions"] if q["trial"] == UNVERIFIED} == {"img_text_matches_title"}
     assert sorted(FROM_MAIN_TEXT) == sorted(FI.code_question_ids(v03)), "两道代码题都是从 img_main_text 算的"
-    assert P.surfaced_questions(v03) == ["img_layout", "img_person", "img_product", "img_decoration", "img_brand_readable"]
+    assert P.surfaced_questions(v03) == ["img_layout", "img_person", "img_product", "img_text_has_number", "img_text_kind", "img_decoration", "img_brand_readable"]
     assert {i3[q]["version"] for q in REWORDED} == {2} and all(i3[q]["version"] == i2[q]["version"] for q in i3 if q not in REWORDED)
     # 反证: 白名单之外动一处 (第一组的问句、一个选项的解释、一道题的 objective、分组的顺序、名单) 都要红; 改写法不改意思也要红
     for mut in (lambda b: FI.question_index(b)["img_text_amount"].__setitem__("ask", FI.question_index(b)["img_text_amount"]["ask"] + " "),
@@ -2591,7 +2606,7 @@ def check_v03_switched() -> None:
     assert by["ok1"][1]["img_text_kind"] == ("结果或结论", None) and by["ok1"][1]["img_text_has_number"] == ("有", None)
     assert res["partial_void"] == {"no_text_but_transcribed:transcribed_text": 1, "text_kind_without_text": 3}, res["partial_void"]
     assert res["no_text_void"]["covers_said_no_text"] == 3 and res["no_text_void"]["fired"] == 1, res["no_text_void"]
-    assert store.synced[0]["surfaced"] == P.surfaced_questions(v03) and len(store.synced[0]["surfaced"]) == 5
+    assert store.synced[0]["surfaced"] == P.surfaced_questions(v03) and len(store.synced[0]["surfaced"]) == 7
     sent = {}
     for _m, _k, prompt in fk.asks:
         sent.setdefault(tuple(re.findall(r"id: (img_[a-z_]+)", prompt)), set()).add(prompt)

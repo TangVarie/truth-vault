@@ -463,4 +463,6 @@ Summary 还多一句「说了没有字的封面 N 篇，其中又抄出了字 M 
 
    照这个数重算调用、钱和要几晚，写进那个 PR 和 I-38；**超过 owner 点头的线，先把新的数告诉 owner、等一句话再换**：11-18 点头的是约 0.84 元，11-22 换成约 3.5 元（D-162「11-22 再补（owner）」），11-25 换成约 4.5 元（D-162「11-25 再补（owner）」）。那几晚现在 `usable` 的帖读不到答案。要几晚按每晚两道上限算：40 张图、750,000 输入当量 token，先到哪道停哪道；一张图开始前要放得下它 7 次调用的预留（约 75,000），所以花到约 675,000 就不再开新图。几晚取两者里大的：调用数 × 每次调用输入当量 ÷ 约 675,000，和篇数 ÷ 40，都往上取整，再加上这几晚的新帖。
 
+**12-15 补（D-223，放回两道 + I-36 / I-37 名单 + S-23）**：12-01 六晚重问做完且配对判过线（同一批 62 张说了没有字的封面里第一条 33 → 4，第二条 0 → 0，第一组「没有字」55.8% → 56.1%，D-162「12-01 补」），`first_image_pass.py` 的 `SURFACE_TRIALS` 新增 `paired_pass`，`first_image_questions_v0_3.yaml` 把 `img_main_text`、`img_text_has_number`、`img_text_kind` 的 `trial` 改为 `paired_pass`（`img_text_matches_title` 原试跑未过线，仍留 `reworded_unverified`），`img_text_has_number`、`img_text_kind` 放回 `surfaced_questions`（恢复七道）；同时合入 D-187「12-03 补」封面比对结论：`cover_confirmed_projects` 设为 `BJS_phase1`、`BJS_phase2`、`SPX_phase1`、`TUGE_phase1`、`XIWU_phase2`，`excluded_projects` 移除 `RIO_phase1`、`TXQ_phase1`（仅留 `WTG_phase1`）；`scripts/requirements-first-image.txt` 升级钉死 `Pillow==13.0.0`（S-23）。不重问已答完的 fi-v0.3 帖、不用跑 SQL，下一晚首图步骤同步题库镜像后自动放开。
+
 守卫：`scripts/check_first_image_pass.py` 第 10 节。

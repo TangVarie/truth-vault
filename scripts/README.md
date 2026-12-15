@@ -191,6 +191,8 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #   - schemas/notes_v1_41_feishu_sources.sql → 新表的飞书坐标存库 (W-69): 表 truth_vault.feishu_sources, 一个项目一张飞书表一行;
 #         mapping 写 sync_config.coords: db 的项目从这里取, 老的 19 份不读它。RLS 开、service_role 只读、anon / authenticated 没有,
 #         文件末尾自己核。不是同步的前置 (没跑时 coords: db 的项目打一行、按没接入跳过)。可重跑。坐标由 owner 用本地 SQL 填, 不进仓库。
+#   - schemas/notes_v1_42_paid_boost_g26_columns.sql → 投流视图补入 G-26「开投时间」「开投时评论」(D-223): 原有列顺序和类型不变,
+#         末尾追加两列并把填了有效开投时间 (排除投流结果=没投上) 的新单纳入事件; 金额两列不进视图。不是同步的前置; 在 v1_22 / v1_32 之后跑, 可重跑 (夹具 check_paid_boost_v1_42.sql)。
 #   - autowriter-migrations/001_create_autowriter_schema.sql → 把 autowriter 表从 public 迁到 autowriter schema
 #   - autowriter-migrations/002_add_external_source.sql     → items 加 (external_source, external_source_id) 列
 #         + per-user partial UNIQUE (user_id, external_source, external_source_id) WHERE external_source IS NOT NULL.

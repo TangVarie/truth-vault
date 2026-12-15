@@ -447,8 +447,9 @@ def part_b() -> None:
     assert len(asks) == 7 + 7 + 7 + 7 + 7 + 1 and tok("old") not in downloads and tok("x") not in downloads and tok("video") not in downloads
     v = view(ids["card"])
     assert v["usable"] is True and v["model"] == P.cheap_model() and set(v["answers"]) == set(P.surfaced_questions(bank)), v
-    # fi-v0.3: img_text_has_number 是 reworded_unverified, 不往外给 —— 视图里没有这个键; 库里那一行照存, 去 note_feature_answers 读
-    assert "img_text_has_number" not in v["answers"] and "img_text_kind" not in v["answers"] and "img_main_text" not in v["answers"], v
+    # fi-v0.3 (D-223 配对过线放回两道): img_text_has_number / img_text_kind 回到视图, 抄下来的字和未过线的标题重复题仍不出
+    assert v["answers"]["img_text_has_number"] == "有" and v["answers"]["img_text_kind"] == "结果或结论", v
+    assert "img_main_text" not in v["answers"] and "img_text_matches_title" not in v["answers"], v
     assert sql("SELECT answer FROM truth_vault.note_feature_answers "
                f"WHERE subject_id = '{ids['card']}' AND run_tag = 'img-primary' AND question_id = 'img_text_has_number';") == "有"
     assert (view(ids["multi"])["usable"], view(ids["multi"])["cover_unconfirmed"], view(ids["multi"])["answers"]) == (False, True, None)
@@ -466,16 +467,15 @@ def part_b() -> None:
     assert sql(f"SELECT count(*) FROM truth_vault.note_feature_answers WHERE subject_id = '{ids['contra']}' AND run_tag = 'img-primary';") == "13"
     v = view(ids["contra"])
     assert (v["status"], v["usable"]) == ("answered", True), v
-    # fi-v0.3: img_text_kind / img_text_has_number 本来就不往外给, 这一篇往外给的五道全有。「作废了的往外给的题从视图里掉出去」
-    #   这一条现在由下面纯文字卡片那一篇 (TCARD) 的 img_layout 来查; 这里只钉住视图里的键正好是往外给的那几道
+    # fi-v0.3 (D-223 放回两道后共 7 道): CONTRA 作废了字那几道, 视图里这两道掉出去, 其余 5 道照有
     surfaced = set(P.surfaced_questions(bank))
-    assert not {"img_text_kind", "img_text_has_number"} & surfaced, f"这两道不往外给 (fi-v0.3 reworded_unverified): {sorted(surfaced)}"
-    assert set(v["answers"]) == surfaced and len(v["answers"]) == 5, f"往外给的题照有: {v['answers']}"
+    assert {"img_text_kind", "img_text_has_number"} <= surfaced and len(surfaced) == 7, sorted(surfaced)
+    assert set(v["answers"]) == surfaced - {"img_text_kind", "img_text_has_number"} and len(v["answers"]) == 5, f"作废的两道从视图掉出, 其余照有: {v['answers']}"
     assert sql(f"SELECT next_try_at IS NULL FROM truth_vault.note_first_image WHERE note_id = '{ids['contra']}';") == "t", "定了, 不重试"
     # 说了有字、大字是空的、版式是纯文字卡片 (第二条): 版式也作废 —— 纯文字卡片说的就是有字, 留着它等于信了一边
     v = view(ids["tcard"])
     assert "img_layout" in surfaced and (v["status"], v["usable"]) == ("answered", True) \
-        and set(v["answers"]) == surfaced - {"img_layout"}, f"作废了的往外给的题 (img_layout) 从视图里掉出去, 别的照有: {v}"
+        and set(v["answers"]) == surfaced - {"img_layout", "img_text_has_number", "img_text_kind"}, f"作废了的往外给的题 (img_layout / 字那两道) 从视图里掉出去, 别的照有: {v}"
     assert sql("SELECT invalid_reason FROM truth_vault.note_feature_answers "
                f"WHERE subject_id = '{ids['tcard']}' AND run_tag = 'img-primary' AND question_id = 'img_layout';") \
         == "inconsistent:text_but_not_transcribed"

@@ -93,7 +93,7 @@ MIN_FAMILY_N = 5            # 一族在窗口里不到 5 篇: 中位数就是一
                             # 达标的最多也就两篇; 这时用整个品类的中位数和百分位。11-03 只读只有个护的 O 族 (4 篇) 落在这里
 _FAMILY_WARNED: list[bool] = []
 MASK_TABLE = "external_note_masks"
-MASK_RULES = "m1"           # 遮挡规则 (clean_terms / apply_mask) 的版本, 进外部卡指纹: 规则一改, 旧缓存里的摘录全部作废
+MASK_RULES = "m2"           # 遮挡规则 (clean_terms / apply_mask / secondary_mask_terms) 的版本, 进外部卡指纹: 规则一改, 旧缓存里的摘录全部作废 (F-14, D-223)
 _MASK_WARNED: list[bool] = []
 _OPENING = {
     "具体事件": "开头先讲一件具体的事",
@@ -425,7 +425,7 @@ def describe(fq: Optional[dict]) -> Optional[str]:
 
 def to_card(row: dict, cfg: Optional[dict] = None, *, rate: Optional[float] = None, pct: Optional[float] = None,
             fq: Optional[dict] = None, now: Optional[float] = None, mask: Optional[list] = None,
-            fam: Optional[str] = None) -> dict:
+            fam: Optional[str] = None, extra_mask: Optional[list] = None) -> dict:
     """``cfg`` 给 mask_terms 用; 不给就读默认配置 (读不了就不换, 但那时整个书架本来就不出卡)。
     ``rate`` / ``pct`` 是 qualified() 算好的日均评论和百分位 (不给就按这一行自己算日均、百分位记 0);
     ``fq`` 是 Jev 给这篇答的结构题; ``now`` 用来算现在发出几天 (posted_days_ago)。
@@ -470,7 +470,8 @@ def to_card(row: dict, cfg: Optional[dict] = None, *, rate: Optional[float] = No
         "transferable_tactic": "只借结构 / 钩子, 不抄内容, 不提它的品牌",
         "product_in_body": None if fam is None else fam == FAMILY_P,   # D-141: 正文里产品是主角 / 解决方案
         "masked": mask is not None,
-        "raw_excerpt": (apply_mask(f"{row.get('title') or ''} {row.get('body') or ''}".strip(), mask, cfg)
+        "raw_excerpt": (apply_mask(f"{row.get('title') or ''} {row.get('body') or ''}".strip(),
+                                   list(extra_mask or []) + list(mask), cfg)
                         if mask is not None else ""),
     }
 
@@ -591,6 +592,78 @@ def valid_mask(row: dict, mask_row: Optional[dict]) -> Optional[list]:
         return None
     return clean_terms(mask_row["terms"], f"{row.get('title') or ''}\n{row.get('body') or ''}")
 
+# F-14 (D-184 12-07 补 #5, D-223): 借出前零成本确定性二次补遮。
+# 同品类有效遮挡行里标成「品牌」或「产品」、且在 >= 2 篇不同外部帖里出现过的词, 再给本品类所有已遮挡的卡补遮一遍;
+# 必须配通用词停用表 (12-07 抽样 10 处碰撞里 7 处误报: 母婴圈俗称 4、平台名 1、赛事名 1、描述性套装说法 1), 防止个别帖模型误列通用词后传染全架。
+SECONDARY_MASK_MIN_POSTS = 2
+SECONDARY_MASK_STOPWORDS = frozenset(w.casefold() for w in (
+    # 母婴圈与家庭口语俗称
+    "神兽", "人类幼崽", "幼崽", "崽崽", "吞金兽", "熊孩子", "宝宝", "宝妈", "宝爸", "新手妈妈", "二胎",
+    "母乳", "辅食", "奶粉", "纯牛奶", "纸尿裤", "尿不湿", "拉拉裤", "安全座椅", "婴儿车", "遛娃神器", "早教",
+    # 平台与渠道通用词
+    "小红书", "抖音", "淘宝", "天猫", "京东", "拼多多", "唯品会", "闲鱼", "得物", "微信", "知乎", "微博", "b站", "bilibili",
+    "官方", "旗舰店", "官方旗舰店", "专卖店", "专柜", "自营", "客服", "直播间", "代购", "免税店", "海淘", "药店", "药房", "医院",
+    # 赛事、节点与大促名
+    "双11", "双十一", "双12", "双十二", "618", "年货节", "黑五", "百亿补贴",
+    "马拉松", "全马", "半马", "越野跑", "铁人三项", "奥运会", "世锦赛", "世界杯",
+    # 描述性规格 / 套装说法与品类通用词
+    "套装", "礼盒", "组合装", "家庭装", "旅行装", "试用装", "体验装", "替换装", "补充装", "正装", "小样", "中样", "大瓶", "囤货装",
+    "升级版", "旗舰版", "基础版", "标准版", "青春版", "进阶版", "经典款", "基础款", "同款", "平替", "国货", "大牌", "进口", "老款", "新款",
+    "按摩椅", "痘痘贴", "藻油", "dha", "epa", "omega3", "omega-3", "能量胶", "盐丸", "电解质", "鼻炎喷雾", "生理盐水", "洗鼻器",
+    "益生菌", "蛋白粉", "乳清蛋白", "维生素", "叶黄素", "鱼油", "辅酶q10", "褪黑素", "胶原蛋白", "玻尿酸", "水杨酸", "果酸",
+    "戒烟", "戒烟贴", "戒烟糖", "咀嚼胶", "尼古丁", "鼻炎", "过敏性鼻炎", "运动补给", "术后营养", "营养粉",
+    "求职", "留学", "留学中介", "文书", "申诉", "课辅", "保研", "秋招", "春招", "实习", "面试", "简历",
+    "家居", "家电", "个护", "护肤", "洗面奶", "面霜", "精华", "防晒",
+))
+
+
+def _is_secondary_stopword(term: str, cfg: Optional[dict]) -> bool:
+    t = (term or "").strip()
+    if len(t) < 2:
+        return True
+    cf = t.casefold()
+    if cf in SECONDARY_MASK_STOPWORDS:
+        return True
+    cats = set((cfg or {}).get("categories") or {})
+    aliases = set(((cfg or {}).get("internal_category") or {}).values())
+    if any(cf == c.casefold() for c in (cats | aliases) if isinstance(c, str)):
+        return True
+    return False
+
+
+def secondary_mask_terms(ok_rows: list[dict], masks: dict[str, dict], cfg: Optional[dict] = None) -> list[dict]:
+    """收集同品类 ``ok_rows`` 的有效遮挡行里标成 品牌/产品、在 >= 2 篇不同外部帖出现且不在通用词停用表里的词。
+    纯函数: 按 _same_term 归并不同大小写写法, 出现篇数 >= SECONDARY_MASK_MIN_POSTS 才纳入; 类别取多数票 (平票取「品牌」)。"""
+    clusters: list[dict] = []   # [{"t": 代表词, "posts": set(), "kinds": {"品牌": n, "产品": m}}]
+    for r in ok_rows or []:
+        nid = str(r.get("note_id") or "")
+        if not nid:
+            continue
+        vm = valid_mask(r, (masks or {}).get(nid))
+        if not vm:
+            continue
+        for item in vm:
+            t, k = item["t"], item["k"]
+            if k not in MASK_BY_KIND or _is_secondary_stopword(t, cfg):
+                continue
+            placed = False
+            for cl in clusters:
+                if _same_term(cl["t"], t):
+                    cl["posts"].add(nid)
+                    cl["kinds"][k] = cl["kinds"].get(k, 0) + 1
+                    placed = True
+                    break
+            if not placed:
+                clusters.append({"t": t, "posts": {nid}, "kinds": {k: 1}})
+    out: list[dict] = []
+    for cl in clusters:
+        if len(cl["posts"]) < SECONDARY_MASK_MIN_POSTS:
+            continue
+        k = "产品" if cl["kinds"].get("产品", 0) > cl["kinds"].get("品牌", 0) else "品牌"
+        out.append({"t": cl["t"], "k": k})
+    return out
+
+
 
 def fetch_shelf(sb, categories: list[str], cfg: dict, *, now: Optional[float] = None) -> list[dict]:
     """这些品类里上架的外部帖: 窗口里每一篇查 product_role 分族 (fetch_roles; 读不了就不分族) → 便宜那几道 (candidates,
@@ -609,12 +682,13 @@ def fetch_shelf(sb, categories: list[str], cfg: dict, *, now: Optional[float] = 
         answers = fetch_answers(sb, [r["note_id"] for r, _, _ in cands])
         ok = [(r, v, p) for r, v, p in cands if efficacy_ok(answers.get(str(r["note_id"])))]
         masks = fetch_masks(sb, [r["note_id"] for r, _, _ in ok]) if ok else {}
+        extra_terms = secondary_mask_terms([r for r, _, _ in ok], masks, cfg) if masks else []
         by_fam: dict = {}
         for r, v, p in ok:
             nid = str(r["note_id"])
             fam = family(roles, nid)
             card = to_card(r, cfg, rate=v, pct=p, fq=answers.get(nid), now=now, mask=valid_mask(r, masks.get(nid)),
-                           fam=fam)
+                           fam=fam, extra_mask=extra_terms)
             if not card["raw_excerpt"] and not card["structure"]:
                 continue
             by_fam.setdefault(fam, []).append(card)

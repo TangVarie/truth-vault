@@ -11414,3 +11414,28 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 **以后照这样做**：备份表继续只授权 `service_role`，客户端角色保持零授权；advisor 报 RLS-off 的备份表可以直接开 RLS（不建策略），不影响任何服务；新备份表仍照 D-172 登记。本条起，下一个新号从 **D-223** 起。
 
 **出处**：owner 12-15 两句话（问影响、答「可以的，开启 RLS 吧」）；Supabase advisor；D-172、D-136；`scripts/verify_supabase_state.sql` #92b。
+
+## D-223 · 12-15 四仓可靠性分支合入与收口修补落地（首图放回两道 + I-36/37 名单 + Pillow 13、外部卡零成本二次补遮、G-26 投流视图补列 SQL、W-66 读者评论 0 元拆分、写作台 12-09 前老稿同团队替换与四仓交接同步）（2026-12-15，owner 定 + 工程）
+
+**1. owner 拍板的范围与口径**：
+- **全部五项待办一次收口**：① 审校并合入四仓 `codex/dec15-reliability` 可靠性分支（`truth-vault#426`、`autowriter#222`、`linkcheck#185`、`JevforCoentent#61`）；② 按 `D-221` §6 补齐四仓进度、交接说明与团队须知；③ 首图小修补（`I-36 / I-37 / I-38`）与 `S-23` `Pillow==13.0.0` 升级；④ `F-14` 外部参考卡借出前零成本确定性二次补遮 + 遮罩提示词补充，以及 `G-26` 投流视图补列幂等 SQL；⑤ `W-66` `linkcheck` 读者评论 0 元首页拆分 + 默认关闭的多翻页定点预算开关，以及 `truth-vault` 映射声明。
+- **`linkcheck#185` 与 `D-214` 的边界**：保留可选环境变量 `SEARCH_DAILY_PROVIDER=socialdatax` 能力，默认仍为 `tikhub`；仅在 owner 显式配置该变量时按日切换搜索日检通道，日常遇到数据通道整片报错仍按 `D-214` 不自动开付费备用通道。
+- **写作台 12-09 分层前存量老稿替换口径（`W-76` 续）**：允许同一团队（相同 `team_id`）的写手钥匙对 `2026-12-09T15:43:00Z`（`W-76` Step 4 多写手钥匙切换时刻）之前归在旧写手编号下的存量老稿执行「替换原稿」（`replaces_version_id`）与单篇查规则（`check_rules`）；该时刻之后创建的新稿维持个人 `user_id` 严格隔离，跨团队任何时候都拒绝。
+
+**2. 四仓落地的改动与验证**：
+- **`truth-vault`**：
+  - 合入 `#426`（`fffd7d6`，夜间特征抽取 HTTP 5xx/502/503/504 与断连指数退避重试及守卫）。
+  - 首图（`I-36 / I-37 / I-38`、`S-23`）：`scripts/first_image_pass.py` 的 `SURFACE_TRIALS` 新增 `paired_pass`；`prompts/first_image_questions_v0_3.yaml` 将配对对比过线的 `img_main_text`、`img_text_has_number`、`img_text_kind` 标为 `paired_pass`（`img_text_matches_title` 原试跑未过线，维持 `reworded_unverified`），把 `img_text_has_number`、`img_text_kind` 放回 `surfaced_questions`（恢复 7 道）；`cover_confirmed_projects` 设为 `BJS_phase1`、`BJS_phase2`、`SPX_phase1`、`TUGE_phase1`、`XIWU_phase2`，`excluded_projects` 移除 `RIO_phase1`、`TXQ_phase1`（仅留 `WTG_phase1`）；`scripts/requirements-first-image.txt` 升级为 `Pillow==13.0.0`；同步 `check_first_image_pass.py`、`check_first_image_pg.py` 与 `docs/34`。不重问、不用跑 SQL，下一晚首图步骤自动同步题库镜像生效。
+  - 外部参考卡二次补遮（`F-14`）：`librarian/external.py` 新增 `secondary_mask_terms` 与 `SECONDARY_MASK_STOPWORDS`（覆盖母婴俗称、平台名、赛事大促、通用规格套装与品类词），同品类有效遮挡行里标成品牌或产品且在 `>= 2` 篇不同外部帖出现的词，借出前对本品类已遮挡卡做确定性补遮；`MASK_RULES` 升为 `m2` 自动作废旧缓存摘录；`scripts/mask_external_names.py` 提示词补入「产品系列名和昵称也要遮」（只管新帖，0 元）。
+  - 投流视图补列（`G-26`）：新增幂等迁移 `schemas/notes_v1_42_paid_boost_g26_columns.sql` 及 SQL 守卫 `scripts/check_paid_boost_v1_42.sql`，在不改动 `v_paid_boost_events` / `v_paid_boost_evidence` 既有列顺序与 `increment` 口径的前提下，末尾追加 `开投时间`、`开投时评论`（并把填了有效开投时间且投流结果非「没投上」的新单纳入事件，金额两列严守 G5 不进 SQL）。
+  - 读者评论拆分列声明（`W-66`）：在 `mappings/_template.yaml` 与 13 份带 `评论区明细` 的项目映射中将 `读者评论拆分`、`本轮可见评论数`、`素人评论数`、`路人评论数`、`贴主评论数` 声明进 `project_specific_fields_to_raw_extra` 留痕，不碰 `comments_count` 判爆口径。
+- **`autowriter`**：合入 `#222`（`e99b634`，`tv-sync` 回流与对账在 PostgREST 瞬断时的退避重试 + 团队规则管理员写个人背景卡覆盖层的权限对齐），并落地 `12-09` 分层前本团队存量老稿同团队替换与单查放行（`6f36d93`，`W76_PERSONAL_DRAFT_CUTOFF = 2026-12-09T15:43:00+00:00`，写手 MCP 协议哈希维持 `00ff79b30fcc` 不变，写手无需重导 skill）。
+- **`linkcheck`**：合入 `#185`（`bd7ac0d`，小红书连续两轮失败提示 + 可选 `SEARCH_DAILY_PROVIDER` + 飞书写入锁心跳续期），并落地 `W-66` 读者评论 0 元首页拆分（`594046c`，新增下游 5 列，标准模板 65 → 70 列，判法与 TV `sync_comments_from_raw_extra` / `v_l2_outcomes` 一字不差，未填评论关键词标「分不出」；多翻页 `COMMENT_MAX_PAGES=1`、`COMMENT_EXTRA_MONTHLY_CAP_YUAN=0.0` 默认关闭且绑定首页同一供应商、走 `10^9` 定点数预留扣费）。
+- **`JevforCoentent`**：合入 `#61`（`0682010`，TikHub 搜索首页缺 `search_id` 时安全回退单页防浪费预算），核对 `banks/vendor/SHA256SUMS` 与 TV 题库逐字节一致，补齐 `HANDOFF.md`（`e4cf943`）。
+
+**3. 上线后要 owner 做的唯一一步数据库操作**：
+- 在 Supabase SQL Editor 整份执行一次 `schemas/notes_v1_42_paid_boost_g26_columns.sql`（0 元、只建辅助解析函数与重建两张投流只读视图、不改任何表数据、可重复执行），跑完执行 `NOTIFY pgrst, 'reload schema';`。
+
+**出处**：owner 12-15 确认（A1～A3）；`truth-vault#426`、`autowriter#222`、`linkcheck#185`、`JevforCoentent#61`；D-221、D-214、D-208、D-187、D-184、D-162、G-26、W-66、F-14、S-23。
+
+**以后照这样做**：12-14/12-15 收口完成后，系统进入日常稳定维护期（只做小修补，不做架构大改）；多翻页抓评论等付费开关未得 owner 点头前一律保持默认关闭。本条起，下一个新号从 **D-224** 起。

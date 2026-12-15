@@ -75,10 +75,10 @@ RUN_TAG = "img-primary"
 CODE_EXTRACTOR = "code:fi"
 FIRST_GROUP = "A_kind"                       # 先问这一组; img_kind 不是「封面」后面就不问
 NEW_SINCE = "2026-11-16 00:00:00"            # 「新帖」先要 notes.ingested_at (第一次入库, UTC) 不早于这一刻; 老帖不回头补 (D-157)
-SURFACE_TRIALS = ("pass", "pass_ask_alone")  # 往外给的题只能是试跑里两轮对得上的
+SURFACE_TRIALS = ("pass", "pass_ask_alone", "paired_pass")  # 往外给的题: 试跑过线, 或换问法后同一批图配对对比过线 (D-162 / D-223)
 # reworded_unverified (fi-v0.3, D-162): 试跑之后改了问法 (或者它靠的那道题改了问法), 试跑的结论不再作数、还没有新的核对。
 # 它不在 SURFACE_TRIALS 里: 这样的题照样问、照样存, 不往外给。fi-v0.3 里有四道用它 (fi-v0.2 里没有)。
-TRIAL_VERDICTS = ("pass", "pass_ask_alone", "too_few", "kappa_undefined", "reworded_unverified")
+TRIAL_VERDICTS = ("pass", "pass_ask_alone", "paired_pass", "too_few", "kappa_undefined", "reworded_unverified")
 
 # ── 钱: 写死的上限 (命令行只能调低) ──
 NIGHTLY_YUAN = 1.0
@@ -230,7 +230,7 @@ def validate_bank(bank: dict) -> list[str]:
         verdict = q.get("trial")
         if verdict not in TRIAL_VERDICTS:
             errs.append(f"{q.get('id')}: trial 只能是 {' / '.join(TRIAL_VERDICTS)}")
-        if verdict == "pass_ask_alone" and q.get("type") != "code" and q.get("id") not in (bank.get("ask_alone") or []):
+        if verdict in ("pass_ask_alone", "paired_pass") and q.get("type") != "code" and q.get("id") not in (bank.get("ask_alone") or []):
             errs.append(f"{q.get('id')}: 试跑结论是「要单独问」, 却不在 ask_alone 里")
     for qid in bank.get("surfaced_questions") or []:
         q = idx.get(qid)
