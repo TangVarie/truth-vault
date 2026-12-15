@@ -1650,3 +1650,124 @@ def _cached_or_select(sb, brief: dict, key: str, lib_v: str, cards: list[dict], 
             # 缓存写失败不影响本次返回,但记一条 warning 便于发现持续写不进的问题。
             logger.warning("librarian 结果缓存写入失败 (key=%s); 不影响本次返回", key, exc_info=True)
     return selected
+
+
+# ── D-232 W1: 活跃项目空 delta 基线缓存预热 ──────────────────────────────────
+WARM_DEFAULT_DAYS = 30
+WARM_PROJECT_FIELDS = ("id, name, brand, system_prompt, system_prompt_tone, system_prompt_exec, "
+                       "tactics, calibration_notes")
+_WARM_PAGE = 500
+
+
+def build_warm_brief(project: dict) -> dict:
+    """写作台项目行 → 空 delta 的规律臂(explore=False) brief, 字段集与 autowriter librarian_client.build_brief
+    + _borrow_request 完全一致(tactic / draft_topic 等 delta 为空; 不带 explore 才不参与分臂的键由缓存键外决定)。"""
+    return {
+        "consumer": "autowriter",
+        "project_id": project.get("id"),
+        "brand": project.get("brand"),
+        "project_name": project.get("name"),
+        "system_prompt": project.get("system_prompt"),
+        "system_prompt_tone": project.get("system_prompt_tone"),
+        "system_prompt_exec": project.get("system_prompt_exec"),
+        "tactics": project.get("tactics"),
+        "calibration_notes": project.get("calibration_notes"),
+        "tactic": "",
+        "key_messages": "",
+        "target_audience": "",
+        "tone": "",
+        "extra_instructions": "",
+        "explore": False,
+    }
+
+
+def _warm_paged(sb, schema: str, table: str, cols: str, *, gte_col: Optional[str] = None,
+                gte_val: Optional[str] = None) -> list[dict]:
+    """只读翻页(schema.table.select, 按 id 排; 每页 WARM_PAGE)。"""
+    out: list[dict] = []
+    off = 0
+    while True:
+        q = sb.schema(schema).table(table).select(cols)
+        if gte_col and gte_val:
+            q = q.gte(gte_col, gte_val)
+        rows = (q.order("id").range(off, off + _WARM_PAGE - 1).execute()).data or []
+        out.extend(r for r in rows if isinstance(r, dict))
+        if len(rows) < _WARM_PAGE:
+            break
+        off += _WARM_PAGE
+    return out
+
+
+def active_mapped_projects(sb, *, days: int = WARM_DEFAULT_DAYS,
+                           now: Optional[datetime] = None) -> list[dict]:
+    """近 ``days`` 天有真实成稿批(排除 ingest)的映射项目 → 它们的稳定字段行(供空 delta 预热)。
+
+    只读 autowriter.tv_project_map / batches / projects (同 tiers.py 的后台读数, 走 service_role)。
+    读不到直接抛, 调用方决定怎么记。"""
+    from datetime import datetime, timedelta, timezone
+    since = ((now or datetime.now(timezone.utc)) - timedelta(days=max(1, int(days)))).isoformat()
+    maps = _warm_paged(sb, "autowriter", "tv_project_map", "tv_project_id, project_id")
+    mapped = {str(r.get("project_id") or "") for r in maps
+              if r.get("project_id") and r.get("tv_project_id")}
+    if not mapped:
+        return []
+    active: set[str] = set()
+    for b in _warm_paged(sb, "autowriter", "batches", "id, project_id, created_at, params",
+                         gte_col="created_at", gte_val=since):
+        pid = str(b.get("project_id") or "")
+        if not pid or pid not in mapped:
+            continue
+        params = b.get("params")
+        if isinstance(params, str):
+            try:
+                params = json.loads(params)
+            except ValueError:
+                params = {}
+        if isinstance(params, dict) and str(params.get("source") or "") == "ingest":
+            continue
+        active.add(pid)
+    if not active:
+        return []
+    projects: list[dict] = []
+    ids = sorted(active)
+    for i in range(0, len(ids), 100):
+        chunk = ids[i:i + 100]
+        rows = (sb.schema("autowriter").table("projects").select(WARM_PROJECT_FIELDS)
+                  .in_("id", chunk).execute()).data or []
+        projects.extend(r for r in rows if isinstance(r, dict) and r.get("id"))
+    projects.sort(key=lambda r: str(r.get("id") or ""))
+    return projects
+
+
+def warm_active_projects(sb=None, *, days: int = WARM_DEFAULT_DAYS, model: Optional[str] = None,
+                         select_fn=None) -> dict:
+    """把近 ``days`` 天活跃映射项目按空 delta(规律臂 explore=False)串行跑一遍馆员选卡, 结果写进
+    truth_vault.flywheel_librarian_cache(命中已有热缓存则直接返回、不重复花钱)。
+
+    返回只有计数和固定状态词(不带项目名 / 品牌 / 原文)。任何单个项目失败只记 failed, 不抛。"""
+    sb = sb or get_supabase()
+    out: dict = {"days": max(1, int(days)), "active_projects": 0, "attempted": 0, "succeeded": 0,
+                 "failed": 0, "statuses": {}, "error": None}
+    try:
+        projects = active_mapped_projects(sb, days=days)
+    except Exception as exc:  # noqa: BLE001
+        out["error"] = type(exc).__name__
+        logger.warning("warm_active_projects: 读活跃映射项目失败(%s)", type(exc).__name__)
+        return out
+    out["active_projects"] = len(projects)
+    fn = select_fn or librarian_select
+    for proj in projects:
+        brief = build_warm_brief(proj)
+        holder: dict = {}
+        out["attempted"] += 1
+        try:
+            got = fn(brief, model=model, _status_out=holder)
+            status = str(holder.get("status") or (STATUS_OK if got else STATUS_NO_MATCH))
+            out["succeeded"] += 1
+        except Exception as exc:  # noqa: BLE001 — 单个项目失败不拖垮整晚预热
+            status = "error"
+            out["failed"] += 1
+            logger.warning("warm_active_projects: 项目 %s 预热失败(%s)", str(proj.get("id") or "")[:8],
+                           type(exc).__name__)
+        out["statuses"][status] = out["statuses"].get(status, 0) + 1
+    return out

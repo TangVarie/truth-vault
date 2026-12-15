@@ -40,6 +40,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 
@@ -50,7 +51,7 @@ from starlette.concurrency import run_in_threadpool
 from . import external as X
 from .tiers import tiers_health
 from .core import (MERGE_STATS, STATUS_DEGRADED, degraded_health, gate_health, librarian_select_full, merge_health,
-                   paid_health, vanished_health)
+                   paid_health, vanished_health, warm_active_projects)
 
 STATUS_ERROR = "error"   # 应用层崩溃(core 之外), 与 core 的 degraded 区分开
 
@@ -176,3 +177,40 @@ async def librarian(
     if shelf is not None:
         out["external_shelf"] = shelf
     return out
+
+
+@app.post("/librarian/warm")
+async def librarian_warm(
+    request: Request,
+    x_librarian_key: str | None = Header(default=None),
+) -> dict:
+    """D-232 W1: 活跃项目空 delta 基线缓存预热(内部鉴权端点, 只读库 + 只写 flywheel_librarian_cache)。
+
+    body 可选 JSON: {"days": 30, "model": "..."}。返回只有计数 / 固定状态词, 不带项目名、品牌或原文。
+    单个项目失败只记 failed; 读活跃项目列表失败回 ok=false(仍 200, 不抛 500)。"""
+    _check_auth(x_librarian_key)
+    body = {}
+    try:
+        raw = await request.body()
+        if raw and raw.strip():
+            parsed = json.loads(raw)
+            if not isinstance(parsed, dict):
+                raise HTTPException(status_code=400, detail="body must be a JSON object")
+            body = parsed
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=400, detail="body must be a JSON object")
+    days = body.get("days", 30)
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 365:
+        raise HTTPException(status_code=400, detail="days must be an integer between 1 and 365")
+    model = body.get("model")
+    if model is not None and (not isinstance(model, str) or not model.strip()):
+        raise HTTPException(status_code=400, detail="model must be a non-empty string")
+    try:
+        # run_in_threadpool: core 里是同步 DB / 模型调用, 不占事件循环
+        result = await run_in_threadpool(lambda: warm_active_projects(None, days=days, model=model))
+    except Exception:
+        logger.exception("librarian warm crashed")
+        return {"ok": False, "service": "flywheel-librarian", "error": "warm_failed"}
+    return {"ok": not result.get("error"), "service": "flywheel-librarian", **result}

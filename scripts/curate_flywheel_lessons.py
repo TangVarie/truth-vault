@@ -320,6 +320,24 @@ def write_lesson_back(sb, note_id: str, model: str, parsed: dict, dry_run: bool)
     )
 
 
+def _warm_active_librarian_cache(sb) -> None:
+    """D-232 W1: 策展收尾给近 30 天活跃映射项目预热空 delta 馆员缓存(规律臂 explore=False)。
+    失败只记日志, 绝不把策展夜跑拖红; FLYWHEEL_WARM_ON_CURATE=0 可临时关掉。"""
+    if (os.environ.get("FLYWHEEL_WARM_ON_CURATE") or "1").strip().lower() in ("0", "false", "off", "no"):
+        return
+    try:
+        root = Path(__file__).resolve().parent.parent
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        from librarian.core import warm_active_projects
+        res = warm_active_projects(sb, days=30)
+        logger.info("Warm active librarian cache: active=%s attempted=%s succeeded=%s failed=%s statuses=%s error=%s",
+                    res.get("active_projects"), res.get("attempted"), res.get("succeeded"), res.get("failed"),
+                    res.get("statuses"), res.get("error"))
+    except Exception as exc:  # noqa: BLE001 — 预热是增强项, 不能拖垮策展
+        logger.warning("Warm active librarian cache skipped: %s", type(exc).__name__)
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--project", help="只策展某项目 (如 WTG_phase1)")
@@ -457,6 +475,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         else:
             logger.warning("curate 有 %d 张失败(已各重试一次),ok=%d;失败卡下轮幂等重试,不拖红本次。",
                            stats["failed"], stats["ok"])
+    # D-232 W1: 整库手动真跑(不带 --project / --note-ids / --dry-run)收尾顺手预热活跃项目缓存;
+    # daily-sync 的 per-project 循环另在 workflow 收尾只调一次 warm-active (避免 N 个项目重复预热)。
+    if not args.dry_run and note_ids is None and not args.project:
+        _warm_active_librarian_cache(sb)
     return 0
 
 
