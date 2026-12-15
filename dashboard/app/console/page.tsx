@@ -10,6 +10,7 @@ import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
 import type { PortState } from "@/lib/dashboard-data";
 import HoverTip from "@/components/HoverTip";
+import ConsoleNav from "@/components/ConsoleNav";
 
 /** /console = 内部座舱(登录后)· BOLD BLOCKS · 含策略机理。数据全来自真库聚合视图。 */
 export const metadata: Metadata = { robots: { index: false, follow: false }, title: "内部座舱 · BYWOOD" };
@@ -21,6 +22,10 @@ const FRONT = [CORAL, OLIVE, LAV, LIME, ROSE];
 const sans = "var(--font-geist-sans)", mono = "var(--font-geist-mono)";
 const VAL: Record<string, string> = { negative: "负向", positive: "正向", neutral: "中性", mixed: "复合" };
 const INT: Record<string, string> = { high: "高强度", medium: "中强度", mid: "中强度", low: "低强度" };
+
+const MATRIX_HOVER_CSS =
+  Array.from({ length: 7 }, (_, i) => `.mgrid:has(.mcell[data-col="${i}"]:hover) .mcol[data-col="${i}"]{color:#fff}`).join("") +
+  Array.from({ length: 8 }, (_, i) => `.mgrid:has(.mcell[data-row="${i}"]:hover) .mrow-l[data-row="${i}"]{color:#fff}`).join("");
 
 const css = `
 .cw{max-width:1280px;margin:0 auto;padding:0 20px 56px}
@@ -34,6 +39,23 @@ const css = `
 @media(max-width:560px){.cg{grid-template-columns:repeat(2,1fr);gap:12px}.s12,.s8,.s6,.s4,.s3{grid-column:span 2}}
 @keyframes c-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 .c-bar{transform-origin:left;animation:c-grow .9s var(--ease-out-strong) both}
+.cn-seg{position:relative;display:flex;gap:6px;align-items:center}
+.cn-pill{position:absolute;left:0;top:0;height:100%;width:1px;border-radius:999px;background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.16);box-sizing:border-box;pointer-events:none;transition:transform 260ms var(--ease-out-strong),opacity 120ms var(--ease-out);transform-origin:0 0;will-change:transform}
+.cn-sec{position:relative;z-index:1;font-size:12.5px;font-weight:600;color:${MUTE};text-decoration:none;padding:4px 9px;white-space:nowrap;transition:color 160ms var(--ease-out)}
+.cn-sec.on{color:#fff}
+.cn-sec:focus-visible{outline:2px solid rgba(255,255,255,0.6);outline-offset:2px;border-radius:999px}
+@keyframes cn-busy-pulse{0%,100%{opacity:.72}50%{opacity:.45}}
+.cn-busy{animation:cn-busy-pulse 1s var(--ease-in-out) infinite;pointer-events:none}
+@media(prefers-reduced-motion:reduce){.cn-pill{transition:none}.cn-busy{animation:none;opacity:.72}}
+.mgrid{display:grid;gap:4px}
+.mrow{display:contents}
+.mcol{font-size:9.5px;color:${MUTE};text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color 140ms var(--ease-out)}
+.mrow-l{font-size:11px;color:#cfd3da;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;transition:color 140ms var(--ease-out)}
+.mcell:hover{outline:1px solid rgba(255,255,255,0.55);outline-offset:-1px}
+${MATRIX_HOVER_CSS}
+.cw-empty{display:flex;align-items:center;gap:10px;min-height:96px;margin-top:14px;color:${MUTE};font-size:12px;line-height:1.5}
+.cw-empty-ico{width:40px;height:40px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;flex:none;background:rgba(255,255,255,0.04);border:1px solid ${BORD};color:${MUTE}}
+.cw-fail{display:flex;align-items:center;gap:12px;background:rgba(242,84,45,0.12);border:1px solid rgba(242,84,45,0.42);color:#fff;font-size:13px;line-height:1.5;padding:14px 18px}
 `;
 
 // 实时监测条里事件流的内部叫法(对外看板用组件自带的对外说法, 见 components/LiveMonitor.tsx)
@@ -50,21 +72,48 @@ function tsFmt(s: string | null | undefined): string {
 }
 
 type Row = { label: string; n: number; rate: number };
+function QuietEmpty() {
+  return (
+    <div className="cw-empty">
+      <span className="cw-empty-ico" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 16 16" fill="none">
+          <rect x="2.5" y="2.5" width="11" height="11" rx="3" fill="rgba(255,255,255,0.10)" />
+          <circle cx="5.2" cy="5.8" r="1" fill="currentColor" />
+          <path d="M5 8.6h6M5 10.7h3.6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+        </svg>
+      </span>
+      <span>当前窗口暂无足够标注样本</span>
+    </div>
+  );
+}
+function FailIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true" fill="none">
+      <path d="M8 1.8 14.4 13.2H1.6L8 1.8Z" fill="rgba(255,255,255,0.14)" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M8 5.4v4.2" stroke={CORAL} strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="8" cy="11.4" r="0.9" fill={CORAL} />
+    </svg>
+  );
+}
 function HitList({ title, sub, items, color, className }: { title: string; sub: string; items: Row[]; color: string; className: string }) {
   const max = Math.max(...items.map((i) => i.rate), 1);
   return (
     <section className={`${className} ct`}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><h3 style={{ fontSize: 16, fontWeight: 800 }}>{title}</h3><span style={{ fontSize: 10.5, color: MUTE, fontFamily: mono }}>命中率</span></div>
       <p style={{ fontSize: 11.5, color: MUTE, marginTop: 4, marginBottom: 14 }}>{sub}</p>
-      <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-        {items.slice(0, 7).map((it, i) => (
-          <div key={it.label} style={{ display: "grid", gridTemplateColumns: "78px 1fr 42px", gap: 10, alignItems: "center" }}>
-            <span style={{ fontSize: 12, color: "#cfd3da", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.label}>{it.label}</span>
-            <span style={{ height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 999, overflow: "hidden" }}><span className="c-bar" style={{ display: "block", height: "100%", width: `${Math.max(3, (it.rate / max) * 100)}%`, background: color, borderRadius: 999, animationDelay: `${i * 0.05}s` }} /></span>
-            <span style={{ fontFamily: mono, fontSize: 12, fontWeight: 700, textAlign: "right" }}>{it.rate}%</span>
-          </div>
-        ))}
-      </div>
+      {items.length === 0 ? (
+        <QuietEmpty />
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+          {items.slice(0, 7).map((it, i) => (
+            <div key={it.label} style={{ display: "grid", gridTemplateColumns: "78px 1fr 42px", gap: 10, alignItems: "center" }}>
+              <span style={{ fontSize: 12, color: "#cfd3da", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.label}>{it.label}</span>
+              <span style={{ height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 999, overflow: "hidden" }}><span className="c-bar" style={{ display: "block", height: "100%", width: `${Math.max(3, (it.rate / max) * 100)}%`, background: color, borderRadius: 999, animationDelay: `${i * 0.05}s` }} /></span>
+              <span style={{ fontFamily: mono, fontSize: 12, fontWeight: 700, textAlign: "right" }}>{it.rate}%</span>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -143,11 +192,11 @@ export default async function ConsolePage() {
         <div style={{ maxWidth: 1280, margin: "0 auto", padding: "12px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <Link href="/" style={{ fontWeight: 800, fontSize: 17, color: "#fff", textDecoration: "none" }}>BYWOOD <span style={{ color: "#6b7280" }}>· ROC 座舱</span></Link>
-            <div style={{ display: "flex", gap: 6 }}>{[["#态势", "态势"], ["#挖掘", "挖掘"], ["#战线", "战线"]].map(([h, t]) => <a key={h} href={h} style={{ fontSize: 12.5, fontWeight: 600, color: MUTE, textDecoration: "none", padding: "4px 9px" }}>{t}</a>)}</div>
+            <ConsoleNav sections={[{ id: "态势", label: "态势" }, { id: "挖掘", label: "挖掘" }, { id: "战线", label: "战线" }]} />
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            {showWorkbench && <Link href="/console/workbench" style={navPill()}>工作台</Link>}
-            <Link href="/board" style={navPill()}>数据看板</Link>
+            {showWorkbench && <Link href="/console/workbench" data-console-navlink style={navPill()}>工作台</Link>}
+            <Link href="/board" data-console-navlink style={navPill()}>数据看板</Link>
             <form action="/api/auth/logout" method="POST"><button type="submit" style={{ ...navPill(), background: "transparent", cursor: "pointer" }}>登出</button></form>
           </div>
         </div>
@@ -155,6 +204,12 @@ export default async function ConsolePage() {
 
       <div className="cw">
         <div className="cg">
+          {!o.ok && (
+            <section className="s12 ct cw-fail" role="status">
+              <FailIcon />
+              <span>聚合数据视图暂未响应，当前展示为安全零值占位；请稍后刷新页面核对。</span>
+            </section>
+          )}
           {/* ── 态势 ── */}
           <section id="态势" className="s12 cc canchor" style={{ background: SAGE, color: INKC }}>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 24 }}>
@@ -194,26 +249,30 @@ export default async function ConsolePage() {
             </section>
           )}
           {/* 共振矩阵 */}
-          {levOrder.length > 0 && (
-            <section className="s8 ct">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><h3 style={{ fontSize: 16, fontWeight: 800 }}>策略 × 受众 · 共振矩阵</h3><span style={{ fontSize: 10.5, color: MUTE, fontFamily: mono }}>深 = 该组合内容多</span></div>
+          <section className="s8 ct">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><h3 style={{ fontSize: 16, fontWeight: 800 }}>策略 × 受众 · 共振矩阵</h3><span style={{ fontSize: 10.5, color: MUTE, fontFamily: mono }}>深 = 该组合内容多</span></div>
+            {levOrder.length === 0 || audOrder.length === 0 ? (
+              <QuietEmpty />
+            ) : (
               <div style={{ overflowX: "auto", marginTop: 14 }}>
-                <div style={{ minWidth: 460 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: `92px repeat(${audOrder.length},1fr)`, gap: 4 }}>
+                <div className="mgrid" style={{ minWidth: 460, gridTemplateColumns: `92px repeat(${audOrder.length},1fr)` }}>
+                  <div className="mrow">
                     <span />
-                    {audOrder.map((a) => <span key={a} title={a} style={{ fontSize: 9.5, color: MUTE, textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a}</span>)}
-                    {levOrder.map((lev) => (
-                      <Cells key={lev} lev={lev} audOrder={audOrder} mIdx={mIdx} mMax={mMax} />
-                    ))}
+                    {audOrder.map((a, j) => <span key={a} className="mcol" data-col={j} title={a}>{a}</span>)}
                   </div>
+                  {levOrder.map((lev, i) => (
+                    <Cells key={lev} lev={lev} idx={i} audOrder={audOrder} mIdx={mIdx} mMax={mMax} />
+                  ))}
                 </div>
               </div>
-            </section>
-          )}
+            )}
+          </section>
           {/* 效价 × 强度 */}
-          {valOrder.length > 0 && (
-            <section className="s4 ct">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><h3 style={{ fontSize: 16, fontWeight: 800 }}>效价 × 强度</h3><span style={{ fontSize: 10.5, color: MUTE, fontFamily: mono }}>命中率</span></div>
+          <section className="s4 ct">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><h3 style={{ fontSize: 16, fontWeight: 800 }}>效价 × 强度</h3><span style={{ fontSize: 10.5, color: MUTE, fontFamily: mono }}>命中率</span></div>
+            {valOrder.length === 0 || intOrder.length === 0 ? (
+              <QuietEmpty />
+            ) : (
               <div style={{ display: "grid", gridTemplateColumns: `64px repeat(${intOrder.length},1fr)`, gap: 5, marginTop: 14 }}>
                 <span />
                 {intOrder.map((it) => <span key={it} style={{ fontSize: 10, color: MUTE, textAlign: "center" }}>{INT[it] ?? it}</span>)}
@@ -221,8 +280,8 @@ export default async function ConsolePage() {
                   <Fragmentish key={va} va={va} intOrder={intOrder} vIdx={vIdx} vMax={vMax} />
                 ))}
               </div>
-            </section>
-          )}
+            )}
+          </section>
           {/* 意图 + tier 漏斗 */}
           <section className="s6 ct">
             <h3 style={{ fontSize: 16, fontWeight: 800 }}>意图分野</h3><p style={{ fontSize: 11.5, color: MUTE, marginTop: 4, marginBottom: 14 }}>种草出爆款,转化几乎不出</p>
@@ -269,16 +328,16 @@ export default async function ConsolePage() {
   );
 }
 
-function Cells({ lev, audOrder, mIdx, mMax }: { lev: string; audOrder: string[]; mIdx: Map<string, number>; mMax: number }) {
+function Cells({ lev, idx, audOrder, mIdx, mMax }: { lev: string; idx: number; audOrder: string[]; mIdx: Map<string, number>; mMax: number }) {
   return (
-    <>
-      <span style={{ fontSize: 11, color: "#cfd3da", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "flex", alignItems: "center" }} title={lev}>{lev}</span>
-      {audOrder.map((a) => {
+    <div className="mrow">
+      <span className="mrow-l" data-row={idx} title={lev}>{lev}</span>
+      {audOrder.map((a, j) => {
         const n = mIdx.get(`${lev}|${a}`) ?? 0;
         const r = n / mMax;
-        return <span key={a} title={`${lev} × ${a}: ${n}`} style={{ aspectRatio: "1", borderRadius: 8, background: n === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 9.5, fontWeight: 700, color: r > 0.5 ? "#0E0E0E" : "#cfd3da" }}>{n || ""}</span>;
+        return <span key={a} className="mcell" data-row={idx} data-col={j} title={`${lev} × ${a}: ${n}`} style={{ aspectRatio: "1", borderRadius: 8, background: n === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 9.5, fontWeight: 700, color: r > 0.5 ? "#0E0E0E" : "#cfd3da" }}>{n || ""}</span>;
       })}
-    </>
+    </div>
   );
 }
 function Fragmentish({ va, intOrder, vIdx, vMax }: { va: string; intOrder: string[]; vIdx: Map<string, { hit_rate: number; n: number }>; vMax: number }) {
