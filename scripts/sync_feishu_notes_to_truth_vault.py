@@ -2973,6 +2973,29 @@ def complete_sync_run(sb, run_id: str, note_ids: set[str],
     }).execute()
 
 
+class _QuarantineWriter:
+    """仅重试有唯一键、冲突时不覆盖的隔离写入。整个项目共享短暂故障的等待上限。"""
+
+    def __init__(self, retry_budget: int = 6):
+        self.remaining = retry_budget
+
+    def write(self, sb, project_id, record_id, fields, columns, *, reason):
+        for attempt in range(3):
+            try:
+                fresh = quarantine_record(sb, project_id, record_id, fields, columns, reason=reason)
+            except Exception as exc:
+                code = str(getattr(exc, "code", "") or getattr(exc, "status_code", ""))
+                if (not record_id or not project_id or not reason or attempt >= 2
+                        or self.remaining <= 0 or code not in {"502", "503", "504"}):
+                    raise
+                self.remaining -= 1
+                logger.warning("隔离写入暂时失败 (HTTP %s)，按原去重键重试，第 %d 次", code, attempt + 1)
+                time.sleep(0.5 * (2 ** attempt))
+            else:
+                # 首次 503 可能发生在提交之后。重试命中冲突不能证明是往日遗留。
+                return None if attempt and fresh is False else fresh
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("project_id", help="e.g. NUC_phase1")
@@ -3240,6 +3263,7 @@ def main() -> int:
     title_col = next((k for k, v in mapping["field_mapping"].items() if v == "title"), None)
     url_cols = [k for k, v in mapping["field_mapping"].items() if v == "publish_url"]   # 多列时后者优先, 见 _row_link
     project_tables = frozenset(sp["table_id"] for sp in configured)
+    quarantine_writer = _QuarantineWriter()
     all_items = list(_iter_all_records())
     pulled_fields: dict[str, dict[str, Any]] = {it.get("record_id", ""): it.get("fields", {}) for it in all_items}
     stored_notes: dict[str, Any] = {}      # note_id → read_stored_note 的结果(None / READ_FAILED / 行), 同一篇只读一次
@@ -3292,7 +3316,7 @@ def main() -> int:
                                    feishu_record_id, inh_reason, raw_fields.get("素人编号"))
                 fresh = None
                 if not args.dry_run:
-                    fresh = quarantine_record(sb, mapping["project_id"], feishu_record_id,
+                    fresh = quarantine_writer.write(sb, mapping["project_id"], feishu_record_id,
                                               raw_fields, [content_col], reason=inh_reason)
                 _count_quarantined(feishu_record_id, inh_reason, fresh)
                 continue
@@ -3362,7 +3386,7 @@ def main() -> int:
                 miss_reason = f"missing_required:{','.join(missing)}"
                 fresh = None
                 if not args.dry_run:
-                    fresh = quarantine_record(
+                    fresh = quarantine_writer.write(
                         sb, mapping["project_id"], feishu_record_id,
                         raw_fields, missing, reason=miss_reason,
                     )

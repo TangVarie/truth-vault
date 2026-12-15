@@ -779,7 +779,42 @@ def check_lineage_id_cells() -> None:
           "其余照常入库; 空格不算坏; main 按项目出一行告警 + Actions 注解(带 record_id, 按行计数; §9 那一趟) ✓")
 
 
+def check_quarantine_retry():
+    from unittest.mock import patch
+
+    def failure(code):
+        error = RuntimeError("private-row")
+        error.code = code
+        return error
+
+    args = (None, "demo", "row", {}, ["body"])
+    writer = engine._QuarantineWriter(retry_budget=2)
+    with patch.object(engine.time, "sleep") as pause, patch.object(engine, "quarantine_record") as write:
+        write.side_effect = [failure("503"), False, failure(502), True, failure("504")]
+        assert writer.write(*args, reason="missing") is None
+        assert write.call_args_list[0] == write.call_args_list[1]
+        assert writer.write(*args, reason="missing") is True
+        try:
+            writer.write(*args, reason="missing")
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("retry budget exhausted")
+        assert pause.call_count == 2 and write.call_count == 5
+        for code, row, count in [(400, "row", 1), (503, "", 1), (504, "row", 3)]:
+            write.reset_mock()
+            write.side_effect = failure(code)
+            try:
+                engine._QuarantineWriter().write(None, "demo", row, {}, ["body"], reason="missing")
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("must propagate permanent or exhausted failure")
+            assert write.call_count == count
+
+
 def main() -> int:
+    check_quarantine_retry()
     check_future_publish_time()
     check_cleared_status()
     check_unmapped_status_flag()
@@ -790,7 +825,7 @@ def main() -> int:
     check_reuse_previous_inheritance()
     check_missing_body_recovery()
     check_lineage_id_cells()
-    print("\ncheck_ingest_guards: 10 节全过")
+    print("\ncheck_ingest_guards: 11 节全过")
     return 0
 
 
