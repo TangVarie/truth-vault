@@ -3,7 +3,14 @@
 > **先读 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md)**：四个库、两个会话的分工、每件事做到哪、等 owner 的、排了日子的都在那份里。这一页只写 TV 自己的。
 > 以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 
-## 12-15 前端质感升级第二批（D-227，最新）
+## 12-15 前端质感升级第三批（D-228，最新）
+
+- **T1 公首页 `/`**：新增 `dashboard/components/PublicHomeInteractive.tsx`（客户端）：`PublicNavBusy` 对 `a[data-pub-navlink]` 主点击满 300ms 才锁宽 + 呼吸，4s / `pageshow` 复原；`BookSolveGrid` 4 张 WE SOLVE 大卡按现有动作标题 / 步骤生成 3 层书页微翻（点击 / 键盘 / `Escape`，reduced-motion 只动封面）；`RocScrollStack` 保留 R-O-C 字段与文案，3 卡 `sticky` + rAF 被动滚动驱动 `--roc-k` 缩放 / 遮罩（不劫持滚动），`max-height:559px` 或 reduced-motion 回退静态等距卡。`app/page.tsx` 与 `globals.css`：`!o.ok` 战绩置 `—` 并注「公开战绩快照同步中」；LINK 卡 `.pub-rise` 错峰 40ms；挂载 `PublicNavBusy` 与 `HoverTip`。
+- **T2 对外看板 `/board`**：新增 `dashboard/components/BoardFrontScope.tsx`（客户端）：保持 12 列网格顺序 / SSR 视觉；Hero 默认 `totalImp`；战线 Pill / 分段条 / `s3` 卡可点击筛选，共享指示层滑移 240ms；选中战线 Hero 换 `cnNum(dImp)` 与备注 / 爆款副标题 +「返回全部战线」；Top hits 按 `project_id` 过滤最多 8 条并 25ms 错峰；空态用双色搜索图标砖 + 引导文案 + 幽灵复位按钮；`!o.ok` 显示静态「快照同步暂缓」、Top hits 空态写「公开样本同步中 · 稍后刷新查看」。`app/board/page.tsx` 数据驱动 props、周活跃 `data-tip`、`data-pub-navlink` 与 `PublicNavBusy`。
+- **T3 `autowriter`**：新增纯模块 `ui_feedback.py`（toast 队列封顶 2 / 持久 notice 脱敏 / 30s 静默过期 undo），`app.py` 接入 `.aw-inline-note` / `.aw-undo-bar` 硬直角样式与认证后 / 片段 drain；自动学习回执（失败 warning + 重试 / 知道了）、迭代沉淀路由 / 失败告警、手动精修 `calib_ok` 标记、卡片可关闭提示、rerun 前 `st.success` 改排队 toast；`db.restore_negative_proposal` + 示例池撤销条 + 规则删除二次确认 + 记忆表更新失败持久提示；`memory.py` / `projects.py` 全部异常展示脱敏；新增 `tests/test_ui_feedback_triage.py`（状态机 / 假客户端 / AST 守卫）。
+- 验证：`dashboard` `npm run typecheck`、`npm run build`、`npm run test:check`、`npm run test:routes`、`node scripts/check-public-wording.mjs --rendered` 过；`check_workbench.py`、`check_console_pulse.py`、`check_system_map.py`、`check_public_log.py` 过；`autowriter` `compileall`、`sync-skill --check`、`skillcheck` 过，新用例 + 生成 / 同步 / 交付页定向 184 项通过（`test_rules_page_edit.py` 2 项日志断言为未改 HEAD 可复现的本机 httpx2 日志名差异，交 CI 为准）。本批 0 数据库迁移、0 新增付费请求、0 新依赖；`protocol_version` 仍 `00ff79b30fcc`；`linkcheck` / `JevforCoentent` 未改；新号从 **D-229** 起。详见 DECISIONS D-228。
+
+## 12-15 前端质感升级第二批（D-227）
 
 - **S1 `truth-vault/dashboard/app/console`**：新增 `components/ConsoleNav.tsx`（仅 `/console`，不进工作台、不建 `loading.tsx`）：态势 / 挖掘 / 战线章节锚点共享胶囊指示层按 `translate3d + scaleX`（`260ms var(--ease-out-strong)`）滑移，`rAF` 节流 `scroll` / `resize` 按 120px 基准线判定当前章节；跨页链接（数据看板 / 工作台）点击满 300ms 仍未卸载才加 `.cn-busy` 呼吸并锁宽，4s / `pageshow` 复原。`/console` 在 `!o.ok` 时显示紧凑失败提示卡；`HitList` 与共振 / 效价矩阵空数组保留卡片骨架与 40×40 双色图标砖「当前窗口暂无足够标注样本」（12 列网格不塌陷）；共振矩阵加 `data-row` / `data-col` 与 `.mrow`，纯 CSS `:has()` 140ms 同步提亮对应行首 / 列首标签。端口脉搏锚点与工作台零客户端脚本未动。
 - **S2 `linkcheck` 双色图标与五类语义空态**：`_ICON_PATHS` 19 枚（含新增 `lock` / `sync`）重写为 16 网格无 `<defs>` 纯 `<path>` 双色图标；`--icon-b` Token 补入浅 / 深色主题块，`#todoEmpty` 单独设青面填充、普通空态低透明中性填充；侧栏与主题按钮补克制的 `transform` 微动效。空态：`#todoEmpty` 保留青面与原文案，策略页清零改紧凑 `.empty.compact`；`/monitor` `#scopeEmpty` 改为 DOM 构造 `search` 图标 + 动态点名筛选 + 「清空筛选」按钮（`aria-live=polite`），`/data` 与 `/people` 带条件空结果用 `search` 图标 + 同面板「重置筛选条件」链接，列顺序筛选无匹配追加「清空筛选」按钮（`data-co=clear-filter`，不改 `#colOrderMatch` 文案）；`period_view` 未建表用 `table`、`search_daily_view` 未开日检用 `search`、`_first_read_empty(error)` 追加带 `sync` 图标的「刷新再试」按钮（`history.go(0)`），无权限 / 未接登记表用 `lock`。
@@ -69,7 +76,7 @@
 ## 先读什么
 
 1. `OPEN-ITEMS.md`（四个库唯一的待办）：顶上那一段 + §0「按时间」+ §8「你要做的」。
-2. `DECISIONS.md`（唯一的决定日志，只追加；最新 **D-226**（12-15 记入），下一个新号从 **D-227** 起）。
+2. `DECISIONS.md`（唯一的决定日志，只追加；最新 **D-228**（12-15 记入），下一个新号从 **D-229** 起）。
 3. `docs/00-START-HERE.md`、`docs/29-lights-registry.md`（每盏灯谁看、红了谁管）、`docs/12-daily-sync-troubleshooting.md`。
 4. owner 定的长期规矩：四库交接 §3 + [11-22 交接 §3](docs/handoff-2026-11-22-four-repos.md)。
 5. [`TEAM-UPDATES.md`](TEAM-UPDATES.md)（12-10 起）：12-07 会议以后每个改到团队用法的改动、影响哪个岗位、要他们做什么、跟团队说了没有。**以后每合一个改了某个岗位看到的东西或要做的事的 PR，就在同一个 PR 或下一个台账 PR 里给它加一行**，「同步了没有」先写「待同步」，owner 说告诉团队了才改。

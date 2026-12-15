@@ -2,6 +2,8 @@ import Link from "next/link";
 import { getHomeDashboardData } from "@/lib/dashboard-data";
 import { applyPublicOverviewAdjustments } from "@/lib/public-board-adjustments";
 import { cnNum, comma } from "@/config/showcase";
+import PublicHomeInteractive, { PublicNavBusy } from "@/components/PublicHomeInteractive";
+import HoverTip from "@/components/HoverTip";
 
 /**
  * `/` = 公开首页(品牌 + 方法论)。BOLD BLOCKS 设计体系。
@@ -47,12 +49,13 @@ export default async function Page() {
   // 首页是公开页 → 与 /board 同口径(对外展示层 = 真实底座 + 合成展示战线, 独立 3 组汇总投影)。
   // 内部真实数只在 /console 显示(/console 直接用 getConsoleDashboardData(), 不套此层)。
   const o = applyPublicOverviewAdjustments(await getHomeDashboardData());
+  const syncing = !o.ok;
   const hitRate = o.notes ? Math.round((o.baokuanReal / o.notes) * 1000) / 10 : 0;
   const proof = [
-    { k: "累计内容曝光", v: cnNum(o.impressions) },
-    { k: "内容资产", v: comma(o.notes) },
-    { k: "展示爆款", v: comma(o.baokuanReal) },
-    { k: "命中率", v: hitRate + "%" },
+    { k: "累计内容曝光", v: syncing ? "—" : cnNum(o.impressions) },
+    { k: "内容资产", v: syncing ? "—" : comma(o.notes) },
+    { k: "展示爆款", v: syncing ? "—" : comma(o.baokuanReal) },
+    { k: "命中率", v: syncing ? "—" : hitRate + "%" },
   ];
 
   return (
@@ -62,8 +65,8 @@ export default async function Page() {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
           <span style={{ fontWeight: 800, fontSize: 19, letterSpacing: "-0.01em" }}>BYWOOD <span style={{ color: "#6b7280" }}>芭梧</span></span>
           <div style={{ display: "flex", gap: 8 }}>
-            <Link href="/board" style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "7px 16px", fontSize: 13, fontWeight: 600, color: "#fff", textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>数据看板</Link>
-            <Link href="/console" style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "7px 16px", fontSize: 13, fontWeight: 600, color: "#fff", textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>团队登录</Link>
+            <Link href="/board" data-pub-navlink="" style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "7px 16px", fontSize: 13, fontWeight: 600, color: "#fff", textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>数据看板</Link>
+            <Link href="/console" data-pub-navlink="" style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "7px 16px", fontSize: 13, fontWeight: 600, color: "#fff", textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>团队登录</Link>
           </div>
         </div>
 
@@ -80,7 +83,7 @@ export default async function Page() {
             把策略翻译成可滚动执行、可独立交付、可累积加固的增长动作 —— 解决新品教育、品类占位、口碑建设、搜索拦截。
           </p>
           <div style={{ display: "flex", gap: 12, marginTop: 28, flexWrap: "wrap" }}>
-            <Link href="/board" style={{ background: INKC, color: "#fff", borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>查看真实战绩 →</Link>
+            <Link href="/board" data-pub-navlink="" style={{ background: INKC, color: "#fff", borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>查看真实战绩 →</Link>
             <span style={{ display: "inline-flex", alignItems: "center", fontSize: 13, fontWeight: 600, opacity: 0.6 }}>全域阵地 · 小红书 / 播客 / 知乎 / 今日头条 / 微博</span>
           </div>
           {/* 极简战绩证明 */}
@@ -89,14 +92,17 @@ export default async function Page() {
               <div key={p.k}><div style={{ fontSize: "clamp(24px,2.6vw,38px)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{p.v}</div><div style={{ fontFamily: mono, fontSize: 11, letterSpacing: "0.08em", opacity: 0.55, marginTop: 6 }}>{p.k}</div></div>
             ))}
           </div>
+          {syncing && (
+            <div style={{ fontFamily: mono, fontSize: 11, letterSpacing: "0.06em", opacity: 0.55, marginTop: 10 }}>公开战绩快照同步中</div>
+          )}
         </section>
 
         {/* ── 增长链路:心智 → 决策 → 复利 ── */}
         <section style={{ marginTop: 40 }}>
           <Eyebrow>GROWTH LINK · 增长链路(我们的增长逻辑)</Eyebrow>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16, marginTop: 16 }}>
-            {LINK.map((s) => (
-              <div key={s.k} style={{ background: s.c, color: INKC, borderRadius: 24, padding: "24px 26px", minHeight: 150, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+            {LINK.map((s, i) => (
+              <div key={s.k} className="pub-rise" style={{ background: s.c, color: INKC, borderRadius: 24, padding: "24px 26px", minHeight: 150, display: "flex", flexDirection: "column", justifyContent: "space-between", animationDelay: `${i * 40}ms` }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><span style={{ fontWeight: 800, fontSize: "clamp(28px,3vw,40px)", letterSpacing: "-0.02em" }}>{s.k} <span style={{ fontFamily: mono, fontSize: 13, fontWeight: 600, opacity: 0.5 }}>{s.e}</span></span><span style={{ fontFamily: mono, fontSize: 13, opacity: 0.5 }}>{s.n}</span></div>
                 <div style={{ fontSize: 15, fontWeight: 600, marginTop: 20, opacity: 0.82 }}>{s.d}</div>
               </div>
@@ -104,36 +110,8 @@ export default async function Page() {
           </div>
         </section>
 
-        {/* ── 我们解决的典型问题 ── */}
-        <section style={{ marginTop: 40 }}>
-          <Eyebrow>WE SOLVE · 我们解决的典型问题</Eyebrow>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16, marginTop: 16 }}>
-            {SOLVE.map((s) => (
-              <div key={s.t} style={{ background: PANEL, border: `1px solid ${BORD}`, borderRadius: 20, padding: "22px 24px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 12 }}><span style={{ width: 10, height: 10, borderRadius: 4, background: s.c }} /><span style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.01em" }}>{s.t}</span></div>
-                <p style={{ fontSize: 14, lineHeight: 1.6, color: "#aeb4bd" }}>{s.d}</p>
-              </div>
-            ))}
-          </div>
-          <div style={{ fontFamily: mono, fontSize: 12, color: MUTE, marginTop: 16 }}>尤其擅长 · 传统投放受限 / 达人接广受制的品类</div>
-        </section>
-
-        {/* ── 扶摇 ROC 方法论 ── */}
-        <section style={{ marginTop: 40, background: PANEL, border: `1px solid ${BORD}`, borderRadius: 32, padding: "clamp(28px,4vw,48px)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
-            <div><Eyebrow>核心方法论 · OUR METHOD</Eyebrow><h2 style={{ fontSize: "clamp(40px,6vw,80px)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1, marginTop: 10 }}>扶摇 <span style={{ color: LIME }}>ROC</span></h2></div>
-            <p style={{ fontSize: 14, lineHeight: 1.6, color: "#aeb4bd", maxWidth: 360 }}>自研体系化执行框架 —— 围绕品牌目标设计策略、滚动执行,<b style={{ color: "#fff" }}>三步为一轮、每轮递进</b>。</p>
-          </div>
-          <div style={{ marginTop: 28 }}>
-            {ROC.map((r, i) => (
-              <div key={r.k} style={{ display: "grid", gridTemplateColumns: "60px 150px 1fr", gap: "16px", alignItems: "center", padding: "20px 0", borderTop: i ? `1px solid ${BORD}` : "none" }}>
-                <span style={{ fontSize: "clamp(34px,4vw,52px)", fontWeight: 800, color: r.c, lineHeight: 1 }}>{r.k}</span>
-                <div><div style={{ fontSize: 16, fontWeight: 700 }}>{r.t}</div><div style={{ fontFamily: mono, fontSize: 12, color: MUTE, marginTop: 3 }}>{r.h} →</div></div>
-                <p style={{ fontSize: 14, lineHeight: 1.6, color: "#aeb4bd" }}>{r.d}</p>
-              </div>
-            ))}
-          </div>
-        </section>
+        {/* ── 我们解决的典型问题 + 扶摇 ROC（客户端交互叙事层）── */}
+        <PublicHomeInteractive solve={SOLVE} roc={ROC} />
 
         {/* ── 为什么越久越值钱 ── */}
         <section style={{ marginTop: 40 }}>
@@ -158,8 +136,8 @@ export default async function Page() {
             不是堆人头,<span style={{ color: CORAL }}>是结构性复利。</span>
           </h2>
           <div style={{ display: "flex", gap: 12, marginTop: 28, flexWrap: "wrap" }}>
-            <Link href="/board" style={{ background: LIME, color: INKC, borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>查看数据看板 →</Link>
-            <Link href="/console" style={{ border: "1.5px solid rgba(255,255,255,0.25)", color: "#fff", borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>团队登录</Link>
+            <Link href="/board" data-pub-navlink="" style={{ background: LIME, color: INKC, borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>查看数据看板 →</Link>
+            <Link href="/console" data-pub-navlink="" style={{ border: "1.5px solid rgba(255,255,255,0.25)", color: "#fff", borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>团队登录</Link>
           </div>
         </section>
 
@@ -167,6 +145,8 @@ export default async function Page() {
           <span>BYWOOD 芭梧 · 体系化增长服务商</span><span>ROC · 三步为一轮 · 越用越强</span>
         </footer>
       </div>
+      <PublicNavBusy />
+      <HoverTip />
     </main>
   );
 }

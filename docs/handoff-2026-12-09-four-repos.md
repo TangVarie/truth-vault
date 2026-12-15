@@ -8,7 +8,7 @@
 1. **这份**：四个库各干什么、两个会话怎么分工、现在每件事做到哪、等 owner 的、排了日子的、已知的坑。
 2. **各库根目录的 `HANDOFF.md`**：那个库现在线上跑着什么、怎么测、怎么部署、手上做到一半的事。四个库都有（linkcheck 12-09 第一次有）。
 3. **TV 的 `OPEN-ITEMS.md`**：唯一的待办清单（四个库共用）。条目号 I- / W- / J- / G- / L- / F- / S- / AU- 都在里面。12-09 起顶上只留一段「现在在哪」，以前一层层叠上去的横幅挪到了 [docs/history/open-items-banners-2026-10-to-12-09.md](history/open-items-banners-2026-10-to-12-09.md)，原文没删。
-4. **TV 的 `DECISIONS.md`**：唯一的决定日志，只追加。最新是 **D-227**（12-15 前端质感升级第二批：列顺序拖拽波纹避让、超椭圆闭合曲线 AI 状态加载器、待办 `.seg` 乐观更新与 300ms/500ms 延迟准则、16 网格无 `<defs>` 双色图标集、五类语义空状态、分段 / 抽屉 / 座舱导航连续性过渡，S1 truth-vault/dashboard、S2+S3 linkcheck；0 迁移 / 0 新增付费请求 / 协议哈希不变；此前 D-226 为第一批底座升级，D-225 为会议工作流代码缺口补齐 P1～P4 四仓落地与 W-62 冻结边界，D-224 为收口后悬空拍板项统一裁定与运行参数定型，D-223 为四仓可靠性分支合入与五项收口待办全部落地，12-14 为 D-221）；下一个新号从 **D-228** 起。12-09 时最新是 D-208。
+4. **TV 的 `DECISIONS.md`**：唯一的决定日志，只追加。最新是 **D-228**（12-15 前端质感升级第三批：公首页 WE SOLVE 书页微翻、R-O-C 粘性滚动叙事与导航延迟忙碌态；对外看板战线筛选 / 同屏联动与空态 / 快照降级；写作台 toast / notice / undo 三路反馈分流、异常展示全脱敏与防吞错，T1/T2 truth-vault/dashboard、T3 autowriter；0 迁移 / 0 新增付费请求 / 0 新依赖 / 协议哈希 `00ff79b30fcc` 不变；此前 D-227 为第二批次交互手感与双色图标 / 空态，D-226 为第一批底座升级，D-225 为会议工作流代码缺口补齐 P1～P4 四仓落地与 W-62 冻结边界，D-224 为收口后悬空拍板项统一裁定与运行参数定型，D-223 为四仓可靠性分支合入与五项收口待办全部落地，12-14 为 D-221）；下一个新号从 **D-229** 起。12-09 时最新是 D-208。
 5. 旧的交接（10-15、10-22、11-22、各库旧的 HANDOFF.md）都在 `docs/` 或 `docs/history/` 里，只当历史看。
 
 ## 1. 四个库、一条主链
@@ -36,7 +36,7 @@
 **规矩**：
 1. 改对方在做的文件之前，先用 `send_message` 说一声；TV 的 `HANDOFF.md` / `OPEN-ITEMS.md` 结构只由本会话这一轮整理时动，平时两边都只追加条目。
 2. 同一个库，一个会话同时只开一个 PR。两个会话的 PR 碰到同一个文件时，后合的那个先把默认分支合进来再跑一遍测试。
-3. D 号：D-206 / D-207（闸三红与留痕）、**D-208**（12-09 补记：写作台多写手团队层与个人层隔离，W-76）已占；后续任意会话开新号从 **D-209** 起（**12-13 补**：现在已用到 D-219，新号从 **D-220** 起；**12-15 补**：现在已用到 D-227，新号从 **D-228** 起），开号前先核 `origin/main` 与未合 PR。
+3. D 号：D-206 / D-207（闸三红与留痕）、**D-208**（12-09 补记：写作台多写手团队层与个人层隔离，W-76）已占；后续任意会话开新号从 **D-209** 起（**12-13 补**：现在已用到 D-219，新号从 **D-220** 起；**12-15 补**：现在已用到 D-228，新号从 **D-229** 起），开号前先核 `origin/main` 与未合 PR。
 4. 接手的人如果只有一个会话：把 §6 里两边的事都当成自己的，按 §6 写的「下一步」接着做。
 
 **第三个会话**（owner 自己开的，提交 trailer 里的会话链接带 `…ofuKAUYH…`）：做 linkcheck 搜索可见的删帖 / 隐藏帖测试。12-09 04:26 UTC 合了 TangVarie/linkcheck#121（每轮查详情、隐藏帖记「风控中」，`VISIBILITY_CHECK` 默认关）；07:07 UTC 合了 TangVarie/linkcheck#123（`96d2cc0`，查不到的帖先疑似受限、1 小时后判已失效，机器不碰风控中）。它只做测试、不建不合别的；改 linkcheck 搜索可见那几处之前先看它有没有开着的 PR。
@@ -76,6 +76,7 @@
 
 ## 6.0 2026-12-15 四仓收口完成快照（D-221 §6 / D-223，接手先看这里）
 
+- **D-228 前端质感升级第三批（12-15 追加）**：`truth-vault/dashboard`（T1：`PublicHomeInteractive` 的 `BookSolveGrid` 3 层书页微翻 / 触摸与键盘可开合 / reduced-motion 仅封面位移、`RocScrollStack` 3 卡 sticky + rAF 被动滚动缩放遮罩 / `max-height:559px` 静态回退、`PublicNavBusy` 300ms 延迟忙碌呼吸与 4s/`pageshow` 复原；`!o.ok` 公开战绩置 `—` 并提示同步中、`data-pub-navlink`、LINK `.pub-rise` 40ms 错峰；T2：`BoardFrontScope` 保持 12 列 SSR 版面、战线 Pill / 分段 / 卡片点击筛选与共享指示层 240ms 滑移、Hero 与 Top hits（≤8 条 25ms 错峰）联动、双色空态砖与复位按钮、`!o.ok` 静态「快照同步暂缓」与空态文案；周活跃 `data-tip`）；`autowriter`（T3：新增纯 `ui_feedback.py` toast/notice/undo 分流与 30s 撤销，`app.py` `.aw-inline-note` / `.aw-undo-bar` 硬直角样式、自动学习失败持久提示与「重试提炼」、迭代 / 手动精修沉淀失败告警、rerun 前成功提示改排队 toast，`db.restore_negative_proposal` + 示例池撤销条 + 规则二次确认删除 + 记忆表更新失败持久提示，`memory.py` / `projects.py` 异常展示全脱敏，新增 `tests/test_ui_feedback_triage.py` AST 守卫与假客户端用例）；`linkcheck` / `JevforCoentent` 无改动；0 迁移 / 0 新增付费请求 / 0 新依赖；协议 `00ff79b30fcc` 不变；新号从 **D-229** 起。详见 D-228。
 - **D-227 前端质感升级第二批（12-15 追加）**：`truth-vault/dashboard`（S1：`ConsoleNav` 章节滚动游标与跨页链接 300ms 延迟忙碌态、`/console` `!o.ok` 失败提示、`HitList` / 共振矩阵 / 效价矩阵空态保型、矩阵十字纯 CSS 高亮）；`linkcheck`（S2：19 枚无 `<defs>` 双色面性图标、`--icon-b` Token、五类语义空态与重试图标；S3：列顺序 `drag-ripple`、超椭圆五态 AI 加载器、待办 `.seg` 乐观更新与 300/500ms 延迟、刷新旋转、`.seg` / 标签页 / 抽屉 / 折叠连续性过渡）；新增 `tests/__init__.py` `run_node_program` 临时文件执行器；`autowriter` / `JevforCoentent` 无改动；新号从 **D-228** 起。详见 D-227。
 - **D-226 前端质感升级第一批（12-15 追加）**：`truth-vault/dashboard`（F1：动效 / 排版 Token、`scrollbar-gutter`、`:lang(zh)` 中西文留白、`@supports` 连续曲率、4px 网格圆角、共享 `HoverTip` 仅 `/console` 与 `/board`、工作台零脚本纯 CSS 渐隐与同心圆角）；`autowriter/deskcore/viewpage.py`（F2：交付页 / 规定页样式底座、复制按钮锁宽、规定页结果横幅 `.result.ok` / `.result.err` 语义色、规定页仍 0 脚本）；`linkcheck` `panel_view.py` / `ops_view.py`（F3：排版与计数宽度、Tab 同字重、横滚遮罩、忙碌锁宽、共享悬停提示、渐进 `<dialog>` / Popconfirm 与沙箱同步 `confirm()` 回退、错误 toast 点击回到出错槽位、抽屉还焦点）；`JevforCoentent` 无改动；新号从 **D-227** 起。详见 D-226。
 - **四仓 12-14～12-15 已合入与收口落地**：

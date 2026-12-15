@@ -7,6 +7,8 @@ import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
 import SystemDeconstruct from "@/components/SystemDeconstruct";
 import HoverTip from "@/components/HoverTip";
+import BoardFrontScope, { BoardFrontCards, BoardHeroCard, BoardTopHitsCard } from "@/components/BoardFrontScope";
+import { PublicNavBusy } from "@/components/PublicHomeInteractive";
 
 /**
  * /board = 对外数据看板(公开、只读)。BOLD BLOCKS 设计体系 · 公开展示口径。
@@ -42,6 +44,24 @@ const css = `
 @keyframes bb-flow{to{stroke-dashoffset:-20}}
 .bb-flow{stroke-dasharray:4 6;animation:bb-flow 1s linear infinite}
 .bb-cell{animation:bb-pulse 1.9s ease-in-out infinite}
+@keyframes bf-hit-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes bf-num-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.bf-num-wrap{overflow:hidden}
+.bf-num-swap{display:inline-block;animation:bf-num-in 180ms var(--ease-out) both}
+.bf-legend{position:relative}
+.bf-pill{position:relative;z-index:1;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid transparent;border-radius:999px;background:transparent;color:rgba(14,14,14,0.7);font:600 12px var(--font-geist-sans);cursor:pointer;white-space:nowrap;transition:color 180ms var(--ease-out)}
+.bf-pill:hover,.bf-pill.on{color:#0E0E0E}
+.bf-pill-indicator{position:absolute;left:0;top:0;height:100%;width:1px;border-radius:999px;background:rgba(14,14,14,0.12);border:1px solid rgba(14,14,14,0.18);box-sizing:border-box;pointer-events:none;z-index:0;transform-origin:0 0;transition:transform 240ms var(--ease-out-strong),opacity 120ms var(--ease-out)}
+.bf-dot{width:9px;height:9px;border-radius:4px;flex:none}
+.bf-pill-pct{opacity:.55;margin-left:2px;font-family:var(--font-geist-mono);font-size:10px}
+.bf-back{margin-top:10px;border:1px solid rgba(14,14,14,.3);background:transparent;color:#0E0E0E;border-radius:999px;padding:4px 12px;font:600 12px var(--font-geist-sans);cursor:pointer}
+.bf-front-card{transition:opacity 220ms var(--ease-out-strong),transform 220ms var(--ease-out-strong);cursor:pointer}
+.bf-front-card:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.bf-empty{display:flex;align-items:center;gap:12px;padding:18px 4px 6px;font-size:12.5px;color:${MUTE};flex-wrap:wrap}
+.bf-empty-ico{width:40px;height:40px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.04);border:1px solid ${BORD};color:${MUTE};flex:none}
+.bf-ghost{border:1px solid rgba(255,255,255,0.18);background:transparent;color:#fff;border-radius:999px;padding:5px 14px;font:600 12px var(--font-geist-sans);cursor:pointer}
+.bf-hit-row{animation:bf-hit-in 220ms var(--ease-out-strong) both}
+@media (prefers-reduced-motion: reduce){.bf-num-swap,.bf-hit-row{animation:none}.bf-pill-indicator,.bf-front-card,.bf-pill{transition:none}}
 `;
 
 function streamPaths(n: number, W: number, H: number) {
@@ -90,6 +110,16 @@ export default async function BoardPage() {
   const peakHits = monthly.reduce((m, x) => (x.hits > m.hits ? x : m), monthly[0] ?? zero);
   const dow = [1, 2, 3, 4, 5, 6, 7].map((dw) => activity.filter((a) => a.dow === dw).reduce((s, a) => s + a.n, 0));
   const dowMax = Math.max(...dow, 1);
+  const totalAct = dow.reduce((a, b) => a + b, 0) || 1;
+  const frontProps = fronts.map((p, i) => ({
+    project_id: p.project_id, label: frontLabel(p), short: frontShort(p), color: FRONT[i % FRONT.length],
+    dImp: p.dImp, dBk: p.dBk, notes: p.notes, pct: (p.dImp / pctDenom) * 100,
+  }));
+  const hitProps = hits.map((h) => ({
+    rank: h.rank, project_id: h.project_id, label: flabel(h.project_id),
+    interactions: h.interactions, impressions: h.impressions,
+  }));
+  const AMBER = "#E8A83C";
   const streams = streamPaths(72, 440, 360);
   const months = monthly.map((m) => m.ym);
   const span = months.length ? `${months[0]?.replace("-", ".")} – ${months[months.length - 1]?.replace("-", ".")}` : "";
@@ -130,33 +160,18 @@ export default async function BoardPage() {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <Link href="/" style={{ fontWeight: 800, fontSize: 18, letterSpacing: "-0.01em", color: "#fff", textDecoration: "none" }}>BYWOOD <span style={{ color: "#6b7280" }}>· ROC</span></Link>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: LIME, border: `1px solid ${BORD}`, borderRadius: 999, padding: "5px 12px" }}><span className="bb-dot" style={{ width: 7, height: 7, borderRadius: 99, background: LIME, boxShadow: `0 0 10px ${LIME}` }} />LIVE · 更新于 {tsFmt(pulse?.last_update)}</span>
+            {o.ok ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: LIME, border: `1px solid ${BORD}`, borderRadius: 999, padding: "5px 12px" }}><span className="bb-dot" style={{ width: 7, height: 7, borderRadius: 99, background: LIME, boxShadow: `0 0 10px ${LIME}` }} />LIVE · 更新于 {tsFmt(pulse?.last_update)}</span>
+            ) : (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: AMBER, border: `1px solid ${BORD}`, borderRadius: 999, padding: "5px 12px" }}><span style={{ width: 7, height: 7, borderRadius: 99, background: AMBER, flexShrink: 0 }} />快照同步暂缓</span>
+            )}
           </div>
-          <div style={{ display: "flex", gap: 8 }}><span style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600 }}>数据看板</span><Link href="/console" style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, color: "#fff", textDecoration: "none" }}>团队登录</Link></div>
+          <div style={{ display: "flex", gap: 8 }}><span style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600 }}>数据看板</span><Link href="/console" data-pub-navlink="" style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, color: "#fff", textDecoration: "none" }}>团队登录</Link></div>
         </div>
 
-        <div className="bb-grid">
+        <BoardFrontScope fronts={frontProps} totalImp={totalImp} hits={hitProps} oOk={o.ok} oBaokuan={o.baokuanReal} topInteractions={o.topInteractions} projects={o.projects}>
           {/* ── hero(s8):巨号 + 战线构成堆叠条 ── + 汇聚流(s4) ── */}
-          <section className="s8 bb-card" style={{ background: SAGE, color: INKC, justifyContent: "space-between" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><Pill>公开战绩组合 · {o.projects} 条战线</Pill><span style={{ fontSize: 12, fontWeight: 600, opacity: 0.55 }}>{span}</span></div>
-            <div style={{ marginTop: 18 }}>
-              <div style={{ fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 0.84, fontSize: "clamp(50px,8vw,120px)" }}><CountUp value={totalImp} format="cn" duration={2200} /></div>
-              <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.62, marginTop: 6 }}>累计内容曝光 · 由 {o.projects} 条战线共同构成</div>
-            </div>
-            <div style={{ marginTop: 20 }}>
-              <div style={{ display: "flex", height: 16, borderRadius: 999, overflow: "hidden", gap: 2 }}>
-                {fronts.map((p, i) => <div key={p.project_id} className="bb-seg" style={{ width: `${Math.max(2, (p.dImp / pctDenom) * 100)}%`, background: FRONT[i % FRONT.length], animationDelay: `${i * 0.12}s` }} />)}
-              </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 18px", marginTop: 12 }}>
-                {fronts.map((p, i) => (
-                  <span key={p.project_id} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600 }}>
-                    <span style={{ width: 9, height: 9, borderRadius: 4, background: FRONT[i % FRONT.length] }} />{frontLabel(p)}<span style={{ opacity: 0.55 }}>{Math.round((p.dImp / pctDenom) * 100)}%</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          </section>
-
+          <BoardHeroCard span={span} />
           <section className="s4 bb-card" style={{ background: "#0E0F12", border: `1px solid ${BORD}`, padding: "20px 22px", overflow: "hidden" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><Pill dark>全域数据汇聚</Pill><span style={{ fontSize: 11, color: CORAL, fontFamily: mono }}>● 实时</span></div>
             <div style={{ position: "relative", flex: 1, minHeight: 190, marginTop: 10 }}>
@@ -173,17 +188,8 @@ export default async function BoardPage() {
             </div>
           </section>
 
-          {/* ── 按战线分段:4 个语义色块卡(s3 each)── */}
-          {fronts.map((p, i) => (
-            <section key={p.project_id} className="s3 bb-card" style={{ background: FRONT[i % FRONT.length], color: INKC, justifyContent: "space-between", minHeight: 168 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}><Pill>{frontLabel(p)}</Pill><span style={{ fontSize: 11, fontWeight: 700, opacity: 0.6 }}>{frontShort(p)}</span></div>
-              <div style={{ marginTop: 14 }}>
-                <div style={{ fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 0.9, fontSize: "clamp(32px,3.4vw,48px)" }}>{cnNum(p.dImp)}</div>
-                <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.6, marginTop: 4 }}>累计曝光</div>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, fontWeight: 600, marginTop: 14 }}><span>{comma(p.notes)} 资产</span><span>{comma(p.dBk)} 爆款</span></div>
-            </section>
-          ))}
+          {/* ── 按战线分段:语义色块卡（可点击聚焦联动）── */}
+          <BoardFrontCards />
 
           {/* ── 实时监测条(对外动效层:端口脉冲 + 事件流 + 跳动计数)── */}
           <section className="s12 bb-tile" style={{ padding: "18px 22px" }}>
@@ -212,7 +218,7 @@ export default async function BoardPage() {
             <div style={{ display: "flex", alignItems: "flex-end", gap: 8, height: 90, marginTop: 16 }}>
               {dow.map((n, i) => (
                 <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", height: "100%" }}>
-                  <div className="bb-bar" style={{ width: "100%", maxWidth: 22, height: `${Math.max(4, (n / dowMax) * 72)}px`, background: LIME, borderRadius: 4, animationDelay: `${i * 0.05}s` }} />
+                  <div className="bb-bar" data-tip={`周${DOW[i]} · 发布活跃度 ${Math.round((n / totalAct) * 100)}%`} style={{ width: "100%", maxWidth: 22, height: `${Math.max(4, (n / dowMax) * 72)}px`, background: LIME, borderRadius: 4, animationDelay: `${i * 0.05}s` }} />
                   <div style={{ fontSize: 10, color: MUTE, marginTop: 6, fontFamily: mono }}>{DOW[i]}</div>
                 </div>
               ))}
@@ -220,19 +226,7 @@ export default async function BoardPage() {
           </section>
 
           {/* ── Top 爆款样本(s12,满宽)── */}
-          <section className="s12 bb-tile">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}><Pill dark>Top 爆款 · 样本</Pill><span style={{ fontSize: 11, color: MUTE, fontFamily: mono }}>共 {comma(o.baokuanReal)} 条 · 单篇最高 {comma(o.topInteractions)} 互动</span></div>
-            <div style={{ display: "grid", gridTemplateColumns: "44px 1fr 130px 150px 70px", gap: 12, fontSize: 10.5, color: MUTE, fontFamily: mono, letterSpacing: "0.08em", paddingBottom: 8, borderBottom: `1px solid ${BORD}` }}><span>#</span><span>战线</span><span style={{ textAlign: "right" }}>互动</span><span style={{ textAlign: "right" }}>曝光</span><span style={{ textAlign: "right" }}>态</span></div>
-            {hits.slice(0, 8).map((h, i) => (
-              <div key={i} style={{ display: "grid", gridTemplateColumns: "44px 1fr 130px 150px 70px", gap: 12, alignItems: "center", padding: "11px 0", borderBottom: `1px solid ${BORD}`, fontSize: 14.5 }}>
-                <span style={{ fontWeight: 800, color: h.rank === 1 ? CORAL : "#fff" }}>{h.rank}</span>
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{flabel(h.project_id)}</span>
-                <span style={{ textAlign: "right", fontFamily: mono }}>{comma(h.interactions)}</span>
-                <span style={{ textAlign: "right", fontFamily: mono, color: CORAL }}>{cnNum(h.impressions)}</span>
-                <span style={{ textAlign: "right" }}><span style={{ fontSize: 11, fontWeight: 700, color: LIME, border: `1px solid ${LIME}66`, borderRadius: 999, padding: "2px 9px" }}>爆</span></span>
-              </div>
-            ))}
-          </section>
+          <BoardTopHitsCard />
 
           {/* ── 总量条(6×s2)── */}
           {totals.map((t) => (
@@ -268,7 +262,7 @@ export default async function BoardPage() {
                 <div style={{ fontFamily: mono, fontSize: 11, letterSpacing: "0.16em", opacity: 0.6 }}>LET&apos;S TALK</div>
                 <h2 style={{ fontSize: "clamp(26px,3.4vw,46px)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.06, marginTop: 8 }}>把你的品类,做成下一个<br />可查证的真实战绩。</h2>
               </div>
-              <Link href="/" style={{ background: INKC, color: "#fff", borderRadius: 999, padding: "13px 28px", fontSize: 15, fontWeight: 700, textDecoration: "none" }}>预约策略咨询 →</Link>
+              <Link href="/" data-pub-navlink="" style={{ background: INKC, color: "#fff", borderRadius: 999, padding: "13px 28px", fontSize: 15, fontWeight: 700, textDecoration: "none" }}>预约策略咨询 →</Link>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 12px", marginTop: 22, fontSize: 13, fontWeight: 600 }}>
               {["策略定制", "内容生产", "分发执行", "效果复盘"].map((s, i) => (
@@ -277,12 +271,13 @@ export default async function BoardPage() {
               <span style={{ fontFamily: mono, fontSize: 12, opacity: 0.6, marginLeft: 4 }}>全链路交付 · 每轮独立验收</span>
             </div>
           </section>
-        </div>
+        </BoardFrontScope>
 
         <footer style={{ marginTop: 26, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 11, color: "#5b606b" }}>
           <span>BYWOOD · ROC 增长智能中台 · 公开数据看板</span><span>公开展示口径 · 内部真实验收</span>
         </footer>
       </div>
+      <PublicNavBusy />
       <HoverTip />
     </main>
   );
