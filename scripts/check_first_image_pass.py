@@ -920,9 +920,12 @@ def check_wiring() -> None:
     src = (HERE / "first_image_pass.py").read_text(encoding="utf-8")
     code = re.sub(r'(?s)""".*?"""', "", src)
     assert set(re.findall(r'_rpc\("(\w+)"', code)) == {"sync_first_image_bank", "first_image_candidates", "write_first_image_result"}
-    for verb in (".table(", ".upsert(", ".delete(", ".storage", "execute_sql", "tempfile", ".write_bytes(",
+    for verb in (".upsert(", ".delete(", ".storage", "execute_sql", "tempfile", ".write_bytes(",
                  ".write_text(", "NamedTemporaryFile"):
         assert verb not in code, f"first_image_pass.py 里出现了 {verb}"
+    # 唯一允许的 .table(...) 是 candidates() 补标题的只读 notes 查询（D-229, U6）
+    assert code.count(".table(") == 1 and '.table("notes")' in code, "只允许只读查询 notes 表补标题"
+    assert '.select("note_id, project_id, title, raw_content")' in code and '.in_("note_id", chunk)' in code
     assert not re.search(r"open\(", code), "这一步不开任何文件"
     # 只读一种文件: 仓里的项目映射 (I-38 的计数要品牌名); 别的读法 (图片、日志、库导出) 都不许
     assert code.count(".read_text(") == 1 and '(MAPPINGS_DIR / f"{pid}.yaml").read_text(' in code, "只许读 mappings/<项目>.yaml"
@@ -2878,6 +2881,78 @@ def check_usage_split() -> None:
           "逐项加起来和「用量拆开」对得上; 完整的 id、一句话打不出来 (反证三种都红); 钱一个数没变 ✓")
 
 
+def check_title_resolution() -> None:
+    """D-229 U6: markers 项目首图标题从 raw_content 切出（不再因 notes.title=NULL 误判 no_title）。"""
+    assert P.resolve_note_title(
+        "HATHERINE_phase1", None, "【标题】夏日防晒实测\n【正文】正文内容") == "夏日防晒实测"
+    assert P.resolve_note_title(
+        "HATHERINE_phase1", None, "标题：冒号标题\n正文：正文内容") == "冒号标题"
+    assert P.resolve_note_title("TGV_phase1", "独立列标题", "正文内容") == "独立列标题"
+    assert P.resolve_note_title("TEST_unknown", None, "标题：无mapping回退\n正文：内容") == "无mapping回退"
+    assert P.resolve_note_title("HATHERINE_phase1", None, "没有标题标记的普通正文") == ""
+
+    class _Resp:
+        def __init__(self, data):
+            self.data = data
+
+    class _Query:
+        def __init__(self, rows):
+            self.rows, self.cols, self.filters = rows, "", []
+
+        def select(self, cols):
+            self.cols = cols
+            return self
+
+        def in_(self, key, vals):
+            self.filters.append((key, list(vals)))
+            return self
+
+        def execute(self):
+            return _Resp([r for r in self.rows if r["note_id"] in self.filters[-1][1]])
+
+    class _Sb:
+        def __init__(self):
+            self.notes = [
+                {"note_id": "n1", "project_id": "HATHERINE_phase1", "title": None,
+                 "raw_content": "【标题】标题一\n【正文】正文"},
+                {"note_id": "n2", "project_id": "HATHERINE_phase1", "title": None,
+                 "raw_content": "【标题】标题二\n【正文】正文"},
+            ]
+            self.table_calls: list[str] = []
+            self.rpc_results = [[
+                {"note_id": "n1", "project_id": "HATHERINE_phase1", "title": None},
+                {"note_id": "n2", "project_id": "HATHERINE_phase1", "title": "已有标题"},
+            ]]
+
+        def schema(self, name):
+            self._schema = name
+            return self
+
+        def rpc(self, fn, args):
+            self._rpc_name = fn
+            return self
+
+        def table(self, name):
+            self.table_calls.append(name)
+            return _Query(self.notes)
+
+        def execute(self):
+            if getattr(self, "_rpc_name", ""):
+                out = self.rpc_results.pop(0)
+                self._rpc_name = ""
+                return _Resp(out)
+            return _Resp([])
+
+    sb = _Sb()
+    st = P.SupabaseStore(sb)
+    got = st.candidates(BANK, True, 10)
+    assert got[0]["title"] == "标题一" and got[1]["title"] == "已有标题", got
+    assert sb.table_calls == ["notes"] and sb._schema == "truth_vault"
+    ans, why, _grey = FI.text_matches_title("标题一", got[0]["title"])
+    assert ans == "一样或差不多" and why is None
+    print("  §12 candidates() 为 title 为空的候选帖按 mapping 从 raw_content 补标题（只读 notes）✓")
+
+
 def main() -> int:
     check_bank()
     check_money()
@@ -2890,7 +2965,8 @@ def main() -> int:
     check_line_and_void()
     check_v03_switched()
     check_usage_split()
-    print("\ncheck_first_image_pass: 11 节全过")
+    check_title_resolution()
+    print("\ncheck_first_image_pass: 12 节全过")
     return 0
 
 
