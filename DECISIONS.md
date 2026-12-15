@@ -11653,3 +11653,31 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 **出处**：owner 2026-12-15 D-231 方案；`linkcheck/xhsearch/panel_view.py`、`xhsearch/ops_view.py`、`tests/test_d231_workbench_efficiency.py`、`linkcheck/HANDOFF.md`；D-230、D-229、D-228。
 
 **以后照这样做**：监控首屏优先压缩页头/KPI/工作台/项目栏并默认跨项目同表；花钱动作（排队刷新 / 转交执行）必须保持可见性边界与单表校验、跨项目由前端按项目拆单并逐组回报；401 一律熔断轮询；日报重查询只按需激活并合并在途请求；策略默认每项目一行总表、缺数折线只克隆服务端断线几何；运营日程纯前端提取、往期只标灰不判逾期、切项目与新增必须先保护未存草稿，登记表版本/方向日期/状态严格分列。下一新号从 **D-232** 起。
+
+## D-232 · 写作台首屏提速、规则降噪与飞轮闭环：异步借卡 + 4 路并行简报 / 规则池只读体检与三级降噪 / 齐套巡检与内联规则检查 / 飞轮结果 Cohort（W1～W6）（2026-12-15，owner 定 + 工程）
+
+**1. 范围与硬边界**：按 owner 的 D-232 方案落地：`autowriter` PR #224（合并提交 `63f5c8603d16f03e229373843b2ff6844dbf43b5`，基线 `claude/xhs-content-workstation-BSEuH`）与 `truth-vault` PR #431（合并提交 `ec89e591ce20b77123b1e6dba8a8d343d96a17ae`，`main`）。全程 **0 数据库迁移、0 新依赖、0 改 `protocol_version`（`00ff79b30fcc`）**，写手无需重导 skill；未改 `.github/workflows`，`surfaced_questions` / W-62 对照口径保持冻结（只报样本量），未动 `JevforCoentent` 与 W7（DSH 插件端 UX / 桌面等待时间，P2，留在 P0/P1 稳定后）；CLI 与文档输出脱敏，只含项目短号、规则 ID 与固定冲突说明。
+
+**2. W1 首屏提速（autowriter + truth-vault）**：
+- `autowriter`：`open_project` 在 T=0 后台启动异步借卡（`_launch_brief_borrow`），不阻塞首屏；`build_writing_brief` 内按 4 条只读车道并行取合规规则/上下文、正反例、历史与近期标题、改动摘要（`_brief_lane_rules_ctx` / `_brief_lane_examples` / `_brief_lane_history` / `_brief_lane_edit_digest`），曝光记录 `rules` 由 `_patch_exposure_rules` 回填，`tools.open_project` 不再串行补查第二次 `edit_digest`；`OPEN_PROJECT_BORROW_SEC` 默认 15→1.5（允许 0.5–20）、响应预算 20→5（允许 3–20）、尾部保留 2.5→0.5；`borrow_lessons` 18 秒上限兜底保持。
+- `truth-vault`：`librarian/core.py` 新增 `build_warm_brief`（`consumer="deskcore"`）、`active_mapped_projects` 与 `warm_active_projects`，近 30 天有真实成稿批（排除 `params.source == "ingest"`）的已映射项目按空 delta、`explore=False` 预热馆员缓存；`librarian_select` / `_cached_or_select` 支持 `warm` 参数，`get_cache` / `put_cache` 支持 `touch=False`，预热命中不更新 `last_hit_at`、预热写缓存也留空 `last_hit_at`，流量统计只计真实使用；新增 `POST /librarian/warm`（内部鉴权、只回计数与固定状态）与 `python -m librarian.cli warm-active --days 30`；`scripts/curate_flywheel_lessons.py` 整库手动真跑收尾触发一次预热（`FLYWHEEL_WARM_ON_CURATE=0` 可关）；`scripts/check_librarian_traffic.py` 忽略预热读写；`truth-vault/HANDOFF.md` 同步首图口径（首图 `--apply` 实际 101/103、有效带字样本 72/150）与夜跑步骤待补说明——本机 token 无 `workflow` 权限，`daily-sync.yml` 的预热步骤未写入，留给有权限的提交补 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`（失败只 warning）。
+
+**3. W2 规则池治理与 `check_rules` 三级降噪**：
+- 新增零模型费用只读模块 `deskcore/ruleaudit.py` 与 CLI `rule-audit [--project <uuid>|--all] [--json]`：重复聚类按 embedding 余弦 / 文本 3-gram Jaccard ≥ 0.88、可执行约束词表重合 ≥ 80%、编译靶点相似度 ≥ 0.88；四类冲突为 `max_len_conflict`、`required_vs_forbidden`、`question_reverse`、`hard_soft_masking`；输出可归档 `memory_id` 候选；规定页规则数 ≥ 30 时由 `core.rules_page_data` 带 `governance`，`viewpage._governance_block` 顶部折叠显示治理建议。
+- Codex 多轮复核后收紧：只经 `rulecheck.spec_of` 做安全校验（不执行不安全正则）、按 `validator.contains_term` 词边界判禁必词、按适用方向/检查部位/可见层与 owner/项目或全局 scope 校验覆盖、`required_phrase.any` 析取方向按 keeper 更严格判断、`free_text` 原文仅归一空白与大小写（标点/金额原样保留）且原文不同必须编译约束签名一致才可归档（否则只保留相似聚类提示）；CLI 文本与 JSON 都经 `ruleaudit.public_report` 脱敏，仅保留计数、规则 memory_id、相似度数值与固定冲突说明，不输出规则原文、必含/禁用词、正则或编译题问法。
+- `check_rules` 三级降噪：硬约束全列；软建议按 `(代码命中, 团队层, 把握 p, 近 30 天, 使用次数)` 排序每篇最多列 Top 3（代码命中或 p ≥ 0.82），其余折叠进 `summary.folded_low_priority`；跨篇 ≥ 2 篇重复的软建议聚合为 `batch_focus_suggestions`（≤ 5 条）并在 `next_step` 要求合并汇报、不逐篇重复念；`protocol_version` 未变。
+
+**4. W3/W4 齐套巡检与运营提醒**：`deskcore/feishuexport.py` 新增只读 `desk-readiness [--days 14] [--json]`，从真实 `batches`、`versions` / `items` 与工具调用留痕识别活跃写稿项目（含未入 `tv_project_map` 的野生活跃工作区），输出脱敏 pid 短号 / 映射代号 / 存稿批篇 / 背景卡状态 / 飞书导出配置 / 规则池条数；`open_project` 对近 14 天已存 ≥ 2 批仍无 ready 背景卡的项目在 `counts.context` 标 `nudge_ops: true`（仅后台 / 规定页可见）。
+
+**5. W5 存稿内联规则检查**：`core._judge_project_context` 加 10 分钟进程内 TTL 缓存（只缓存查到项目号的阳性结果）；`commit_drafts` 放锁后若剩余预算 ≥ 4 秒且项目有已编译规则（`_has_compiled_rules_for` 以 `rule_compiles` inner join `memories` 有界探测），与通用评分并发跑轻量 `check_rules`（软截止 6.5 秒，资格判断在受限任务内）；`calllog.collecting` / `submit_row` 异步记录；两者按时完成且无未判完题时回包附 `rules_check` 并改写 `next_step`，否则不附、维持原兜底；`rules_step` 保留 `identity_warning` 且只替换独立调用提示；提交指标带 `revised_version_ids`，首轮判稿率不把改稿评分混入。
+
+**6. W6 飞轮结果 Cohort**：新增只读零模型 `deskcore/flywheel_outcomes.py` 与 CLI `flywheel-outcomes [--days 28] [--lag-days 7] [--json]`：当期近 7 天交付质量（正式批 / 篇、`check_drafts` 首轮重复直接通过率、Jev 通用评分一次通过率且排除改稿版本、规则检查零硬伤率且排除未完成 `not_finished` 项、改稿返工率）、成熟窗口 T-21～T-7 按批次取版本计算保留率中位数与轻改 / 重写占比（完整比较 `versions.body` 与 `truth_vault.notes.raw_content` 去标签正文，用 `SequenceMatcher(autojunk=False)`）、按 ready 背景卡与规则池规模分组、发布满 7 天曝光中位数 / 有效曝光评论率 / 高表现档位篇数；W-62 只报各臂样本量健康度、不按臂拆效果；不写库、不调模型。
+
+**7. 验证与合并**：
+- `autowriter`：Codex 多轮复核（含 CLI 脱敏、free_text 编译约束与标点金额边界等）全部修完后最终提交 `5fe80ab425` 返回「没发现主要问题」；`test_ruleaudit.py` 21 passed、关联回归 `test_check_rules` / 规定页 / ownership / W5 / W6 / 齐套巡检 217 passed（4 skipped），`test_open_project_borrow_budget` / `test_desk_readiness` 30 passed，`py_compile` 通过；GitHub Actions `smoke` 两路在最终提交均 success；PR #224 合并为 `63f5c8603d16`。
+- `truth-vault`：`check_librarian_shortlist.py` / `check_shelf_reads.py` / `check_system_map.py`（8/8）与 `py_compile` 通过；`check_librarian_traffic.py` 需真实环境变量、未在本机跑；PR #431 CI 绿（含 SQL apply、Python 单测、Mapping lint、Vercel Preview Comments）后合并为 `ec89e591ce20`；线上 autowriter `/health` 只读核对 `build.commit=63f5c8603d16`、`protocol_version=00ff79b30fcc`、`ok=true`。
+- 仍待后续：`truth-vault` 夜跑预热 workflow 步骤（需 `workflow` 权限，见 `HANDOFF.md`）；W7 P2 DSH 插件端 UX 未开始；W-62 冻结至 2027-02-08。
+
+**出处**：owner 2026-12-15 D-232 方案；`autowriter/deskcore/{core,tools,store,cli,ruleaudit,flywheel_outcomes,feishuexport,viewpage}.py`、`autowriter/config.py`、`autowriter/tests/test_{ruleaudit,check_rules,w5_w6,open_project_borrow_budget,desk_readiness,...}.py`、`autowriter/HANDOFF.md`；`truth-vault/librarian/{core,app,cli}.py`、`truth-vault/scripts/{curate_flywheel_lessons,check_librarian_traffic}.py`、`truth-vault/HANDOFF.md`；D-231。
+
+**以后照这样做**：首屏慢查询按 T=0 异步起任务 + 本机只读并行 + 明确响应预算与尾部保留，保留 `borrow_lessons` 兜底；规则治理工具必须零模型费用、只读、保守推荐（不可证明覆盖就不建议归档），CLI 一律固定说明 + ID 脱敏；免费预热命中不得计入 `last_hit_at` 或使用次数；飞轮 cohort 排除改稿评分与未完成规则题，W-62 解冻前只报样本量；下一新号从 **D-233** 起。
