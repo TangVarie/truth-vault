@@ -11630,3 +11630,26 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 **出处**：owner 2026-12-15 D-230 方案；`linkcheck/xhsearch/panel_view.py`、`xhsearch/ops_view.py`、`tests/test_strategy_workbench.py`、`linkcheck/HANDOFF.md`；D-229、D-228、D-227。
 
 **以后照这样做**：面板新增首屏块优先沿用监控 `.app/.side` + `.kpi` 骨架与现有 Token / 语义色胶囊，SSR 原节点保留隐藏供复制/测试；任何追加文本解析必须按服务端实际拼接边界与未知/不可用态建模，不把缺失当 0/已配齐；筛选匹配需区分全项目标签与归一项目代号；所有隐藏/覆盖移动端 sticky 的锚点必须按实际 sticky 高度计算避让；下一新号从 **D-231** 起。
+
+
+## D-231 · 工作台首屏效率与跨项目视图：监控跨项目同表 / 401 熔断 / 日报按需 + 策略项目总表 + 运营双周日程（M1/M2/S1/O1）（2026-12-15，owner 定 + 工程）
+
+**1. 范围与硬边界**：按 owner 的 D-231 方案在 `linkcheck` 落地（PR #188，合并提交 `e563589b8e0e07b4c876ad1afa58e63ff178a1cd`）；`truth-vault` 仅追加本决定记录；`autowriter` / `JevforCoentent` 无改动。全程 **0 数据库迁移、0 新依赖、0 新增付费请求**；ES 既有 SSR 标签串、14 个视图快照、三面板不互跳、算费诚实性保持不动；`linkcheck/HANDOFF.md` 同步。
+
+**2. M1 监控首屏直达与跨项目同表（`panel_view.py`）**：
+- `details.monitor-help` 移至 `#todoList` 下方（SSR 仍 `open`）；监控页 `.content` 顶部收为 8px，`.ph` 标题/导语/待办快捷入口 flex 单行紧凑（`.lede-cost` 由脚本折成单行 +「展开全部 / 收起」），`.kpi > *` 压到 92px，工作台 `.work-head` / `.work-states` / `.daily-quick` / `#workDetails` / 项目药丸条全部收紧；低频区块兄弟元素由 `setupMonitorExtras()` 加 `.defer-block`（`content-visibility:auto; contain-intrinsic-size:auto 420px`）。
+- `#todos` 增加默认跨项目同表 `__all__`（tablist 首位「全部项目」+ 计数），「跨项目全部 / 最急 / 有负面」胶囊；`applyWorkFilter` 的跨项目分支按可见主表行动态显示/隐藏 `.tabpanel`，仅首个可见面板显示表头、其余隐藏 `thead`、固定列宽、行前 `.proj-tag` 项目短标签、折叠区收拢；跨项目全选 `.todoAll` 勾选所有可见面板中 `shown(tr)` 且 `:not(.solo)` 的主表行；筛选/切页/改项目/输入搜索时 `clearInvisiblePicks()` 将不可见行的已勾选强制清零并 `sync()`。
+- `转交执行`：跨项目勾选按 `dataset.tbl` 分组，逐组串行调 `/api/handoff-exec`（单组失败不阻断其余组），成功组逐行写 `data-exec-handoff`、切 `processing` 与 `.exec-chip`，合并名单到 `execText`，输出「已按项目拆为 N 单转交执行：项目 A x 行、项目 B y 行（跳过...）」；`排队刷新` 仍仅提交可见勾选行，确认文案按项目数生成（单项目「给『A』这 N 行…」/ 多项目「给『A』等 K 个项目共 N 行…」）。
+- 1366×768 实测（6 项目各 1 条风控）首行 `top≈567px <= 580px`，6 条同表连续可勾选；窄屏 390px `check_panel_interactions` 通过。
+
+**3. M2 401 熔断与日报按需加载**：`getJson` / `loadTrend` 遇 HTTP 401 调 `stopPollingOn401()`：`authExpired=true`、清除 15s `/api/overview` 与 60s `/api/daily-report` 两个 `setInterval`，在 `#workLive` / `#refreshStatus` 原位提示「登录已过期，自动同步已暂停，请刷新页面重新登录」；`visibilitychange` 在 `authExpired` 时直接返回。首屏不再预拉日报：仅在展开 `#workDetails`/`#dailyPanel`、点 `#openReport` / `#s-daily` 或 `#copyReport` 时 `activateReports()` 按需加载（未加载时复制按钮可点，先加载后复制/展开选中）；`loadReports(poll)` 保持签名与位置，按 URL 用 `reportInFlight` 合并并发同 URL 请求；`.daily-quick` 与 `#workDetails > summary` 保留灰字 `.daily-cost-tip`「（选单项目展开可能触发付费 AI）」。fake clock 验证 401 后 17s/82s 轮询请求数保持 1。
+
+**4. S1 策略项目总表（`_TIP_SCRIPT` + `_STYLE`）**：在 D-230 侧栏与 `.strat-kpi` + `.strat-cockpit` 下新增 `.strat-view-bar`（`项目总表` 默认 / `按专题看` / `展开全文`，`.seg` 语义）与 `#stratMatrix` 6 列每项目一行总表（项目+未设执行期/数是旧标记、执行期进度、72h 冒头/临线/高曝低评、爆贴/置顶/掉了/失效风控、搜索指数迷你折线+`填到 MM-DD`/未贴、结期/冷方向待定胶囊）；迷你折线克隆服务端 `.pc-svg` 的 `.pc-line`/`.pc-dot`/`.pc-low`（保留多 `M` 缺数断线），不改图表数据；点任意项目行在总表下展开 `#stratProjectDetail`（克隆该项目有效 `.pc`，跳过静默空卡），再点收起；「按专题看」每次只显示单个所选章节（页内锚点与侧栏 `#strategyJump` 联动，保留 `window.bwReveal` 展开折叠）；「展开全文」恢复完整顺序长页；复制小结 `#copySummary` 与按钮保持原样。10 项目真实策略页矩阵模式 `scrollHeight≈1234 <=1800`；`#stratProjFilter` 筛选联动隐藏矩阵行。
+
+**5. O1 运营双周日程与三列状态表（`_TIP_SCRIPT`）**：全程纯前端 DOM 提取（0 新增后端请求）：`#opsSchedulePanel` 顶部「跨项目工作日程」，默认双周日程（今天 -2 ~ +11 共 14 天；无事项日压窄，`.past` 灰态「往期」、`.today` / `.soon` 近 3 天提醒，绝不出现「逾期/超期」字样），可切月历网格、上一周期/今天/下一周期/收起；`#opsStatusTable` 严格分列「项目代号 / 最近方向上传日（方向文件行最大日期）/ 背景卡版本（第 N 版）/ 整理状态（整理好了、正在整理、没整理成、未对上代号）」，点击行切入对应项目（当前项目有未存草稿时 `DIRTY_MSG.project` 确认保护）。点日程事项切换项目并滚动高亮原行（需经 `window.__opsBridge` 保留未存草稿）；日期格「+」弹 `.ops-sched-picker` 先选归属项目代号与节点/指标（单项目视图默认当前项目可改、全部项目视图必选），确认后切到该项目对应新增表单：文本/目标框已有草稿时只滚动聚焦并在 `#opsToast` 提示「该表单已有未保存草稿，未覆盖原日期/内容」，空表单才填入所点日期并聚焦；`_OPS_SCRIPT` 只增加 `window.__opsBridge`（`isProjectDirty` / `switchProject` / `getSelect` / `dirtyMsg`）。
+
+**6. 验证**：linkcheck CI `unittest` 全量 5576 项通过（含新增 `tests/test_d231_workbench_efficiency.py` 8 项：脚本守卫 + Node 语法 + Playwright 监控首屏/筛选清勾/401 停轮询/日报按需合并/转交执行拆单、策略矩阵高度/点行详情/断线折线/视角切换、运营日程/三列状态/草稿保护/选择器填日期）；本地 `tests.test_design` 82、`test_strategy_*` / `test_index_marks` / `test_site_nav` 等 246、monitor/panel/ops 548 + 289 项及 `check_panel_interactions` 390/1366 全部通过；Railway「飞书表单链接检查」项目 `courageous-harmony`（面板）与 `linkcheck`（cron）最新部署均为 SUCCESS（活跃提交 `e563589b8e0e`），`/healthz` 返回 `ok`。Codex 复核通道本次达到 usage limits 未出意见，CI 全绿后合并。
+
+**出处**：owner 2026-12-15 D-231 方案；`linkcheck/xhsearch/panel_view.py`、`xhsearch/ops_view.py`、`tests/test_d231_workbench_efficiency.py`、`linkcheck/HANDOFF.md`；D-230、D-229、D-228。
+
+**以后照这样做**：监控首屏优先压缩页头/KPI/工作台/项目栏并默认跨项目同表；花钱动作（排队刷新 / 转交执行）必须保持可见性边界与单表校验、跨项目由前端按项目拆单并逐组回报；401 一律熔断轮询；日报重查询只按需激活并合并在途请求；策略默认每项目一行总表、缺数折线只克隆服务端断线几何；运营日程纯前端提取、往期只标灰不判逾期、切项目与新增必须先保护未存草稿，登记表版本/方向日期/状态严格分列。下一新号从 **D-232** 起。
