@@ -1763,11 +1763,14 @@ def warm_active_projects(sb=None, *, days: int = WARM_DEFAULT_DAYS, model: Optio
         try:
             got = fn(brief, model=model, _status_out=holder)
             status = str(holder.get("status") or (STATUS_OK if got else STATUS_NO_MATCH))
-            out["succeeded"] += 1
         except Exception as exc:  # noqa: BLE001 — 单个项目失败不拖垮整晚预热
             status = "error"
-            out["failed"] += 1
             logger.warning("warm_active_projects: 项目 %s 预热失败(%s)", str(proj.get("id") or "")[:8],
                            type(exc).__name__)
+        # Codex review P2: STATUS_DEGRADED(模型失败 / 选出非法形状 —— 没写缓存)也算失败, 不能报成功
+        if status in (STATUS_OK, STATUS_NO_MATCH):
+            out["succeeded"] += 1
+        else:
+            out["failed"] += 1
         out["statuses"][status] = out["statuses"].get(status, 0) + 1
     return out
