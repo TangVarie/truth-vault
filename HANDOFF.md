@@ -3,12 +3,17 @@
 > **先读 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md)**：四个库、两个会话的分工、每件事做到哪、等 owner 的、排了日子的都在那份里。这一页只写 TV 自己的。
 > 以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 
-## 12-15 面板第四批与首图标题修复（D-229，最新）
+## 12-15 馆员基线缓存预热与首图口径对齐（D-232，最新）
+
+- **D-232 W1（truth-vault 侧）**：`librarian/core.py` 新增 `build_warm_brief` / `active_mapped_projects` / `warm_active_projects`：读取近 30 天有真实成稿批（排除 `params.source == "ingest"`）的已映射项目，按空 delta、规律臂 `explore=False` 串行跑一遍馆员选卡并写入 `truth_vault.flywheel_librarian_cache`；命中热缓存直接返回。新增内部鉴权端点 `POST /librarian/warm`（可选 body `{"days": 30, "model": "..."}`，只回计数与固定状态词）及 `python -m librarian.cli warm-active --days 30`；`scripts/curate_flywheel_lessons.py` 整库手动真跑收尾带一次预热（`FLYWHEEL_WARM_ON_CURATE=0` 可关）。夜跑 `daily-sync.yml` 在策展循环收尾的非 dry-run 步骤待有 `workflow` 权限的提交补入（当前 token 无 workflow scope，本批未改 workflow 文件，补入命令为 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`，失败只 warning）。本批 0 SQL 迁移、0 新依赖、不改 `surfaced_questions`，严守 W-62 冻结至 2027-02-08。
+- **首图标题重算口径更正**：合并 `truth-vault#428` 后已在线上执行 `scripts/recompute_first_image_title_match.py --apply`（修复 `101 / 103` 行，有效带字样本 `72 / 150`）；下方 D-229 条目里的「未执行 `--apply`」是本机 dry-run 当时的历史记录，线上已按上述结果生效。
+
+## 12-15 面板第四批与首图标题修复（D-229）
 
 - **U6 首图标题漏取修复**：`scripts/first_image_pass.py` 新增 `resolve_note_title(project_id, title_col, raw_content, mode_cache=...)`，按 mapping 的 `title_extraction` 走 `feature_bank.split_title_body`（21/22 个项目为 `markers`，`notes.title` 恒为 NULL）；`SupabaseStore.candidates()` 对 `title` 为空的候选帖按 `<=100` 个 note_id 分批只读查询 `truth_vault.notes` 原地补标题；`schemas/notes_v1_28_first_image.sql` 函数签名不改；`check_first_image_pass.py` 守卫改为只允许这一处只读 `notes` 查询并新增 §12 测试。
 - **0 元历史重算脚本**：新增 `scripts/recompute_first_image_title_match.py`（`--selftest` / `--dry-run` / `--apply`），只用已落库的 `img_main_text` + `notes.raw_content` 重算 `fi-v0.3` `img_text_matches_title` 的 `no_title` 行；`--apply` 仅按主键更新 `answer` 并清空 `invalid_reason`，仍缺标题保持不动，其余题不碰，`surfaced_questions` 一字不动（严守 W-62 冻结至 2027-02-08）；终端只打印汇总计数，不打印标题 / 封面文字 / raw_content。（CI 工作流步骤待有 workflow 权限的提交补入）。
 - 其余 U1～U5（`linkcheck` 全宽层级 + 触感动效 + View Transitions）与 U7（`autowriter` `export-audit` 只读分诊增强）见 `DECISIONS.md` D-229；本批 0 SQL 迁移、0 模型调用、0 飞书下载、0 新依赖；`JevforCoentent` 未改；新号从 **D-230** 起。
-- 验证：`python scripts/check_title_match_readiness.py --selftest` PASS、`python scripts/recompute_first_image_title_match.py --selftest` PASS、`python scripts/check_first_image_pass.py` 12 节全过（本机 venv）。 生产库只读 `recompute --dry-run` 实测扫描 `no_title=103`、可修复 `101`、仍缺 `2`（未执行 `--apply`，0 写）。
+- 验证：`python scripts/check_title_match_readiness.py --selftest` PASS、`python scripts/recompute_first_image_title_match.py --selftest` PASS、`python scripts/check_first_image_pass.py` 12 节全过（本机 venv）。生产库合并 `truth-vault#428` 后已执行 `recompute_first_image_title_match.py --apply`：扫描 `no_title=103`、修复 `101 / 103` 行，有效带字样本 `72 / 150`（本机 dry-run 记录为合并前历史留档）。
 
 ## 12-15 前端质感升级第三批（D-228）
 
