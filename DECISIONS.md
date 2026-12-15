@@ -11467,3 +11467,27 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 **出处**：owner 12-15 的 D-224 统一裁定执行单；`autowriter/migrations/028_batch_commit_helpers.sql`；`truth-vault/OPEN-ITEMS.md` G-26 / I-35；D-223；D-172。
 
 **以后照这样做**：12-24 回看前不再动第 6、7 条已冻结 / 归入下一阶段的事；付费翻页与详情类开关未得 owner 点头保持默认；本条起，下一个新号从 **D-225** 起。
+
+## D-225 · 会议工作流代码缺口补齐（P1～P4 四仓落地）与 W-62 冻结边界（2026-12-15，owner 定 + 工程）
+
+**1. 范围与硬边界**：对照 12-02 / 12-07 团队工作流会议逐个核四仓源码后，一次补齐 5 处代码侧半接通缺口，拆成 P1～P4 四个独立可回滚批次。硬边界：0 新增外部付费请求、0 数据库表结构迁移、不触动 W-62 实验冻结口径、不改 `autowriter` 的 MCP 工具名 / 入参签名与 `protocol_version`（仍为 `00ff79b30fcc`，写手无需重导 skill）。
+
+**2. P1 `linkcheck` 数据大库曝光排序筛选 + 策略面板高曝光低评论**：
+- `/data` 数据大库：`Post` 接入截图读数 `exposure` / `screenshot`（代表行优先、无读数取同帖非空最大值并四舍五入取整）；新增 `sort=exposure`（曝光从高到低，无读数排末）、`emin` / `emax`（含端点）筛选、页面排序下拉与曝光量输入框、行内曝光读数（无读数且有截图写「截图没读出」）、常用快捷芯片「近 3 天高曝光低评论」（`days=3&emin=1000&cmax=19&sort=exposure`）；CSV / TSV 末尾追加 `曝光量` 列（无读数留空）。
+- 策略面板：`rising` 新增 `high_exposure`（近 3 天有效新帖中不在冒头、不在快到线且曝光 ≥ 1000，按曝光 / 评论数 / record_id 排），块①追加「高曝光低评论（近 3 天曝光 ≥ 1000、评论未到快到线）」卡片（最多 5 篇，带表里这一行 / 看帖子链接，超出写「另 k 篇见明细」）；`/api/strategy` 的 `rising` 增加可选键 `high_exposure_count`（向后兼容）。页首「今天要你定的」增加两条纯确定性、样本够才触发的提示：近 3 天有 N 篇曝光过千但评论偏少 → 定加不加评论或二次投流；块④非产品方向本期已发 ≥ 10 篇且 0 爆 → 定换切口或停发（不满 10 篇不触发）。「自己查（数据大库）」每个项目追加第五个直达链接「近 3 天高曝光低评论」（带 `via=strategy`）。
+
+**3. P2 `linkcheck` 监控面板负面待办同屏项目背景**：复用内存里的「项目要事」快照（不另读飞书、0 额外请求），按项目提取最新一条有效方向与知识（未来日期不算；首行截到 80 字 + MM-DD，完整原文进 `title` 悬停提示）。仅有「有负面」待办行的项目待办分组头部渲染一条浅灰只读提示条「项目背景（核对负面用） · 方向（MM-DD）：… · 知识（MM-DD）：…」；纯文本、零 `/ops` 或 `/strategy` 链接、不进「复制汇报」；表未建或读取失败安静退化为空（页面逐字节不变）。`/api/overview` 每个项目摘要对象新增只读字段 `context_hint`（无项目背景时为 `null`）。
+
+**4. P3 `autowriter` 本周方向并轨、个人层评论规则提醒、导出提示与 `export-audit`**：
+- 规定页顶栏「本周方向」保留优先级：① 有在用的「评论区：本周方向」团队规则照旧显示「见团队规则里「评论区：本周方向」那条」；② 否则当 `DESKCORE_CONTEXT_CARD=1` 且当前项目已有 ready 背景卡且卡内 `direction` 非空时显示「已随项目背景卡同步（见本页下方背景卡方向）」（复用同一次有截止时间的卡片读，不增加慢查询）。
+- `record_rule` 最终写入 `layer='personal'` 且规则指向评论区（开头 / 仅作用于评论）时，返回 `warning` 追加提醒：评论规则记在个人层，其他写评论的同事看不到；需全员共用请用带团队规则管理权限的钥匙明说『记成团队规则』。
+- 已配飞书导出目标且飞书应用凭证就绪的项目，`commit_drafts` / score_drafts 的 `next_step` 末尾温和补一句「（本项目已配好飞书排期表导出：定稿后说『导出到飞书』即可自动建行并填撰稿人）」；未配导出目标的项目回包逐字不变。
+- 新增只读 CLI `python -m deskcore.cli export-audit`：① 对比 `tv_project_map` 中所有活跃绑定项目与 `projects.default_params.feishu_export`，按项目代号输出 `[已配导出目标]` / `[未配导出目标]` 清单与未配代号汇总（表标识只打前 4 位打码）；② 扫描当前 `DESKCORE_KEYS` 仅打印 16 位短指纹 → name | `team_rule_admin`，自动标出名字为空、疑似默认占位符、跨钥匙重名（绝不打印原始 key）。
+
+**5. P4 `truth-vault` 封面大字与标题差异题只读准入核验**：新增 `scripts/check_title_match_readiness.py`（`--selftest` 离线自检接入 CI，`--db` 只读统计生产库，绝不写库、公开输出只含项目代号与汇总计数，不打印 note_id / 标题原文）。统计 `fi-v0.3` 下 `img_text_matches_title` 有效样本数、三取值分布（不一样 / 一样或差不多 / 没有字）、`source_invalid` 占比，并关联 `v_l2_labels` 给出各项目 爆+大爆 vs 趴 2×2 对比；剔除 `source_invalid / no_title / project_excluded / cover_unconfirmed`。准入判据：有效带字样本 ≥ 150、少数类（不一样 或 一样或差不多）占比 ≥ 15%、`source_invalid` 占比 < 15%，三条全满足才判 `READY_AFTER_W62`。**W-62 单双号留出实验到 2027-02-08 结束；到期前绝不改 `surfaced_questions` 可见字段集；`READY_AFTER_W62` 只表示到期后可做 1 行 YAML 改动把 `img_text_matches_title` 移入 `surfaced_questions`（无需重跑历史图片、0 元即时生效），本轮不提前放开。**
+
+**6. 台账与验收**：同步更新 `OPEN-ITEMS.md`（W-71、W-73、W-75、I-38、L-11 补记本批工具与功能落地点）、`TEAM-UPDATES.md`（监控面板项目背景提示、数据大库曝光筛选与策略面板高曝光低评论卡片各补一行待同步）、`HANDOFF.md`、`linkcheck/HANDOFF.md`、`autowriter/HANDOFF.md`；上线后只读执行 `autowriter` 的 `export-audit` 与 `truth-vault` 的 `check_title_match_readiness.py --db` 向 owner 汇报（均 0 元）。
+
+**出处**：owner 12-15 的 D-225 批次方案；12-02 / 12-07 团队工作流会议待办；D-213、D-214、D-223、D-224；W-71、W-73、W-75、I-38、L-11、W-62。
+
+**以后照这样做**：W-62 冻结期（至 2027-02-08）内不动对照口径与写手借卡可见字段集；付费翻页 / 详情类开关未得 owner 点头保持默认；`img_text_matches_title` 放开只走核验脚本 READY_AFTER_W62 + owner 点头；本条起，下一个新号从 **D-226** 起。

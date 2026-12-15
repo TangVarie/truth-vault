@@ -3,7 +3,12 @@
 > **先读 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md)**：四个库、两个会话的分工、每件事做到哪、等 owner 的、排了日子的都在那份里。这一页只写 TV 自己的。
 > 以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 
-## 12-15 四仓收口与待办落地（D-223，最新）
+## 12-15 工作流缺口补齐（D-225，最新）
+
+- **P4 封面大字与标题差异题只读核验**：新增 `scripts/check_title_match_readiness.py`（`--selftest` 接入 `.github/workflows/ci.yml` python 作业与 py_compile 清单；`--db` 只读生产库、只输出项目代号与汇总计数、不打印 note_id / 标题原文），统计 `fi-v0.3` 下 `img_text_matches_title` 有效样本、三取值分布、`source_invalid` 占比与各项目 2×2；判据 `READY_AFTER_W62`（有效带字样本 ≥ 150、少数类 ≥ 15%、`source_invalid` < 15%）。**W-62 留出期至 2027-02-08，到期前不改 `surfaced_questions`。**
+- **其余三仓同批落地**：`linkcheck` P1 数据大库曝光排序筛选 + 策略面板高曝光低评论卡片与页首提示；`linkcheck` P2 监控面板负面待办同屏项目背景；`autowriter` P3 本周方向并轨背景卡 + 个人层评论规则提醒 + 已配导出项目 next_step 提示 + 只读 `export-audit` CLI。详见 DECISIONS D-225。
+
+## 12-15 四仓收口与待办落地（D-223）
 
 - **可靠性分支与五项收口修补已全部落地并验绿**：
   - 合入 `#426`（`fffd7d6`）：`features-sync` 调用 `tv-worker` 遇 HTTP 5xx/502/503/504 或连接中断自动指数退避重试，4xx 配置错误仍快速失败。
@@ -50,7 +55,7 @@
 ## 先读什么
 
 1. `OPEN-ITEMS.md`（四个库唯一的待办）：顶上那一段 + §0「按时间」+ §8「你要做的」。
-2. `DECISIONS.md`（唯一的决定日志，只追加；最新 **D-223**（12-15 记入），下一个新号从 **D-224** 起）。
+2. `DECISIONS.md`（唯一的决定日志，只追加；最新 **D-225**（12-15 记入），下一个新号从 **D-226** 起）。
 3. `docs/00-START-HERE.md`、`docs/29-lights-registry.md`（每盏灯谁看、红了谁管）、`docs/12-daily-sync-troubleshooting.md`。
 4. owner 定的长期规矩：四库交接 §3 + [11-22 交接 §3](docs/handoff-2026-11-22-four-repos.md)。
 5. [`TEAM-UPDATES.md`](TEAM-UPDATES.md)（12-10 起）：12-07 会议以后每个改到团队用法的改动、影响哪个岗位、要他们做什么、跟团队说了没有。**以后每合一个改了某个岗位看到的东西或要做的事的 PR，就在同一个 PR 或下一个台账 PR 里给它加一行**，「同步了没有」先写「待同步」，owner 说告诉团队了才改。
