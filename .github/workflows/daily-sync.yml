@@ -460,6 +460,33 @@ jobs:
             exit 1
           fi
 
+      - name: D-233 warm active mapped projects once after curation
+        if: >-
+          steps.check.outputs.skip != 'true' &&
+          steps.curate_sync.outcome == 'success' &&
+          env.TV_SCHEDULED_RUN == 'true' &&
+          env.ANTHROPIC_API_KEY != '' &&
+          github.event.inputs.dry_run != 'true' &&
+          github.event.inputs.skip_essence != 'true' &&
+          github.event.inputs.project == ''
+        working-directory: scripts
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          if ! PYTHONPATH=.. python -m librarian.cli warm-active --days 30 2>/dev/null | python -c '
+          import json, sys
+          try:
+              x = json.load(sys.stdin)
+              keys = ("active_projects", "attempted", "succeeded", "failed")
+              if not all(type(x[k]) is int and x[k] >= 0 for k in keys): sys.exit(1)
+              print(" ".join(k+"="+str(x[k]) for k in keys))
+              sys.exit(int(bool(x.get("error") or x["failed"] or x["active_projects"] != x["attempted"] or x["succeeded"] != x["attempted"])))
+          except Exception:
+              sys.exit(1)
+          '; then
+            echo "::warning::librarian warm failed"
+          fi
+
       # D-217 旧提示词工具的参考表停止推送和回收。保留现有样本，策展与背景卡不受影响。
       # 通道2 push 已退役 (D-038 / docs/15): TV 不再写 autowriter.items;
       # aw 改为 write-time 主动 pull 馆员书架 (见上 curate_sync 步骤策展经验卡)。
