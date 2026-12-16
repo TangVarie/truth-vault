@@ -3,7 +3,14 @@
 > **先读 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md)**：四个库、两个会话的分工、每件事做到哪、等 owner 的、排了日子的都在那份里。这一页只写 TV 自己的。
 > 以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 
-## 12-15 馆员基线缓存预热与首图口径对齐（D-232，最新）
+## 12-16 D-233 工作台第三轮与 D-232 巡检工作流（最新）
+
+- **A3 工作流补齐（本仓）**：`.github/workflows/daily-sync.yml` 在 `id: curate_sync` 完整步骤之后、内容层补填之前插入单个 D-233 预热步骤（仅 `TV_SCHEDULED_RUN=true`、前置策展成功、密钥就绪且非 dry_run / skip_essence / 单项目时执行 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`，`continue-on-error`，失败只打固定 warning，日志只含四个计数）；`.github/workflows/ci.yml` 在 `jobs.python.steps` 的 `check_title_match_readiness.py --selftest` 之后插入 `python recompute_first_image_title_match.py --selftest`（失败会使 CI 失败，不跑 `--apply`）。包内 `qa/check_workflows.py`（位置 / 唯一性 / bash -n / 五种替身输出）通过，`scripts/check_system_map.py` 8/8 通过。
+- **其余两仓**：`linkcheck` D-233 U1～U7（监控计数与付费边界、运营日程/上传续传、数据/素人筛选、策略矩阵、全站平面视觉与字体）；`autowriter` D-233 U8（规定页治理摘要全量计数与暂无法核验、个人卡主题变量）；详见 DECISIONS D-233。`JevforCoentent` 无改动。
+- **生产 A1/A2**：本机没有受控生产环境凭据 / 服务访问，未执行 autowriter 三项只读查询与 librarian 预热前后核对（不推断授权、不触发付费预热）；需运维在已授权环境按执行单第 08 节补跑并记录。
+- 0 数据库迁移、0 新依赖、协议 `00ff79b30fcc` 不变；W-62 仍冻结至 2027-02-08。
+
+## 12-15 馆员基线缓存预热与首图口径对齐（D-232）
 
 - **D-232 W1（truth-vault 侧）**：`librarian/core.py` 新增 `build_warm_brief` / `active_mapped_projects` / `warm_active_projects`：读取近 30 天有真实成稿批（排除 `params.source == "ingest"`）的已映射项目，按空 delta、规律臂 `explore=False` 串行跑一遍馆员选卡并写入 `truth_vault.flywheel_librarian_cache`；命中热缓存直接返回。新增内部鉴权端点 `POST /librarian/warm`（可选 body `{"days": 30, "model": "..."}`，只回计数与固定状态词）及 `python -m librarian.cli warm-active --days 30`；`scripts/curate_flywheel_lessons.py` 整库手动真跑收尾带一次预热（`FLYWHEEL_WARM_ON_CURATE=0` 可关）。夜跑 `daily-sync.yml` 在策展循环收尾的非 dry-run 步骤待有 `workflow` 权限的提交补入（当前 token 无 workflow scope，本批未改 workflow 文件，补入命令为 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`，失败只 warning）。本批 0 SQL 迁移、0 新依赖、不改 `surfaced_questions`，严守 W-62 冻结至 2027-02-08。
 - **首图标题重算口径更正**：合并 `truth-vault#428` 后已在线上执行 `scripts/recompute_first_image_title_match.py --apply`（修复 `101 / 103` 行，有效带字样本 `72 / 150`）；下方 D-229 条目里的「未执行 `--apply`」是本机 dry-run 当时的历史记录，线上已按上述结果生效。

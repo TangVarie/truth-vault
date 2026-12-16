@@ -3127,6 +3127,9 @@ jobs:
       - name: 封面大字与标题差异题只读准入核验 (P4, 2026-12-15) · 分桶 / 无效原因过滤 / 准入门槛 / 2×2 聚合
         working-directory: scripts
         run: python check_title_match_readiness.py --selftest
+      - name: D-233 first image title match offline selftest
+        working-directory: scripts
+        run: python recompute_first_image_title_match.py --selftest
       - name: sanshengliubu sync shape self-check (build_reference_sample ↔ preflight ↔ ssll v2 schema)
         working-directory: scripts
         run: |
