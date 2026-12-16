@@ -8,6 +8,7 @@
 - **A3 工作流补齐（本仓）**：`.github/workflows/daily-sync.yml` 在 `id: curate_sync` 完整步骤之后、内容层补填之前插入单个 D-233 预热步骤（仅 `TV_SCHEDULED_RUN=true`、前置策展成功、密钥就绪且非 dry_run / skip_essence / 单项目时执行 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`，`continue-on-error`，失败只打固定 warning，日志只含四个计数）；`.github/workflows/ci.yml` 在 `jobs.python.steps` 的 `check_title_match_readiness.py --selftest` 之后插入 `python recompute_first_image_title_match.py --selftest`（失败会使 CI 失败，不跑 `--apply`）。包内 `qa/check_workflows.py`（位置 / 唯一性 / bash -n / 五种替身输出）通过，`scripts/check_system_map.py` 8/8 通过。
 - **其余两仓**：`linkcheck` D-233 U1～U7（监控计数与付费边界、运营日程/上传续传、数据/素人筛选、策略矩阵、全站平面视觉与字体）；`autowriter` D-233 U8（规定页治理摘要全量计数与暂无法核验、个人卡主题变量）；详见 DECISIONS D-233。`JevforCoentent` 无改动。
 - **生产 A1/A2**：本机没有受控生产环境凭据 / 服务访问，未执行 autowriter 三项只读查询与 librarian 预热前后核对（不推断授权、不触发付费预热）；需运维在已授权环境按执行单第 08 节补跑并记录。
+- **合并与上线核对**：`truth-vault#433` → 合并 `2e1cc2d`（Codex clean；PR CI 与合并后 CI / First image sync 成功；`/health ok=true`）；`autowriter#225` → 合并 `03b6ec9`（Codex clean；PR 与合并后 CI 成功；`/health` 核对 `build.commit=03b6ec939b01`、`protocol_version=00ff79b30fcc`、`ops_context.in_brief=true`）；`linkcheck#189` → 合并 `8206ec1`（Codex 三轮 10 条 P2 全部修复并 resolved，最终 clean；Linux CI success；Railway 部署与下一次定时任务待核验）。详见 `DECISIONS.md` D-233 第 6 条。
 - 0 数据库迁移、0 新依赖、协议 `00ff79b30fcc` 不变；W-62 仍冻结至 2027-02-08。
 
 ## 12-15 馆员基线缓存预热与首图口径对齐（D-232）

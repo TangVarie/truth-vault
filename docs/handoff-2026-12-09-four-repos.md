@@ -76,6 +76,7 @@
 
 ## 6.0 2026-12-15 四仓收口完成快照（D-221 §6 / D-223，接手先看这里）
 
+- **D-233 三仓已合并（12-16）**：`truth-vault#433` → `2e1cc2d`（CI / First image sync 成功，`/health` ok），`autowriter#225` → `03b6ec9`（CI 成功，`/health` `build.commit=03b6ec939b01`、协议 `00ff79b30fcc`），`linkcheck#189` → `8206ec1`（Codex 三轮 10 条 P2 全部修复并 resolved，最终 clean，Linux CI success；Railway 部署/下一次 cron 待核验）；0 迁移 / 0 新依赖；A1/A2 生产巡检待有权限运维补跑，A3 待下一趟合格夜跑。详见 D-233 第 6 条。
 - **D-233 工作台第三轮与 D-232 巡检执行（12-16 追加）**：`linkcheck`（U1 监控统一行视图与口径、批量边界、日报仅显式付费、401 熔断；U2 运营双周/月历日程、结构化采集、applyRegions 整包校验与单次幂等刷新；U3 上传清除/互斥/就地校验/两段回执与断网只读核实；U4 `/data` `/people` 分档 pick-tools、未提交「尚未应用」与双提交；U7 策略空专题隐藏、详情行邻接、按钮/ARIA 与 hash/历史恢复；U5/U6 全站平面视觉、字体子集与设计守卫）；`autowriter`（U8 规定页治理摘要全量计数、暂无法核验不补零、个人卡主题变量）；`truth-vault`（A3 `daily-sync.yml` 策展后单次 `warm-active` 步骤与 `ci.yml` 首图重算自检；包内 `check_workflows.py` 与 `check_system_map.py` 过）；0 迁移 / 0 新依赖 / 协议 `00ff79b30fcc` 不变；`JevforCoentent` 无改动；新号从 **D-234** 起。详见 D-233。
 - **D-232 写作台首屏提速、规则降噪与飞轮闭环（12-15 追加）**：`autowriter` W1 异步借卡 + 四路并行简报、W2 `rule-audit` 与 `check_rules` 三级降噪、W3/W4 `desk-readiness` 与运营提醒、W5 存稿内联规则检查、W6 `flywheel-outcomes`；`truth-vault` 馆员空 delta 基线预热（`warm_active_projects` / `/librarian/warm` / `warm-active` CLI）与首图 `--apply` 口径更正（修复 101/103，有效带字样本 72/150）；0 迁移 / 0 新依赖 / 协议不变；新号从 **D-233** 起。详见 D-232。
 - **D-231 工作台首屏效率与跨项目视图（12-15 追加）**：`linkcheck` M1 监控跨项目同表与首屏压缩、M2 401 熔断与日报按需合并、S1 策略项目总表与邻接详情、O1 运营双周日程与三列状态表；`truth-vault` 仅台账；0 迁移 / 0 新依赖；新号从 **D-232** 起。详见 D-231。
