@@ -4,9 +4,15 @@
 > 12-09 的四库交接 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md) 降为历史。以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 > 12-09 到 12-16 带日期的进展段落（D-207 到 D-233）原样挪到了 [docs/history/HANDOFF-tv-2026-12-09-to-12-16.md](docs/history/HANDOFF-tv-2026-12-09-to-12-16.md)；以后每批进展只写进 DECISIONS，这里最多留最近一批。
 
-## 12-17 ROC1.0 审查修复（D-235，最新）
+## 12-17 1.0 合并后（D-236，最新）
 
-- 扶摇ROC系统 v1.0 发版前的多代理审查。D-235 是扶摇ROC 1.0 的系统级条目（五个仓一条，系统入口是 [docs/roc-1.0-release.md](docs/roc-1.0-release.md)），这一节只写 TV 这一仓。本仓的修复在分支 `claude/sharp-davinci-a2hv3m`（基线 `446d032`；TangVarie/truth-vault#435，draft；合并后把合并 SHA 补进 D-235）。**逐条理由、代价和回退写在 `DECISIONS.md` D-235 第 2 条**，这里只列 TV 改了已写进文档的五项：
+- 五个 1.0 PR 12-17 10:52–11:00 UTC 合完，本仓是 TangVarie/truth-vault#435（`4b851aa`），合后 librarian、tv-worker、onboarder 部署 SUCCESS；各仓 SHA 和核对见 D-235 第 9a 条。tag `roc-v1.0.0` 没打成（GitHub 403），版本锚点用合并 SHA。
+- 版本说明 §6 的八件 owner 授权工程代定（D-236）。和 TV 有关的：对外看板 `/board` 和首页不再说「真实战绩」「可查证」，`dashboard/scripts/check-public-wording.mjs` 禁用这两个词（合成展示层的口径和逻辑没动，剩下的在 ROC-02）；三个 Railway 服务的 watchPatterns 加了 `!/TEAM-UPDATES.md`，抄本同步；夜间预热保留，约 2027-01-15 只读量一次命中（OPEN-ITEMS §0、ROC-05）。
+- 还要看的：合并后第一趟合格夜跑 daily-sync 预热那一步的 `skipped` / `cached`（ROC-01）。
+
+## 12-17 ROC1.0 审查修复（D-235）
+
+- 扶摇ROC系统 v1.0 发版前的多代理审查。D-235 是扶摇ROC 1.0 的系统级条目（五个仓一条，系统入口是 [docs/roc-1.0-release.md](docs/roc-1.0-release.md)），这一节只写 TV 这一仓。本仓的修复在分支 `claude/sharp-davinci-a2hv3m`（基线 `446d032`；TangVarie/truth-vault#435，12-17 10:52 UTC 合并，`4b851aa`）。**逐条理由、代价和回退写在 `DECISIONS.md` D-235 第 2 条**，这里只列 TV 改了已写进文档的五项：
   - `FLYWHEEL_WARM_ON_CURATE` 默认关（推翻 D-232 的默认开）；要策展收尾预热设 `=1`。定时预热只走 daily-sync 那一步（D-233）。
   - `POST /librarian/warm` 撤了；手动预热用 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`。
   - 预热碰到新卡还没答完、结果进不了缓存的项目回 `skipped_unanswered`，不调模型、不写缓存（新卡多的晚上大多会跳过，等卡答完的下一趟再预热；以前这种结果本来就进不了缓存，写手体验不变）；daily-sync 预热那一步多打 `skipped` / `cached` / `statuses`。

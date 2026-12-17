@@ -11709,7 +11709,7 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 
 **以后照这样做**：工作台控件保持平面底色 + 字重 + 分隔线，不再恢复悬浮投影 / 抬升 / 弹窗背景缩放；监控计数统一走行视图，不从 `work_stats` 反写页签；付费 AI 只在显式按钮入口请求；运营局部刷新先整包校验再替换并只触发一次日程重绘；上传续传保持原请求体 / 指纹 / `resume_record_id` / `skip_desk`，未知结果只读核实；规定页治理摘要按全量算、缺数据不补零；预热只走定时合格夜跑且失败只 warning；本条起，下一个新号从 **D-234** 起。
 
-## D-235 · 扶摇ROC 1.0：五仓阶段审查修复与定版（改了已写进文档的行为六项，其余为加固、修 bug 和清理）（2026-12-17，工程；合并待 owner，合完打 tag 由工程做）
+## D-235 · 扶摇ROC 1.0：五仓阶段审查修复与定版（改了已写进文档的行为六项，其余为加固、修 bug 和清理）（2026-12-17，工程；owner 当天放行，五仓 10:52–11:00 UTC 合完，见第 9 条；合后代定的事见 D-236）
 
 **What**：从本条起，truth-vault、autowriter、JevforCoentent、linkcheck 四个主库加上 sanshengliubu（只剩背景卡 worker）统称**扶摇ROC 系统**，是芭梧的内部营销系统。上周起几个代理分别迭代了前端界面与交互、后端流程与成本、实际运行效果；1.0 在这些迭代之上做了一次全系统阶段审查，修掉能安全修的，把剩下的写清楚，定版为 **ROC 1.0.0**。入口文档换成 [`docs/roc-1.0-release.md`](docs/roc-1.0-release.md)（系统地图、审查结论、各仓修了什么、已知限制、等 owner 拍板的、1.0 之后的顺序、版本约定），12-09 四库交接降为历史。
 **Why**：多轮迭代叠出了三类问题：「后加一层」（预热链路、客户端打磨层、文档横幅、只加护栏不删的退役代码）、边角路径的可靠性和超时、「公开仓」这条线没守齐（ssll 代码、公开日志和产物）。不审一遍就定版，后来的人分不清哪些是现行口径。
@@ -11749,8 +11749,36 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 
 **8. 编号与版本**：本条原本拟作 D-234，起草期间另一个会话合并了 `linkcheck#192`（监控面板「评论维护汇总」页 `/upkeep` 与 CSV 导出），用掉了 D-234（那一条的台账由那个会话补），所以 1.0 记为 D-235。几个分支上已经推上去的早期提交信息里写的「D-234 ROC1.0」都指本条，提交信息改不了，各 PR 正文有说明。版本约定见 `docs/roc-1.0-release.md` §8：系统版本写作 `ROC x.y.z`，每次升版在本文件记一条，合并后五仓打同名 tag；各仓内部版本号（协议哈希、判定口径、首图版本）照旧各管各的。
 
-**9. 验证与未完成**：各仓全量测试——TV 本地按 `ci.yml` 重放 python job **131 / 131** 全过、yaml job 4 / 4，看板 typecheck、`test:check` 13 / 13、`test:routes` 12 / 12、公开措辞检查全过（复审补的几处另做了反证：§8c 在「已关」里加一句带映射表的「可删」、S-02 开着去掉「永久保留」都红，整行挪进「已关」绿；daily-sync 回显换回 `tail` 或去掉 `<id>` 替换，`check_public_log.py` §8 红；`ci_move_proof.py --selftest` 15 种情形全过）；autowriter **7435 passed / 5 xfailed**（Python 3.11 与 3.13 各跑一遍，基线 7330 passed / 1 failed），`ci.yml` 10 段内嵌回归本地全过；JevforCoentent **1052 passed, 1 skipped**，`SHA256SUMS` OK；linkcheck 全量 unittest（装 Playwright）**5775 OK**；sanshengliubu **429 passed**。GitHub 上四个先开的 PR CI 全绿、Codex 无问题。PR：TangVarie/truth-vault#435、TangVarie/autowriter#226、TangVarie/JevforCoentent#62、TangVarie/linkcheck#191、TangVarie/sanshengliubu#61 已开（draft），TV 12-17 推上去后开了 TangVarie/truth-vault#435（draft）。没做的：TV `sql` job 要一次性 Postgres，以 GitHub CI 为准；生产上的核对（合并后核各服务跑的是新版本：aw 看 `/health` 的 `build.commit`，其余看 Railway 部署的 commit、linkcheck 面板 `/healthz` 或日志；下一趟合格夜跑 daily-sync 预热那一步的 `skipped` / `cached` 计数；linkcheck 面板重新登录）要等合并后做；合并、打 tag（合并后工程打）、§6 的 owner 事项都没做。TV 的 PR 开了补号，合并后在本条补各仓合并 SHA。
+**9. 验证与未完成**：各仓全量测试——TV 本地按 `ci.yml` 重放 python job **131 / 131** 全过、yaml job 4 / 4，看板 typecheck、`test:check` 13 / 13、`test:routes` 12 / 12、公开措辞检查全过（复审补的几处另做了反证：§8c 在「已关」里加一句带映射表的「可删」、S-02 开着去掉「永久保留」都红，整行挪进「已关」绿；daily-sync 回显换回 `tail` 或去掉 `<id>` 替换，`check_public_log.py` §8 红；`ci_move_proof.py --selftest` 15 种情形全过）；autowriter **7435 passed / 5 xfailed**（Python 3.11 与 3.13 各跑一遍，基线 7330 passed / 1 failed），`ci.yml` 10 段内嵌回归本地全过；JevforCoentent **1052 passed, 1 skipped**，`SHA256SUMS` OK；linkcheck 全量 unittest（装 Playwright）**5775 OK**；sanshengliubu **429 passed**。TV 的 `sql` job 要一次性 Postgres，以 GitHub CI 为准。
+
+**9a. 合并（12-17）**：owner 当天说「需要合并的，codex没问题就直接合并」。五个 PR 合前 GitHub CI 全绿、Codex 闸门（`scripts/codex_gate.py`）PASS、没有没关的讨论，全部 squash；TV 那份 Codex 提过两条 P2，合前修了，都先写出会红的用例：看板登录的 `next` 带 `..` 路径段时会被拼成跨站地址（`dashboard/lib/safe-next.ts` 的 `sameOriginNext` 改为直接用解析后的同源 URL）；backfill-features 最后一批撞边缘时 workflow 先结束、worker 后台那批还在跑，清缓存那一步可能先跑（改成等 worker `/health` 不再报那批在跑，最多约 17 分钟，等不到给警告，叫人手动再清一次）。合并顺序和合后核对：
+- truth-vault：TangVarie/truth-vault#435，10:52 UTC，`4b851aa`。librarian、tv-worker、onboarder 10:53 部署 SUCCESS，librarian `/health` ok。
+- autowriter：TangVarie/autowriter#226，10:59 UTC，`f46169a`。`/health` 的 `build.commit` 是 `f46169a46763`，协议 `00ff79b30fcc` 没变。
+- JevforCoentent：TangVarie/JevforCoentent#62，10:59 UTC，`3c266f8`。judge 11:00 UTC 重启；合前读的 `auth_requests` 记在 OPEN-ITEMS S-21。
+- linkcheck：TangVarie/linkcheck#191，11:00 UTC，`8ff9250`。合前对过另一个会话的 TangVarie/linkcheck#192（07:23 UTC 已合，不冲突）；两个服务 11:00–11:01 UTC 部署 SUCCESS，面板 `/healthz` 200。
+- sanshengliubu：TangVarie/sanshengliubu#61，11:00 UTC，`806d6ca`。两个服务 11:01–11:02 UTC 部署 SUCCESS，worker 日志里背景卡线程照常启动。
+
+**9b. 没做成的**：tag `roc-v1.0.0` 没打——这个会话建 tag 被 GitHub 拒了（接口和 `git push` 都是 403），1.0 的版本锚点就是上面五个合并 SHA；owner 想要 tag，在各仓 GitHub 的 Releases 页面照这五个 SHA 建（D-236 第 1 条）。还要做的：合并后第一趟合格夜跑看 daily-sync 预热那一步的 `skipped` / `cached`（ROC-01 留着这一件）；告诉团队三个 linkcheck 面板都要重新登录一次（TEAM-UPDATES 12-17 那一行）。
 
 **出处**：扶摇ROC 1.0 多代理审查与对抗复核（24 个单元；逐条明细的审查报告是 owner 私有的一页，不进公开仓）；五仓分支 `claude/sharp-davinci-a2hv3m` 上的各提交；`docs/roc-1.0-release.md`；D-232、D-233、D-224、D-217、D-208、D-202、D-154、D-129、D-126、D-119、D-100、D-074、D-055、D-047、D-153、SUP-001、W-62。
 
 **以后照这样做**：系统级的升版走一条 D 号加 `docs/roc-1.0-release.md` 那样一份版本说明，入口只留一个，旧入口降为历史，不再往 README / HANDOFF 顶上叠横幅；付费的预热只在结果能进缓存时才调模型，预热不碰真实借阅的时间戳；新加能触发付费调用的入口，先确认有调用方、不让调用方自选模型；能预先判断「付了钱也拿不到结果」的调用就不发；mapping 里的枚举字段加载时就做闭集校验；退役的推送脚本留护栏，不只摘 workflow；守卫核台账用分句、「条目开着才核」，不按行首找行；公开 workflow 往日志回显脚本输出一律带「# 公开回显」走过滤，产物只传计数版；文本文件一律 LF 入库（各仓 `.gitattributes`）；本条起，下一个新号从 **D-236** 起。
+
+## D-236 · 扶摇ROC 1.0 合并后：owner 授权工程代定版本说明 §6 的八件（2026-12-17，owner 授权 + 工程）
+
+**What**：owner 12-17 原话：「你都帮我订了，你可以判断的，特别是那些实际不会太影响目前流程的后台工作 / 需要合并的，codex没问题就直接合并」。`docs/roc-1.0-release.md` §6 原来等 owner 拍板的八件，工程按「不打乱现在的流程、不多花钱、改得回来」这三条逐件定了，结果如下。三件只有 owner 有权限做的（建 tag、删 linkcheck 的 Actions secret、把 ssll 转私有）列在 OPEN-ITEMS §8，做不做都不影响线上。
+**Why**：八件里多数是后台的事，等下去只会让版本说明一直挂着「待定」；能定的定掉，定不了的（W-62 结束后怎么读）写明为什么现在不定。
+**Rejected**：全部继续等 owner——owner 明确授权了；对外看板选 (b)「峰值和爆款榜只用真实数据」——要改合成展示层的口径和逻辑，那是 owner 定过的 TV-04「保留合成」，工程不代改；强推重写 ssll 历史——要强推一个合并即部署的仓的 main，GitHub 上已有的 PR 引用照样能看到旧提交，重写了也清不干净。
+
+1. **合并**：五个 PR 12-17 全部合完，SHA 和合后核对见 D-235 第 9a 条。tag 建不了（403），版本锚点用合并 SHA；owner 在 Releases 页面补不补都不影响什么。
+2. **对外看板说法：选 (a) 只改字**。去掉「真实」「可查证」这类不实的说法，展示层的口径和逻辑一个没动，也没有让合成数据更难被看出来。改了三处：`/board` 眉标「真实战绩天花板」→「公开展示口径」；`/board` 收尾「把你的品类,做成下一个可查证的真实战绩。」→「把你的品类,做成下一条公开战绩。」；首页入口「查看真实战绩 →」→「查看公开战绩 →」。`dashboard/scripts/check-public-wording.mjs` 的禁用词加了「真实战绩」「可查证」，以后写回来 CI 就红。没改的（要动展示层逻辑，留在 ROC-02 等 owner）：页面源码里真实项目代号和合成战线 id 混在一起、同页数字对不上、实时监测条写死 `total=7`。
+3. **2027-01-01 暗题换季：挡住，2027Q1 沿用 2026Q4 那两道**（`para_friction`、`para_summary_close`；TangVarie/JevforCoentent#63 在 `config/hidden_rotation.yaml` 加 override，加了测试）。理由：W-62 冻结到 2027-02-08，换题会让实验中途写手收到的修改提示变样，且没登记进 W-62；挡住不花钱、不改稿子算不算过。2027Q2 起照常按轮换算（那一季是 `para_friction`、`para_function`）。代价：2026Q4 那两道暗题多藏一个季度。
+4. **W-62 结束后怎么收：现在不定**。要看实验数据，2 月 8 日前跟 W-62 一起定（ROC-04）。到那天要动的一处（写作台情境卡给馆员那个开关开着时，预热的 brief 要同步改）照 OPEN-ITEMS §0 的 2027-02-08 一行做。
+5. **两处花钱的默认值：都不改**。① 夜间预热保留：1.0 已经把「付了钱也进不了缓存」的那部分去掉了（D-235 第 2 条 ③），剩下的都能进缓存；停掉写手打开项目会变慢。它省了多少还没量过，所以加一条量（ROC-05）：2027-01 中旬只读查一次预热写进去的缓存行后来被真实借阅命中多少、每晚 `warm-active` 的 `cached` / `skipped`，命中低就停。② linkcheck 每轮金额上限照旧不设默认值：没有每轮实际花费的数据，拍一个数可能卡掉正常巡查；linkcheck 另有一个会话在改，改默认值会撞车。真要设，先拿一周每轮的实际花费定数。
+6. **写作台三处规矩：都照现在**。① W5 收窄到 ≤4 篇保留：超过 4 篇付了钱结果也作废，改回去只多花钱。② `soft_rule_cap=0` 照旧等于默认 18 条，不换意思：换意思要改写作台代码，现在没有要填 0 的场景。③ 项目级团队设置（评论配比、交付标签、背景卡、导出设置）照旧普通写手也能改：这几样是项目日常要调的，收紧会打乱写手现在的做法；D-208 管的是团队层规则，项目级设置不在里面，口径以本条为准。
+7. **公开仓清理**：① ssll 历史不重写（理由见 Rejected）。客户名只在旧提交里，最彻底的办法是把 ssll 转私有，这是 owner 的事，转之前先看 S-25 那几样会不会断。② Jev 的外部语料下载包工程删了：12-17 删掉全部 15 个 `external-corpus-*` 产物（都 204；版本说明里写的 12 个是之前数的），没有 workflow 下载它们（外部语料的状态走缓存）。留下的三个产物（`jev-upgrade-1.14-validate`、两个 `comment-gate-d112-validate`）不带第三方正文。③ linkcheck 的两把旧钥匙（`TIKHUB_API_KEY`、`SOCIALDATAX_API_KEY`）：TangVarie/linkcheck#191 合了以后仓库里已经没有地方引用；这个会话没有删 Actions secret 的权限，留给 owner（仓库 Settings → Secrets and variables → Actions），不删也没有直接风险。45 条旧分支不动：另一个会话正在 linkcheck 上开分支，分不清哪些还活着。④ TV `data-analysis/` 里的帖子 id 先不挪：闸名单要用，挪走要改读它的脚本和守卫；和 S-25 转私有一起看。
+8. **两件小事**：① 做了：12-17 用 Railway `update-service` 给 librarian、tv-worker、onboarder 三个服务的 watchPatterns 加 `!/TEAM-UPDATES.md`，改前读回三份和抄本一致，改后读回核过；抄本 `docs/railway-service-settings.json` 同步，`check_system_map` G8 过。以后只改台账的合并不再重部署这三个服务。② linkcheck 面板的调参器（`?motion=tune`）和死样式不删：要跑一轮浏览器回归，又和另一个会话撞，省的只是每页约 5KB。
+
+**出处**：owner 12-17 的授权；`docs/roc-1.0-release.md` §6；D-235；TangVarie/JevforCoentent#63；Railway 三个 TV 服务的 `get-service-config` 读回；TV-04、W-62、D-208、S-25。
+
+**以后照这样做**：owner 授权工程代定时，按「不打乱现在的流程、不多花钱、改得回来」定，每件写明定了什么和为什么，碰到 owner 之前定过的口径（像 TV-04）只改字不改逻辑；只有 owner 有权限的事列清楚，不绕路去做；本条起，下一个新号从 **D-237** 起。
