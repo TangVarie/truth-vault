@@ -141,7 +141,7 @@ export default async function Page() {
           </div>
         </section>
 
-        <footer style={{ marginTop: 36, borderTop: `1px solid ${BORD}`, paddingTop: 18, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontFamily: mono, fontSize: 11, color: "#5b606b" }}>
+        <footer style={{ marginTop: 36, borderTop: `1px solid ${BORD}`, paddingTop: 18, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontFamily: mono, fontSize: 11, color: MUTE }}>
           <span>BYWOOD 芭梧 · 体系化增长服务商</span><span>ROC · 三步为一轮 · 越用越强</span>
         </footer>
       </div>

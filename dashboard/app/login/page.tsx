@@ -22,6 +22,7 @@ export default async function LoginPage(props: { searchParams: Promise<{ next?: 
           <input
             type="password"
             name="password"
+            aria-label="团队口令"
             autoFocus
             required
             placeholder="团队口令"
@@ -31,7 +32,7 @@ export default async function LoginPage(props: { searchParams: Promise<{ next?: 
           <button
             type="submit"
             className="login-ctrl w-full rounded-xl px-4 py-3 text-sm font-semibold text-white transition-colors duration-150 ease-out"
-            style={{ background: "#E8765A" }}
+            style={{ background: "#B8452F" }}
           >
             进入 →
           </button>

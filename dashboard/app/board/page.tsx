@@ -54,7 +54,7 @@ const css = `
 .bf-pill:hover,.bf-pill.on{color:#0E0E0E}
 .bf-pill-indicator{position:absolute;left:0;top:0;height:100%;width:1px;border-radius:999px;background:rgba(14,14,14,0.12);border:1px solid rgba(14,14,14,0.18);box-sizing:border-box;pointer-events:none;z-index:0;transform-origin:0 0;transition:transform 240ms var(--ease-out-strong),opacity 120ms var(--ease-out)}
 .bf-dot{width:9px;height:9px;border-radius:4px;flex:none}
-.bf-pill-pct{opacity:.55;margin-left:2px;font-family:var(--font-geist-mono);font-size:10px}
+.bf-pill-pct{opacity:.85;margin-left:2px;font-family:var(--font-geist-mono);font-size:10px}
 .bf-back{margin-top:10px;border:1px solid rgba(14,14,14,.3);background:transparent;color:#0E0E0E;border-radius:999px;padding:4px 12px;font:600 12px var(--font-geist-sans);cursor:pointer}
 .bf-front-card{transition:opacity 220ms var(--ease-out-strong),transform 220ms var(--ease-out-strong);cursor:pointer}
 .bf-front-card:focus-visible{outline:2px solid #fff;outline-offset:-2px}
@@ -280,7 +280,7 @@ export default async function BoardPage() {
           </section>
         </BoardFrontScope>
 
-        <footer style={{ marginTop: 26, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 11, color: "#5b606b" }}>
+        <footer style={{ marginTop: 26, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 11, color: MUTE }}>
           <span>BYWOOD · ROC 增长智能中台 · 公开数据看板</span><span>公开展示口径 · 内部真实验收</span>
         </footer>
       </div>
