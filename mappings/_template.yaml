@@ -347,7 +347,8 @@ sync_config:
   coords: db
   # sync_interval: on_demand = 夜间 cron【不碰】(安全默认, 接表填坐标后先 preflight + 显式跑验证,
   #   验证 OK 再改 daily 才进夜间 cron, PR#67)。daily = 每日 02:00 cron 自动同步。
-  sync_interval: on_demand              # on_demand(默认, cron 跳过) / daily(进夜间 cron) / weekly
+  #   不写 = 每晚跑 (只为老 mapping 兼容); 新表必须显式写 on_demand。只认 daily / on_demand, 别的值 load_mapping 直接红 (D-047)。
+  sync_interval: on_demand              # on_demand(新表必写, cron 跳过) / daily(进夜间 cron)
   
 # ════════════════════════════════════════════════════════════════════
 # Onboarding 元数据 [REQUIRED]
