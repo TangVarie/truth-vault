@@ -13,7 +13,7 @@
 
 别处还有几份价目表, 各管各的, 互不 import (D-235 复审记下, 只记来源, 不动数):
   · autowriter/config.py 的 MODEL_PRICING / RELAY_PRICE_MULTIPLIER: 本文件倍数的出处。那边只给旧 Streamlit 链路
-    (telemetry.add_tokens) 用, 写作台 deskcore 生产不读; 1.0 之后随旧链路一起删, truth-vault 的估算以本文件为准。
+    (telemetry.add_tokens) 用, 写作台 deskcore 生产不读; 停服旧入口的清理见 OPEN-ITEMS W-74, 这份价表删不删没定。truth-vault 的估算以本文件为准。
   · sanshengliubu context_card/settings.py 的 PRICE_PER_M: 背景卡自己的价表, 背景卡预算按它算。
   · JevforCoentent config/external_corpus.yaml: 外部语料按次计价, 和 token 价不是一个口径。
 中转站倍数以中转站账单为准, 对账之后改这里并记日期 (只记日期和来源, 不记金额)。上次对账: 未对过 (中转站 2026-10-09

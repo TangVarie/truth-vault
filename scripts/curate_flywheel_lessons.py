@@ -475,10 +475,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         if note_ids is not None:
             # 点名的卡多半已策展 (is_curated=true): 夜跑只策展没策展过的, --recurate-stale 只挑 essence 比卡新的,
             # 两条都挑不到它们 —— 这里不能说「下轮重试」, 要拿上面那行的 id 再触发一次 (D-123 复审)
-            logger.warning("curate 有 %d 张失败(已各重试一次),ok=%d;点名模式没有夜跑兜底,"
+            logger.warning("curate 有 %d 张失败(坏 JSON / 不合规的已各重提一次, API 错误按 call_claude 自己的重试),ok=%d;点名模式没有夜跑兜底,"
                            "用上一行「note_ids 失败」的 id 再触发一次 --note-ids。", stats["failed"], stats["ok"])
         else:
-            logger.warning("curate 有 %d 张失败(已各重试一次),ok=%d;失败卡下轮幂等重试,不拖红本次。",
+            logger.warning("curate 有 %d 张失败(坏 JSON / 不合规的已各重提一次, API 错误按 call_claude 自己的重试),ok=%d;失败卡下轮幂等重试,不拖红本次。",
                            stats["failed"], stats["ok"])
     # D-232 W1: 整库手动真跑(不带 --project / --note-ids / --dry-run)、且显式设了 FLYWHEEL_WARM_ON_CURATE=1 时, 收尾预热
     # 活跃项目缓存 (D-235 起默认关); daily-sync 的 per-project 循环另在 workflow 收尾只调一次 warm-active (D-233)。
