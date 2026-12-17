@@ -26,6 +26,10 @@ concurrency:
   group: feature-discovery
   cancel-in-progress: false
 
+# 拿着 service_role / 中转站钥匙: GITHUB_TOKEN 只给读本仓 (不依赖仓库默认权限)。
+permissions:
+  contents: read
+
 jobs:
   discover:
     runs-on: ubuntu-latest

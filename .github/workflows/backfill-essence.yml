@@ -37,6 +37,10 @@ concurrency:
   group: backfill-essence-${{ github.event.inputs.project }}
   cancel-in-progress: false
 
+# 拿着 service_role / 中转站钥匙: GITHUB_TOKEN 只给读本仓 (不依赖仓库默认权限)。
+permissions:
+  contents: read
+
 jobs:
   backfill:
     runs-on: ubuntu-latest

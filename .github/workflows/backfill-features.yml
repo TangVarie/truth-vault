@@ -11,11 +11,11 @@ on:
         description: "项目 (如 WTG_phase1)"
         required: true
       batch:
-        description: "每轮多少条。⚠️ 受 Railway 边缘【单请求 ~5min 超时】约束:一批必须 ~4min 内跑完否则 502。一篇 = 6 次分组 LLM 调用(+重问), ~6 篇≈3-4min 稳;别超 8。"
+        description: "每轮多少条。⚠️ 受 Railway 边缘【单请求 ~5min 超时】约束, 跑超了 502。主题库一篇 = 6 次分组 LLM 调用(+重问), D-077 实测 53–81s/篇: 3 篇一批最慢 4m03s、冷启动就破线 → 默认 2 (同 features-sync), 主题库上限 3; 副题库 bank=reader 一篇 2 次调用, 上限 8; code_only 上限 100。"
         required: false
-        default: "6"
+        default: "2"
       max_batches:
-        description: "最多循环几轮。一轮上限≈batch×max_batches 条,且受 GitHub 6h job 上限(batch=6 时一轮约能灌 ~700 篇)。更大的表灌不完会在末尾警告→再触发一次接着灌(幂等)。"
+        description: "最多循环几轮。一轮上限≈batch×max_batches 条,且受 GitHub 6h job 上限(batch=2 时一批约 2–3 分钟, 默认 120 轮≈240 篇)。更大的表灌不完会在末尾警告→再触发一次接着灌(幂等)。"
         required: false
         default: "120"
       note_ids:
@@ -52,11 +52,15 @@ on:
         default: "primary"
 
 # 同一项目同时只允许一个 backfill 在跑 —— 否则两个 run 会各自快照同一批未抽取笔记、
-# 重复烧 LLM 且非确定性地互相覆盖 essence(codex PR#43 review r3355530533)。
+# 重复烧 LLM 且非确定性地互相覆盖特征答案(codex PR#43 review r3355530533)。
 # cancel-in-progress: false = 第二次触发排队等第一次跑完(幂等续作),不打断在飞的批次。
 concurrency:
   group: backfill-features-${{ github.event.inputs.project }}
   cancel-in-progress: false
+
+# 拿着 service_role / worker 钥匙: GITHUB_TOKEN 只给读本仓 (不依赖仓库默认权限)。
+permissions:
+  contents: read
 
 jobs:
   backfill:
@@ -120,9 +124,11 @@ jobs:
             [ "$BATCH" -le 100 ] || { echo "::error::code_only 时 batch 上限 100, 收到 $BATCH"; exit 1; }
             [ -z "$MODEL" ] || { echo "::error::code_only 不调模型, 不能配 model (收到 '$MODEL')"; exit 1; }
           else
-            # batch 硬上限 8: 一篇 6 次分组调用, Railway 边缘【单请求 ~5min 超时】, >8 篇/批会跑超时 → 502。
+            # batch 硬上限: Railway 边缘【单请求 ~5min 超时】, 跑超了 502。主题库一篇 6 次分组调用 (+重问), D-077 实测
+            # 53–81s/篇, 3 篇一批最慢 4m03s → 上限 3。副题库 (D-128) 一篇 2 次调用, 上限照旧 8 (docs/28 §6.2b 用 batch=6)。
             # 别只写在描述里靠自觉,这里强制(codex review r3356930643)。
-            [ "$BATCH" -le 8 ] || { echo "::error::batch=$BATCH 太大 —— 上限 8(一篇 6 次调用, >8 篇会撞 Railway 边缘 ~5min 超时 → 502)。请用 ≤8。"; exit 1; }
+            cap=3; [ "$BANK" = "primary" ] || cap=8
+            [ "$BATCH" -le "$cap" ] || { echo "::error::batch=$BATCH 太大 —— bank=$BANK 上限 $cap (D-077: 主题库一篇 53–81s, 超了撞 Railway 边缘 ~5min 超时 → 502)。请用 ≤$cap。"; exit 1; }
           fi
           [ "$MAXB"  -ge 1 ] || { echo "::error::max_batches 必须 ≥1"; exit 1; }
           if [ -n "$NOTE_IDS" ]; then
@@ -232,8 +238,23 @@ jobs:
               *) echo "::error::worker 日志不是 bank=$bv (探针打的是 '${bank_line:-空}')。停。"; exit 1;; esac
           fi
 
+          # 409 = worker 的脚本锁还被上一个请求攥着 (典型: 上一批在边缘 502 了, worker 还在后台跑完它), 这个请求根本没跑:
+          # 等锁再发同一个请求体, 单独计数、不占下面的 6 次重试 (同 features-sync 的 WAIT_409, D-077)。
+          WAIT_409_SEC=60; WAIT_409_MAX=5
+          post_batch() {  # $1 = 请求体 → 响应进 /tmp/b.json; 打出「HTTP 码 curl 退出码」(curl 本身失败时码记 000)
+            local c rc w=0
+            while :; do
+              c=$(curl -sS -w '%{http_code}' -o /tmp/b.json --max-time 900 \
+                -X POST "${WORKER_URL%/}/annotate-features" \
+                -H "X-Worker-Key: $WORKER_API_KEY" -H 'content-type: application/json' -d "$1"); rc=$?
+              [ "$rc" = "0" ] || c=000
+              { [ "$c" = "409" ] && [ "$w" -lt "$WAIT_409_MAX" ]; } || { echo "$c $rc"; return 0; }
+              w=$((w + 1)); echo "   ⏳ 409: worker 锁被上一个请求占着, 等 ${WAIT_409_SEC}s 再发 ($w/$WAIT_409_MAX, 不占重试次数)" >&2
+              sleep "$WAIT_409_SEC"
+            done
+          }
           mapfile -t ids < <(echo "$NOTE_IDS" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -v '^$' | sort -u)
-          total=${#ids[@]}; sent=0; ok_chunks=0; bad_chunks=0; gf_total=0
+          total=${#ids[@]}; sent=0; ok_chunks=0; bad_chunks=0; edge_chunks=0; edge_notes=0; gf_total=0
           for proj in $(printf '%s\n' "${ids[@]}" | sed 's/_rec.*$//' | sort -u); do
             mapfile -t plist < <(printf '%s\n' "${ids[@]}" | grep "^${proj}_rec")
             for ((i=0; i<${#plist[@]}; i+=BATCH)); do
@@ -241,11 +262,10 @@ jobs:
               # reannotate 只在真跑时带(探针是 dry_run, 不需要); worker 把它翻成 --reannotate (app.py 的 flag 闭集)。
               body=$(printf '%s\n' "${chunk[@]}" | jq -R . | jq -sc --arg p "$proj" --argjson n "$BATCH" --arg t "$RUN_TAG" --arg m "$MODEL" --arg b "$BANK" --arg x "$CODE_EXTRACTOR" --argjson r "$([ "$REANNOTATE" = "true" ] && echo true || echo false)" --argjson c "$([ "$CODE_ONLY" = "true" ] && echo true || echo false)" '{project:$p, limit:$n, note_ids:., run_tag:$t} + (if $r then {reannotate:true} else {} end) + (if $m != "" then {model:$m} else {} end) + (if $c then {code_only:true} else {} end) + (if $b != "primary" then {bank:$b} else {} end) + (if $x != "code:v1" then {code_extractor:$x} else {} end)')
               echo "── $proj · 第 $((i/BATCH+1)) 批 (${#chunk[@]} 篇) · 已发 $sent/$total ──"
-              ok=false; code=000
+              ok=false; code=000; edge=false
               for attempt in 1 2 3 4 5 6; do
-                code=$(curl -sS -w '%{http_code}' -o /tmp/b.json --max-time 900 \
-                  -X POST "${WORKER_URL%/}/annotate-features" \
-                  -H "X-Worker-Key: $WORKER_API_KEY" -H 'content-type: application/json' -d "$body") || code=000
+                code=000; curl_rc=x
+                read -r code curl_rc < <(post_batch "$body")
                 ok=$(jq -r '.ok // false' /tmp/b.json 2>/dev/null)
                 nc=$(jq -r '.note_ids_count // empty' /tmp/b.json 2>/dev/null)
                 echo "   [try $attempt] HTTP $code · ok=$ok · note_ids_count=${nc:-?} · returncode=$(jq -r '.returncode // "?"' /tmp/b.json 2>/dev/null)"
@@ -269,13 +289,23 @@ jobs:
                 fi
                 [ "$bstate" = "backlog" ] && echo "::warning::$proj 这批点名的篇里有 $bdef 篇还在等待期、$bquar 篇已隔离, worker 跳过了它们 (不算失败); 要现在重抽就带 reannotate。"
                 { [ "$code" = "200" ] && [ "$ok" = "true" ] && [ -n "$nc" ]; } && break
-                # 409 = worker 正被别的调用占着(features-sync / 另一个 backfill): 等锁, 不算失败 (D-077)
+                # 边缘 502 / 请求发出去之后断开 (curl 28 超时 / 52 / 56 / 18): worker 多半还在后台把这批跑完 (D-077)。带 reannotate 时
+                # pass 不按「跑过」过滤, 重发 = 整批再付一遍钱、再盖一遍答案 → 不重发, 记成「结果待核」往下走; 下一批撞到锁会等 409。
+                # 没带 reannotate 的照旧重试: 已答过的篇 pass 自己跳过, 不会重复付钱。
+                if [ "$REANNOTATE" = "true" ]; then
+                  case "$code:$curl_rc" in 502:*|000:28|000:52|000:56|000:18)
+                    echo "::warning::$proj 第 $((i/BATCH+1)) 批 HTTP $code (curl=$curl_rc): 边缘超时 / 断开, 带 reannotate 不重发 —— worker 多半仍在后台跑完这批, 结果待核。"
+                    edge=true; break;;
+                  esac
+                fi
                 echo "::warning::$proj 第 $((i/BATCH+1)) 批 try $attempt 失败 (HTTP $code, ok=$ok);等 60s 重试"
                 jq -r '.stderr_tail // ""' /tmp/b.json 2>/dev/null | tail -4
                 sleep 60
               done
               sent=$((sent+${#chunk[@]}))
-              if [ "$code" = "200" ] && [ "$ok" = "true" ] && [ -n "$nc" ]; then ok_chunks=$((ok_chunks+1)); else bad_chunks=$((bad_chunks+1)); fi
+              if [ "$code" = "200" ] && [ "$ok" = "true" ] && [ -n "$nc" ]; then ok_chunks=$((ok_chunks+1))
+              elif [ "$edge" = "true" ]; then edge_chunks=$((edge_chunks+1)); edge_notes=$((edge_notes+${#chunk[@]}))
+              else bad_chunks=$((bad_chunks+1)); fi
               gf=$(jq -r '.stdout_tail // ""' /tmp/b.json 2>/dev/null | grep -o 'Done: .*' | tail -1 | sed 's/^Done: //' | jq -r '.gateway_filtered // 0' 2>/dev/null || true); case "$gf" in ''|*[!0-9]*) gf=0;; esac   # D-125 gf
               { [ "$code" = "200" ] && [ "$ok" = "true" ]; } || gf=0   # 失败的批不落行; /tmp/b.json 可能还是上一批的
               gf_total=$((gf_total + gf))
@@ -283,8 +313,13 @@ jobs:
               [ "$gf_total" -lt 3 ] || { echo "::error::$gf_total 篇有题被中转站敏感词拦截、记 NULL 已落库 (D-125) —— 中转站还在拦, 停。找中转站。"; [ "$bad_chunks" = "0" ] || echo "::error::另有 $bad_chunks 批连续 6 次都没成 —— 查 Railway worker 日志。"; exit 1; }
             done
           done
-          echo "── 结束 · $total 篇 · 成功 $ok_chunks 批 · 失败 $bad_chunks 批 ──"
-          echo "已答过的篇 pass 自己会跳过 (按 (extractor, run_tag) 幂等; 本次 run_tag=$RUN_TAG), 失败的批再触发一次接着跑。"
+          echo "── 结束 · $total 篇 · 成功 $ok_chunks 批 · 失败 $bad_chunks 批 · 边缘超时待核 $edge_chunks 批 ──"
+          if [ "$REANNOTATE" = "true" ]; then
+            echo "带 reannotate 时 pass 不跳过已答过的篇: 别原样重触发整份名单 (成功的批会再付一遍), 只把没成的批里的篇单独点名再跑。"
+          else
+            echo "已答过的篇 pass 自己会跳过 (按 (extractor, run_tag) 幂等; 本次 run_tag=$RUN_TAG), 失败的批再触发一次接着跑。"
+          fi
+          [ "$edge_chunks" = "0" ] || echo "::warning::$edge_chunks 批 (共 $edge_notes 篇) 带 reannotate 撞了边缘超时 / 断开, 没重发 —— worker 多半在后台跑完了, 结果待核: 查这几批的篇在当前题库下的行; 真没落库的再单独点名。"
           [ "$bad_chunks" = "0" ] || { echo "::error::$bad_chunks 批没成 (连续 6 次失败, 或有篇模型题零有效 —— 见上面各批的报错) —— 查 Railway worker 日志。"; exit 1; }
 
       - name: 重抽过 primary 答案 → 清掉带规律命中的馆员缓存 (D-116)
@@ -294,7 +329,7 @@ jobs:
         working-directory: scripts
         run: python prune_librarian_cache.py --delivery-only
 
-      - name: Loop worker until project essence is fully annotated
+      - name: Loop worker until project features are fully annotated
         if: ${{ github.event.inputs.note_ids == '' }}
         working-directory: scripts
         run: |
@@ -302,7 +337,22 @@ jobs:
           # worker 重启吐空/坏响应时 `ok=$(jq …)` 解析失败会触发 errexit 直接杀掉整步、
           # 绕过重试循环(实测:整步 exit 5、连 [try 1] 都没打印 → 重试从没机会跑)。
           set +e
-          prev=-1; gf_total=0; invalid_total=0
+          prev=-1; gf_total=0; invalid_total=0; edge_total=0; edge_streak=0
+          # 409 = worker 的脚本锁还被上一个请求攥着 (典型: 上一批在边缘 502 了, worker 还在后台跑完它), 这个请求根本没跑:
+          # 等锁再发, 单独计数、不占下面的 6 次重试 (同 features-sync 的 WAIT_409, D-077)。
+          WAIT_409_SEC=60; WAIT_409_MAX=5
+          post_batch() {  # $1 = 请求体 → 响应进 /tmp/b.json; 打出「HTTP 码 curl 退出码」(curl 本身失败时码记 000)
+            local c rc w=0
+            while :; do
+              c=$(curl -sS -w '%{http_code}' -o /tmp/b.json --max-time 900 \
+                -X POST "${WORKER_URL%/}/annotate-features" \
+                -H "X-Worker-Key: $WORKER_API_KEY" -H 'content-type: application/json' -d "$1"); rc=$?
+              [ "$rc" = "0" ] || c=000
+              { [ "$c" = "409" ] && [ "$w" -lt "$WAIT_409_MAX" ]; } || { echo "$c $rc"; return 0; }
+              w=$((w + 1)); echo "   ⏳ 409: worker 锁被上一个请求占着, 等 ${WAIT_409_SEC}s 再发 ($w/$WAIT_409_MAX, 不占重试次数)" >&2
+              sleep "$WAIT_409_SEC"
+            done
+          }
           # code_only: 计数和 worker 都按代码题的「跑过」判据 (code:v1 的 body_len_bucket), 两边一个口径 (I-19)。
           CO_FLAG=""; CO_JSON=""
           if [ "$CODE_ONLY" = "true" ]; then CO_FLAG="--code-only"; CO_JSON=",\"code_only\":true"; fi
@@ -325,24 +375,22 @@ jobs:
               break
             fi
             # 两轮 remaining 没下降 = 这批全失败(余额耗尽 / 限流 / vocab 校验全挂)→ 停,别空转。
-            if [ "$rem" = "$prev" ]; then
+            # 上一批在边缘 502 时这一轮不比: worker 还在后台写那一批, remaining 可能还没降 (连着 502 有下面那道上限)。
+            if [ "$rem" = "$prev" ] && [ "$edge_streak" = "0" ]; then
               echo "::error::remaining 连续两轮停在 $rem(没下降)→ 这批特征抽取全失败。"
-              echo "常见原因:中转站余额耗尽 / 限流 / 词表校验。查 Railway worker 日志或 failed_essence_queue。"
+              echo "常见原因:中转站余额耗尽 / 限流 / 词表校验。查 Railway worker 日志和 feature_recovery_report (恢复队列)。"
               exit 1
             fi
             prev=$rem
-            # 单批最多试 3 次:worker 偶发重启 / 瞬断时,等一下重试 —— 标注幂等
-            # (按 essence_annotated_at IS NULL 续作),重试只会接着标、不会重复烧已标的。
-            # 实测:连续多批后 Railway worker 会重启一次(注解已落库但 HTTP 响应没回)→ 重试可续。
-            # 重试是【安全网】:把 batch 调到 ~12(每批 ~3min)< Railway 边缘单请求 ~5min 超时后,
-            # 正常每批就稳 200、不该再 502。但偶发边缘 502 / 网关瞬断仍可能 —— 等一下重试。
-            # ⚠️ 实测:502 时 worker【不崩】、后台仍把这批标完、注解照常落库(标注幂等);重试只接着标没标的。
-            ok=false; code=000
+            # 单批最多试 6 次:worker 偶发重启 / 瞬断时,等一下重试 —— 抽取幂等
+            # (「跑过」= primary 下已有 has_specific_time 标记题那一行; 进了恢复队列的篇计数不数、到点 worker 自己再抽),
+            # 重试只会接着抽、不会重复烧已抽的。实测:连续多批后 Railway worker 会重启一次(答案已落库但 HTTP 响应没回)→ 重试可续。
+            # batch 默认 2 (D-077 实测 53–81s/篇, 一批 ~2–3min < Railway 边缘单请求 ~5min 超时), 正常每批就稳 200。
+            # ⚠️ 实测:502 时 worker【不崩】、后台仍把这批抽完、答案照常落库 → 502 不重试、不占次数 (见下面 edge)。
+            ok=false; code=000; edge=false
             for attempt in 1 2 3 4 5 6; do
-              code=$(curl -sS -w '%{http_code}' -o /tmp/b.json --max-time 900 \
-                -X POST "${WORKER_URL%/}/annotate-features" \
-                -H "X-Worker-Key: $WORKER_API_KEY" -H 'content-type: application/json' \
-                -d "{\"project\":\"$PROJECT\",\"limit\":${BATCH}${CO_JSON}}") || code=000
+              code=000; curl_rc=x
+              read -r code curl_rc < <(post_batch "{\"project\":\"$PROJECT\",\"limit\":${BATCH}${CO_JSON}}")
               ok=$(jq -r '.ok // false' /tmp/b.json 2>/dev/null)
               echo "   [try $attempt] HTTP $code · ok=$ok · returncode=$(jq -r '.returncode // "?"' /tmp/b.json 2>/dev/null)"
               jq -r '.stdout_tail // ""' /tmp/b.json 2>/dev/null | tail -4
@@ -360,20 +408,31 @@ jobs:
                 [ "$bok" -gt 0 ] || { echo "::error::batch $i 一篇都没抽成, 全是模型题零有效 —— 停止 backfill。查 Railway worker 日志里的 invalid 原因。"; exit 1; }
                 ok=true; break
               fi
-              echo "::warning::batch $i try $attempt 失败 (HTTP $code, ok=$ok);等 60s 重试(边缘 502 / 网关瞬断;worker 不崩、注解仍会落库)"
+              # 边缘 502 (D-077): 5 分钟线切断的只是连接, worker 还在后台把这批抽完、照常落库。不算失败、不占次数、不重发同一请求:
+              # 下一轮 remaining 照实数, 下一个请求撞到锁走上面的 409 等待 (同 features-sync)。
+              if [ "$code" = "502" ]; then edge=true; break; fi
+              echo "::warning::batch $i try $attempt 失败 (HTTP $code, ok=$ok);等 60s 重试(网关瞬断 / worker 重启;已抽的不丢)"
               jq -r '.stderr_tail // ""' /tmp/b.json 2>/dev/null | tail -6
               sleep 60
             done
+            if [ "$edge" = "true" ]; then
+              edge_total=$((edge_total + 1)); edge_streak=$((edge_streak + 1))
+              echo "::warning::batch $i 边缘 502 (worker 多半仍在后台抽完这批), 不重发, 接着灌。"
+              # 连着 3 批都 502 = 一批 $BATCH 篇也跑不进 5 分钟 (中转站变慢 / worker 不对): 停, 别一直撞
+              [ "$edge_streak" -lt 3 ] || { echo "::error::连续 $edge_streak 批边缘 502 —— 一批 $BATCH 篇跑不进 Railway 边缘 5 分钟。查中转站速度和 Railway worker 日志; 已抽的不丢, 修好后重跑接着灌。"; exit 1; }
+              continue
+            fi
             if [ "$code" != "200" ] || [ "$ok" != "true" ]; then
-              echo "::error::worker 调用连续 3 次失败 (HTTP $code, ok=$ok) —— 停止 backfill。已标的不丢,修好后重跑接着灌。"
+              echo "::error::worker 调用连续 6 次失败 (HTTP $code, ok=$ok) —— 停止 backfill。已抽的不丢,修好后重跑接着灌。"
               exit 1
             fi
+            edge_streak=0
             gf=$(jq -r '.stdout_tail // ""' /tmp/b.json 2>/dev/null | grep -o 'Done: .*' | tail -1 | sed 's/^Done: //' | jq -r '.gateway_filtered // 0' 2>/dev/null || true); case "$gf" in ''|*[!0-9]*) gf=0;; esac   # D-125 gf
             gf_total=$((gf_total + gf))
             [ "$gf_total" -lt 3 ] || { echo "::error::本次 $gf_total 篇有题被中转站敏感词拦截、记 NULL 已落库 (D-125) —— 像中转站整体在拦, 停。找中转站。"; exit 1; }
           done
           rem=$(python count_unannotated_features.py "$PROJECT" $CO_FLAG 2>/dev/null || echo "?")
-          echo "── 结束 · project=$PROJECT · code_only=$CODE_ONLY · code_extractor=$CODE_EXTRACTOR · remaining(final)=$rem ──"
+          echo "── 结束 · project=$PROJECT · code_only=$CODE_ONLY · code_extractor=$CODE_EXTRACTOR · remaining(final)=$rem · 边缘 502 $edge_total 批 ──"
           if [ "$rem" != "0" ] && [ "$rem" != "?" ]; then
             echo "::warning::还剩 $rem 条未标注(到达 max_batches=$MAXB)。再触发一次本工作流接着灌,或调大 max_batches。"
           fi
