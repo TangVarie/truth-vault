@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { AMPLIFY, cnNum, comma, frontLabel, frontShort } from "@/config/showcase";
 import { getBoardDashboardData } from "@/lib/dashboard-data";
 import { applyPublicBoardAdjustments } from "@/lib/public-board-adjustments";
+import { ageHours, bjShort } from "@/lib/time";
 import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
 import SystemDeconstruct from "@/components/SystemDeconstruct";
@@ -76,17 +77,15 @@ function streamPaths(n: number, W: number, H: number) {
 function Pill({ children, dark = false }: { children: React.ReactNode; dark?: boolean }) {
   return <span style={{ display: "inline-flex", alignItems: "center", gap: 7, border: `1.5px solid ${dark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.42)"}`, color: dark ? "#fff" : INKC, borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, alignSelf: "flex-start", whiteSpace: "nowrap", flexShrink: 0 }}>{children}</span>;
 }
-function tsFmt(s: string | null | undefined): string {
-  if (!s) return "—";
-  const [date = "", time = ""] = s.replace("T", " ").split(/[ .]/);
-  return date.length >= 10 && time.length >= 5 ? `${date.slice(5)} ${time.slice(0, 5)}` : "—";
-}
 const DOW = ["一", "二", "三", "四", "五", "六", "日"];
 
 export default async function BoardPage() {
   const { o, projects, projectTier, hits, monthly, activity, pulse } = applyPublicBoardAdjustments(await getBoardDashboardData());
   // 取数失败 / 没配库 (o.ok=false, 全 0): 数字一律「—」、不放实时监测条, 不对外显示一屏 0 (同首页, D-228)
   const syncing = !o.ok;
+  // LIVE 只在库里最近一次更新离库里此刻不到 48 小时时显示 (时间按北京); 更久或读不到就写「快照 MM-DD」, 不说 LIVE
+  const age = ageHours(pulse?.last_update, pulse?.server_now);
+  const fresh = age !== null && age <= 48;
   const hitRate = o.notes ? Math.round((o.baokuanReal / o.notes) * 1000) / 10 : 0;
   // 每战线对外「爆款」= 该战线全部 爆+大爆(含数值推断)—— 让没有人工状态标注的早期表(如 TGV)
   // 也能露出它真实的高赞帖,而不是 0。注:严格「展示爆款」(o.baokuanReal,= tier_source 状态字段)
@@ -162,8 +161,10 @@ export default async function BoardPage() {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <Link href="/" style={{ fontWeight: 800, fontSize: 18, letterSpacing: "-0.01em", color: "#fff", textDecoration: "none" }}>BYWOOD <span style={{ color: "#6b7280" }}>· ROC</span></Link>
-            {o.ok ? (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: LIME, border: `1px solid ${BORD}`, borderRadius: 999, padding: "5px 12px" }}><span className="bb-dot" style={{ width: 7, height: 7, borderRadius: 99, background: LIME, boxShadow: `0 0 10px ${LIME}` }} />LIVE · 更新于 {tsFmt(pulse?.last_update)}</span>
+            {o.ok && fresh ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: LIME, border: `1px solid ${BORD}`, borderRadius: 999, padding: "5px 12px" }}><span className="bb-dot" style={{ width: 7, height: 7, borderRadius: 99, background: LIME, boxShadow: `0 0 10px ${LIME}` }} />LIVE · 更新于 {bjShort(pulse?.last_update)}</span>
+            ) : o.ok ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: MUTE, border: `1px solid ${BORD}`, borderRadius: 999, padding: "5px 12px" }}><span style={{ width: 7, height: 7, borderRadius: 99, background: MUTE, flexShrink: 0 }} />快照 {bjShort(pulse?.last_update).split(" ")[0]}</span>
             ) : (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: AMBER, border: `1px solid ${BORD}`, borderRadius: 999, padding: "5px 12px" }}><span style={{ width: 7, height: 7, borderRadius: 99, background: AMBER, flexShrink: 0 }} />快照同步暂缓</span>
             )}

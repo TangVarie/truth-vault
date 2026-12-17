@@ -420,3 +420,43 @@ test("/console 挖掘区: 副标题不写死结论; 最常用和最有效是同�
     assert.match(text, /含我方铺评/);
   }
 });
+
+test("看板 / 座舱的时间按北京显示: 带 +00:00、不带时区 (按 UTC)、带小数秒都对, 和服务器本地时区无关; /board 超过 48 小时不写 LIVE", async () => {
+  const prevTz = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";      // 不带时区的串若按服务器本地时区解析, 下面就会差出 16 小时
+  try {
+    const { bjShort, ageHours } = loadTs("lib/time.ts");
+    const cases = [
+      ["2026-12-13T10:30:00+00:00", "12-13 18:30"],
+      ["2026-12-13T10:30:00+00", "12-13 18:30"],
+      ["2026-12-13T20:47:00", "12-14 04:47"],
+      ["2026-06-06 06:46:28.123456", "06-06 14:46"],
+      ["2026-12-13T16:00:00.5Z", "12-14 00:00"],
+      ["2026-12-13T10:30:00.123+08:00", "12-13 10:30"],
+      [null, "—"], [undefined, "—"], ["", "—"], ["2026-12-13", "—"], ["不是时间", "—"],
+    ];
+    for (const [s, want] of cases) assert.equal(bjShort(s), want, JSON.stringify(s));
+    assert.equal(ageHours("2026-12-13T10:30:00Z", "2026-12-16T12:00:00+00:00"), 73.5);
+    assert.equal(ageHours(null, "2026-12-16T12:00:00Z"), null);
+  } finally {
+    if (prevTz === undefined) delete process.env.TZ;
+    else process.env.TZ = prevTz;
+  }
+
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const dash = loadTs("lib/dashboard-data.ts");
+  const render = async (views) => {
+    const page = loadTs("app/board/page.tsx", {
+      "next/link": { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) },
+      "@/lib/dashboard-data": { ...dash, getBoardDashboardData: () => dash.getBoardDashboardData(createFakeSb(views)) },
+    });
+    return renderToStaticMarkup(await page.default()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  };
+  const views = makeFixtureViews();
+  const pulse = views.v_dash_system_pulse[0];
+  assert.match(await render(views), /LIVE · 更新于 12-13 18:30/);             // 10:30 UTC = 北京 18:30
+  const stale = await render({ ...views, v_dash_system_pulse: [{ ...pulse, server_now: "2026-12-16T12:00:00Z" }] });
+  assert.ok(!stale.includes("LIVE · 更新于"), "最近一次更新是 3 天前, 还写着 LIVE");
+  assert.match(stale, /快照 12-13/);
+});

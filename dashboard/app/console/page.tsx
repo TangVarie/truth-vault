@@ -9,6 +9,7 @@ import { cnNum, comma, consoleLabel } from "@/config/showcase";
 import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
 import type { PortState } from "@/lib/dashboard-data";
+import { bjShort } from "@/lib/time";
 import HoverTip from "@/components/HoverTip";
 import ConsoleNav from "@/components/ConsoleNav";
 
@@ -64,11 +65,9 @@ const MONITOR_LABELS = { parse: "essence 解析", hit: "命中检测", reflow: "
 // 端口状态 → 颜色和字 (颜色之外再给一个字, 不只靠颜色分; AU-S7b: 36 小时内在线、36–72 小时陈旧、更久红)
 const STATE_COLOR: Record<PortState, string> = { online: LIME, stale: OLIVE, down: CORAL, none: MUTE };
 const STATE_WORD: Record<PortState, string> = { online: "在线", stale: "陈旧", down: "掉线", none: "无信号" };
-// "2026-06-06 06:46:28.1" / ISO → "06-06 06:46" (和 app/board/page.tsx 的 tsFmt 一样; 不从 /board 引, TV-04)
+// 库里的时间 (UTC) → 北京时间 "MM-DD HH:mm", 和工作台一个口径 (lib/time.ts; 不从 /board 引, TV-04)
 function tsFmt(s: string | null | undefined): string {
-  if (!s) return "—";
-  const [date = "", time = ""] = s.replace("T", " ").split(/[ .]/);
-  return date.length >= 10 && time.length >= 5 ? `${date.slice(5)} ${time.slice(0, 5)}` : "—";
+  return bjShort(s);
 }
 
 type Row = { label: string; n: number; rate: number };
