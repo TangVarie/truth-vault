@@ -52,7 +52,7 @@ const css = `
 .bf-legend{position:relative}
 .bf-pill{position:relative;z-index:1;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid transparent;border-radius:999px;background:transparent;color:rgba(14,14,14,0.7);font:600 12px var(--font-geist-sans);cursor:pointer;white-space:nowrap;transition:color 180ms var(--ease-out)}
 .bf-pill:hover,.bf-pill.on{color:#0E0E0E}
-.bf-pill-indicator{position:absolute;left:0;top:0;height:100%;width:1px;border-radius:999px;background:rgba(14,14,14,0.12);border:1px solid rgba(14,14,14,0.18);box-sizing:border-box;pointer-events:none;z-index:0;transform-origin:0 0;transition:transform 240ms var(--ease-out-strong),opacity 120ms var(--ease-out)}
+.bf-pill-indicator{position:absolute;left:0;top:0;border-radius:999px;background:rgba(14,14,14,0.12);border:1px solid rgba(14,14,14,0.18);box-sizing:border-box;pointer-events:none;z-index:0;transition:transform 240ms var(--ease-out-strong),opacity 120ms var(--ease-out)}
 .bf-dot{width:9px;height:9px;border-radius:4px;flex:none}
 .bf-pill-pct{opacity:.85;margin-left:2px;font-family:var(--font-geist-mono);font-size:10px}
 .bf-back{margin-top:10px;border:1px solid rgba(14,14,14,.3);background:transparent;color:#0E0E0E;border-radius:999px;padding:4px 12px;font:600 12px var(--font-geist-sans);cursor:pointer}

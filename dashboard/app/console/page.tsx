@@ -41,7 +41,7 @@ const css = `
 @keyframes c-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 .c-bar{transform-origin:left;animation:c-grow .9s var(--ease-out-strong) both}
 .cn-seg{position:relative;display:flex;gap:6px;align-items:center}
-.cn-pill{position:absolute;left:0;top:0;height:100%;width:1px;border-radius:999px;background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.16);box-sizing:border-box;pointer-events:none;transition:transform 260ms var(--ease-out-strong),opacity 120ms var(--ease-out);transform-origin:0 0;will-change:transform}
+.cn-pill{position:absolute;left:0;top:0;border-radius:999px;background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.16);box-sizing:border-box;pointer-events:none;transition:transform 260ms var(--ease-out-strong),opacity 120ms var(--ease-out);will-change:transform}
 .cn-sec{position:relative;z-index:1;font-size:12.5px;font-weight:600;color:${MUTE};text-decoration:none;padding:4px 9px;white-space:nowrap;transition:color 160ms var(--ease-out)}
 .cn-sec.on{color:#fff}
 .cn-sec:focus-visible{outline:2px solid rgba(255,255,255,0.6);outline-offset:2px;border-radius:999px}

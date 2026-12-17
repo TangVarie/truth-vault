@@ -99,7 +99,7 @@ export function BoardHeroCard({ span }: { span: string }) {
   const activeIndex = active === null ? 0 : Math.max(0, fronts.findIndex((f) => f.project_id === active) + 1);
   const legendRef = useRef<HTMLDivElement | null>(null);
   const pillRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const [ind, setInd] = useState({ x: 0, w: 0 });
+  const [ind, setInd] = useState({ x: 0, y: 0, w: 0, h: 0 });
 
   useEffect(() => {
     const measure = () => {
@@ -109,9 +109,10 @@ export function BoardHeroCard({ span }: { span: string }) {
       const rect = el.getBoundingClientRect();
       const wr = wrap.getBoundingClientRect();
       if (!rect.width) return;
+      // 胶囊直接设成选中按钮的位置和宽高 (图例换行时也跟到第二行), 只给 transform 过渡; 不对带边框的盒子做 scaleX
       setInd((prev) => {
-        const next = { x: rect.left - wr.left + wrap.scrollLeft, w: rect.width };
-        return prev.x === next.x && prev.w === next.w ? prev : next;
+        const next = { x: rect.left - wr.left + wrap.scrollLeft, y: rect.top - wr.top + wrap.scrollTop, w: rect.width, h: rect.height };
+        return prev.x === next.x && prev.y === next.y && prev.w === next.w && prev.h === next.h ? prev : next;
       });
     };
     measure();
@@ -178,7 +179,9 @@ export function BoardHeroCard({ span }: { span: string }) {
             aria-hidden="true"
             style={{
               opacity: ind.w > 0 ? 1 : 0,
-              transform: `translate3d(${ind.x}px, 0, 0) scaleX(${Math.max(ind.w, 1)})`,
+              width: ind.w,
+              height: ind.h,
+              transform: `translate3d(${ind.x}px, ${ind.y}px, 0)`,
             }}
           />
           <button

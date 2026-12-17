@@ -439,6 +439,32 @@ test("座舱 LiveMonitor (live=false): 不出算法生成的事件流, 中栏只
   assert.equal(onlineColor(pub), LIME);
 });
 
+test("滑动胶囊 (座舱分区导航 / 看板图例): 宽高直接设成按钮尺寸 + translate3d(x, y), 不对带边框的盒子做 scaleX", () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const Nav = loadTs("components/ConsoleNav.tsx").default;
+  const scope = loadTs("components/BoardFrontScope.tsx");
+  const nav = renderToStaticMarkup(React.createElement(Nav, { sections: [{ id: "a", label: "甲" }, { id: "b", label: "乙" }] }));
+  const front = { project_id: "P01_phase1", label: "P01", short: "P01", color: "#F2542D", dImp: 1, dBk: 1, notes: 1, pct: 100 };
+  const hero = renderToStaticMarkup(React.createElement(scope.default, { fronts: [front], totalImp: 1, hits: [], oOk: true, oBaokuan: 1, topInteractions: 1, projects: 1 },
+    React.createElement(scope.BoardHeroCard, { span: "" })));
+  for (const [name, html, cls] of [["ConsoleNav", nav, "cn-pill"], ["BoardHeroCard", hero, "bf-pill-indicator"]]) {
+    const style = html.match(new RegExp(`class="${cls}"[^>]*style="([^"]*)"`))?.[1];
+    assert.ok(style, `${name} 找不到胶囊`);
+    assert.ok(!/scale/i.test(style), `${name} 胶囊又在做 scale: ${style}`);
+    assert.match(style, /width:0/);
+    assert.match(style, /height:0/);
+    assert.match(style, /translate3d\(0px, 0px, 0\)/);
+  }
+  // 两处 CSS 不再写死 1px 宽 / 100% 高 / transform-origin, 过渡只给 transform 和 opacity (D-226 禁布局属性过渡)
+  const rule = (file, sel) => fs.readFileSync(path.join(DASH_ROOT, file), "utf8").match(new RegExp(`^\\${sel}\\{[^\\n]*$`, "m"))?.[0] ?? "";
+  for (const r of [rule("app/console/page.tsx", ".cn-pill"), rule("app/board/page.tsx", ".bf-pill-indicator")]) {
+    assert.ok(r, "找不到胶囊的 CSS");
+    assert.ok(!/width:1px|height:100%|transform-origin/.test(r), r);
+    assert.match(r, /transition:transform [^;]*,opacity [^;]*[;}]/);
+  }
+});
+
 test("登录 next 参数: 制表符 / 换行 / 回车、// 和反斜杠都回 /console, 跳转不离开本站 origin", () => {
   const { sanitizeNext, sameOriginNext } = loadTs("lib/safe-next.ts");
   const base = "https://dash.example.invalid/api/auth/login";
