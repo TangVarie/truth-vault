@@ -38,6 +38,10 @@ concurrency:
   group: recurate-lessons
   cancel-in-progress: false
 
+# 拿着 service_role / 中转站钥匙: GITHUB_TOKEN 只给读本仓 (不依赖仓库默认权限)。
+permissions:
+  contents: read
+
 jobs:
   recurate:
     runs-on: ubuntu-latest
@@ -111,9 +115,12 @@ jobs:
           DRY_FLAG=(); [ "$DRY_RUN" = "true" ] && DRY_FLAG=(--dry-run)
           python curate_flywheel_lessons.py --note-ids "$NOTE_IDS" --limit "$LIMIT" "${PROJ_FLAG[@]}" "${DRY_FLAG[@]}" > /tmp/r.log 2>&1; rc=$?
           # 不截尾: 点名最多 50 张, dry-run 每张一行 [dry-run] 是「这次确实没花钱」的证据; 失败名单单独一行 (D-123 复审)
-          grep -E 'Found|\[dry-run\]|Done:|不在候选视图|预算截断|全部失败|有 [0-9]+ 张失败|note_ids 失败|跳过' /tmp/r.log
+          # 公开回显 (仓库和 Actions 日志都公开): 这几种行里的 id 只来自跑的人自己填的 note_ids (step 的 env 本来就显示),
+          # Found / 跳过 只认带数字的那一行, 不吃进逐张失败、报错正文和 traceback。check_public_log §8 逐行跑。
+          grep -E 'Found [0-9]+ card|\[dry-run\]|Done:|不在候选视图|预算截断|全部失败|有 [0-9]+ 张失败|note_ids 失败|跳过 [0-9]+ 张' /tmp/r.log || true   # 公开回显
           if [ "$rc" != "0" ]; then
-            tail -n 8 /tmp/r.log
+            # 公开回显: 逐张失败那几行带 note_id, traceback 末行可能是带整行的报错正文 —— 只回显认得的行和异常类名, 本地重跑看全。
+            { grep -E '· ANTHROPIC_API_KEY|^没接住的异常: |relay: |call_claude attempt [0-9]+/[0-9]+ failed \(' /tmp/r.log; sed -nE 's/.*curate API failed for [^ ]+ \(try [0-9]+\): ([A-Za-z_.]+)\(.*/curate API failed: \1/p' /tmp/r.log | sort -u; grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b' /tmp/r.log; } | tail -n 8 || true   # 公开回显
             echo "::error::退出码 $rc —— 2 = 点名的卡有不在候选里的 / 参数错 (一张都没跑); 1 = 全军覆没 (模型名 · 中转站 · 余额)。"
             exit 1
           fi
@@ -154,9 +161,11 @@ jobs:
             # 只认 Done 行里的 `"ok": <数字>` (至少一位数字, 否则 `"ok": true` 会匹配出空串)
             n=$(grep -o '"ok": *[0-9][0-9]*' /tmp/r.log | tail -1 | grep -o '[0-9][0-9]*$' || true)
             echo "── round $i/$MAXB · 退出码 $rc · 重策展 ${n:-?} 张 ──"
-            grep -E 'Found|Done:|stale|全部失败|有 [0-9]+ 张失败' /tmp/r.log | tail -5
+            # 公开回显 (仓库和 Actions 日志都公开): 这一路的卡是从库里挑的, 逐张那几行带 note_id —— 只放行 Found / Done / 失败张数,
+            # 失败分支只留认得的行和异常类名, 本地重跑看全。check_public_log §8 逐行跑。
+            grep -E 'Found [0-9]+ card|Done:|全部失败|有 [0-9]+ 张失败' /tmp/r.log | tail -5 || true   # 公开回显
             if [ "$rc" != "0" ]; then
-              tail -n 8 /tmp/r.log
+              { grep -E '· ANTHROPIC_API_KEY|^没接住的异常: |relay: |call_claude attempt [0-9]+/[0-9]+ failed \(' /tmp/r.log; sed -nE 's/.*curate API failed for [^ ]+ \(try [0-9]+\): ([A-Za-z_.]+)\(.*/curate API failed: \1/p' /tmp/r.log | sort -u; grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b' /tmp/r.log; } | tail -n 8 || true   # 公开回显
               echo "::error::round $i 退出码 $rc (全军覆没 / 配置: 模型名 · 中转站 · 余额) —— 已重策展的 $total 张不丢, 修好后再触发接着跑。"
               exit 1
             fi

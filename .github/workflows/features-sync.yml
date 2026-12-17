@@ -247,7 +247,8 @@ jobs:
               fi
               ok=$(jq -r '.ok // false' /tmp/feat.json 2>/dev/null || echo false)
               echo "  HTTP $code · ok=$ok · $(jq -r '.stdout_tail // ""' /tmp/feat.json 2>/dev/null | grep -o 'Done:.*' | tail -1)"
-              jq -r '.stdout_tail // ""' /tmp/feat.json 2>/dev/null | grep -oE '· (systemic|gateway_filtered) [^ ]*: .*' | tail -2 | sed 's/^· /    ↳ /' || true
+              # 公开回显 (仓库和 Actions 日志都公开): 只回显认得的行, note_id 换成 <id>; stderr 只留异常类名 (traceback 末行可能是带整行的报错正文)。worker 本地日志照旧全有。check_public_log §8 逐行跑。
+              jq -r '.stdout_tail // ""' /tmp/feat.json 2>/dev/null | grep -oE '· (systemic|gateway_filtered) [^ ]*: .*' | tail -2 | sed -E 's/^· (systemic|gateway_filtered) [^ :]+/    ↳ \1 <id>/' || true   # 公开回显
               if [ "$code" = "409" ] && [ "$waits" -lt "$WAIT_409_MAX" ]; then
                 waits=$((waits + 1))
                 echo "  ⏳ $p 409: worker 锁被上一个请求占着, 等 ${WAIT_409_SEC}s 再试 ($waits/$WAIT_409_MAX)"
@@ -274,7 +275,7 @@ jobs:
                 break
               fi
               if [ "$code" != "200" ] || [ "$ok" != "true" ]; then
-                jq -r '.stderr_tail // ""' /tmp/feat.json 2>/dev/null | tail -8
+                jq -r '.stderr_tail // ""' /tmp/feat.json 2>/dev/null | grep -oE '^([A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b|timeout after [0-9]+s.*)' | tail -3 || true   # 公开回显
                 kind=$(worker_fail_kind "$curl_rc" "$code")
                 if [ "$kind" = "transient" ]; then
                   echo "::warning::features $p 瞬时失败(curl_rc=$curl_rc HTTP $code ok=$ok), 幂等下轮续, 不拖红。"
@@ -403,7 +404,7 @@ jobs:
                   echo "::warning::code:v2 $p 瞬时失败 (curl_rc=$v2_rc HTTP $v2_code), 下一晚接着写"; break
                 fi
                 echo "::error::code:v2 $p curl_rc=$v2_rc HTTP $v2_code —— 配置 / 连通 / 鉴权 / worker 拒了请求, 查 Railway worker 日志"
-                if [ "$v2_rc" = "0" ]; then jq -r '.detail // .stderr_tail // ""' /tmp/feat_v2.json 2>/dev/null | tail -4 || true; fi
+                if [ "$v2_rc" = "0" ]; then jq -r '.detail // ""' /tmp/feat_v2.json 2>/dev/null | tail -4 || true; fi
                 v2_fail=$((v2_fail + 1)); break
               fi
               v2_echo=$(jq -r '.code_extractor // empty' /tmp/feat_v2.json 2>/dev/null || true)
@@ -413,7 +414,7 @@ jobs:
               fi
               if [ "$(jq -r '.ok // false' /tmp/feat_v2.json 2>/dev/null || echo false)" != "true" ]; then
                 echo "::error::code:v2 $p 这一批没成 (ok=false, 代码题不调模型, 不是瞬时)"
-                jq -r '.stderr_tail // ""' /tmp/feat_v2.json 2>/dev/null | tail -6 || true
+                jq -r '.stderr_tail // ""' /tmp/feat_v2.json 2>/dev/null | grep -oE '^([A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b|timeout after [0-9]+s.*)' | tail -3 || true   # 公开回显
                 v2_fail=$((v2_fail + 1)); break
               fi
               v2_done=$(jq -r '.stdout_tail // ""' /tmp/feat_v2.json 2>/dev/null | grep -o 'Done: .*' | tail -1 | sed 's/^Done: //' | jq -r '.ok // empty' 2>/dev/null || true)

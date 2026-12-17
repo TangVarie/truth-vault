@@ -3,13 +3,12 @@ import { createClient } from "@supabase/supabase-js";
 /**
  * 服务端 Supabase 客户端(只在 Server Components / Route Handlers 里用)。
  *
- * 看板**只读** public.v_dash_overview 这一个安全聚合视图(只吐大数、不吐明细),
+ * 看板**只读** public.v_dash_* 安全聚合视图(只吐大数 / 类别 + rate、不吐明细),按路由裁剪读哪几个
+ * (清单见 lib/dashboard-data.ts 的 HOME / BOARD / CONSOLE_QUERY_VIEWS),
  * 所以用**最小权限 anon key** 即可 —— anon 读不到 truth_vault / autowriter 的原始行
  * (那些表 RLS-on 无策略),只能 select 我们 GRANT 给它的聚合视图。详见 docs/24 §3 / §5。
  *
- * ⚠️ key 只在服务端用,绝不进浏览器、绝不提交进 git。
- * ⚠️ 本共享库的 `public` schema(三生六部)当前 RLS-off 且 anon 可读 —— 故 anon key 仍属敏感、
- *    勿外泄;看板只在服务端拿它读聚合视图,不把 key 发给前端。
+ * ⚠️ key 只在服务端用,绝不进浏览器、绝不提交进 git;看板只在服务端拿它读聚合视图,不把 key 发给前端。
  */
 export type SupabaseKeyRole = "anon" | "service_role_fallback" | "unconfigured";
 
@@ -34,7 +33,8 @@ export function getSupabase() {
       // 否则 Next/Vercel 会把 v_dash_* 的 GET 响应进 Data Cache,且该缓存【跨部署持久】——
       // 哪怕页面是 force-dynamic、哪怕改了库/换了 env,前端也会一直吐被冻住的旧快照。
       // no-store = 既不读也不写缓存 → 永远拿 kduysqedr 当前真值(配合实时视图,前端零运维自动跟新)。
-      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+      // 另加 8 秒超时(调用方自己带了 signal 就用它的):库慢时页面不再一直挂到函数超时,超时的视图按「读不到」走兜底并记日志(D-235)。
+      fetch: (input, init) => fetch(input, { ...init, cache: "no-store", signal: init?.signal ?? AbortSignal.timeout(8000) }),
     },
   });
 }

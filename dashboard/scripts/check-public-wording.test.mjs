@@ -64,7 +64,7 @@ for (const [name, word] of [
   });
 }
 
-test("公开页 import 进来的配置文件里的显示标签也查(config/flywheel.ts 那种写法)", () => {
+test("公开页 import 进来的配置文件里的显示标签也查(已删的 config/flywheel.ts 那种写法)", () => {
   const r = run({
     "config/nodes.ts": `export const NODES = [{ id: "a", label: "Truth Vault" }, { id: "b", label: "三生六部" }];\n`,
     "app/board/page.tsx": `import { NODES } from "@/config/nodes";\nexport default function B() { return <main>{NODES[0].label}</main>; }\n`,

@@ -192,7 +192,7 @@ function Unlock({ bad }: { bad: boolean }) {
         <h2>工作台</h2>
         <p className="wb-sub">影子期只给 owner 看。请输入 owner 口令。</p>
         <form method="POST" action="/console/workbench/unlock" style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-          <input type="password" name="password" required autoComplete="current-password" placeholder="owner 口令"
+          <input type="password" name="password" aria-label="owner 口令" required autoComplete="current-password" placeholder="owner 口令"
             style={{ borderRadius: 12, border: `1px solid ${BORD}`, background: "rgba(0,0,0,0.3)", color: "#fff", padding: "10px 12px", fontSize: 14 }} />
           <button type="submit" style={{ borderRadius: 12, border: 0, background: CORAL, color: INKC, padding: "10px 12px", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>进入</button>
         </form>

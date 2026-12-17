@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { AMPLIFY, cnNum, comma, frontLabel, frontShort } from "@/config/showcase";
 import { getBoardDashboardData } from "@/lib/dashboard-data";
 import { applyPublicBoardAdjustments } from "@/lib/public-board-adjustments";
+import { ageHours, bjShort } from "@/lib/time";
 import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
 import SystemDeconstruct from "@/components/SystemDeconstruct";
@@ -51,9 +52,9 @@ const css = `
 .bf-legend{position:relative}
 .bf-pill{position:relative;z-index:1;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid transparent;border-radius:999px;background:transparent;color:rgba(14,14,14,0.7);font:600 12px var(--font-geist-sans);cursor:pointer;white-space:nowrap;transition:color 180ms var(--ease-out)}
 .bf-pill:hover,.bf-pill.on{color:#0E0E0E}
-.bf-pill-indicator{position:absolute;left:0;top:0;height:100%;width:1px;border-radius:999px;background:rgba(14,14,14,0.12);border:1px solid rgba(14,14,14,0.18);box-sizing:border-box;pointer-events:none;z-index:0;transform-origin:0 0;transition:transform 240ms var(--ease-out-strong),opacity 120ms var(--ease-out)}
+.bf-pill-indicator{position:absolute;left:0;top:0;border-radius:999px;background:rgba(14,14,14,0.12);border:1px solid rgba(14,14,14,0.18);box-sizing:border-box;pointer-events:none;z-index:0;transition:transform 240ms var(--ease-out-strong),opacity 120ms var(--ease-out)}
 .bf-dot{width:9px;height:9px;border-radius:4px;flex:none}
-.bf-pill-pct{opacity:.55;margin-left:2px;font-family:var(--font-geist-mono);font-size:10px}
+.bf-pill-pct{opacity:.85;margin-left:2px;font-family:var(--font-geist-mono);font-size:10px}
 .bf-back{margin-top:10px;border:1px solid rgba(14,14,14,.3);background:transparent;color:#0E0E0E;border-radius:999px;padding:4px 12px;font:600 12px var(--font-geist-sans);cursor:pointer}
 .bf-front-card{transition:opacity 220ms var(--ease-out-strong),transform 220ms var(--ease-out-strong);cursor:pointer}
 .bf-front-card:focus-visible{outline:2px solid #fff;outline-offset:-2px}
@@ -61,6 +62,8 @@ const css = `
 .bf-empty-ico{width:40px;height:40px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.04);border:1px solid ${BORD};color:${MUTE};flex:none}
 .bf-ghost{border:1px solid rgba(255,255,255,0.18);background:transparent;color:#fff;border-radius:999px;padding:5px 14px;font:600 12px var(--font-geist-sans);cursor:pointer}
 .bf-hit-row{animation:bf-hit-in 220ms var(--ease-out-strong) both}
+.bf-hits-grid{display:grid;grid-template-columns:44px minmax(0,1fr) 130px 150px 70px;gap:12px}
+@media(max-width:560px){.bf-hits-grid{grid-template-columns:24px minmax(0,1fr) 68px 68px;gap:8px}.bf-hits-grid>:nth-child(5){display:none}}
 @media (prefers-reduced-motion: reduce){.bf-num-swap,.bf-hit-row{animation:none}.bf-pill-indicator,.bf-front-card,.bf-pill{transition:none}}
 `;
 
@@ -76,15 +79,15 @@ function streamPaths(n: number, W: number, H: number) {
 function Pill({ children, dark = false }: { children: React.ReactNode; dark?: boolean }) {
   return <span style={{ display: "inline-flex", alignItems: "center", gap: 7, border: `1.5px solid ${dark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.42)"}`, color: dark ? "#fff" : INKC, borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, alignSelf: "flex-start", whiteSpace: "nowrap", flexShrink: 0 }}>{children}</span>;
 }
-function tsFmt(s: string | null | undefined): string {
-  if (!s) return "—";
-  const [date = "", time = ""] = s.replace("T", " ").split(/[ .]/);
-  return date.length >= 10 && time.length >= 5 ? `${date.slice(5)} ${time.slice(0, 5)}` : "—";
-}
 const DOW = ["一", "二", "三", "四", "五", "六", "日"];
 
 export default async function BoardPage() {
   const { o, projects, projectTier, hits, monthly, activity, pulse } = applyPublicBoardAdjustments(await getBoardDashboardData());
+  // 取数失败 / 没配库 (o.ok=false, 全 0): 数字一律「—」、不放实时监测条, 不对外显示一屏 0 (同首页, D-228)
+  const syncing = !o.ok;
+  // LIVE 只在库里最近一次更新离库里此刻不到 48 小时时显示 (时间按北京); 更久或读不到就写「快照 MM-DD」, 不说 LIVE
+  const age = ageHours(pulse?.last_update, pulse?.server_now);
+  const fresh = age !== null && age <= 48;
   const hitRate = o.notes ? Math.round((o.baokuanReal / o.notes) * 1000) / 10 : 0;
   // 每战线对外「爆款」= 该战线全部 爆+大爆(含数值推断)—— 让没有人工状态标注的早期表(如 TGV)
   // 也能露出它真实的高赞帖,而不是 0。注:严格「展示爆款」(o.baokuanReal,= tier_source 状态字段)
@@ -125,9 +128,9 @@ export default async function BoardPage() {
   const span = months.length ? `${months[0]?.replace("-", ".")} – ${months[months.length - 1]?.replace("-", ".")}` : "";
   const ymFmt = (ym: string) => ym.replace("-", ".");
   const records = [
-    { k: "单月最高曝光", v: cnNum(peakImp.impressions), s: ymFmt(peakImp.ym) },
-    { k: "单篇最高互动", v: comma(o.topInteractions), s: "全周期" },
-    { k: "峰值月爆款", v: String(peakHits.hits), s: ymFmt(peakHits.ym) },
+    { k: "单月最高曝光", v: syncing ? "—" : cnNum(peakImp.impressions), s: ymFmt(peakImp.ym) },
+    { k: "单篇最高互动", v: syncing ? "—" : comma(o.topInteractions), s: "全周期" },
+    { k: "峰值月爆款", v: syncing ? "—" : String(peakHits.hits), s: ymFmt(peakHits.ym) },
   ];
   const totals = [
     { k: "内容资产", v: o.notes, fmt: "comma" as const },
@@ -137,7 +140,7 @@ export default async function BoardPage() {
     { k: "受众维度", v: o.audiences, fmt: "comma" as const },
     { k: "情绪杠杆", v: o.levers, fmt: "comma" as const },
   ];
-  // 实时监测条:左栏端口/右栏计数全部真实(源自 pulse + overview)
+  // 实时监测条:左栏端口 / 右栏计数取自 pulse + overview; overview (o) 已过 applyPublicBoardAdjustments, 含对外合成层, 不是内部验收口径
   const livePorts = [
     { name: "飞书投放表", color: LIME, val: `已接入 ${comma(pulse?.feishu_n ?? o.notes)} 条` },
     { name: "爆款资产库", color: LIME, val: `已回流 ${comma(pulse?.ssll_n ?? 0)} 条` },
@@ -160,8 +163,10 @@ export default async function BoardPage() {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <Link href="/" style={{ fontWeight: 800, fontSize: 18, letterSpacing: "-0.01em", color: "#fff", textDecoration: "none" }}>BYWOOD <span style={{ color: "#6b7280" }}>· ROC</span></Link>
-            {o.ok ? (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: LIME, border: `1px solid ${BORD}`, borderRadius: 999, padding: "5px 12px" }}><span className="bb-dot" style={{ width: 7, height: 7, borderRadius: 99, background: LIME, boxShadow: `0 0 10px ${LIME}` }} />LIVE · 更新于 {tsFmt(pulse?.last_update)}</span>
+            {o.ok && fresh ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: LIME, border: `1px solid ${BORD}`, borderRadius: 999, padding: "5px 12px" }}><span className="bb-dot" style={{ width: 7, height: 7, borderRadius: 99, background: LIME, boxShadow: `0 0 10px ${LIME}` }} />LIVE · 更新于 {bjShort(pulse?.last_update)}</span>
+            ) : o.ok ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: MUTE, border: `1px solid ${BORD}`, borderRadius: 999, padding: "5px 12px" }}><span style={{ width: 7, height: 7, borderRadius: 99, background: MUTE, flexShrink: 0 }} />快照 {bjShort(pulse?.last_update).split(" ")[0]}</span>
             ) : (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: AMBER, border: `1px solid ${BORD}`, borderRadius: 999, padding: "5px 12px" }}><span style={{ width: 7, height: 7, borderRadius: 99, background: AMBER, flexShrink: 0 }} />快照同步暂缓</span>
             )}
@@ -184,7 +189,7 @@ export default async function BoardPage() {
                   </circle>
                 ))}
               </svg>
-              <div style={{ position: "absolute", left: 0, bottom: 0 }}><div style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em" }}>{comma(o.notes)}</div><div style={{ fontSize: 11, color: MUTE, fontFamily: mono }}>内容资产 → 收束 {comma(dispBaokuan)} 爆款</div></div>
+              <div style={{ position: "absolute", left: 0, bottom: 0 }}><div style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em" }}>{syncing ? "—" : comma(o.notes)}</div><div style={{ fontSize: 11, color: MUTE, fontFamily: mono }}>内容资产 → 收束 {syncing ? "—" : comma(dispBaokuan)} 爆款</div></div>
             </div>
           </section>
 
@@ -192,9 +197,11 @@ export default async function BoardPage() {
           <BoardFrontCards />
 
           {/* ── 实时监测条(对外动效层:端口脉冲 + 事件流 + 跳动计数)── */}
-          <section className="s12 bb-tile" style={{ padding: "18px 22px" }}>
-            <LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={7} live={true} />
-          </section>
+          {!syncing && (
+            <section className="s12 bb-tile" style={{ padding: "18px 22px" }}>
+              <LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={7} live={true} />
+            </section>
+          )}
 
           {/* ── 系统解构:双引擎 · 一个 AI 管理员(视觉解构,实时运行)── */}
           <SystemDeconstruct />
@@ -232,7 +239,7 @@ export default async function BoardPage() {
           {totals.map((t) => (
             <div key={t.k} className="s2 bb-tile" style={{ padding: "14px 16px" }}>
               <div style={{ fontSize: 11, color: MUTE, fontFamily: mono, letterSpacing: "0.06em" }}>{t.k}</div>
-              <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.03em", marginTop: 6 }}><CountUp value={t.v} format={t.fmt} duration={1500} /></div>
+              <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.03em", marginTop: 6 }}>{syncing ? "—" : <CountUp value={t.v} format={t.fmt} />}</div>
             </div>
           ))}
 
@@ -252,7 +259,9 @@ export default async function BoardPage() {
           {/* ── 跑马灯(s12)── */}
           <section className="s12 bb-tile" style={{ padding: 0, overflow: "hidden" }}>
             <div style={{ display: "flex", width: "max-content", animation: "bb-marq 28s linear infinite", fontSize: 11.5, color: MUTE, fontFamily: mono, padding: "10px 0" }}>
-              {[0, 1].map((r) => <div key={r} style={{ display: "flex", gap: 26, paddingLeft: 26 }}><span style={{ color: LIME }}>● 公开展示口径</span><span>累计曝光 {cnNum(totalImp)}</span><span>命中率 {hitRate}%</span><span>{comma(o.baokuanReal)} 展示爆款</span><span>{comma(o.notes)} 内容资产</span><span>{o.projects} 条战线</span><span>单月峰值 {cnNum(peakImp.impressions)}</span></div>)}
+              {[0, 1].map((r) => syncing ? (
+                <div key={r} style={{ display: "flex", gap: 26, paddingLeft: 26 }}><span style={{ color: AMBER }}>● 公开战绩快照同步中 · 稍后刷新</span></div>
+              ) : <div key={r} style={{ display: "flex", gap: 26, paddingLeft: 26 }}><span style={{ color: LIME }}>● 公开展示口径</span><span>累计曝光 {cnNum(totalImp)}</span><span>命中率 {hitRate}%</span><span>{comma(o.baokuanReal)} 展示爆款</span><span>{comma(o.notes)} 内容资产</span><span>{o.projects} 条战线</span><span>单月峰值 {cnNum(peakImp.impressions)}</span></div>)}
             </div>
           </section>
           {/* ── 对外 CTA / 合作 ── */}
@@ -273,7 +282,7 @@ export default async function BoardPage() {
           </section>
         </BoardFrontScope>
 
-        <footer style={{ marginTop: 26, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 11, color: "#5b606b" }}>
+        <footer style={{ marginTop: 26, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 11, color: MUTE }}>
           <span>BYWOOD · ROC 增长智能中台 · 公开数据看板</span><span>公开展示口径 · 内部真实验收</span>
         </footer>
       </div>

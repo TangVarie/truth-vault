@@ -94,12 +94,12 @@ function Pill({ children }: { children: ReactNode }) {
 }
 
 export function BoardHeroCard({ span }: { span: string }) {
-  const { fronts, totalImp, active, setActive, projects } = useScope();
+  const { fronts, totalImp, active, setActive, projects, oOk } = useScope();
   const current = fronts.find((f) => f.project_id === active) ?? null;
   const activeIndex = active === null ? 0 : Math.max(0, fronts.findIndex((f) => f.project_id === active) + 1);
   const legendRef = useRef<HTMLDivElement | null>(null);
   const pillRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const [ind, setInd] = useState({ x: 0, w: 0 });
+  const [ind, setInd] = useState({ x: 0, y: 0, w: 0, h: 0 });
 
   useEffect(() => {
     const measure = () => {
@@ -109,9 +109,10 @@ export function BoardHeroCard({ span }: { span: string }) {
       const rect = el.getBoundingClientRect();
       const wr = wrap.getBoundingClientRect();
       if (!rect.width) return;
+      // 胶囊直接设成选中按钮的位置和宽高 (图例换行时也跟到第二行), 只给 transform 过渡; 不对带边框的盒子做 scaleX
       setInd((prev) => {
-        const next = { x: rect.left - wr.left + wrap.scrollLeft, w: rect.width };
-        return prev.x === next.x && prev.w === next.w ? prev : next;
+        const next = { x: rect.left - wr.left + wrap.scrollLeft, y: rect.top - wr.top + wrap.scrollTop, w: rect.width, h: rect.height };
+        return prev.x === next.x && prev.y === next.y && prev.w === next.w && prev.h === next.h ? prev : next;
       });
     };
     measure();
@@ -123,20 +124,21 @@ export function BoardHeroCard({ span }: { span: string }) {
     };
   }, [activeIndex, fronts]);
 
+  // 取数失败 (oOk=false, 全 0) 时数字显示「—」, 不对外显示「0 曝光 · 0 条战线」
   const sub = current
     ? `${current.label} · 累计曝光（占全域 ${Math.round(current.pct)}% · ${comma(current.notes)} 资产 / ${comma(current.dBk)} 爆款）`
-    : `累计内容曝光 · 由 ${projects} 条战线共同构成`;
+    : oOk ? `累计内容曝光 · 由 ${projects} 条战线共同构成` : "公开战绩快照同步中 · 稍后刷新";
 
   return (
     <section className="s8 bb-card" style={{ background: SAGE, color: INKC, justifyContent: "space-between" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <Pill>公开战绩组合 · {projects} 条战线</Pill>
+        <Pill>{oOk ? `公开战绩组合 · ${projects} 条战线` : "公开战绩组合"}</Pill>
         <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.55 }}>{span}</span>
       </div>
       <div style={{ marginTop: 18 }}>
         <div className="bf-num-wrap" style={{ fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 0.84, fontSize: "clamp(50px,8vw,120px)" }}>
           <span key={active ?? "all"} className="bf-num-swap">
-            {current ? cnNum(current.dImp) : <CountUp value={totalImp} format="cn" duration={2200} />}
+            {current ? cnNum(current.dImp) : oOk ? <CountUp value={totalImp} format="cn" /> : "—"}
           </span>
         </div>
         <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.62, marginTop: 6 }}>{sub}</div>
@@ -177,7 +179,9 @@ export function BoardHeroCard({ span }: { span: string }) {
             aria-hidden="true"
             style={{
               opacity: ind.w > 0 ? 1 : 0,
-              transform: `translate3d(${ind.x}px, 0, 0) scaleX(${Math.max(ind.w, 1)})`,
+              width: ind.w,
+              height: ind.h,
+              transform: `translate3d(${ind.x}px, ${ind.y}px, 0)`,
             }}
           />
           <button
@@ -279,7 +283,9 @@ export function BoardTopHitsCard() {
   const emptyFront = !!current && filtered.length === 0 && hits.length > 0;
   const emptyGlobal = hits.length === 0;
 
-  const summary = current
+  const summary = !oOk
+    ? "—"
+    : current
     ? `该战线命中样本 ${filtered.length} 条 · 共 ${comma(oBaokuan)} 条`
     : `共 ${comma(oBaokuan)} 条 · 单篇最高 ${comma(topInteractions)} 互动`;
 
@@ -289,7 +295,8 @@ export function BoardTopHitsCard() {
         <span style={{ display: "inline-flex", alignItems: "center", gap: 7, border: "1.5px solid rgba(255,255,255,0.22)", color: "#fff", borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>Top 爆款 · 样本</span>
         <span style={{ fontSize: 11, color: MUTE, fontFamily: mono }}>{summary}</span>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "44px 1fr 130px 150px 70px", gap: 12, fontSize: 10.5, color: MUTE, fontFamily: mono, letterSpacing: "0.08em", paddingBottom: 8, borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+      {/* 列宽走 board 页的 .bf-hits-grid (手机宽度下收窄、藏掉「态」那列); 这里不写 inline 列宽, 不然压过 class 的断点 */}
+      <div className="bf-hits-grid" style={{ fontSize: 10.5, color: MUTE, fontFamily: mono, letterSpacing: "0.08em", paddingBottom: 8, borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
         <span>#</span><span>战线</span><span style={{ textAlign: "right" }}>互动</span><span style={{ textAlign: "right" }}>曝光</span><span style={{ textAlign: "right" }}>态</span>
       </div>
       {emptyFront || emptyGlobal ? (
@@ -304,11 +311,8 @@ export function BoardTopHitsCard() {
         shown.map((h, i) => (
           <div
             key={`${active ?? "all"}-${h.rank}-${h.project_id}-${i}`}
-            className="bf-hit-row"
+            className="bf-hits-grid bf-hit-row"
             style={{
-              display: "grid",
-              gridTemplateColumns: "44px 1fr 130px 150px 70px",
-              gap: 12,
               alignItems: "center",
               padding: "11px 0",
               borderBottom: "1px solid rgba(255,255,255,0.08)",

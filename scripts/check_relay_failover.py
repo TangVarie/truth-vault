@@ -25,6 +25,7 @@
   §10 日志卫生: 以上全部日志 + 退出汇总行里没有地址、key、中转站报错原文
   §11 Done 行: essence / 特征层 / 策展 / 评论归线 只在配了备用站时带 relay 汇总
   §12 脚本直接跑 (仓库根不在 sys.path) 也 import 得到 relay_failover
+  §14 三仓逐字节一致 (约束 5): 本仓 relay_failover.py 的 sha256 钉在 RELAY_FAILOVER_SHA256, aw、Jev 的测试钉同一个值
 """
 from __future__ import annotations
 
@@ -1301,6 +1302,22 @@ def sec13_haiku_key() -> None:
           f"只设 Haiku 专用钥匙、没配备用站 = 老路, 不碰这把钥匙 ({BUILT})")
 
 
+# ── §14 三仓逐字节一致 (约束 5, D-235) ─────────────────────────────────────
+# relay_failover.py 在三个仓是逐字节同一份 (D-148): 本仓根目录 relay_failover.py、autowriter 根目录 relay_failover.py、
+# JevforCoentent/judge/relay.py。跨仓读不到别的仓, 所以三处各钉同一个 sha256 (aw: tests/test_anthropic_relay_failover.py,
+# Jev: tests/test_relay_backup.py, 同名常量)。改这个文件: 三仓同改 (同一份原样拷过去), 再把三处钉的值一起换成新的 sha。
+RELAY_FAILOVER_SHA256 = "24d64272fee20d82a056bfed5a3ac7b6ca3f58c52653b365eb8ad495086a711e"
+
+
+def sec14_byte_identical() -> None:
+    import hashlib
+    print("§14 三仓逐字节一致")
+    got = hashlib.sha256((ROOT / "relay_failover.py").read_bytes()).hexdigest()
+    check(got == RELAY_FAILOVER_SHA256,
+          "relay_failover.py 的 sha256 = RELAY_FAILOVER_SHA256 (改了就要 TV / aw / Jev 三仓同改, 三处钉的值一起换)")
+    check(R.CORE_VERSION == 1, "CORE_VERSION 还是 1 (升版本同样三仓同改)")
+
+
 def main() -> int:
     with contextlib.redirect_stderr(STDERR):
         sec1_core()
@@ -1316,6 +1333,7 @@ def main() -> int:
     sec10_hygiene()
     sec11_done_lines()
     sec12_import_guard()
+    sec14_byte_identical()
     R._reset_for_tests()       # 别在退出时再打一行汇总
     tempfile.tempdir = None
     logging.getLogger().removeHandler(CAP)
@@ -1325,7 +1343,7 @@ def main() -> int:
             print("  ❌", f)
         return 1
     print("✅ 备用中转站 (D-148): §1 核心 · §2 没配=老路 · §3 essence 切换 · §4 D-125 不切 · §5 熔断 · §6 RELAY_FORCE · "
-          "§7 馆员 · §8 上表 · §9 /health · §10 日志卫生 · §11 Done 行 · §12 import · §13 Haiku 专用钥匙 全过")
+          "§7 馆员 · §8 上表 · §9 /health · §10 日志卫生 · §11 Done 行 · §12 import · §13 Haiku 专用钥匙 · §14 三仓一致 全过")
     return 0
 
 

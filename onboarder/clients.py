@@ -174,10 +174,11 @@ class FeishuClient:
         self._expires_at: float = 0.0
 
     def _ensure_token(self) -> str:
-        """拿 tenant_access_token(缓存到过期前 60 秒)。只试一次, 同 sync。
+        """拿 tenant_access_token(缓存到过期前 60 秒)。只试一次。
 
-        和 sync 不同的只有报错: sync 那份还是 raise_for_status(报错里是 AUTH_URL)/ 整个回包; 这里报
-        FeishuAPIError("auth", HTTP · code · msg), 不带网址, msg 里的 app_secret 和 app_id 也掩掉。"""
+        和 sync 不同: sync 那份 D-235 起对超时 / 断线 / HTTP 5xx / 429 重试 3 次 (夜跑没人盯), 这里是接表时人点的一次请求,
+        失败当场报; code 不是 0 时 sync 报 RuntimeError(code · msg), 这里报 FeishuAPIError("auth", HTTP · code · msg),
+        不带网址, msg 里的 app_secret 和 app_id 也掩掉。"""
         import requests  # lazy
 
         if self._token and time.time() < self._expires_at - 60:

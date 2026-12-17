@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
  * 全部"活"的都是【触发式文字事件 + 视觉活动】,纯循环、无状态累积:
  *  ① 解构层结构件实时流转(受控词表真值轮换)  ② 大书库偶发"入库"触发
  *  ③ AI 管理员实时触发 判级/借阅/修正拟合      ④ 全国真人网络触发 写稿/改稿/发稿 · IP 城市 + 点阵扫掠
+ * 手机宽度(≤560px)下 1200×500 的图会缩到 1/4、字只剩 2–3px: 那时藏掉 SVG, 换成 5 个编号阶段的文字列表(字和图里的一样)。
  */
 
 const LIME = "#C6F24E", LAV = "#BFB9E6", CORAL = "#F2542D", MUTE = "#8A8F98";
@@ -68,15 +69,34 @@ export default function SystemDeconstruct() {
   const mgr = MGR[Math.floor(tick / 2) % MGR.length];
   const flash = tick % 7 === 3;
   const sweep = tick;
+  // 窄屏文字版: 5 个阶段, 标题 / 副行都取图里原有的字
+  const stages = [
+    { n: 1, c: CORAL, t: "解构", s: `一条验证级爆款 → ${EK.join(" / ")}` },
+    { n: 2, c: LIME, t: "大书库 · 经验卡库", s: flash ? "● 经验卡入库 ✓" : "结构化经验卡" },
+    { n: 3, c: LAV, t: "AI 管理员", s: `● ${mgr}` },
+    { n: 4, c: CORAL, t: "去中心化 · 全国真人网络", s: `● ${net} · ${city}` },
+    { n: 5, c: LIME, t: "新爆款 · 复利回流", s: "越用越准 ↺" },
+  ];
 
   return (
     <section className="s12 bb-tile" style={{ padding: "22px 26px 16px" }}>
-      <style dangerouslySetInnerHTML={{ __html: `@keyframes sd-pulse{0%,100%{opacity:.5;transform:scale(.85)}50%{opacity:1;transform:scale(1.2)}}` }} />
+      <style dangerouslySetInnerHTML={{ __html: `@keyframes sd-pulse{0%,100%{opacity:.5;transform:scale(.85)}50%{opacity:1;transform:scale(1.2)}}.sd-svg{display:block}.sd-list{display:none}@media(max-width:560px){.sd-svg{display:none}.sd-list{display:grid}}` }} />
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 7, border: "1.5px solid rgba(255,255,255,0.22)", color: "#fff", borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600 }}>核心机制 · 解构</span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 11.5, color: LIME, fontFamily: mono }}><span style={{ width: 7, height: 7, borderRadius: 99, background: LIME, boxShadow: `0 0 10px ${LIME}`, animation: "sd-pulse 1.6s ease-in-out infinite" }} />双引擎 · 一个 AI 管理员 · 实时运行</span>
       </div>
-      <svg viewBox="0 0 1200 500" width="100%" style={{ display: "block", marginTop: 6 }} role="img" aria-label="系统解构实时运行:爆款解构成经验卡进入大书库, AI 管理员实时判级修正, 调度去中心化全国真人网络, 新爆款复利回流">
+      <ol className="sd-list" style={{ listStyle: "none", margin: "14px 0 4px", padding: 0, gap: 12 }}>
+        {stages.map((st) => (
+          <li key={st.n} style={{ display: "grid", gridTemplateColumns: "22px minmax(0,1fr)", gap: 10, alignItems: "start" }}>
+            <span style={{ width: 20, height: 20, borderRadius: 99, border: `1.2px solid ${st.c}`, color: st.c, fontSize: 10.5, fontWeight: 700, fontFamily: mono, display: "inline-flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" }}>{st.n}</span>
+            <span style={{ minWidth: 0 }}>
+              <span style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#fff", fontFamily: sans }}>{st.t}</span>
+              <span style={{ display: "block", fontSize: 11.5, color: st.n === 5 ? "#cfd3da" : MUTE, fontFamily: mono, marginTop: 3 }} suppressHydrationWarning>{st.s}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <svg className="sd-svg" viewBox="0 0 1200 500" width="100%" style={{ marginTop: 6 }} role="img" aria-label="系统解构实时运行:爆款解构成经验卡进入大书库, AI 管理员实时判级修正, 调度去中心化全国真人网络, 新爆款复利回流">
         <defs>
           <radialGradient id="sx-admin"><stop offset="0%" stopColor={LAV} stopOpacity="0.85" /><stop offset="100%" stopColor={LAV} stopOpacity="0" /></radialGradient>
           <filter id="sx-glow" x="-300%" y="-300%" width="700%" height="700%"><feGaussianBlur stdDeviation="2.2" /></filter>

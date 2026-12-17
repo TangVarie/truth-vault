@@ -18,27 +18,7 @@ const config: Config = {
         lavender: "#A6A2D8",
         bone:     "#EFE9DC",
         carbon:   "#1c1c22",
-        // 兼容旧引用(组件内部还有用到的)
-        bywood:   { blue: "#1b4fd1", navy: "#0a1024", ink: "#0a0e1a", red: "#cc2128" },
-        flywheel: { bg: "#0a0a0f", card: "#131319", accent: "#E8765A", warn: "#fbbf24", danger: "#f87171" },
-      },
-      animation: {
-        "spin-slow": "spin-slow 26s linear infinite",
-        "spin-rev": "spin-rev 34s linear infinite",
-        "gradient": "gradient-shift 14s ease infinite",
-        "float": "float 7s ease-in-out infinite",
-      },
-      keyframes: {
-        "spin-slow": { to: { transform: "rotate(360deg)" } },
-        "spin-rev": { to: { transform: "rotate(-360deg)" } },
-        "gradient-shift": {
-          "0%,100%": { backgroundPosition: "0% 50%" },
-          "50%": { backgroundPosition: "100% 50%" },
-        },
-        float: {
-          "0%,100%": { transform: "translateY(0)" },
-          "50%": { transform: "translateY(-8px)" },
-        },
+        // 旧的 bywood / flywheel 色板和 spin / gradient / float 动画随死组件一起删了 (D-235, 生成的 CSS 逐字不变)
       },
     },
   },

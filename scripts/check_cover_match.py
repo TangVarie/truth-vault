@@ -53,8 +53,8 @@
      不展开、各退出码、崩了只打异常类型、输出不对一个字不打、钥匙和 stderr 不出); 六步钉死、always() 删输出、不传 artifact、不用 cache
   §10 依赖: requirements-cover-match.txt 四行全钉死 (Pillow 13 起、pillow-heif、opencv-python-headless、numpy), 不 -r 首图那份;
      夜跑的 lock、首图那份都不动
-  §11 登记: RISKS.md R-032 (service_role 和飞书两行写了 cover-match、轮换写的 workflow 数 = 真用 service_role 的 workflow 数)、ci.yml 跑这个守卫、py_compile 带上
-     两个文件、docs/36 有「怎么跑」那一节、workflow 文件头写了要紧的几句
+  §11 登记: RISKS.md R-032 (service_role 和飞书两行写了 cover-match、轮换写的 workflow 数 = 真用 service_role 的 workflow 数)、ci.yml 跑这个守卫、编译那一步编译到
+     两个文件 (compileall 整个 scripts)、docs/36 有「怎么跑」那一节、workflow 文件头写了要紧的几句
 
 反证 (每次都跑; --selftest 只跑反证): 把脚本、workflow、依赖文件改坏一百多处, 每一处都要在它那一节变红 (§1 和 §7 第一部分慢、用的是
 没改过的脚本, 反证不重跑它们; 比法的尺度范围那几条反证在 docs/36 第 10.3 节记着手动跑过)。
@@ -2075,8 +2075,11 @@ def sec11(M, c) -> str:
     assert n_wf >= 12 and f"TV Actions {n_wf} 个" in sec.group(0) and f"({n_wf} 个 workflow" in sec.group(0), \
         f"R-032 的数要跟着改成 {n_wf} 个 workflow (盘上用 service_role 的 workflow 数)"
     ci = CI.read_text(encoding="utf-8")
-    assert "check_cover_match.py" in ci and "scripts/cover_match.py \\" in ci and "scripts/check_cover_match.py \\" in ci, \
-        "ci.yml 的 python job 要跑这个守卫、py_compile 要带上两个文件"
+    # 编译那一步: D-235 起是 compileall 整个 scripts 目录 (手写清单的老写法也认, 只要两个文件都在)
+    comp = next((ln.split() for ln in ci.splitlines() if ln.strip().startswith("run: python -m compileall ")), [])
+    compiled = "scripts" in comp or ("scripts/cover_match.py \\" in ci and "scripts/check_cover_match.py \\" in ci)
+    assert "check_cover_match.py" in ci and compiled, \
+        "ci.yml 的 python job 要跑这个守卫、编译那一步要编译到两个文件 (compileall 整个 scripts 目录)"
     assert "requirements-cover-match.txt" in ci, "ci.yml 那一步要装这份依赖"
     doc = DOC.read_text(encoding="utf-8")
     m = re.search(r"\n## 10\. 怎么跑\n(.*?)(?=\n## |\Z)", doc, re.S)

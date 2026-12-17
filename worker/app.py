@@ -1,8 +1,9 @@
 """worker/app.py — FastAPI 端点(部署在 Railway)。
 
-为什么在 Railway:它连得上中转站(实测 GitHub Actions 海外 runner 连不上,connect=0)。
-这些任务本来在 daily-sync(GitHub Actions)里直接跑 scripts/*.py,因连不上网关而失败;
-搬到 Railway 后由 GitHub daily-sync 调本服务端点触发(保留 GitHub 的失败→邮件告警)。
+为什么在 Railway:当初(D-038 收尾)GitHub Actions 海外 runner 连不上旧中转站(connect=0),essence / 策展搬到这里跑。
+D-100(10-09)起换了新中转站, GitHub 直连得上: daily-sync 的 essence、策展, recurate-lessons, D-233 的馆员预热都回到
+GitHub 直跑(GitHub 仍要 ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL)。本服务现在只剩特征层 /annotate-features 有调用方
+(features-sync / backfill-features, 保留 GitHub 的失败→邮件告警); /annotate-essence、/curate 保留可用但没有调用方 (S-08)。
 
   POST /annotate-essence  body={project, limit?, dry_run?, reannotate?}
   POST /annotate-features body={project, limit?, dry_run?, reannotate?, run_tag?, single?, code_only?, model?, note_ids?, done_by?, bank?, code_extractor?}
@@ -20,7 +21,8 @@
 返回 200 + {ok, returncode, stdout_tail, stderr_tail};returncode!=0 时 ok=false,
 由 daily-sync 判该步失败(聚合 → 整 workflow 红 → GitHub 发邮件)。
 
-鉴权:设了 WORKER_API_KEY 则请求须带 header `X-Worker-Key: <key>`;没设则放行(dev)。
+鉴权:请求须带 header `X-Worker-Key: <key>`,和环境变量 WORKER_API_KEY 比;没配 WORKER_API_KEY 一律 401
+     (仓库根 service_auth, SUP-001),不再静默放行;本地开发要免钥匙,显式设 WORKER_ALLOW_ANONYMOUS=1。
 
 部署(Railway · 新建一个 service,与 librarian/onboarder 并存):
   root = repo 根(让 subprocess 能找到 scripts/)
@@ -29,7 +31,7 @@
   healthcheck: /health
   env:  SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY /
         ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL(用【能跑通的那条通道】)/
-        ESSENCE_MODEL(可选,默认 claude-sonnet-5-5)/ WORKER_API_KEY(鉴权,建议设)/
+        ESSENCE_MODEL(可选,默认 claude-sonnet-5-5)/ WORKER_API_KEY(鉴权,必配:没配一律 401)/
         WORKER_RUN_TIMEOUT_S(可选,单次 subprocess 硬超时,默认 900)/
         ANTHROPIC_BASE_URL_BACKUP + ANTHROPIC_API_KEY_BACKUP(可选,备用中转站,两个都配才启用, D-148)/
         RELAY_FORCE(可选,backup / primary / 空=自动)。子进程继承这些 env; 运行手册见

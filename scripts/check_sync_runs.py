@@ -18,6 +18,7 @@ D-153 additions:
 F12 走真的 main() 和不打码的 StreamHandler: 文本在源头就干净, 不是靠 formatter 打码。
 F13 (复审补): code=0 可回包没有 data 等形状不对 → 报、整轮红、不对账, 不当空页 (老代码在这上面也是抛的)。
 F14 (复审补): 读超时、刷 token 不占次数、view_id 掩掉、log_id 不像 id 不写、5xx 带 code=0 不算成功。
+F15 (D-235): 换 token 的 POST 也按瞬时错误 (超时 / 断线 / 5xx / 429) 重试 3 次; 别的 HTTP 错、code 不是 0 一次就报, 报错不带 URL。
 
 12-0x 补 (I-42 ④, check_onboarder_feishu_client): 接表用的 onboarder/clients.py 另有一份飞书客户端, 照 sync 这一套抄了
 (它在 Railway 上跑、刻意不 import 同步脚本, 所以是抄、不是共用)。O0 把它钉在 sync 上: 码表 / 等待上限 / 报错格式逐个相等,
@@ -170,7 +171,7 @@ class FakeResp:
         if self._body is None:
             raise ValueError('synthetic non-JSON body')
         return self._body
-    def raise_for_status(self):              # _ensure_token 还在用
+    def raise_for_status(self):              # sync 的 _ensure_token D-235 起不再用; 留着, 谁又调了也和 requests 一样抛
         if self.status_code >= 400:
             raise requests.HTTPError(f'{self.status_code} synthetic')
 
@@ -411,12 +412,43 @@ def check_feishu_client():
     exc, s, h = _fails([FakeResp(503, dict(code=0, msg='success', data=dict(items=[], has_more=False)))] * 3)
     assert len(h.calls) == 3 and 'HTTP 503' in s and 'code=0' in s, f'F14e: {s}'
 
+    # F15 (D-235) 换 token 的 POST 也按瞬时错误重试: 超时 / 断线 / 5xx / 429 最多 3 次、等 1 / 2 秒; 别的 HTTP 错和
+    #     code 不是 0 (凭证错) 一次就报。以前一次抖动这个项目当晚就红。报错同 F9: 不带 URL、不挂 requests 的异常链。
+    good = lambda: FakeResp(200, dict(code=0, tenant_access_token='t-new', expire=7200))
+    fresh = lambda: sync.FeishuClient('synthetic', 'synthetic')._ensure_token()
+    auth_tmo = requests.ReadTimeout("HTTPSConnectionPool(host='open.feishu.cn'): Read timed out. "
+                                    "url: /open-apis/auth/v3/tenant_access_token/internal")
+    for first, wait in ((auth_tmo, [1]), (FakeResp(503), [1]), (FakeResp(429), [1])):
+        with FakeFeishu([], posts=[first, good()]) as h:
+            assert fresh() == 't-new'
+        assert h.posts == 2 and h.big_sleeps() == wait and not h.calls, f'F15 {first!r} 之后要重试拿到 token: {h.posts} {h.sleeps}'
+    exc, s, h = _fails([], fresh, posts=[FakeResp(503)] * 3)
+    assert s.startswith('飞书 auth失败: HTTP 503') and '共试 3 次' in s and h.posts == 3 and h.big_sleeps() == [1, 2], (h.posts, h.sleeps, s)
+    exc, s, h = _fails([], fresh, posts=[auth_tmo] * 3)
+    assert 'ReadTimeout' in s and h.posts == 3 and h.big_sleeps() == [1, 2], (h.posts, h.sleeps, s)
+    exc, s, h = _fails([], fresh, posts=[FakeResp(400, dict(code=10003, msg='app_id cli_synthAPPID00000001 not found'))],
+                       also=('cli_synthAPPID00000001',))
+    assert 'HTTP 400' in s and 'code=10003' in s and h.posts == 1 and not h.big_sleeps(), f'F15 别的 HTTP 错不重试: {h.posts} {s}'
+    with FakeFeishu([], posts=[FakeResp(200, dict(code=10014, msg='app secret invalid'))] * 3) as h:
+        try:
+            fresh()
+        except RuntimeError as e:
+            assert not isinstance(e, sync.FeishuAPIError) and 'code=10014' in str(e), e
+        else:
+            raise AssertionError('F15 凭证错该报')
+    assert h.posts == 1 and not h.big_sleeps(), f'F15 code 不是 0 (凭证错) 重试也一样错, 不重试: {h.posts}'
+    # 列表中途 401 → 刷 token 时 POST 抖了一下 → 重试拿到 token, 这一页接着读完
+    with FakeFeishu([FakeResp(401, dict(code=99991663, msg='synthetic')), _ok(1, False)], posts=[FakeResp(503), good()]) as h:
+        assert len(_records()) == 2
+    assert h.posts == 2 and len(h.calls) == 2 and h.big_sleeps() == [1], (h.posts, len(h.calls), h.sleeps)
+
     # 源码: 拿到回包不再交给 requests 的状态检查 (它的报错文本就是整条 URL)
-    for fn in (sync.FeishuClient.list_records, sync.FeishuClient.list_field_names, sync.FeishuClient._get_with_retry):
+    for fn in (sync.FeishuClient.list_records, sync.FeishuClient.list_field_names, sync.FeishuClient._get_with_retry,
+               sync.FeishuClient._ensure_token):
         assert '.raise_for_status(' not in inspect.getsource(fn), f'{fn.__name__} 又用回了 raise_for_status()'
     print('  Feishu client: 400 同一页只再试一次 · 1254607 / 5xx 退避 · 429 按回包头等 · 401 刷一次 token · '
           '重试也一样错的 code 立刻报 · 报错带 code / msg、不带 URL / app_token / view_id · 读超时也重试 · 刷 token 不占次数 · '
-          'code=0 可回包没有 data 也报、不当空页 (F0-F14) ✓')
+          'code=0 可回包没有 data 也报、不当空页 · 换 token 也按瞬时错误重试 (F0-F15) ✓')
 
 
 # ── 12-0x 补 (I-42 ④): onboarder 那份飞书客户端照 sync 的 FeishuAPIError 抄了一份 ─────────────────────────────────
@@ -667,7 +699,7 @@ def check_onboarder_feishu_client():
         src = inspect.getsource(fn)
         assert '.raise_for_status(' not in src and '{data}' not in src, f'O10 {fn.__name__} 又用回了 raise_for_status() / {{data}}'
 
-    # O11 换 token 失败 (sync 那份还是 raise_for_status, 报错里是 AUTH_URL): HTTP 错 / code 不是 0 / 没给 token / 断线 →
+    # O11 换 token 失败 (sync 那份见 F15: 瞬时错误重试 3 次, code 不是 0 报 RuntimeError): HTTP 错 / code 不是 0 / 没给 token / 断线 →
     #     FeishuAPIError(auth), 没有网址, 也没有 app_secret; 列表中途 401 再去换 token 失败也一样
     fresh = lambda: _oclient(cached=False).list_fields(APP, TBL)
     for post in (FakeResp(500), FakeResp(200, dict(code=10014, msg=f'app secret {SECRET} invalid, see {HELP_URL}')),

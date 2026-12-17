@@ -2,6 +2,9 @@
 
 D-137 之后 OKMAN 268 篇真改过正文的旧篇要几晚才消完, 中转站慢的那一小时 (约 96 秒一篇) 一来, 按字母序排在后面的项目
 当晚的新篇会被时限挤掉。夜跑改成两趟 (先所有项目的新篇, 再正文改过的) + 时限。这里钉住脚本那一半和 workflow 接线。
+末尾一节钉 on_demand 闸认的那个值 (D-047 / D-235): sync_config.sync_interval 只认 daily / on_demand, 拼错或写 weekly 在
+load_mapping 就红 (以前静默当 daily, 没验证过的表当晚就进 essence / 策展); 不写照旧 = 每晚跑。
+反证: 去掉 _common.load_mapping 里的闭集校验 → weekly / ondemand 那两条红。
 在 scripts/ 下跑: python check_essence_passes.py
 """
 import sys, time, pathlib, yaml
@@ -51,4 +54,32 @@ assert "WORKER_LIMIT - ${ESS_NEW_FOUND[$p]:-0}" in code, "两趟加起来不超�
 assert code.index("ESS_REM[$p]:-") < code.rindex("ESS_DEADLINE\" ]"), "第二趟先看有没有活, 再看时限 (没活的不记成留到下一晚)"
 assert "ESS_FAILED[$p]=1" in code and "${#ESS_FAILED[@]}" in code, "按项目记失败, 第一趟失败的第二趟不再跑"
 print("  ✓ daily-sync 的 essence 两趟 + 时限已接上, 每项目上限两趟合计")
+
+# sync_interval 闭集 (D-047): 真的走 _common.load_mapping, 临时目录里的合成 mapping
+import tempfile
+import _common
+saved_dir = _common._MAPPINGS_DIR
+with tempfile.TemporaryDirectory() as td:
+    _common._MAPPINGS_DIR = pathlib.Path(td)
+    try:
+        def write(pid, sc):
+            body = {"project_id": pid, "field_mapping": {"a": "raw_content"}}
+            if sc is not None:
+                body["sync_config"] = sc
+            (pathlib.Path(td) / f"{pid}.yaml").write_text(yaml.safe_dump(body, allow_unicode=True), encoding="utf-8")
+        for pid, sc in (("si_daily", {"sync_interval": "daily"}), ("si_od", {"sync_interval": "on_demand"}),
+                        ("si_absent", {"coords": "db"}), ("si_no_sc", None)):
+            write(pid, sc)
+            got = (_common.load_mapping(pid).get("sync_config") or {}).get("sync_interval")
+            assert _common.skip_on_demand_on_cron(got, True) is (got == "on_demand"), pid
+        for bad in ("weekly", "ondemand", "on-demand", "On_demand"):
+            write("si_bad", {"sync_interval": bad})
+            try:
+                _common.load_mapping("si_bad")
+                raise AssertionError(f"sync_interval={bad!r} 应该在 load_mapping 被拒 (以前静默当 daily)")
+            except ValueError as e:
+                assert "sync_interval" in str(e) and repr(bad) in str(e), f"报错要点名键和值: {e}"
+    finally:
+        _common._MAPPINGS_DIR = saved_dir
+print("  ✓ sync_interval: daily / on_demand / 不写 照常 load (不写 = 每晚跑); weekly / ondemand / on-demand / On_demand 在 load_mapping 就红")
 print("\nessence passes + deadline: all checks passed")

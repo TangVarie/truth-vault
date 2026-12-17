@@ -3,21 +3,19 @@
 帆谷飞轮生态(**Truth Vault / autowriter / sanshengliubu** + 未来去中心化)的在线状态看板。
 两个用途:**对外装逼**(让人一眼看到飞轮活着、在转、有护城河)+ **对内自监测**(哪条管道卡了/红了)。
 
-> 完整设计与分阶段计划见 **[`../docs/24-dashboard-plan.md`](../docs/24-dashboard-plan.md)**。本目录是 **Phase 0 骨架**。
+> 早期的设计与分阶段计划见 **[`../docs/24-dashboard-plan.md`](../docs/24-dashboard-plan.md)**(组件和页面设计已被 D-226~228 取代,现役路由和组件以本文件为准)。
 
 ## 路由
 - `/` — **公开首页**:BYWOOD 芭梧 品牌与方法论 + 极简战绩 + 两个入口(数据看板免登录 / 团队登录)。
 - `/board` — **对外数据看板**(免登录):公开展示口径的聚合数。
 - `/console` — **内部座舱**(要登录):真实口径 + 策略机理。登录闸有两道:`proxy.ts`(Next 16 之前叫 `middleware.ts`,2026-11-17 改名,逻辑没动)拦一次,`app/console/page.tsx` 在页面自己的服务端代码里再验一次会话(2026-11-15 加,不再只靠这一层)。
 - `/login`、`/api/auth/*` — 团队口令登录 / 退出。
-- `/api/live/presence` — 实时"在线"信号(stub)。
 - `/robots.txt` — 全站 Disallow(见下「对外页面的规矩」)。
 
 ## 技术栈
 Next.js 16(App Router,构建默认 Turbopack)· React 19 · TypeScript · Tailwind 3 · `@supabase/supabase-js`(**服务端**查库)· 部署 Vercel。
 
 - Node 至少 20.9(Next 16 的要求)。`package.json` 没写 `engines`,用的是 Vercel 项目设置里的 Node 版本;本机核过的是 Node 22。
-- 构建时要从 Google Fonts 取两种字体(`app/layout.tsx` 的 Fraunces、Hanken Grotesk),连不上外网的机器上 `npm run build` 会失败;Vercel 上有网,不受影响。
 - 没有 lint:Next 16 去掉了 `next lint`,看板之前也从没配过 ESLint(那条命令只会弹出配置问答),所以 `lint` 脚本删了。类型检查用 `npm run typecheck`。
 
 ## 本地跑
@@ -44,7 +42,7 @@ Vercel 项目 → **Settings → Domains** → 加域名 → 按提示配一条 
 
 ## 安全
 - key(anon 或兼容的 service_role)**只在服务端**(Server Components)使用,**绝不进浏览器、绝不提交进 git**。看板只 `select` GRANT 给 anon 的 `public.v_dash_*` 聚合视图,**anon key 就够**;service_role 能读写三个 schema 的一切,放在看板上是多余的爆炸半径。谁持有哪把 key 见 `RISKS.md` R-032 矩阵。
-- 公开页只渲染安全聚合数;内部 drill-down/队列/失败 后续走登录(Vercel 密码保护或 Supabase Auth)。
+- 公开页只渲染安全聚合数;内部口径只在要登录的 `/console`(两道登录闸见上「路由」),工作台 `/console/workbench` 另有 owner 口令(docs/35)。
 
 ## 对外页面的规矩(2026-11-15)
 1. **不出现内部叫法。** `/` 和 `/board` 上不许有 ssll、autowriter、馆员、essence、通道、sub_direction,也不许有仓库名、库表名(规则原文在 `config/showcase.ts` 开头)。`/console` 是内部页,保留内部叫法。
@@ -62,6 +60,6 @@ Vercel 项目 → **Settings → Domains** → 加域名 → 按提示配一条 
    - `/_global-error`(Next 16 自带的出错页地址):以前 404、`private, no-store`;现在 500、`Cache-Control: s-maxage=31536000`,内容是 Next 自带的「500: This page couldn't load」,没有 robots 元信息。页面固定、不含任何数据,没有链接指向它。Vercel 预览上(11-17 核)这个地址也回 500,但缓存头是 Vercel 自己给的 `public, max-age=0, must-revalidate`(不会被存一年),`X-Robots-Tag` 照样在。页面真出错时(比如下面那个 `next` 写两遍)还是 500 + `private, no-store`,和以前一样。
    - 带着有效会话发 `OPTIONS /console`:以前照样回整页(200),现在回 400、空内容。
    - 只在 Vercel 上:编码过的公开页地址(`/%62oard` 这类)以前 404,现在 500。Vercel 运行 Next 16 时按字面去找 `pages/%62oard.js`、找不到就抛错(运行日志 `MODULE_NOT_FOUND`),是平台和框架的问题,改不到。回的是 Next 自带的通用出错页,不带数据,`public, max-age=0, must-revalidate`(不缓存),`X-Robots-Tag` 照样在;正常访问和站内链接碰不到这种地址。登录闸不受影响:`/%63onsole` 在 Vercel 上照样跳登录页。
-   Vercel 预览上核过(11-17,升级前后两份预览各打一遍):构建通过(Next 16.4.6、Turbopack,Google Fonts 取得到),项目设置的 Node 是 24.x;`/`、`/board`、`/login`、`/login?error=1`、`/robots.txt`、`/api/live/presence` 状态码、`Cache-Control`、`X-Robots-Tag`、页面上的字和每一个对外数字都一样;没登录打开 `/console` 跳登录页;普通 404 还是 404,缓存头从 Vercel 给的 `public, max-age=0, must-revalidate` 变成 `private, no-store`(都不缓存);`robots.txt` 内容和缓存头一样,只是 Vercel 上不再是预先生成好的。
+   Vercel 预览上核过(11-17,升级前后两份预览各打一遍):构建通过(Next 16.4.6、Turbopack,Google Fonts 取得到),项目设置的 Node 是 24.x;`/`、`/board`、`/login`、`/login?error=1`、`/robots.txt` 状态码、`Cache-Control`、`X-Robots-Tag`、页面上的字和每一个对外数字都一样;没登录打开 `/console` 跳登录页;普通 404 还是 404,缓存头从 Vercel 给的 `public, max-age=0, must-revalidate` 变成 `private, no-store`(都不缓存);`robots.txt` 内容和缓存头一样,只是 Vercel 上不再是预先生成好的。
    客户端换页时页面不再复用 30 秒内的旧数据(Next 15 起的默认),对实时看板只会更新鲜。
    顺带发现一个升级前就有的小毛病:`/login?next=/a&next=/b`(`next` 写两遍)会 500,因为 `app/login/page.tsx` 的 `sanitizeNext` 只认字符串。升级前后一样,不漏数据、不跳走,升级那次没改(S-17 只管升级、行为不变);11-17 另一个 PR 修了:`next` 不是单个字符串(写了两遍)就当成没给,回 `/console`,和其它不合格的 `next` 一样。

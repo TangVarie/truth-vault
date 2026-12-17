@@ -24,7 +24,8 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
      探内容层, 公开日志只有 APIError code=23514 和个数。
   §3b 读失败: main 里换成假的那几个读库 / 读飞书表结构的函数 (含 _common 读已认领隔离行那个) 拿真的直接调, 公开日志只有类名 + code。
   §4 没接住的异常: install_public_excepthook 只打类名 + code, 退出码照旧 1; 三个脚本入口都装了 (子进程真跑);
-     闸三打分 gate3_score.py 的入口也装了 (12-09: 它的报错正文可能是整行带 note_id; 别的公开日志行在 check_gate3 §8 / §8b)。
+     闸三打分 gate3_score.py 的入口也装了 (12-09: 它的报错正文可能是整行带 note_id; 别的公开日志行在 check_gate3 §8 / §8b);
+     essence 标注 annotate_essence_pass.py 的入口也装了 (D-235: daily-sync 直连跑它, 失败时 tail 它的输出)。
   §5 评论 main() --dry-run: 找不到了的评论、整条清空、巡查评论格认不出只打个数; 「源被清空」对账读库失败只打类名 + code
      (退出码照旧 1, Done 行 notes_source_cleared=-1); comment_order 写失败的异常文字不带 note_id。
   §6 通道 1: 大批首推闸 (日志 + step summary) 不打名单, 查旧样本失败只打类名 + code; 放行后插入失败只打类名 + code;
@@ -33,6 +34,19 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
      run_main 钉: 那里 main() 每次公开 / 本地各跑一遍, 比假客户端收到的写, 调用方核的是公开那遍。
   §7 preflight main() 读飞书出错: FeishuAPIError 只打类名 + 飞书 code、接口、第几页、HTTP 状态码, 别的异常只打类名;
      不打飞书回的 msg、log_id 和 traceback (traceback 里有报错正文); 退出码照旧 1, 本地照旧整段 traceback。
+  §8 标注三个 workflow (features-sync / backfill-features / backfill-essence) 回显 worker 和 pass 输出的那几行 (行尾
+     「# 公开回显」): 抠出来真跑, 喂带假 note_id 和假整行报错的日志 + traceback —— 回显里不许有假 id 和假正文, systemic /
+     gateway_filtered 那行 id 换成 <id>, stderr 只剩异常类名 (worker 超时那句照打)。这三份里读 stdout_tail / stderr_tail /
+     /tmp/b.log 往日志打的行都得带这个记号, 没带的直接红 (worker 在 Railway 上判不出公开日志, 只能在回显这头过滤)。
+     daily-sync 直连跑 essence / 策展, 读 /tmp/ess.log、/tmp/cur.log 往日志打的行同样要带记号、同样真跑 (D-235 复审:
+     失败分支原来整段 tail, 逐篇失败那几行带 note_id; 汇总那行吃进逐篇的 gateway_filtered, 也换成 <id>)。
+     recurate-lessons 直连跑重策展, 读 /tmp/r.log 往日志打的行同样 (D-235 复审: 两步的失败分支原来整段 tail -n 8;
+     汇总那行光秃秃的 Found / 跳过 会吃进 Not Found、本篇跳过 这类带 id 和正文的行)。点名那步按 D-123 照打 [dry-run] /
+     不在候选视图 / 预算截断 / note_ids 失败 那几行, 里面的 id 只来自跑的人自己填的 note_ids (step 的 env 本来就显示),
+     夹具不放这几种行, 那一步的回显在 check_curate_note_ids §5 原样真跑。grep -c (只数个数) 和 grep -q 一样不算回显。
+  §9 essence 写回被拒 (D-235): 真的 main(), 写回抛 23514 (details 带整行) —— 公开日志只有 write_essence_back failed: APIError
+     code=23514, 不带 note_id 和整行; 本地照旧打 note_id 和报错正文; 两遍退出码 / Done 行一样。特征那条链 (写库被拒那行一律
+     只打类名 + code, worker 判不出公开日志) 钉在 check_feature_failure_recovery 的 RejectingStore 那段。
 
 反证 (改坏之后必须变红, 12-08 实跑):
   ① 末尾「运营新加了 N 个未声明列」改回打列名               → §1 红
@@ -49,6 +63,11 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   ⑫ preflight 读飞书出错改回公开也打 traceback.format_exc()   → §7 红
   ⑬ 稿件 ID 格 / 绊线那两行 dry-run 时改回「名单在库里 … 私下查」 → §2 红
   ⑭ _common.fetch_acknowledged_quarantine 的 exc_for_log(exc) 改回 exc → §3b 红
+  ⑮ 标注 workflow 的回显改回 `jq -r '.stderr_tail' … | tail -8` / `tail -n 8 /tmp/b.log`, 或拿掉 ↳ 那行的 <id> 替换 → §8 红;
+     daily-sync 失败分支改回 `tail -n 12 /tmp/ess.log` / `tail -n 8 /tmp/cur.log`, 或 essence 汇总那行拿掉 <id> 替换 → §8 红;
+     recurate-lessons 两步的失败分支改回 `tail -n 8 /tmp/r.log`, 或汇总那行改回光秃秃的 Found / 跳过 → §8 红 (12-17 实跑)
+  ⑯ essence 写回失败那行改回公开也打 note_id 和 mask_secrets(str(exc))[:300] → §9 红 (12-17 实跑)
+  ⑰ 拿掉 annotate_essence_pass.py 入口的 install_public_excepthook → §4 红 (12-17 实跑)
 本守卫单独跑、把改动 (_common + 三个脚本 + preflight, 12-08 复审后共 109 段) 逐段反向打回去, 除了只动注释 / 文档的段,
 仍是绿的只剩两处, 都另有钉: begin_sync_run 出错那行 (check_sync_runs, GITHUB_ACTIONS=true 那遍才红, CI 上就是这样跑的)、
 接父行正文那行 INFO (check_ingest_guards; check_sync_runs 钉不住)。_common.fetch_acknowledged_quarantine 那行以前也是绿的
@@ -61,8 +80,10 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -73,6 +94,7 @@ from unittest.mock import patch
 from postgrest.exceptions import APIError
 
 import _common as c
+import annotate_essence_pass as ess
 import preflight_mapping as pf
 import sync_comments_from_raw_extra as cm
 import sync_feishu_notes_to_truth_vault as engine
@@ -123,7 +145,7 @@ def _run(fn, *, public: bool, env: dict | None = None):
     public=True 照 Actions 里跑; 否则按本地跑 —— 真 CI 上 GITHUB_ACTIONS=true 是继承来的, 这里显式摘掉。"""
     buf, out, err = io.StringIO(), io.StringIO(), io.StringIO()
     h = logging.StreamHandler(buf)
-    saved_log = [(lg, lg.handlers[:], lg.level) for lg in (engine.logger, cm.logger, ssll.logger)]
+    saved_log = [(lg, lg.handlers[:], lg.level) for lg in (engine.logger, cm.logger, ssll.logger, ess.logger)]
     for lg, _, _ in saved_log:
         lg.handlers = [h]
         lg.setLevel(logging.INFO)
@@ -285,6 +307,7 @@ _RealFeishu = engine.FeishuClient
 
 class _AuthReply:
     """鉴权失败的回包: 除了 code / msg 还带别的字段, 异常文字只该有 code / msg。"""
+    status_code = 200        # HTTP 200 + code != 0: 凭证错 (D-235 起 _ensure_token 先看 HTTP 状态再读回包)
 
     def raise_for_status(self):
         pass
@@ -476,10 +499,11 @@ def check_excepthook() -> None:
     for args, cls in ((["sync_feishu_notes_to_truth_vault.py", "NO_SUCH_fake_project"], "FileNotFoundError"),
                       (["sync_comments_from_raw_extra.py", "NO_SUCH_fake_project"], "FileNotFoundError"),
                       (["sync_truth_vault_baokuan_to_sanshengliubu.py", "--dry-run"], "RuntimeError"),
-                      (["gate3_score.py"], "RuntimeError")):
+                      (["gate3_score.py"], "RuntimeError"),
+                      (["annotate_essence_pass.py", "NO_SUCH_fake_project", "--dry-run"], "FileNotFoundError")):
         rc, out = _sub(args, public=True)
         assert rc == 1 and f"没接住的异常: {cls}" in out and "Traceback" not in out, f"§4 {args[0]} 入口没装 excepthook: rc={rc}"
-    print("  §4 没接住的异常: 公开日志只打类名 + code, 退出码照旧 1; 三个脚本和闸三打分的入口都装了; 本地照旧 traceback ✓")
+    print("  §4 没接住的异常: 公开日志只打类名 + code, 退出码照旧 1; 三个脚本、闸三打分和 essence 标注的入口都装了; 本地照旧 traceback ✓")
 
 
 # ── §5 评论 ────────────────────────────────────────────────────────────────────────────────────
@@ -505,14 +529,17 @@ def check_comments() -> None:
         local_must=(f"note={n1} 有 1 条", f"content='{CELL}", f"['{n3}']", f"note={n2} 「评论区快照」认不出"))
     assert rp == rl == 0 and _done(tp) == _done(tl), "§5 两遍的退出码 / Done 行不一样"
 
-    # 「源被清空」对账读 n3 (库里有评论、这一轮没解析出来) 的评论时库报错: 报错正文是整行 (note_id、评论原文)
-    def cleared_read_fails(_sb, nid):
-        if nid == n3:
-            raise _api_error()
-        return by_note.get(nid, [])
+    # 「源被清空」对账 (n3: 库里有评论、这一轮没解析出来) 出错, 报错正文是整行 (note_id、评论原文)。D-235 起它用开头那次
+    # 项目级读、不再逐篇读库, 所以直接让它抛; main 里那道 except 还在, 公开日志的写法照旧要钉
+    def cleared_fails(*_a, **_k):
+        raise _api_error()
+
+    def go_cleared_fails():
+        with patch.object(cm, "collect_cleared_vanished", cleared_fails):
+            return go()
 
     rp, rl, tp, tl = _both(
-        "§5 「源被清空」对账失败", lambda: go(cleared_read_fails),
+        "§5 「源被清空」对账失败", go_cleared_fails,
         public_must=("「源被清空」对账查询失败: APIError code=23514",), local_must=("Failing row contains", "Traceback"))
     assert rp == rl == 1 and _done(tp) == _done(tl) and '"notes_source_cleared": -1' in _done(tp), \
         "§5 对账失败: 两遍的退出码 / Done 行不一样, 或没记成 -1"
@@ -535,6 +562,9 @@ def check_ssll() -> None:
     summary = Path(tempfile.mkdtemp()) / "step_summary.md"
 
     def main_with(*argv, fail=False, existing=lambda *a: None):
+        if "--dry-run" not in argv:                # D-217 退役护栏: 真写那条路要显式放行 (护栏本身由 check_ssll_retract.py §7l 钉)
+            argv = (*argv, ssll.RETIRED_OVERRIDE_FLAG)
+
         def go():
             summary.write_text("", encoding="utf-8")
             with patch.multiple(ssll, get_supabase_client=lambda: _Q(fail), preflight_check=lambda _sb: None,
@@ -666,6 +696,163 @@ def check_preflight_read_failure() -> None:
           "traceback; 本地照旧 traceback ✓")
 
 
+# ── §8 标注 workflow 的公开回显 ───────────────────────────────────────────────────────────────────
+_ECHO_MARK = "# 公开回显"
+_ECHO_WFS = ("features-sync.yml", "backfill-features.yml", "backfill-essence.yml")
+_ECHO_SRC = r"\.std(out|err)_tail|/tmp/b\.log"
+# 直连跑 essence / 策展 / 重策展、不经 worker 的: 读哪几样日志, 每样日志该有几行回显 (少一行 = 有一处没走过滤)
+_DIRECT_WFS = {
+    "daily-sync.yml": (r"/tmp/(ess|cur)\.log", {"/tmp/ess.log": 4, "/tmp/cur.log": 2}),  # essence 两趟 / 策展: 汇总 + 失败分支
+    "recurate-lessons.yml": (r"/tmp/r\.log", {"/tmp/r.log": 4}),                          # 点名步 / 循环步: 汇总 + 失败分支
+}
+_NID, _NID2 = f"{PID}_rec_fake_e01", f"{PID}_rec_fake_e02"
+
+
+def _echo_log(level: str, name: str, msg: str) -> str:
+    """_common.setup_logger 的格式。"""
+    return f"2026-12-17 01:00:00,000 [{level}] {name} · {msg}"
+
+
+_ECHO_OUT = "\n".join([
+    _echo_log("INFO", "annotate_features", f"Found 2 notes to annotate for project {PID}"),
+    _echo_log("INFO", "annotate_features", f"[0/2] {_NID} ok=1 failed=0 answered=3 invalid=0"),
+    _echo_log("ERROR", "annotate_features", f"Hygiene assertion failed on {_NID}: {CELL}"),
+    _echo_log("WARNING", "annotate_features", f"write rejected {_NID}: {{'code': '23514', 'details': "
+                                              f"'Failing row contains ({_NID}, {CELL})'}} Not Found failed ok="),
+    _echo_log("ERROR", "annotate_features", f"模型题零有效 note_id={_NID}: 不写完成标记"),
+    _echo_log("WARNING", "annotate_essence", f"gateway_filtered {_NID2}: 中转站敏感词拦截, 本篇跳过, 下轮再试 (D-125)"),
+    _echo_log("WARNING", "annotate_features", f"systemic {_NID}: api_error: InternalServerError('boom')"),
+    _echo_log("WARNING", "annotate_features", "single_gateway_filtered q=opening_type: InternalServerError('x')"),
+    _echo_log("WARNING", "annotate_features", f"gateway_filtered {_NID2}: 2 组被中转站敏感词拦截"),
+    _echo_log("WARNING", "annotate_essence", f"Failed after retry for {_NID}: ['json_parse_failed']"),
+    _echo_log("WARNING", "annotate_essence", f"sub_direction classification failed for {_NID}: ['{CELL}'] (continuing with essence-only)"),
+    _echo_log("WARNING", "curate_flywheel_lessons", f"curate API failed for {_NID} (try 2): APIError('Failing row contains ({CELL})')"),
+    _echo_log("WARNING", "relay_failover", "relay: primary failed (HTTP 503); failing over to backup"),
+    _echo_log("WARNING", "annotate_essence_pass", "call_claude attempt 1/3 failed (APIConnectionError); retrying after 2s"),
+    _echo_log("INFO", "curate_flywheel_lessons", f"[1/2] {_NID} ok=1 failed=1"),
+    _echo_log("INFO", "curate_flywheel_lessons", "跳过 1 张飞书里已删 (v_notes_vanished) 的卡"),
+    _echo_log("INFO", "curate_flywheel_lessons", "Found 2 card(s) to curate (model=claude-x, recurate=True, stale_only=True, "
+                                                 "note_ids=-, daily_stale=0, dry_run=false)"),
+    _echo_log("WARNING", "curate_flywheel_lessons", f"curate validation failed for {_NID} (try 1): ['{CELL}']"),
+    _echo_log("WARNING", "annotate_essence", f"write_essence_back failed {_NID} (APIError): Failing row contains ({_NID}, {CELL})"),
+    _echo_log("INFO", "annotate_features", 'Done: {"ok": 1, "failed": 1, "systemic_failed": 1, "gateway_filtered": 1}'),
+    _echo_log("ERROR", "annotate_features", "feature pass 判红: hygiene_failed=1 systemic_failed=1 model_no_valid=0 ok=1"),
+    _echo_log("ERROR", "annotate_essence", "essence 全部失败 (2 条) —— 多半系统性(模型 env / 余额 / 限流), 需排查。"),
+    _echo_log("ERROR", "annotate_essence", "ANTHROPIC_API_KEY must be set (or use --dry-run)"),
+]) + "\n"
+_ECHO_ERR = ("Traceback (most recent call last):\n"
+             '  File "annotate_feature_pass.py", line 1, in <module>\n'
+             f"    write_answers(sb, rows)  # {_NID}\n"
+             f"postgrest.exceptions.APIError: {{'details': 'Failing row contains ({_NID}, {CELL})'}}\n"
+             "没接住的异常: APIError code=23514 (公开日志不打正文和 traceback; 本地重跑看全)\n")
+_ECHO_TIMEOUT = "timeout after 900s (调小 daily-sync 的 limit 或调大 WORKER_RUN_TIMEOUT_S)"
+
+
+def _echo_lines(wf: str, src: str = _ECHO_SRC) -> list[str]:
+    """这份 workflow 里往日志回显 worker / pass 输出的行 (src: 读的是哪几样输出)。没带「# 公开回显」的直接红。"""
+    marked, bare = [], []
+    for ln in wf.splitlines():
+        s = ln.strip()
+        if s.startswith("#") or not re.search(src, s):
+            continue
+        if re.match(r"[A-Za-z_][A-Za-z0-9_]*=\$\(", s) or re.search(r">\s*/tmp/[a-z0-9_]+\.log", s):
+            continue                                   # 赋值 (gf= / bank_line= / n_new= …) 和往 /tmp/*.log 里写的那行不打日志
+        if re.search(r"\bgrep -[qc]\b", s):
+            continue                                   # grep -q 只看有没有、grep -c 只数个数, 不往日志打原文
+        if s.startswith("echo ") and "grep -o 'Done:" in s:
+            continue                                   # 只取 Done 行 (计数)
+        (marked if s.endswith(_ECHO_MARK) else bare).append(s)
+    assert not bare, f"这几行往公开日志回显 worker / pass 输出、没走过滤 (行尾没有「{_ECHO_MARK}」): {bare}"
+    return marked
+
+
+def check_annotate_echo() -> None:
+    root = HERE.parent / ".github" / "workflows"
+    n = 0
+    with tempfile.TemporaryDirectory() as td:
+        js, log = Path(td) / "r.json", Path(td) / "b.log"
+        for name, src in [(w, _ECHO_SRC) for w in _ECHO_WFS] + [(w, v[0]) for w, v in _DIRECT_WFS.items()]:
+            direct = name in _DIRECT_WFS
+            daily, recur = name == "daily-sync.yml", name == "recurate-lessons.yml"
+            lines = _echo_lines((root / name).read_text(encoding="utf-8"), src)
+            assert lines, f"{name}: 一行「{_ECHO_MARK}」都没找到"
+            if direct:     # 每处汇总 + 失败分支一行都不能少 (少了 = 有一处没走过滤)
+                for lg, want in _DIRECT_WFS[name][1].items():
+                    assert sum(lg in ln for ln in lines) == want, (name, lg, want, lines)
+            for line in lines:
+                cmd = re.sub(r"/tmp/[a-z0-9_]+\.log", str(log), re.sub(r"/tmp/[a-z0-9_]+\.json", str(js), line))
+                exc_only = "(Error|Exception|" in line         # stderr / traceback 那头: 只留异常类名
+                # worker 超时那句只有经 worker 的三份会有; 直连的换成公开 excepthook 那一行 (essence 入口装了)
+                tail_must = ("没接住的异常: APIError code=23514",) if direct and "没接住的异常" in line else ()
+                for out, err, must in (
+                        (_ECHO_OUT, _ECHO_ERR, (("postgrest.exceptions.APIError",) + tail_must) if exc_only else ()),
+                        ("", _ECHO_TIMEOUT, (_ECHO_TIMEOUT,) if exc_only and not direct else ()),
+                        (None, None, ())):
+                    data = {} if out is None else {"stdout_tail": out, "stderr_tail": err, "detail": "x"}
+                    js.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                    log.write_text((out or "") + (err or ""), encoding="utf-8")
+                    r = subprocess.run(["bash", "-eo", "pipefail", "-c", cmd], capture_output=True, text=True)
+                    assert r.returncode == 0, f"{name}: 回显那行在 pipefail 下退出码 {r.returncode} (少了 || true?): {line}"
+                    leaked = [t for t in (_NID, _NID2, CELL, "Failing row", "Traceback") if t in r.stdout]
+                    assert not leaked, f"{name}: 回显里出现了 {leaked}: {line}"
+                    missing = [m for m in must if m not in r.stdout]
+                    assert not missing, f"{name}: 回显里少了 {missing} (过滤得太狠?): {line}"
+                    if out and "stdout_tail" in line:
+                        assert "systemic <id>:" in r.stdout and "gateway_filtered <id>:" in r.stdout, (name, line, r.stdout)
+                        assert "q=" not in r.stdout, (name, line, r.stdout)      # 单问那行不吃
+                    if out and daily and "gateway_filtered" in line:
+                        assert "gateway_filtered <id>:" in r.stdout and "Found 2 notes" in r.stdout, (name, line, r.stdout)
+                    if out and recur and "Found [0-9]+ card" in line:
+                        assert "Found 2 card(s)" in r.stdout, (name, line, r.stdout)
+                    if out and recur and "跳过 [0-9]+ 张" in line:
+                        assert "跳过 1 张" in r.stdout, (name, line, r.stdout)
+                    if out and "Done:" in line:
+                        assert "Done:" in r.stdout, (name, line, r.stdout)
+                    if out and "ANTHROPIC_API_KEY" in line:
+                        assert "ANTHROPIC_API_KEY must be set" in r.stdout, (name, line, r.stdout)
+                    if out and exc_only and (recur or "/tmp/cur.log" in line):
+                        # 策展 / 重策展全部失败时 API 异常都被 logger.warning 接住, traceback 末行可能一行都没有:
+                        # 失败分支要放出不带 id 的 relay 单行、call_claude 重试行, 和「curate API failed」只剩异常类名
+                        for want in ("relay: primary failed (HTTP 503)", "call_claude attempt 1/3 failed (APIConnectionError)",
+                                     "curate API failed: APIError"):
+                            assert want in r.stdout, (name, want, line, r.stdout)
+                n += 1
+    # 夹具有效: 原样 tail (改动前的写法) 会把假 id 和假正文打出来
+    raw = subprocess.run(["bash", "-c", "printf '%s' \"$0\" | tail -n 8", _ECHO_OUT + _ECHO_ERR], capture_output=True, text=True).stdout
+    assert _NID in raw and CELL in raw, "夹具没带上假 id / 假正文, 守卫空转了"
+    print(f"  §8 标注 workflow + daily-sync essence / 策展 + recurate-lessons 公开回显 ({n} 行): 不打 note_id / 报错正文 / traceback,"
+          " systemic · gateway_filtered 的 id 换成 <id>, stderr 只剩异常类名; 读 worker / pass 输出的回显行都带记号 ✓")
+
+
+# ── §9 essence 写回被拒 ──────────────────────────────────────────────────────────────────────────
+def check_essence_write_rejected() -> None:
+    nid = f"{PID}_rec_fake_w01"
+    parsed = {"essence": {}, "audience": {}}
+
+    def reject(*_a, **_k):
+        raise _api_error()
+
+    with tempfile.TemporaryDirectory() as td:
+        argv = ["annotate_essence_pass.py", PID, "--qps", "0", "--failed-queue", str(Path(td) / "fq.jsonl")]
+
+        def run():
+            with patch.object(sys, "argv", argv), \
+                 patch.multiple(ess, load_mapping=lambda _p: {}, get_supabase_client=lambda: None,
+                                fetch_unannotated_notes=lambda *_a, **_k: [{"note_id": nid, "projects": {}}],
+                                build_mode_a_prompt=lambda _info, _note: ("sys", "user"),
+                                get_sub_directions_for_note=lambda _m, _n: None,
+                                _annotate_with_retry=lambda *_a, **_k: (parsed, [], "raw", False),
+                                write_essence_back=reject):
+                return ess.main()
+
+        rp, rl, tp, tl = _both("§9 essence 写回被拒", run, ("write_essence_back failed: APIError code=23514",),
+                               (nid, "Failing row contains", "write_essence_back failed"),
+                               env={"ANTHROPIC_API_KEY": "synthetic"})
+    assert rp == rl == 1, f"§9 整批写回都被拒 = systemic、一篇没成, 两遍都该退 1: 公开 {rp!r} / 本地 {rl!r}"
+    assert _done(tp) and _done(tp) == _done(tl), "§9 两遍的 Done 行要一样 (只换打印)"
+    print("  §9 essence 写回被拒: 公开日志只有 APIError code=23514, 不带 note_id 和整行; 本地照旧; 退出码 / Done 行一样 ✓")
+
+
 def main() -> int:
     check_sync_main()
     check_sync_side_failures()
@@ -677,7 +864,9 @@ def main() -> int:
     check_comments()
     check_ssll()
     check_preflight_read_failure()
-    print("\ncheck_public_log: 10 节全过")
+    check_annotate_echo()
+    check_essence_write_rejected()
+    print("\ncheck_public_log: 12 节全过")
     return 0
 
 

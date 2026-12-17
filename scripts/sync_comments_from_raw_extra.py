@@ -934,14 +934,20 @@ def write_comments(
     return len(to_insert)
 
 
-def collect_cleared_vanished(sb, cleared: list, unparseable: set, vanished_log: list) -> None:
+def collect_cleared_vanished(sb, cleared: list, unparseable: set, vanished_log: list,
+                             existing_by_note: dict | None = None) -> None:
     """库里有评论、但本次一条都没解析出来的 note → 它的每条已入库评论逐条追加进 vanished_log。
 
     每行带 note_cleared = source_empty(两个源字段都空, fetch 时就被滤掉了)或 unparseable(字段非空、
-    按现在的切法一条都解析不出来); kind 的口径同 write_comments (parser_change / source_removed)。只收集, 不删。"""
+    按现在的切法一条都解析不出来); kind 的口径同 write_comments (parser_change / source_removed)。只收集, 不删。
+
+    existing_by_note: main 开头那次项目级读的结果 (fetch_project_comments_by_source 的运营那一份, 已滤掉巡查来的行、
+    按 comment_order 排好)。给了就直接用, 不再逐篇 existing_comments —— 清空的 note 只收集不删, 会永远留在名单里,
+    逐篇查一次就是每晚 2×N 次请求、随时间只增不减 (D-235)。不给 (老调用) 照旧逐篇读。"""
     for note_id in cleared:
         why = "unparseable" if note_id in unparseable else "source_empty"
-        for r in existing_comments(sb, note_id):
+        rows = existing_by_note.get(note_id, []) if existing_by_note is not None else existing_comments(sb, note_id)
+        for r in rows:
             vanished_log.append({
                 "note_id": note_id, "comment_id": r["comment_id"],
                 "comment_role": r.get("comment_role"), "content": r.get("content"),
@@ -1034,7 +1040,7 @@ def main() -> int:
             # 哪些 note 库里有评论: 开头那次项目级读已经拿到了, 不再查第二遍 (D-092)
             with_rows = set(by_note)
             cleared = sorted(with_rows - covered)
-            collect_cleared_vanished(sb, cleared, unparseable, vanished_log)
+            collect_cleared_vanished(sb, cleared, unparseable, vanished_log, existing_by_note=by_note)
             stats["notes_source_cleared"] = len(cleared)
             if cleared:
                 logger.warning(

@@ -7,8 +7,10 @@ library_version 的 key 自然 miss、再也不会命中 —— 这些死行只�
 注释和 librarian/core 都说"按 created_at/last_hit_at 定期 prune",但此前没有脚本真去删。
 本脚本补上,并由 daily-sync 每日 advisory 跑一次。
 
-判定:put_cache 写入时即把 last_hit_at 置为 now、命中时刷新 → last_hit_at 反映"最近活跃"。
-删掉 last_hit_at 超过 TTL 天的行(并防御性清掉极少数 last_hit_at 为 NULL、created_at 也老的行)。
+判定:写作台冷选写入(put_cache 默认)时把 last_hit_at 置为 now、真实命中时刷新 → last_hit_at 反映"最近活跃"。
+删掉 last_hit_at 超过 TTL 天的行; last_hit_at 为 NULL 的行按 created_at 超过 TTL 天删。
+⚠️ NULL 不是"极少数": D-232 的预热行 (put_cache touch=False) 写入时不带 last_hit_at, 等第一次真实命中才刷上 ——
+   没人来借的项目, 它的预热行一直是 NULL, 只能靠 created_at 那条分支清掉。这条是主路径之一, 不能"简化"掉。
 
   python prune_librarian_cache.py [--ttl-days 30] [--dry-run]
   python prune_librarian_cache.py --delivery-only [--dry-run]
@@ -74,9 +76,10 @@ def main() -> int:
     def tbl():
         return sb.schema("truth_vault").table("flywheel_librarian_cache")
 
-    # 主清理:last_hit_at 老于 cutoff(put_cache 必写、命中刷新,实际行都有值)
+    # 被借过的行:last_hit_at 老于 cutoff(写作台冷选写入时置 now、真实命中时刷新)
     n_stale = _count(tbl().select("cache_key", count="exact").lt("last_hit_at", cutoff).limit(1))
-    # 防御:极少数 last_hit_at 为 NULL 的行,按 created_at 兜底
+    # 没被借过的行:last_hit_at 为 NULL,按 created_at 删。D-232 预热行 (touch=False) 等到第一次真实命中前都是 NULL,
+    # 没人借的项目的预热行全靠这条清 —— 是主路径之一, 不是防御分支, 别删
     n_null = _count(tbl().select("cache_key", count="exact")
                     .is_("last_hit_at", "null").lt("created_at", cutoff).limit(1))
     total = n_stale + n_null

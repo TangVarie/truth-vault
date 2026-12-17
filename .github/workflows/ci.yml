@@ -6,6 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+# CI 不往仓库写任何东西: GITHUB_TOKEN 只给读 (不依赖仓库默认权限; 下面现装的 PyPI / npm 包被投毒也拿不到写权限)。
+permissions:
+  contents: read
+
+# 同一个 ref 连着推, 旧的那趟取消; main 上不取消, 每次合并都跑完。push 和 pull_request 的 ref 不同, 各算各的。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   python:
     name: Python syntax + unit tests
@@ -32,128 +41,11 @@ jobs:
       - name: Review merge gate rejects unknown findings
         run: python scripts/check_codex_gate.py
       - name: Compile all scripts
-        run: |
-          python -m py_compile \
-            service_auth.py \
-            scripts/codex_gate.py \
-            scripts/check_codex_gate.py \
-            scripts/check_eval_provenance.py \
-            scripts/check_core_fields_absent.py \
-            scripts/ci_move_proof.py \
-            scripts/ci_local.py \
-            scripts/_common.py \
-            scripts/sync_feishu_notes_to_truth_vault.py \
-            scripts/sync_comments_from_raw_extra.py \
-            scripts/annotate_essence_pass.py \
-            scripts/feature_bank.py \
-            scripts/annotate_feature_pass.py \
-            scripts/count_unannotated_features.py \
-            scripts/sync_truth_vault_baokuan_to_sanshengliubu.py \
-            scripts/sync_truth_vault_baokuan_to_autowriter_items.py \
-            scripts/extract_negative_examples_from_autowriter.py \
-            scripts/check_flywheel_health.py \
-            scripts/curate_flywheel_lessons.py \
-            scripts/count_unannotated_essence.py \
-            scripts/check_angle_ledger_leak.py \
-            scripts/check_desk_use_rate.py \
-            scripts/prune_librarian_cache.py \
-            scripts/preflight_mapping.py \
-            scripts/build_gate1_human_sheets.py \
-            scripts/ingest_gate1_answers.py \
-            scripts/gate1_agreement.py \
-            scripts/gate1_labels.py \
-            scripts/check_feature_parse.py \
-            scripts/check_feature_orchestration.py \
-            scripts/check_feature_batch_body.py \
-            scripts/check_secondary_bank.py \
-            scripts/gate1_sample.py \
-            scripts/gate1_models.py \
-            scripts/build_gate1_review_sheet.py \
-            scripts/ingest_gate1_review.py \
-            scripts/check_gate1_models.py \
-            scripts/check_gate1_review.py \
-            scripts/check_gateway_filter.py \
-            scripts/check_onboarder_jobs.py \
-            scripts/check_comment_parser.py \
-            scripts/check_gate1_ingest.py \
-            scripts/check_ssll_retract.py \
-            scripts/check_librarian_shortlist.py \
-            scripts/check_shelf_reads.py \
-            scripts/check_ingest_guards.py \
-            scripts/check_batch_upsert_columns.py \
-            scripts/check_comments_sync_cost.py \
-            scripts/check_reader_comments.py \
-            scripts/gate2_run.py \
-            scripts/check_gate2_run.py \
-            scripts/gate2_combo.py \
-            scripts/check_gate2_combo.py \
-            scripts/check_external_corpus_fresh.py \
-            scripts/check_secret_masking.py \
-            scripts/check_curate_stale.py \
-            scripts/check_content_sha.py \
-            scripts/check_curate_note_ids.py \
-            scripts/check_prompt_cache_fallback.py \
-            scripts/check_essence_subtype_backfill.py \
-            scripts/check_vanished_notes.py \
-            scripts/check_channel2_retired.py \
-            scripts/check_tier_veto.py \
-            scripts/check_column_audit_fixes.py \
-            scripts/check_audience_actual.py \
-            scripts/audience_parse_dryrun.py \
-            scripts/check_tier_vocab.py \
-            scripts/check_public_log.py \
-            scripts/check_direction_switch.py \
-            scripts/check_paid_boost.py \
-            scripts/check_on_demand_backfill.py \
-            scripts/check_on_demand_backfill_pg.py \
-            scripts/gate3_score.py \
-            scripts/check_gate3.py \
-            scripts/model_prices.py \
-            scripts/first_image.py \
-            scripts/feishu_media.py \
-            scripts/first_image_trial.py \
-            scripts/check_first_image.py \
-            scripts/first_image_pass.py \
-            scripts/check_first_image_pass.py \
-            scripts/check_first_image_pg.py \
-            scripts/check_title_match_readiness.py \
-            librarian/__init__.py \
-            librarian/clients.py \
-            librarian/core.py \
-            librarian/patterns.py \
-            scripts/check_desk_delivery.py \
-            librarian/external.py \
-            scripts/check_external_shelf.py \
-            scripts/check_external_direction.py \
-            scripts/mask_external_names.py \
-            scripts/backfill_content_layer.py \
-            scripts/check_content_layer.py \
-            scripts/discover_feature_candidates.py \
-            scripts/check_sync_watchdog.py \
-            scripts/nightly_gate.py \
-            scripts/check_nightly_timer.py \
-            scripts/workbench_snapshot.py \
-            scripts/check_workbench_snapshot.py \
-            scripts/check_console_pulse.py \
-            scripts/check_phrase_dryrun_workflow.py \
-            scripts/cover_match.py \
-            scripts/check_cover_match.py \
-            librarian/cli.py \
-            librarian/app.py \
-            onboarder/__init__.py \
-            onboarder/app.py \
-            onboarder/batch.py \
-            onboarder/cli.py \
-            onboarder/clients.py \
-            onboarder/core.py \
-            onboarder/corpus.py \
-            onboarder/links.py \
-            onboarder/vocab.py \
-            onboarder/eval_wtg.py \
-            worker/__init__.py \
-            worker/app.py \
-            worker/nightly_timer.py \
-            sanshengliubu-patches/import_truth_vault_baokuan.py
+        # 整目录编译 (仓里的 .py 都在这几处; 以前手写清单, 漏了 36 个, D-235): 新脚本不用再登记, 有语法错就红。
+        # 新开顶层目录或在根上加 .py 时, 把它加进这一行。
+        run: python -m compileall -q service_auth.py relay_failover.py scripts librarian worker onboarder sanshengliubu-patches
+      - name: ci_move_proof 自检 (编译那一步的比对规则, D-235)
+        run: python scripts/ci_move_proof.py --selftest
       - name: 本工作流里每个内联 python 块都有结束符 (防"守卫被静默吞掉")
         run: |
           python - <<'PY'
@@ -1687,7 +1579,7 @@ jobs:
       - name: 馆员不得阻塞事件循环, 空结果与故障要分得开 (TV-06)
         working-directory: .
         run: |
-          pip install -q fastapi 'httpx<0.28' starlette >/dev/null
+          pip install -q fastapi starlette >/dev/null
           python - <<'PY'
           # TV-06: ① async 路由里直接调同步选卡(同步 DB + 同步模型请求)会占住事件循环;
           #        ② 内部错误被吞成 HTTP 200 + 空 selected, 与"没有相关卡"完全一样。
@@ -4036,7 +3928,7 @@ jobs:
 
       - name: worker 每脚本互斥锁 + /health 自曝配置 (COR-002 / SUP-001)
         run: |
-          pip install -q fastapi 'httpx<0.28' 'starlette' >/dev/null
+          pip install -q fastapi 'starlette' >/dev/null
           python - <<'PY'
           import os, threading, time
           os.environ.pop("WORKER_API_KEY", None)
@@ -4298,7 +4190,7 @@ jobs:
 
       - name: 三个服务的鉴权闸口径一致且 fail-closed (跨库审计 SUP-001)
         run: |
-          pip install -q fastapi 'httpx<0.28' 'starlette' >/dev/null
+          pip install -q fastapi 'starlette' >/dev/null
           python - <<'PY'
           import os
           from fastapi.testclient import TestClient
@@ -4446,7 +4338,7 @@ jobs:
 
       - name: 批量接表 —— 链接解析 / 路径穿越闸 / 覆盖闸 / 逐表隔离
         run: |
-          pip install -q fastapi 'httpx<0.28' 'starlette' >/dev/null
+          pip install -q fastapi 'starlette' >/dev/null
           python - <<'PY'
           # 接表从"一次一张"变成"一次一批"(onboarder/batch.py + links.py)。批量把三
           # 类原来无所谓的错放大成了会真的咬人的错, 这一步逐条钉住:
@@ -4794,7 +4686,7 @@ jobs:
       - name: "onboarder 后台作业 + 轮询 (I-21) · 假边缘 1 秒断开复现 10-23 · 作业 400 原文 · --timeout · 丢作业 404 · 429 上限 · 截断回包 · 中途丢作业"
         working-directory: scripts
         run: |
-          pip install -q fastapi 'httpx<0.28' 'starlette' uvicorn >/dev/null
+          pip install -q fastapi 'starlette' uvicorn >/dev/null
           python check_onboarder_jobs.py   # D-075: 新块直接写成脚本, ci.yml 只留这一行
 
       - name: 网关超时不许空转重试, 且报错要自解释 (2026-08-28 实测 524)
@@ -6957,3 +6849,28 @@ jobs:
                        + "\n  - ".join(bad))
           print("  ✓ 所有 workflow 的表达式: 非空 / 无非法字符 / 上下文根名都认识")
           PY
+
+  # 看板 (Vercel) 的类型检查和两组 node 单测 (D-235)。Vercel 构建只跑源码层措辞检查和 next build, 不跑这两组单测;
+  # 不要 secret、不拉字体、不连库。
+  dashboard:
+    name: Dashboard typecheck + node tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Install (npm ci, 照 package-lock.json)
+        run: npm ci
+      - name: "typecheck / 公开措辞单测 / 按路由取数单测 / 源码层措辞检查"
+        run: |
+          npm run typecheck
+          npm run test:check
+          npm run test:routes
+          node scripts/check-public-wording.mjs --source-only

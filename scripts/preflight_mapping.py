@@ -14,7 +14,10 @@ preflight_mapping.py — 接新表前的【只读体检】(不写库、不调 LL
   · intent_mapping 没覆盖 → intent 全 'other'
 本脚本一次性把这些在【不写库、不花 LLM】的前提下投影出来。
 
-复用真 sync 的 transform_row + FeishuClient ⇒ 投影 100% 与真跑一致; 但:
+复用真 sync 的 transform_row + FeishuClient ⇒ 逐行投影与 transform_row 一致; 但 main() 循环里的几段不在投影里:
+抖音行继承上一行文案(D-052)和父记录子行接父行正文 / 正文被清空的老笔记留库里那份(D-144) —— 配了
+content_inherit_from_previous_row 的表、有父子行的表, 这里会把真跑能入库的行多报成缺正文(q_anomaly / q_empty)。
+另外:
   - 不写 notes / metric_snapshots / quarantine, 不写库里任何表。
   - 只有 sync_config.coords: db 的项目(W-69 起的新表)连一次库: 只读 truth_vault.feishu_sources 这一张表取坐标;
     老的 19 份 mapping 照旧不连库。
@@ -325,6 +328,10 @@ def main() -> int:
     print(f"  ⏭  空占位/评论碎片(静默)   : {p['q_empty']}")
     if p["q_anomaly"]:
         print(f"  ⚠️ 缺正文但有 note 信号(逐条告警的真异常): {p['q_anomaly']}")
+    if (p["q_anomaly"] or p["q_empty"]) and mapping.get("content_inherit_from_previous_row"):
+        # 继承(D-052)/ 父记录回收(D-144)在真 sync 的 main() 里, 不在投影里: 这两项对这类表是上限, 不是真跑的数
+        print("     ℹ️ 本表配了 content_inherit_from_previous_row: 抖音行接上一行文案在真跑的 main() 里做, 不在投影里 ——"
+              " 上面缺正文的数会偏多, 别据此改 mapping")
     if p["absorbed"]:
         print(f"  ⚠️ 带未声明列、但照常入库的行(值进 raw_extra._undeclared, D-055): "
               f"{p['absorbed']}")

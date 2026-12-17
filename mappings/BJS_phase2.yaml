@@ -207,7 +207,7 @@ project_specific_fields_to_raw_extra:
                                     #    不编号, 和TUGE同形 → 引擎当铺评工单列认(按行数, 封顶 50 条; 见 sync 的 _CM_TICKET_COLS /
                                     #    cm_ticket_cols)。「维护评论」只在声明了的表里认, 所以写在这里。同一晚新冒的「客观信息检测」
                                     #    「评论区图片替换」不是评论文案, 不声明, 照旧落 _undeclared
-                                    # ⚠️ 别从这里摘: 摘了这张表就不认这一列, 那篇爆又会进书架 / 通道 1 / L2 正例
+                                    # ⚠️ 别从这里摘: 摘了这张表就不认这一列, 那篇爆又会进书架 / L2 正例
                                     #    (CI 的 check_comment_maintained.py ⑯ 开头会红)
 
 onboarding_meta:
@@ -224,5 +224,5 @@ sync_config:
   feishu_app_token: XkANwc24CidwrdkauRHcBQELnrh   # 表标识(非密钥), 和 BJS_phase1 同一个 base, owner 10-26 给的链接
   feishu_table_id: tbloWC6k4aDdLwx0
   feishu_view_id: null
-  # 10-26 显式实跑核过(入库 70 / 空占位 6 / 错误 0)、10-27 D-129 撤完旧行后翻 daily: 进夜间 cron 的入库 / essence / 策展 / 通道 1
+  # 10-26 显式实跑核过(入库 70 / 空占位 6 / 错误 0)、10-27 D-129 撤完旧行后翻 daily: 进夜间 cron 的入库 / essence / 策展
   sync_interval: daily

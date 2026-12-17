@@ -45,6 +45,7 @@ import time
 from collections import Counter
 from typing import Any, Iterator, Optional
 
+import httpx
 import requests
 from supabase import Client
 
@@ -257,12 +258,32 @@ class FeishuClient:
     def _ensure_token(self) -> str:
         if self._token and time.time() < self._token_expires_at - 60:
             return self._token
-        r = requests.post(
-            self.AUTH_URL,
-            json={"app_id": self.app_id, "app_secret": self.app_secret},
-            timeout=10,
-        )
-        r.raise_for_status()
+        # 换 token 的 POST 也按瞬时错误重试 (D-235): 超时 / 断线 / HTTP 5xx / 429 最多试 3 次, 中间等 1 / 2 秒
+        # (同 _get_with_retry 的退避)。以前一次抖动这个项目当晚就红。HTTP 别的错立刻报; code != 0 (凭证错) 重试也一样错, 不重试。
+        # 报错只写 HTTP 状态 / 异常类名和 code (FeishuAPIError, from None): requests 的异常文本里是整条 URL,
+        # 鉴权回包的 msg 可能回显 app_id, 都不往外带。
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            try:
+                r = requests.post(
+                    self.AUTH_URL,
+                    json={"app_id": self.app_id, "app_secret": self.app_secret},
+                    timeout=10,
+                )
+            except (requests.Timeout, requests.ConnectionError) as exc:
+                if attempt >= max_attempts:
+                    raise FeishuAPIError("auth", attempts=attempt, net=type(exc).__name__) from None
+                time.sleep(2 ** (attempt - 1))
+                continue
+            status = r.status_code
+            if 200 <= status < 300:
+                break
+            if (status == 429 or status >= 500) and attempt < max_attempts:
+                time.sleep(2 ** (attempt - 1))
+                continue
+            code, _msg, _data, _log_id = _feishu_reply(r, self.AUTH_URL, {})
+            raise FeishuAPIError("auth", status=status, code=code, msg="(鉴权回包的 msg 不写)",
+                                 attempts=attempt) from None
         data = r.json()
         if data.get("code") != 0:
             # 只写 code / msg (同 FeishuAPIError): 整个回包进异常文字, 抓表失败那一行会把它带进公开日志
@@ -1285,7 +1306,7 @@ def _capabilities_absent(mapping: dict) -> dict[str, str]:
 # ── 整批 tier 翻转闸 (审计 A-06, D-091) ────────────────────────────────────────
 MASS_TIER_FLIP_MIN = 15          # 一晚翻转篇数的绝对下限: 小项目 10% 只有两三篇, 正常改标也会撞
 MASS_TIER_FLIP_RATIO = 0.10      # 相对存量(本轮 payload 里库里已有 note 的篇数)
-_FLIP_POSITIVE = frozenset({"爆", "大爆", "参考"})   # 通道 1 / 书架认的"正例"; 翻进翻出这个集合才算翻转
+_FLIP_POSITIVE = frozenset({"爆", "大爆", "参考"})   # 书架认的"正例" (以前也是通道 1 的, D-217 已停推); 翻进翻出这个集合才算翻转
 
 
 def _is_future_publish_time(value: Any, now=None, grace_hours: int = 24) -> bool:
@@ -2973,6 +2994,12 @@ def complete_sync_run(sb, run_id: str, note_ids: set[str],
     }).execute()
 
 
+# 隔离写入可重试的瞬时故障 (D-235 补全): exc.code 不一定是 HTTP 状态 —— 代理回非 JSON 页面时 postgrest 才把 HTTP 状态填进
+# code (502 / 503 / 504); PostgREST 自己回的 503 / 504 带的是它的错误码: PGRST000-002 连不上库 / schema cache 在重载 (503),
+# PGRST003 拿连接超时 (504)。httpx 的超时 / 断线没有 code, 按类型认。别的 (PGRST116、4xx、SQLSTATE) 重试也一样错, 照抛。
+_QUARANTINE_RETRY_CODES = frozenset({"502", "503", "504", "PGRST000", "PGRST001", "PGRST002", "PGRST003"})
+
+
 class _QuarantineWriter:
     """仅重试有唯一键、冲突时不覆盖的隔离写入。整个项目共享短暂故障的等待上限。"""
 
@@ -2985,11 +3012,13 @@ class _QuarantineWriter:
                 fresh = quarantine_record(sb, project_id, record_id, fields, columns, reason=reason)
             except Exception as exc:
                 code = str(getattr(exc, "code", "") or getattr(exc, "status_code", ""))
+                transient = (code in _QUARANTINE_RETRY_CODES
+                             or isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)))
                 if (not record_id or not project_id or not reason or attempt >= 2
-                        or self.remaining <= 0 or code not in {"502", "503", "504"}):
+                        or self.remaining <= 0 or not transient):
                     raise
                 self.remaining -= 1
-                logger.warning("隔离写入暂时失败 (HTTP %s)，按原去重键重试，第 %d 次", code, attempt + 1)
+                logger.warning("隔离写入暂时失败 (%s)，按原去重键重试，第 %d 次", code or type(exc).__name__, attempt + 1)
                 time.sleep(0.5 * (2 ** attempt))
             else:
                 # 首次 503 可能发生在提交之后。重试命中冲突不能证明是往日遗留。
@@ -3248,6 +3277,16 @@ def main() -> int:
         else:
             stats["errors"] += 1
 
+    def _count_row_failed(record_id: str, exc: Exception) -> None:
+        """一行没处理成 (同逐行 try 底下那个 except): 公开日志只打类名 + code, 记进 failed_record_ids、计错。
+        给逐行 try 外面的那处用 —— 继承失败的隔离写入抛了, 不能穿出循环让整个项目当晚中断 (D-235)。"""
+        if public_log():
+            logger.error("一行没处理成: %s", brief_exc(exc))
+        else:
+            logger.exception("record_id=%s failed: %s", record_id, exc)
+        failed_record_ids.add(record_id)
+        stats["errors"] += 1
+
     inherit_spec = mapping.get("content_inherit_from_previous_row") or None
     content_col = next((k for k, v in mapping["field_mapping"].items() if v == "raw_content"), None)
     # dry-run 不读库(同 acked_quarantine): 判不了的照常算隔离
@@ -3309,15 +3348,21 @@ def main() -> int:
                         logger.info("record_id=%s 上一行判不了(%s), 但以前已按 D-052 继承成功 → 沿用库里那份正文",
                                     feishu_record_id, reused_meta["from"])
             if inh_reason:
-                if public_log():    # 不逐行打 record_id 和「素人编号」格, 循环后按 reason 出一行个数
-                    quarantine_reasons_public[inh_reason] += 1
-                else:
+                if not public_log():    # 公开日志不逐行打 record_id 和「素人编号」格, 写完隔离表后按 reason 计数、循环后出一行
                     logger.warning("record_id=%s 抖音行找不到可继承的上一行小红书文案(%s, 素人=%s) → quarantine",
                                    feishu_record_id, inh_reason, raw_fields.get("素人编号"))
                 fresh = None
                 if not args.dry_run:
-                    fresh = quarantine_writer.write(sb, mapping["project_id"], feishu_record_id,
-                                              raw_fields, [content_col], reason=inh_reason)
+                    # 这一处在逐行 try 外面: 写隔离表抛了 (重试用完的 5xx、别的 PostgREST 错) 不能穿出循环、让整个项目当晚中断
+                    # (笔记 / 指标一行都不写、账本不提交)。照逐行 try 的 except 处理: 记没处理成、计错, 接着下一行 (D-235)
+                    try:
+                        fresh = quarantine_writer.write(sb, mapping["project_id"], feishu_record_id,
+                                                        raw_fields, [content_col], reason=inh_reason)
+                    except Exception as exc:
+                        _count_row_failed(feishu_record_id, exc)
+                        continue
+                if public_log():    # 写失败的那行已按没处理成计错, 不算进隔离个数
+                    quarantine_reasons_public[inh_reason] += 1
                 _count_quarantined(feishu_record_id, inh_reason, fresh)
                 continue
         try:
@@ -3485,7 +3530,8 @@ def main() -> int:
             logger.error(
                 "同一轮里【新冒出来】%d 个没声明的列 —— 很可能就是上面那几列被【改名】了。"
                 "对上号就改 field_mapping 的键(不是塞 raw_extra, 见 D-054); "
-                "确实是删列就从 field_mapping 摘掉; 确实一直是空的就写进 known_empty_core_columns。"
+                "确实是删列就从 field_mapping 摘掉; 这列以前有数据、这一轮整列没返回: 先去飞书确认是改名还是有意停填, "
+                "有意停填也从 field_mapping 摘掉 (D-055 否决了常空列白名单, mapping 里没有那种键)。"
                 "列名在库里: truth_vault.notes.raw_extra->'_undeclared' 的键, 私下查 (或本地跑 preflight_mapping.py)",
                 len(undeclared_seen),
             )
@@ -3493,7 +3539,8 @@ def main() -> int:
             logger.error(
                 "同一轮里【新冒出来】这些没声明的列: %s —— 很可能就是上面那几列被【改名】了。"
                 "对上号就改 field_mapping 的键(不是塞 raw_extra, 见 D-054); "
-                "确实是删列就从 field_mapping 摘掉; 确实一直是空的就写进 known_empty_core_columns。",
+                "确实是删列就从 field_mapping 摘掉; 这列以前有数据、这一轮整列没返回: 先去飞书确认是改名还是有意停填, "
+                "有意停填也从 field_mapping 摘掉 (D-055 否决了常空列白名单, mapping 里没有那种键)。",
                 sorted(undeclared_seen),
             )
         else:
@@ -3722,7 +3769,7 @@ def main() -> int:
         stats["errors"] += len(tripped)
         msg = (f"{mapping['project_id']}: 这张表没声明「{'、'.join(_CM_TICKET_DECLARED_ONLY)}」(引擎不当铺评工单列认), "
                f"可它在 {len(tripped)} 篇 爆/大爆 上有值, 扣掉这一格的行数评论数不过爆线 —— 认了就该挡, 现在没挡、会进书架 / "
-               f"通道 1 / L2 正例: "
+               f"L2 正例: "
                # 公开日志不打 note_id; dry-run 一行不写, 库里查不到这几篇 (同上面「稿件 ID 格不是 UUID」), 只能本地跑
                + (("名单公开日志不打; dry-run 没写库, 本地跑 --dry-run 看" if args.dry_run
                    else f"名单公开日志不打 —— 库里 tier 是 爆 / 大爆、raw_extra (或 raw_extra._undeclared) 里"

@@ -75,7 +75,9 @@ on:
 # 同一时刻只允许一个 daily-sync 在跑。cron 与手动 workflow_dispatch 会撞:
 # 两个 run 各自快照同一批 essence_annotated_at IS NULL 的笔记 → 重复烧 LLM、
 # 且非确定性互相覆盖 essence(与 backfill-essence.yml:30 同一类事故)。
-# cancel-in-progress: false = 后来者排队等前一个跑完(sync/标注都幂等), 不打断在飞的批次。
+# cancel-in-progress: false = 不打断在飞的批次(sync/标注都幂等)。但 GitHub 同组最多 1 个在跑、1 个排队:
+#   再来一个会挤掉排队中的那个 (结论 cancelled; docs/28 发 backfill-features 那段、D-100 记过)。nightly 被挤掉时由
+#   worker/nightly_timer.py 重派 (每格最多 3 趟); 别的 (手动点的、定时那一趟) 被挤掉不会自己重来, 看门狗看得到。
 # ⚠️ 本 group 只挡 daily-sync 自己; 与 backfill-essence 的跨 workflow 相撞由
 #    worker 侧的每脚本互斥锁兜底(worker/app.py _script_lock → 409 busy)。
 concurrency:
@@ -121,7 +123,7 @@ jobs:
     # 于是这一整晚静默丢三步、没有任何告警。
     # 所以这次两件事一起做: 特征层拆去 features-sync.yml, 且把上限提到 240 ≈ 2x 真实观测上限。
     # 仍远小于 GitHub 默认 360 —— 某次 curl/worker 挂死不至于白烧 6h runner。
-    # ⚠️ 大头是 comments(44min) 和 essence(67min), 两者都随语料增长; 240 也不是永久答案,
+    # ⚠️ 大头是 comments 和 essence (各自用了多久以下面「夜跑用时」那盏灯的读数为准), 两者都随语料增长; 240 也不是永久答案,
     #    哪天再逼近就该拆 comments/essence 而不是继续往上加数字。
     timeout-minutes: 240
     env:
@@ -129,9 +131,6 @@ jobs:
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
       FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
-      # essence/curate 的 LLM 调用已搬到 Railway worker(GitHub 海外 runner 连不上中转站;
-      # D-038 / docs/17 §7-D)。GitHub 这边只【触发】worker —— 不再需要 ANTHROPIC_*/ESSENCE_MODEL。
-      # 未配 WORKER_URL → essence/curate 优雅跳过(不再因 GitHub 连不上网关而红)。
       # D-100: essence / curate 直连中转站 (worker 只剩特征层, 在 features-sync.yml)
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
@@ -140,10 +139,9 @@ jobs:
       ANTHROPIC_API_KEY_BACKUP: ${{ secrets.ANTHROPIC_API_KEY_BACKUP }}
       ANTHROPIC_API_KEY_BACKUP_HAIKU: ${{ secrets.ANTHROPIC_API_KEY_BACKUP_HAIKU }}   # 备用站 Haiku 专用通道钥匙 (遮名字步骤用 Haiku); 没设 = 用通用备用钥匙
       RELAY_FORCE: ${{ vars.RELAY_FORCE }}
-      # essence 每日上限/项目。essence 步骤会【循环多个 ≤15 的子批】凑够这个数 —— 因为单个
-      # worker 请求受 Railway 边缘【~5min 超时】约束,每请求最多 ~15 条(≈3.5min;>15 会 502)。
-      # 想每天标更多就在 repo Variables 调大 WORKER_LIMIT(如 50 = 每天每项目最多 50,内部
-      # 自动拆成 ≤15 的多轮)。curate 待办是爆款数量级、远少,每请求封顶 15 不随之放大。
+      # WORKER_LIMIT = essence 每项目每晚的上限 (新篇、重标两趟合计); 名字是 essence 走 Railway worker 那时留下的,
+      # 直连 (D-100) 之后不再拆 ≤15 的子批。想每天标更多就在 repo Variables 调大它 (守卫钉着这个名字, 不改名)。
+      # curate 用 min(它, 15) 当全部项目共享的每晚预算, 不随之放大。
       WORKER_LIMIT: ${{ vars.WORKER_LIMIT || '15' }}
       # 只跑某项目 (workflow_dispatch 的 project 输入); 空 = 全部. cron 触发时为空.
       PROJECT_FILTER: ${{ github.event.inputs.project }}
@@ -174,7 +172,7 @@ jobs:
         id: check
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
-            # 定时跑缺 secret 必须红(D-090): 六个阻塞步全跳过时 aggregate 把 skipped 当合法、
+            # 定时跑缺 secret 必须红(D-090): 收尾聚合列的那几个阻塞步全跳过时 aggregate 把 skipped 当合法、
             # 看门狗只看 conclusion=success —— 一把 secret 被删 / 过期, 夜跑会【永远静默绿】,
             # 没有任何灯会亮。手动 / push 触发保留优雅跳过(本地分支、fork 上没 secret 是正常的)。
             # nightly 那一趟 (TV_SCHEDULED_RUN=true, D-198) 和定时一样红。
@@ -319,9 +317,10 @@ jobs:
             # 「content_sha 还没建」= v1_23 没跑, 正文改过的那一种不查
             n_new=$(sed -nE 's/.*Found ([0-9]+) notes.*/\1/p' /tmp/ess.log | tail -n 1)
             ESS_NEW_FOUND[$p]="${n_new:-0}"
-            grep -E 'Found [0-9]+ notes|Done:|全部失败|卫生断言|有 [0-9]+ 条失败|· gateway_filtered[ :]|content_sha 还没建|到了时限|relay: ' /tmp/ess.log | tail -10 || true
+            grep -E 'Found [0-9]+ notes|Done:|全部失败|卫生断言|有 [0-9]+ 条失败|· gateway_filtered[ :]|content_sha 还没建|到了时限|relay: ' /tmp/ess.log | sed -E 's/· (systemic|gateway_filtered) [^ :]+/· \1 <id>/' | tail -10 || true   # 公开回显
             if [ "$rc" != "0" ]; then
-              tail -n 12 /tmp/ess.log
+              # 公开回显 (仓库和 Actions 日志都公开): 逐篇失败那几行带 note_id, traceback 末行可能是带整行的报错正文 —— 只回显认得的行和异常类名, 本地重跑看全。check_public_log §8 逐行跑。
+              { grep -E '· (ANTHROPIC_API_KEY|gateway canary failed|validation canary failed)|^没接住的异常: ' /tmp/ess.log; grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b' /tmp/ess.log; } | tail -n 12 || true   # 公开回显
               # 脚本退非零 = 全军覆没 / hygiene 漂移 / 参数错 —— 多半是模型名 · 中转站 · 余额这类系统性问题, 判红排查。
               # 零星单条失败脚本自己退 0 并告警, 下轮幂等续标, 不拖红 (对齐 best-effort 富集定位)。
               echo "::error::essence $p 退出码 $rc —— 全军覆没 / hygiene 漂移 / 配置 (模型名 · 中转站 · 余额), 需排查; 已标的不丢, 下轮幂等续标。"
@@ -344,9 +343,9 @@ jobs:
             fi
             echo "─── essence annotate (直连) · pass=stale · project=$p · 上限=$lim ───"
             rc=0; python annotate_essence_pass.py "$p" --limit "$lim" --pass stale --deadline-epoch "$ESS_DEADLINE" $DRY_FLAG > /tmp/ess.log 2>&1 || rc=$?
-            grep -E 'Found [0-9]+ notes|Done:|全部失败|卫生断言|有 [0-9]+ 条失败|· gateway_filtered[ :]|到了时限|relay: ' /tmp/ess.log | tail -10 || true
+            grep -E 'Found [0-9]+ notes|Done:|全部失败|卫生断言|有 [0-9]+ 条失败|· gateway_filtered[ :]|到了时限|relay: ' /tmp/ess.log | sed -E 's/· (systemic|gateway_filtered) [^ :]+/· \1 <id>/' | tail -10 || true   # 公开回显
             if [ "$rc" != "0" ]; then
-              tail -n 12 /tmp/ess.log
+              { grep -E '· (ANTHROPIC_API_KEY|gateway canary failed|validation canary failed)|^没接住的异常: ' /tmp/ess.log; grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b' /tmp/ess.log; } | tail -n 12 || true   # 公开回显
               echo "::error::essence $p (pass=stale) 退出码 $rc —— 全军覆没 / hygiene 漂移 / 配置 (模型名 · 中转站 · 余额), 需排查; 已标的不丢, 下轮幂等续标。"
               ESS_FAILED[$p]=1
             fi
@@ -432,7 +431,7 @@ jobs:
               fi
               echo "─── curate (直连) · $pass · project=$p · 本轮剩余预算=$remaining ───"
               rc=0; python curate_flywheel_lessons.py --project "$p" --limit "$remaining" --daily-pass "$pass" $DRY_FLAG > /tmp/cur.log 2>&1 || rc=$?
-              grep -E 'Done:|全部失败|有 [0-9]+ 张失败' /tmp/cur.log | tail -3 || true
+              grep -E 'Done:|全部失败|有 [0-9]+ 张失败' /tmp/cur.log | tail -3 || true   # 公开回显
               if [ "$rc" = "0" ]; then
                 done_any=1
                 # 扣掉这个项目真策展了几张 (Done: {"ok": N,...}); 取不到就保守按 0 扣, 宁可多跑一轮也别把预算算没了
@@ -440,7 +439,8 @@ jobs:
                 n=$(grep -o '"ok": *[0-9][0-9]*' /tmp/cur.log | tail -1 | grep -o '[0-9][0-9]*$' || true)
                 [ -n "$n" ] && remaining=$((remaining - n))
               else
-                tail -n 8 /tmp/cur.log
+                # 公开回显 (仓库和 Actions 日志都公开): 逐张失败那几行带 note_id, traceback 末行可能是带整行的报错正文 —— 只回显认得的行和异常类名, 本地重跑看全。check_public_log §8 逐行跑。
+                { grep -E '· ANTHROPIC_API_KEY|^没接住的异常: |relay: |call_claude attempt [0-9]+/[0-9]+ failed \(' /tmp/cur.log; sed -nE 's/.*curate API failed for [^ ]+ \(try [0-9]+\): ([A-Za-z_.]+)\(.*/curate API failed: \1/p' /tmp/cur.log | sort -u; grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b' /tmp/cur.log; } | tail -n 8 || true   # 公开回显
                 # 脚本退非零 = 全军覆没 (ok=0 且有失败) / 参数错 —— 系统性, 判红; 零星单卡失败脚本退 0 并告警,
                 # 失败卡 is_curated=false 下轮幂等重试。一个项目挂了不带走其余项目, 但收尾判红。
                 echo "::error::curate $p ($pass) 退出码 $rc —— 全军覆没 / 配置 (模型名 · 中转站 · 余额), 需排查; 失败卡下轮幂等重试。"
@@ -473,13 +473,17 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
+          # D-235: succeeded 含 skipped (新卡还没答完、没调模型); cached = 命中已有缓存。真花了钱的 = succeeded - skipped - cached。
+          # statuses 只有固定状态词 (ok / no_match / degraded / error / skipped_unanswered) 和整数。
           if ! PYTHONPATH=.. python -m librarian.cli warm-active --days 30 2>/dev/null | python -c '
           import json, sys
           try:
               x = json.load(sys.stdin)
-              keys = ("active_projects", "attempted", "succeeded", "failed")
+              keys = ("active_projects", "attempted", "succeeded", "skipped", "cached", "failed")
               if not all(type(x[k]) is int and x[k] >= 0 for k in keys): sys.exit(1)
-              print(" ".join(k+"="+str(x[k]) for k in keys))
+              st = x.get("statuses") or {}
+              print(" ".join(k+"="+str(x[k]) for k in keys), "statuses=" + ",".join(
+                  k+":"+str(v) for k, v in sorted(st.items()) if k.replace("_", "").isalpha() and type(v) is int))
               sys.exit(int(bool(x.get("error") or x["failed"] or x["active_projects"] != x["attempted"] or x["succeeded"] != x["attempted"])))
           except Exception:
               sys.exit(1)
@@ -722,7 +726,7 @@ jobs:
           # ⚠️ 老实说清楚这条补丁能做到什么: 它让本步打出 ::error 并点名, 不再假报绿。
           #    它【不能】让邮件发出来 —— job 被 cancel 时结论就是 cancelled, 本步 exit 1 也盖不过去。
           #    真正防这件事的是上面那个 timeout-minutes: 240 和把特征层拆去 features-sync.yml。
-          # 定时跑时 skipped 也算失败 (外部审计 11-02 F01): 下面六步在定时跑里没有合法的跳过 —— skip_essence 只有手动
+          # 定时跑时 skipped 也算失败 (外部审计 11-02 F01): 下面列的这几步在定时跑里没有合法的跳过 —— skip_essence 只有手动
           # 触发才有, 缺 secret 已经在检查那一步红了。还能让它们 skipped 的只剩"某个条件悄悄不成立"(比如入库那步的
           # FEISHU_APP_ID 条件), 那正是整晚静默绿的样子。手动 / dispatch 触发的 skipped 照旧算合法跳过;
           # tv-worker 派的 nightly 那一趟 (TV_SCHEDULED_RUN=true, D-198) 按定时算。

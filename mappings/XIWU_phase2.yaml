@@ -228,5 +228,5 @@ sync_config:
   feishu_app_token: P0YbbWpIUa6PsBsPi9pcApGknLf   # 表标识(非密钥), owner 10-19 给的链接
   feishu_table_id: tblcfQMfcUIh86NC
   feishu_view_id: null
-  # 10-19 显式实跑核过(入库 71 / 空占位 42 / 错误 0)后翻 daily: 进夜间 cron 的入库 / essence / 策展 / 通道 1
+  # 10-19 显式实跑核过(入库 71 / 空占位 42 / 错误 0)后翻 daily: 进夜间 cron 的入库 / essence / 策展
   sync_interval: daily

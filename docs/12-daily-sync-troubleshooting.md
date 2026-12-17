@@ -1,5 +1,7 @@
 # docs/12 · Daily TV sync 失败排查手册 (runbook)
 
+> **1.0 起先看这一段（D-235，2026-12-17）**：§1–§7 是 2026-05-27 那次排查的快照，步骤名和步骤数以现在的 `.github/workflows/daily-sync.yml` 为准；D-217 起夜跑里没有通道 1 那一步，看真错先点「feishu → TV (per project from mappings/)」这一步；§7 随通道 1 作废；§8 备用中转站是现行的。系统入口见 [roc-1.0-release.md](roc-1.0-release.md)。
+
 > 2026-05-27 一次排查的沉淀。
 > 症状: GitHub Actions「Daily TV sync」红叉, 末尾 `Fail job on any sync failure`
 > 报 `failed steps: feishu_sync comments_sync ssll_sync aw_sync prepublish_sync`
@@ -15,9 +17,9 @@
   这步聚合: 任一 `outcome == failure` → 整 job `exit 1` → GitHub 默认发邮件。
 - 所以那条红色 `failed steps: ...` **只是汇总器**, 真正的 Python traceback 藏在
   绿勾步骤内部。
-- **看真错的方法**: 点开绿勾步骤 **「TV 爆款 → sanshengliubu.reference_samples
-  (通道 1)」** (这步纯 Supabase, `main()` 第一件事就是连库, 报错最干净) → 拉到
-  日志最底部, 最后 1–2 行就是根因。
+- **看真错的方法**: 点开绿勾步骤 **「feishu → TV (per project from mappings/)」** → 拉到
+  日志最底部, 最后 1–2 行就是根因。只想确认 Supabase 连没连上, 点「comments raw_extra → truth_vault.comments」更干净
+  (这步纯 Supabase、不碰飞书); 以前指的「通道 1」那一步 D-217 起已经不在夜跑里。
 
 ## 2. 根因 (2026-05-27 实锤) · `ClientOptions(schema=None)` 代码 bug
 
@@ -117,7 +119,7 @@ attribute 'encode'`**。显式 `.schema("truth_vault")` 也盖不住。
 
 ---
 
-## 7. 飞轮健康自查 (R-022 / 通道1 下游验证)
+## 7. 飞轮健康自查 (R-022 / 通道1 下游验证)（D-217 起作废）
 
 > 跟上面的"sync 失败排查"用途不同: 这节是 **sync 都绿了之后, 验证飞轮在 ssll 侧
 > 真闭环** —— ① TV 把爆款上架到 `public.reference_samples`(写入), ② ssll 写稿时
@@ -153,7 +155,7 @@ ssll 真写过稿后才有。所以新部署的正常节奏: 标爆款 → Check
 见 [docs/10 "TV 日报跨仓查 R-022 audit"](10-sister-repo-followups.md)。建议把本脚本接进
 `daily-sync.yml`(sync 步骤之后), 让飞轮健康每天自动可见。
 
-> **2026-06-01 现场快照**: Check 1 = 1(参考笔记 `WTG_phase1_recvk9VPCTNG1b` 已上架,
+> **2026-06-01 现场快照**: Check 1 = 1(WTG_phase1 1 篇参考笔记已上架,
 > 写入路径实锤); Check 2 = 0 审计行(ssll 还没跑过 vibe_loop, 消费侧待验)。即"货上架了、
 > 还没人来借过"。
 
@@ -174,7 +176,7 @@ ssll 真写过稿后才有。所以新部署的正常节奏: 标爆款 → Check
 
 **怎么看走的是哪条**：夜跑日志里 essence / 特征层 / 策展的 `Done:` 行多一个 `"relay": {...}`（只在配了备用站时出现）：`mode`、`primary_ok` / `primary_slow` / `primary_fail`、`backup_ok` / `backup_fail`、`breaker_open_skips`（熔断期间直接走备用的次数）、`breaker`（closed 正常 / open 熔断中 / half_open 该试主站了）。第一次切换打一行 `relay: primary failed (HTTP 503); failing over to backup`，熔断打 `relay: breaker open for 1200s ...`，进程结束打 `relay summary: {...}`。Railway 各服务和 Jev 的 `/health` 有 `relay` 字段：`relay_mode`（primary_only / auto / backup_only）、`relay_backup_configured`、`relay_force`、`relay_breaker`（off / closed / open / half_open），馆员 / 上表 / Jev 还带本进程计数 `relay_counts`。日志和 /health 只出现 primary / backup、状态码、错误类型、耗时和次数，从不出现地址、key 或中转站返回的报错原文。
 
-> 在哪看得到这几行：daily-sync 的 essence 那步（两趟）11-11 起把 `relay: ` 开头的单行也过滤进 Actions 日志（切换那一行、熔断开 / 合那两行；`relay summary:` 不带 `relay: `，进不来，计数看 `Done:` 行）。11-11 那晚第一次看到：essence 那步里 2 行 `relay: `；主站那次是超时，超时没有 HTTP 状态码，行里只有错误类型。daily-sync 的策展步骤和 backfill-essence / recurate-lessons 照旧只把 `Done:` 等几行打进日志，那三种 `relay:` 单行平时看不到，只有脚本退非零时才跟着最后十来行一起出来。所以平时**看 `Done:` 行里的 `relay` 就够**：`primary_fail` / `primary_slow` 大于 0 = 主站出过事，`breaker` 是 `open` = 这会儿在走备用站。特征层（features-sync → Railway worker）同理，看它打出来的 `Done:` 行。Railway 的 librarian / onboarder 在服务自己的日志里能看到这几行单行。
+> 在哪看得到这几行：daily-sync 的 essence 那步（两趟）11-11 起把 `relay: ` 开头的单行也过滤进 Actions 日志（切换那一行、熔断开 / 合那两行；`relay summary:` 不带 `relay: `，进不来，计数看 `Done:` 行）。11-11 那晚第一次看到：essence 那步里 2 行 `relay: `；主站那次是超时，超时没有 HTTP 状态码，行里只有错误类型。daily-sync 的策展步骤和 recurate-lessons 平时只把 `Done:` 等几行打进日志，那三种 `relay:` 单行平时看不到；脚本退非零时，失败分支只放认得的几行：`relay:` 单行、`call_claude attempt N/M failed (类名)` 重试行、「curate API failed: 类名」和异常类名，不带 note_id 和报错正文（D-235，`check_public_log.py` §8）。backfill-essence 经 worker，失败时只放认得的行和异常类名。所以平时**看 `Done:` 行里的 `relay` 就够**：`primary_fail` / `primary_slow` 大于 0 = 主站出过事，`breaker` 是 `open` = 这会儿在走备用站。特征层（features-sync → Railway worker）同理，看它打出来的 `Done:` 行。Railway 的 librarian / onboarder 在服务自己的日志里能看到这几行单行。
 
 **备用站自己坏了怎么办**：熔断期间所有调用只打备用站，备用站报错就算这次失败，不会回头再打主站（主站只是慢、其实还能用的时候也一样）。所以 `Done:` 行里 `backup_fail` 多、`breaker` 是 `open` 时，先跑 gateway-probe（`target` 选 `backup`）看备用站；一时修不好就把 `RELAY_FORCE` 设成 `primary`（回到没配备用站的老样子，GitHub variable 和 Railway 各服务都要设），修好再清空。备用站平时几乎用不上，余额用完或 key 过期很难自己发现，建议隔一阵用 gateway-probe 的 `backup` 测一次。
 

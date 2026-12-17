@@ -31,7 +31,7 @@
 
 理解这些，就知道为什么某条笔记进 / 不进飞轮。
 
-### 通道 1 · TV → `public.reference_samples`（ssll 参照库）
+### 通道 1 · TV → `public.reference_samples`（ssll 参照库）· 已退役（D-217，12-14 起停推，表里已有的不删）
 脚本 `scripts/sync_truth_vault_baokuan_to_sanshengliubu.py`，filter：
 - `tier ∈ ('爆','大爆','参考')`
 - `tier_source != '数值推断'`（只认人工确认的 tier）
@@ -144,9 +144,9 @@ cd scripts
 # 注入候选预览（不写库）
 python preview_injection_candidates.py --project WTG_phase1
 
-# 通道 1：TV → ssll reference_samples
+# 通道 1：TV → ssll reference_samples —— 已退役 (D-217), 不要真跑: 夜跑停推, 那张参考表写作台不读。
+#   不带 --dry-run 脚本默认拒绝 (退出码 2); 只看名单可以跑 dry-run, 确实要真跑 (先问 owner) 加 --i-know-channel1-is-retired:
 python sync_truth_vault_baokuan_to_sanshengliubu.py --dry-run
-python sync_truth_vault_baokuan_to_sanshengliubu.py
 
 # 通道 2：TV → autowriter items —— 这条 push 已退役 (D-038), 不要真跑: 写作台的经验卡走馆员 (docs/15)。
 #   不带 --dry-run 会往写作台的正例池里写行, 脚本现在默认拒绝 (D-154); 只看候选可以跑 dry-run:

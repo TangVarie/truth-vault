@@ -60,7 +60,7 @@ jobs:
           # 加新的定时 workflow 时【也要加到这儿】, ci.yml 有守卫钉这件事:
           # 它会把 .github/workflows 里所有带 schedule 的文件和本名单对拍, 漏了就判红。
           WATCHED = [
-              ("daily-sync.yml",   "夜跑(飞书入库 / 评论 / essence / 策展 / 通道1)"),
+              ("daily-sync.yml",   "夜跑(飞书入库 / 评论 / essence / 策展)"),
               ("features-sync.yml", "内容特征层增量抽取"),
               # 首图步骤 (D-158): 它自己那一步不会让 job 变红 (做没做成看它的 Summary), 这里盯的只是「cron 有没有触发、job 有没有跑完」。
               ("first-image-sync.yml", "首图特征(每晚)"),

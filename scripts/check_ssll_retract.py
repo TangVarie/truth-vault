@@ -26,8 +26,11 @@ dry_run 与真写两种模式都跑, 真写模式核对假客户端收到的 del
   ⑫ 环境变量关不掉                                → §8 关着还撤, 红
   ⑬ 超出上限的不打名单                            → §8 日志里没有没轮到的那几篇, 红
 
-§7 是 I-06 的大批首推闸 (D-119 第 14 条, D-130): 真的驱动 main(), 假客户端记下每一次 insert / update / delete,
-另把 daily-sync.yml 里通道 1 那一步和收尾的失败聚合垫假 python 真跑一遍。反证见 D-130 (每条改坏都红)。
+§7 是 I-06 的大批首推闸 (D-119 第 14 条, D-130): 真的驱动 main(), 假客户端记下每一次 insert / update / delete。反证见 D-130 (每条改坏都红)。
+通道 1 已由 D-217 退役: daily-sync.yml 里不再有通道 1 那一步, §7j 断言它和手动入口都已经不在, 再把收尾的失败聚合垫假 python 真跑一遍。
+§7l 是退役护栏 (D-217, 同通道 2 的 D-154): 不带 --dry-run 也不带 --i-know-channel1-is-retired 的真跑退出码 2、连库之前就停、
+一行不写 (回收也不跑); 文档里不带 --dry-run 的真跑命令都得带这个开关。run_main 在 argv 不含 --dry-run 时自动补上开关,
+§7 其余用例照旧驱动真写的那条路。反证 (都红): 去掉护栏 → §7l; 护栏不看 --dry-run → §7e; 放行开关不管用 → §7a 起全红。
 main() 每次跑两遍 (run_main): 照 Actions 里 (GITHUB_ACTIONS=true, 线上夜跑就是这样) 和按本地, 两遍的退出码和写必须一样,
 断言核的写是 Actions 那遍的, 日志和 step summary 用本地那遍 (名单只在本地打)。12-08 复审: 推送循环里每篇的打印旁边都有
 if not public_log(), 以前只按本地跑, 公开那条路上少一次 mark_synced 整个 CI 也是绿的。反证 (12-08 实跑, 本地跑和
@@ -344,13 +347,14 @@ CAP = s.BULK_FIRST_PUSH_MAX
 assert CAP == 30, f"上限是 D-119 第 14 条定的 30 (近 45 天最多一晚 13 篇的两倍多), 改了要先改决定: {CAP}"
 ON_DEMAND = {"Q"}                 # 夹具里的 on_demand 项目; 其余项目按 daily
 _summary = pathlib.Path(tempfile.mkdtemp()) / "step_summary.md"
+_connects: list = []              # main() 每连一次库记一笔 (§7l: 被退役护栏拒绝的那一次一次都不连)
 
 
 def _main_once(sb: FakeSB, argv, *, public: bool):
     """跑一次 main(), 返回 (rc, WARNING 以上的日志, step summary)。public=True 照 Actions 里跑 (GITHUB_ACTIONS=true);
     否则按本地跑 —— 真 CI 上 GITHUB_ACTIONS=true 是继承来的, 这里显式摘掉。"""
     install(sb)
-    s.get_supabase_client = lambda: sb
+    s.get_supabase_client = lambda: _connects.append(1) or sb
     s.load_mapping = lambda pid: {"sync_config": {"sync_interval": "on_demand" if pid in ON_DEMAND else "daily"}}
     _summary.write_text("", encoding="utf-8")
     os.environ["GITHUB_STEP_SUMMARY"] = str(_summary)
@@ -398,6 +402,8 @@ def run_main(sb: FakeSB, *argv: str):
     check_public_log.py 钉。两遍的退出码和假客户端收到的写必须一样 (只换打印, 行为不变); 调用方核的 sb.inserted /
     updated / deleted 是公开那遍的。复审 12-08: 以前只按本地跑, 主循环里每篇的打印旁边都有 if not public_log(),
     公开那条路上少一次 mark_synced 整个 CI 也是绿的。"""
+    if "--dry-run" not in argv:                    # D-217 退役护栏: 真写那条路要显式放行 (护栏本身见 §7l)
+        argv = (*argv, s.RETIRED_OVERRIDE_FLAG)
     twin = copy.deepcopy(sb)
     rc, log, summ = _main_once(twin, argv, public=False)
     rc_pub, _, _ = _main_once(sb, argv, public=True)      # 后跑: 跑完 install 留在 sb 上, 同以前
@@ -448,7 +454,7 @@ assert rc == 1, f"超线要退出码 1 (daily-sync 那一步 outcome=failure、�
 assert wrote_nothing(sb), f"超线要一篇不推: 新插 {sb.inserted} / 标记 {list(sb.updated)} / 删 {sb.deleted}"
 ids31 = [r["note_id"] for r in rows31]
 assert "大批首推被挡" in log and all(i in log for i in ids31), "日志里要有被挡的字样和完整名单"
-assert all(i in summ for i in ids31) and "allow_bulk_ssll_push" in summ, "step summary 里要有名单和放行开关的名字"
+assert all(i in summ for i in ids31) and "--allow-bulk-push" in summ, "step summary 里要有名单和放行开关的名字"
 assert BODY not in log + summ, "名单只给 note_id, 不带正文"
 # §7c' 31 篇新插 + 2 篇 orphan: 挡住时 orphan 的补标记也不做 (D-130 第 3 条), truth_vault.notes 一行不动
 sb = FakeSB(rows31 + orph2, [{"id": f"s-{r['note_id']}", "source_truth_vault_note_id": r["note_id"]} for r in orph2])
@@ -589,6 +595,41 @@ assert rc == 1 and wrote_nothing(sb), f"闸里查炸的篇要算新插、照挡:
 assert len(err) == 1 and all(i in err[0] for i in flaky3), "查炸的那 3 篇要在 ERROR 行的新插名单里"
 assert "按新插算" in log, "查炸要留一行 WARNING"
 print("✓ §7k 闸里查旧样本出错 → 按新插算 (31 篇全炸全算; 3 篇炸把 28 顶过线照挡、名单里有它们)")
+
+# §7l D-217 退役护栏: 不带 --dry-run 也不带放行开关 → 退出码 2, 连库之前就停, 一行不写 (降档的旧样本也不撤)
+FLAG1 = s.RETIRED_OVERRIDE_FLAG
+assert FLAG1 == "--i-know-channel1-is-retired", FLAG1
+s.logger.propagate = False         # 被拒绝的那一行 ERROR 是故意的 (_main_once 照样收进 log 里核), 不刷 CI 输出
+for argv in ((), ("--project", "P"), ("--allow-bulk-push",), ("--include-on-demand",), ("--limit", "1")):
+    for public in (False, True):
+        sb = FakeSB(fresh(3) + [note("P_old_pa", "趴", None, synced=RECENT)],
+                    [{"id": "s-P_old_pa", "source_truth_vault_note_id": "P_old_pa"}])
+        _connects.clear()
+        rc, log, summ = _main_once(sb, argv, public=public)
+        assert rc == 2 and _connects == [] and wrote_nothing(sb) and sb.lookups == 0, \
+            f"真跑没带放行开关必须被拒绝、库一次都不连: argv={argv} public={public} rc={rc} 连库 {len(_connects)} 次 " \
+            f"新插 {sb.inserted} 标记 {list(sb.updated)} 删 {sb.deleted}"
+        assert FLAG1 in log and "D-217" in log, f"被拒绝时要说明退役和放行开关的名字: {log!r}"
+s.logger.propagate = True
+#   --dry-run 不需要放行开关 (§7e 已经走过整条 dry-run), 带上放行开关的真跑照旧放行
+sb = FakeSB(fresh(3), [])
+_connects.clear()
+rc, log, summ = _main_once(sb, ("--dry-run",), public=False)
+assert rc == 0 and _connects and wrote_nothing(sb), f"--dry-run 照常跑、一行不写: rc={rc}"
+sb = FakeSB(fresh(3), [])
+rc, log, summ = _main_once(sb, (FLAG1,), public=False)
+assert rc == 0 and len(sb.inserted) == 3, f"带 {FLAG1} 的真跑照旧放行: rc={rc} 新插 {len(sb.inserted)}"
+#   文档里不带 --dry-run 的真跑命令都得带放行开关 (照着文档敲的人不该一敲就真推)
+_ROOT = pathlib.Path(__file__).resolve().parent.parent
+_NAME = "sync_truth_vault_baokuan_to_sanshengliubu.py"
+for rel in ("scripts/README.md", "MIGRATION_PLAN.md", "IMPLEMENTATION_GUIDE.md", "ONBOARDING.md",
+            "docs/13-flywheel-activation-runbook.md", "docs/12-daily-sync-troubleshooting.md"):
+    for ln in (_ROOT / rel).read_text(encoding="utf-8").splitlines():
+        cmd = ln.strip().lstrip("$ ").strip()
+        if cmd.startswith(("python " + _NAME, "python scripts/" + _NAME)) and "--dry-run" not in cmd:
+            assert FLAG1 in cmd, f"{rel}: 还有一条不带 --dry-run、也不带放行开关的真跑命令: {ln.strip()}"
+print(f"✓ §7l D-217 退役护栏: 不带 --dry-run 也不带 {FLAG1} → 退出码 2、库不连、一行不写; --dry-run / 放行照旧; "
+      "文档里的真跑命令都带开关")
 
 # ══ §8 · D-154 第 8 条 (owner 11-15): 出处帖在飞书里删了满 36 小时的, 推过去的样本也撤 (vanished); 一轮最多 5 篇 ═════════
 VCAP = s.SSLL_VANISHED_RETRACT_MAX

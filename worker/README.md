@@ -45,7 +45,7 @@ staging)**没有任何症状** —— 服务照常 200、日志照常干净。�
 > **2026-10-09 D-100**: essence (`/annotate-essence`) 与策展 (`/curate`) 的调用方已经搬回 GitHub Actions 直跑脚本
 > (daily-sync / backfill-essence / recurate-lessons 直连中转站, 新站 GitHub runner 连得上)。worker 现在**只剩特征层**
 > (`/annotate-features`, features-sync / backfill-features 在用); 两个 essence / curate 端点保留可用但没有调用方。
-> 下面关于 GitHub 不再需要 `ANTHROPIC_*` 的那段已过时: **GitHub 又需要它们了**(repo secret, gateway-probe 共用那两把)。
+> **GitHub 仍然需要 `ANTHROPIC_*`**(repo secret, gateway-probe 共用那两把), 见第 4 步下面那段。
 
 1. New service → 连本 repo（root = repo 根，让 subprocess 找得到 `scripts/`）。构建、启动、健康检查、重启策略、路径过滤都在 **Railway 服务设置**里，值照 [`docs/railway-service-settings.json`](../docs/railway-service-settings.json) 填（改设置先改 Railway，再改抄本，用 `get-service-config` 读回核对；`worker/railway.json` 已按 S-27 删除，不许加回）。
 2. 配 env:
@@ -63,9 +63,10 @@ staging)**没有任何症状** —— 服务照常 200、日志照常干净。�
 3. GitHub repo secrets 加:`WORKER_URL`(Railway 域名)、`WORKER_API_KEY`(= Railway 那个)。
 4. (D-100 前) daily-sync 的 essence/curate 步骤 gate 在 `WORKER_URL != ''`; **现在** daily-sync 不读 `WORKER_URL`, 只有 features-sync / backfill-features 读。
 
-> ⚠️ 配完 worker 后,GitHub 上的 `ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL` 就**不再需要**了
-> (essence/curate 的 LLM 调用已搬到 Railway)。删掉它们可避免有人误以为 GitHub 还在直跑 LLM。
-> daily-sync 之前的"红"正是因为 GitHub 配了 `ANTHROPIC_API_KEY` → essence/curate 真跑 → 连不上网关。
+> ⚠️ **别删 GitHub 上的 `ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL`**(D-100 之后的现状): 夜跑 daily-sync 的 essence、
+> 策展、D-233 的馆员预热, 还有 recurate-lessons 的重策展, 都在 GitHub 上直连中转站, 缺这把 key 会直接报错。
+> worker 现在只剩特征层 (`/annotate-features`) 有调用方; Railway 上配的那一份只给 worker 自己的子进程用。
+> (D-100 之前这里写的是「配完 worker 后 GitHub 上的 key 就不再需要、可以删」, 那时 essence / 策展在 worker 上跑。)
 
 ## 已知坑 / 运维(2026-06-04 首次上线实测)
 

@@ -25,6 +25,8 @@ check_orchestration() 是原块逐字搬过来的 (只把顶层 import 提到文
     --done-by → 退出 2 不调模型不写库; 主题库那条路 (31 行、8 个代码题、写 note_features、续跑查询) 不变。
     backfill-features.yml 两步真用 bash 跑: 输入校验的拒绝、探针要 worker 回显 bank 且日志是该库版本 (假 curl),
     主题库的请求体不带 bank。worker 的 _BANKS 与 fb.BANKS 的键一致; --worker 时 bank 闭集、副题库的 400、回显。
+  · backfill-features 的 batch 上限 (主题库 3 / 副题库 8, D-077) 和边缘 502 / 409 (假 curl 按序回码): 带 reannotate 的批撞 502 /
+    请求发出后断开只发 1 次、记「待核」不算失败; 409 等锁不占 6 次重试; 整项目模式 502→409→200 不判红、连着 3 批 502 才停。
 挡不住什么:
   · 真库上 PostgREST 的 like / eq 语义 —— 这里的假库按 SQL LIKE 自己实现了一遍 (% 任意串, _ 单字)。
   · 调用方 (features-sync / backfill-features) 有没有真的给 worker 和计数脚本传同一个 done_by ——
@@ -697,7 +699,7 @@ def check_workflow_inputs() -> None:
     sha8 = READER["_sha256"][:8]
     ok_reader = {"PROJECT": "gate1r", "BATCH": "6", "MAXB": "120", "NOTE_IDS": ids, "RUN_TAG": R_TAG,
                  "BANK_SHA": sha8, "REANNOTATE": "false", "MODEL": R_MODEL, "CODE_ONLY": "false", "BANK": "reader"}
-    prim = {"PROJECT": "gate1", "BATCH": "6", "MAXB": "120", "NOTE_IDS": ids, "RUN_TAG": "primary",
+    prim = {"PROJECT": "gate1", "BATCH": "2", "MAXB": "120", "NOTE_IDS": ids, "RUN_TAG": "primary",
             "BANK_SHA": "", "REANNOTATE": "false", "MODEL": "", "CODE_ONLY": "false", "BANK": ""}
     cwd = ROOT / "scripts"
     r = _bash_step(script, ok_reader, cwd)
@@ -720,8 +722,18 @@ def check_workflow_inputs() -> None:
     for patch_env, needle in cases:
         r = _bash_step(script, {**ok_reader, **patch_env}, cwd)
         assert r.returncode != 0 and needle in r.stdout, (patch_env, r.returncode, r.stdout[-400:])
+    # batch 上限 (D-077): 主题库 3 (两种模式), 副题库 8; code_only 另算 100
+    whole = {**prim, "NOTE_IDS": "", "PROJECT": "NUC_phase1", "RUN_TAG": ""}
+    for env in (dict(prim, BATCH="3"), dict(whole, BATCH="3"), dict(ok_reader, BATCH="8"),
+                dict(prim, BATCH="40", CODE_ONLY="true")):
+        r = _bash_step(script, env, cwd)
+        assert r.returncode == 0, (env, r.stdout[-400:])
+    for env, needle in ((dict(prim, BATCH="4"), "上限 3"), (dict(whole, BATCH="6"), "上限 3"),
+                        (dict(ok_reader, BATCH="9"), "上限 8")):
+        r = _bash_step(script, env, cwd)
+        assert r.returncode != 0 and needle in r.stdout, (env, r.returncode, r.stdout[-400:])
     print("  ✓ backfill-features 输入校验 (bash 真跑): reader 要 fqr- / bank_sha / model, 不收 code_only / reannotate / "
-          "整项目模式 / 路径; 主题库三种老用法照旧放行")
+          "整项目模式 / 路径; 主题库三种老用法照旧放行; batch 上限主题库 3 (两种模式) / 副题库 8")
 
 
 _FAKE_CURL = r"""
@@ -750,7 +762,7 @@ def check_workflow_probe() -> None:
                                                  encoding="utf-8")
             body = _FAKE_CURL + script.replace("/tmp/", td + "/")
             full = {"FAKE_DIR": td, "WORKER_URL": "http://worker.invalid", "WORKER_API_KEY": "k", "NOTE_IDS": ids,
-                    "BATCH": "6", "REANNOTATE": "false", "CODE_ONLY": "false", **env}
+                    "BATCH": "2", "REANNOTATE": "false", "CODE_ONLY": "false", **env}
             r = _bash_step(body, full, ROOT / "scripts")
             p = Path(td) / "bodies.jsonl"
             sent = [json.loads(ln) for ln in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
@@ -785,6 +797,137 @@ def check_workflow_probe() -> None:
         assert rc == 0 and len(sent) == 3 and not any("bank" in x for x in sent), (b, rc, out[-400:], sent)
     print("  ✓ backfill-features 探针 (bash + 假 curl): reader 要 worker 回显 bank 且日志是 bank=fq-v0.2-cand-reader, 否则停在探针"
           "、不发真请求; 每一批也要回显 bank, 中途换回旧 worker → 第一批就停、不重试; 请求体带 bank; 主题库请求体不带 bank、旧 worker 照旧放行")
+
+
+# 按序回码的假 curl: codes 文件一行一个 (200 / 409 / 502 / rc<N> = curl 自己失败、退出码 N), 用完按 200; 探针永远 200。
+# GET /health 按 health 文件逐行回 (最后一行一直用; 没有就回 running 为空), 不占 codes、不记进 bodies。
+# 计数脚本按 rems 文件逐行回 (最后一行一直用); 恢复报告打桩, 不连库。
+_SEQ_CURL = r"""
+curl() {
+  local out="" body="" code url=""
+  while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; -d) body="$2"; shift 2;; http*) url="$1"; shift;; *) shift;; esac; done
+  case "$url" in */health)
+    echo health >> "$FAKE_DIR/health_calls"
+    if [ -s "$FAKE_DIR/health" ]; then head -1 "$FAKE_DIR/health"; [ "$(wc -l < "$FAKE_DIR/health")" -le 1 ] || sed -i 1d "$FAKE_DIR/health"
+    else echo '{"running":[]}'; fi
+    return 0;;
+  esac
+  printf '%s\n' "$body" >> "$FAKE_DIR/bodies.jsonl"
+  case "$body" in *'"dry_run":true'*) cp "$FAKE_DIR/probe_fixture.json" "$out"; printf 200; return 0;; esac
+  code=$(head -1 "$FAKE_DIR/codes"); sed -i 1d "$FAKE_DIR/codes"
+  case "$code" in
+    ''|200) cp "$FAKE_DIR/chunk.json" "$out"; printf 200;;
+    rc*) printf 000; return "${code#rc}";;
+    *) printf '<html>%s</html>' "$code" > "$out"; printf '%s' "$code";;
+  esac
+}
+sleep() { echo "$1" >> "$FAKE_DIR/sleeps"; }
+python() {
+  case "$1" in
+    count_unannotated_features.py)
+      head -1 "$FAKE_DIR/rems"; [ "$(wc -l < "$FAKE_DIR/rems")" -le 1 ] || sed -i 1d "$FAKE_DIR/rems"; return 0;;
+    feature_recovery_report.py) echo "recovery report (stub)"; return 0;;
+  esac
+  command python "$@"
+}
+"""
+
+
+def _seq_run(step: str, env: dict, codes: list[str], rems: list[int] | None = None,
+             health: list[str] | None = None, calls: list | None = None) -> tuple[int, str, list[dict], list[str]]:
+    script = _wf_step(step)
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        probe = {"ok": True, "note_ids_count": 1,
+                 "stderr_tail": f"2026 [INFO] annotate_features · bank=fq-v0.1 sha={PRIMARY_SHA[:12]}… model=m run_tag=primary"}
+        (d / "probe_fixture.json").write_text(json.dumps(probe, ensure_ascii=False), encoding="utf-8")
+        (d / "chunk.json").write_text(json.dumps({"ok": True, "note_ids_count": 2, "returncode": 0,
+                                                  "stdout_tail": "Done: {\"ok\": 2}"}), encoding="utf-8")
+        (d / "codes").write_text("".join(c + "\n" for c in codes), encoding="utf-8")
+        (d / "rems").write_text("".join(f"{n}\n" for n in (rems or [0])), encoding="utf-8")
+        if health:
+            (d / "health").write_text("".join(h + "\n" for h in health), encoding="utf-8")
+        full = {"FAKE_DIR": td, "WORKER_URL": "http://worker.invalid", "WORKER_API_KEY": "k", "BATCH": "2",
+                "REANNOTATE": "false", "CODE_ONLY": "false", "RUN_TAG": "primary", "MODEL": "", "BANK_SHA": "",
+                "BANK": "", "CODE_EXTRACTOR": "", **env}
+        r = _bash_step(_SEQ_CURL + script.replace("/tmp/", td + "/"), full, ROOT / "scripts")
+        p, sl = d / "bodies.jsonl", d / "sleeps"
+        sent = [json.loads(ln) for ln in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
+        sleeps = sl.read_text(encoding="utf-8").split() if sl.exists() else []
+        hc = d / "health_calls"
+        if calls is not None:
+            calls.append(len(hc.read_text(encoding="utf-8").split()) if hc.exists() else 0)
+        return r.returncode, r.stdout + r.stderr, [b for b in sent if not b.get("dry_run")], sleeps
+
+
+def check_workflow_edge_502() -> None:
+    nid = "Run only the given note_ids"
+    ids = "NUC_phase1_recSynthA,NUC_phase1_recSynthB,NUC_phase1_recSynthC"     # batch 2 → [A, B] + [C]
+    first = ["NUC_phase1_recSynthA", "NUC_phase1_recSynthB"]
+
+    def posts(sent, note_ids):
+        return sum(1 for b in sent if b.get("note_ids") == note_ids)
+    # 带 reannotate: 第一批边缘 502 → 只发 1 次 (重发 = 整批再付一遍); 第二批撞锁 409 两次、等锁不占重试, 然后 200
+    rc, out, sent, sleeps = _seq_run(nid, {"NOTE_IDS": ids, "REANNOTATE": "true"}, ["502", "409", "409", "200"])
+    assert rc == 0 and posts(sent, first) == 1 and posts(sent, ["NUC_phase1_recSynthC"]) == 3, (rc, out[-800:], sent)
+    assert all(b.get("reannotate") is True for b in sent), sent
+    assert "边缘超时待核 1 批" in out and "失败 0 批" in out and "1 批 (共 2 篇)" in out and "[try 2]" not in out, out[-800:]
+    assert sleeps == ["60", "60"] and "recSynth" not in out.split("── 结束")[1], (sleeps, out[-600:])   # 收尾只报数量, 不列 id
+    # 边缘超时的不是最后一批 (下一批会撞 409 等锁): 收尾不去问 /health
+    hc = []
+    _seq_run(nid, {"NOTE_IDS": ids, "REANNOTATE": "true"}, ["502", "409", "409", "200"], calls=hc)
+    assert hc == [0], hc
+    # 最后一批边缘超时 (codex review on truth-vault#435): 下一步要清馆员缓存, 先等 worker 的 /health 不再报
+    # annotate_feature_pass.py 在跑; 不重发、不花钱, 只 sleep 30s 再问
+    busy, free = '{"running":["annotate_feature_pass.py"]}', '{"running":[]}'
+    hc = []
+    rc, out, sent, sleeps = _seq_run(nid, {"NOTE_IDS": ids, "REANNOTATE": "true"}, ["200", "502"],
+                                     health=[busy, busy, free], calls=hc)
+    assert rc == 0 and posts(sent, ["NUC_phase1_recSynthC"]) == 1 and hc == [3], (rc, out[-800:], sent, hc)
+    assert sleeps == ["30", "30"] and "worker 后台那批跑完了" in out and "边缘超时待核 1 批" in out, (sleeps, out[-800:])
+    # /health 一直说在跑 (或读不到): 最多等 34 次就照常往下走, 提醒跑完后手动再清; 不判红 (边缘超时不算失败)
+    for h in (busy, "not json", '{"ok":true}'):
+        hc = []
+        rc, out, sent, sleeps = _seq_run(nid, {"NOTE_IDS": ids, "REANNOTATE": "true"}, ["200", "502"], health=[h], calls=hc)
+        assert rc == 0 and sleeps == ["30"] * 34 and hc == [35], (h, rc, sleeps, hc, out[-600:])
+        assert "手动再清一次" in out and "worker 后台那批跑完了" not in out and posts(sent, ["NUC_phase1_recSynthC"]) == 1, (h, out[-600:])
+    # 请求发出去之后超时断开 (curl 28) 同理只发 1 次; 根本没连上 (curl 7) 什么都没跑, 照旧重试
+    rc, out, sent, _ = _seq_run(nid, {"NOTE_IDS": ids, "REANNOTATE": "true"}, ["rc28"])
+    assert rc == 0 and posts(sent, first) == 1 and "边缘超时待核 1 批" in out, (rc, out[-600:], sent)
+    rc, out, sent, _ = _seq_run(nid, {"NOTE_IDS": ids, "REANNOTATE": "true"}, ["rc7", "200"])
+    assert rc == 0 and posts(sent, first) == 2 and "边缘超时待核 0 批" in out, (rc, out[-600:], sent)
+    # 不带 reannotate: 502 照旧重发 (已答过的篇 pass 自己跳过, 不重复付钱)
+    rc, out, sent, _ = _seq_run(nid, {"NOTE_IDS": ids}, ["502", "200"])
+    assert rc == 0 and posts(sent, first) == 2 and "边缘超时待核 0 批" in out and "失败 0 批" in out, (rc, out[-600:], sent)
+    # 409 × 5 (WAIT_409_MAX) 然后 200: 等锁 5 次、一次重试都没占, 不记失败批; 第 6 次 409 才占掉一次重试
+    rc, out, sent, sleeps = _seq_run(nid, {"NOTE_IDS": ids}, ["409"] * 5 + ["200"])
+    assert rc == 0 and posts(sent, first) == 6 and "[try 2]" not in out and "失败 0 批" in out, (rc, out[-600:], sent)
+    assert sleeps == ["60"] * 5, sleeps
+    rc, out, sent, _ = _seq_run(nid, {"NOTE_IDS": ids}, ["409"] * 6 + ["200"])
+    assert rc == 0 and posts(sent, first) == 7 and "[try 2]" in out and "[try 3]" not in out, (rc, out[-600:], sent)
+    # 真失败 (500) 还是 6 次就记失败批、判红
+    rc, out, sent, _ = _seq_run(nid, {"NOTE_IDS": ids, "REANNOTATE": "true"}, ["500"] * 6)
+    assert rc == 1 and posts(sent, first) == 6 and "失败 1 批" in out, (rc, out[-600:], sent)
+
+    loop = "Loop worker"
+    whole = {"PROJECT": "NUC_phase1", "MAXB": "6"}
+    # 整项目: 502 → (下一轮 remaining 没降也不判停滞) 409 等锁 → 200 → 200 → 抽完, 不判红
+    rc, out, sent, sleeps = _seq_run(loop, whole, ["502", "409", "200", "200"], [10, 10, 8, 0])
+    assert rc == 0 and len(sent) == 4 and "边缘 502 1 批" in out and "::error::" not in out, (rc, out[-800:], sent)
+    assert sleeps == ["60"] and "[try 2]" not in out, (sleeps, out[-600:])
+    # 反证: 没有 502 时 remaining 两轮不降照样停
+    rc, out, sent, _ = _seq_run(loop, whole, ["200", "200"], [10, 10])
+    assert rc == 1 and "连续两轮停在 10" in out and len(sent) == 1, (rc, out[-600:])
+    # 连着 3 批边缘 502 → 停 (一批 2 篇都跑不进 5 分钟), 不一直撞
+    rc, out, sent, _ = _seq_run(loop, whole, ["502"] * 6, [10])
+    assert rc == 1 and len(sent) == 3 and "连续 3 批边缘 502" in out, (rc, out[-600:], sent)
+    # 真失败: 6 次 (文案照实写 6 次)
+    rc, out, sent, _ = _seq_run(loop, whole, ["500"] * 6, [10])
+    assert rc == 1 and len(sent) == 6 and "连续 6 次失败" in out, (rc, out[-600:], sent)
+    print("  ✓ backfill-features 边缘 502 / 409 (bash + 按序回码的假 curl): 带 reannotate 的批 502 / 发出后断开只发 1 次、记待核不算失败、"
+          "收尾不列 id; 最后一批边缘超时先等 worker /health 不再报在跑再往下 (清缓存那步), 等不到最多 34×30s 后提醒手动再清; "
+          "没连上照旧重试; 不带 reannotate 照旧重发; 409 等锁不占 6 次重试; 整项目 502→409→200 不判红, "
+          "连着 3 批 502 / 6 次真失败才停, 没 502 时停滞照样停")
 
 
 def check_worker_banks_source() -> None:
@@ -870,6 +1013,7 @@ def main(argv: list[str] | None = None) -> int:
     check_reader_main()
     check_workflow_inputs()
     check_workflow_probe()
+    check_workflow_edge_502()
     check_worker_banks_source()
     print("✓ 特征层编排自检 + 续跑判据 (D-085) + 副题库 (D-128): 全过")
     return 0

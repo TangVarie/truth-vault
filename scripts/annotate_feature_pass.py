@@ -92,7 +92,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from _common import (fetch_all_pages, get_supabase_client, is_gateway_filtered, is_missing_db_object,
+from _common import (brief_exc, fetch_all_pages, get_supabase_client, is_gateway_filtered, is_missing_db_object,
                      load_mapping, setup_logger, warn_missing_migration_once, _iso_now)
 import feature_bank as fb
 
@@ -1011,7 +1011,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 write_raw_counts(sb, note["note_id"], res["raw_counts"], bank["bank_version"], dry_run=False)
             write_answers(sb, res["rows"], dry_run=False)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("write rejected %s: %s", note["note_id"], exc)
+            # 日志只打类名 + code: 拒行时 PostgREST 的 details 是整行 (answer、evidence = 笔记原句), 这行会进 worker 的
+            # stdout_tail, 而 worker 在 Railway 上判不出是不是公开日志。完整报错只留在 worker 本地的失败记录里 (下一行)。
+            logger.warning("write rejected %s: %s", note["note_id"], brief_exc(exc))
             stats["failed"] += 1
             stats["systemic_failed"] += 1
             _append_failed(fq, note, args.project_id, [f"write_rejected: {exc}"])

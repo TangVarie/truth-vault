@@ -322,8 +322,10 @@ def write_lesson_back(sb, note_id: str, model: str, parsed: dict, dry_run: bool)
 
 def _warm_active_librarian_cache(sb) -> None:
     """D-232 W1: 策展收尾给近 30 天活跃映射项目预热空 delta 馆员缓存(规律臂 explore=False)。
-    失败只记日志, 绝不把策展夜跑拖红; FLYWHEEL_WARM_ON_CURATE=0 可临时关掉。"""
-    if (os.environ.get("FLYWHEEL_WARM_ON_CURATE") or "1").strip().lower() in ("0", "false", "off", "no"):
+    失败只记日志, 绝不把策展夜跑拖红。默认关 (D-235), 设 FLYWHEEL_WARM_ON_CURATE=1 才预热: 不带 --project 的重策展
+    (recurate-lessons 最多 20 轮的循环、worker /curate) 每一轮都把 curated_at 置成现在, 整架的 library_version 跟着变,
+    上一轮收尾付钱写进去的缓存行马上作废。定时预热只走 daily-sync 那一步 (D-233)。"""
+    if (os.environ.get("FLYWHEEL_WARM_ON_CURATE") or "0").strip().lower() not in ("1", "true", "on", "yes"):
         return
     try:
         root = Path(__file__).resolve().parent.parent
@@ -331,9 +333,10 @@ def _warm_active_librarian_cache(sb) -> None:
             sys.path.insert(0, str(root))
         from librarian.core import warm_active_projects
         res = warm_active_projects(sb, days=30)
-        logger.info("Warm active librarian cache: active=%s attempted=%s succeeded=%s failed=%s statuses=%s error=%s",
-                    res.get("active_projects"), res.get("attempted"), res.get("succeeded"), res.get("failed"),
-                    res.get("statuses"), res.get("error"))
+        logger.info("Warm active librarian cache: active=%s attempted=%s succeeded=%s skipped=%s cached=%s failed=%s "
+                    "statuses=%s error=%s",
+                    res.get("active_projects"), res.get("attempted"), res.get("succeeded"), res.get("skipped"),
+                    res.get("cached"), res.get("failed"), res.get("statuses"), res.get("error"))
     except Exception as exc:  # noqa: BLE001 — 预热是增强项, 不能拖垮策展
         logger.warning("Warm active librarian cache skipped: %s", type(exc).__name__)
 
@@ -424,6 +427,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         # 单卡最多试 2 次。call_claude 自身只重试【API 错误】,不重试"HTTP 200 但返回非法 JSON /
         # 不合规"——而 LLM 偶发吐坏 JSON 正是此类(实测 NRT_2 15 张里偶发 1 张 json_parse_failed)。
         # curate 是 best-effort 富集,单卡抽风不该拖红整条 daily-sync,故失败重提一次。
+        # 外层只为 json_parse_failed / validate 失败重提: call_claude 抛出来的 API 错误, 要么它自己已经按退避重试过,
+        # 要么是 400 / 鉴权这类再发也一样的, 外层不再整轮重来 (D-235: 以前单卡最坏 2×3×3 个请求)。
         parsed, errors = None, ["not_attempted"]
         for attempt in (1, 2):
             try:
@@ -431,7 +436,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             except Exception as exc:
                 errors = [f"api_failed: {exc!r}"]
                 logger.warning("curate API failed for %s (try %d): %r", note_id, attempt, exc)
-                continue
+                break
             parsed = parse_claude_json(raw)
             errors = validate_lesson(parsed) if parsed is not None else ["json_parse_failed"]
             if not errors:
@@ -470,13 +475,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         if note_ids is not None:
             # 点名的卡多半已策展 (is_curated=true): 夜跑只策展没策展过的, --recurate-stale 只挑 essence 比卡新的,
             # 两条都挑不到它们 —— 这里不能说「下轮重试」, 要拿上面那行的 id 再触发一次 (D-123 复审)
-            logger.warning("curate 有 %d 张失败(已各重试一次),ok=%d;点名模式没有夜跑兜底,"
+            logger.warning("curate 有 %d 张失败(坏 JSON / 不合规的已各重提一次, API 错误按 call_claude 自己的重试),ok=%d;点名模式没有夜跑兜底,"
                            "用上一行「note_ids 失败」的 id 再触发一次 --note-ids。", stats["failed"], stats["ok"])
         else:
-            logger.warning("curate 有 %d 张失败(已各重试一次),ok=%d;失败卡下轮幂等重试,不拖红本次。",
+            logger.warning("curate 有 %d 张失败(坏 JSON / 不合规的已各重提一次, API 错误按 call_claude 自己的重试),ok=%d;失败卡下轮幂等重试,不拖红本次。",
                            stats["failed"], stats["ok"])
-    # D-232 W1: 整库手动真跑(不带 --project / --note-ids / --dry-run)收尾顺手预热活跃项目缓存;
-    # daily-sync 的 per-project 循环另在 workflow 收尾只调一次 warm-active (避免 N 个项目重复预热)。
+    # D-232 W1: 整库手动真跑(不带 --project / --note-ids / --dry-run)、且显式设了 FLYWHEEL_WARM_ON_CURATE=1 时, 收尾预热
+    # 活跃项目缓存 (D-235 起默认关); daily-sync 的 per-project 循环另在 workflow 收尾只调一次 warm-active (D-233)。
     if not args.dry_run and note_ids is None and not args.project:
         _warm_active_librarian_cache(sb)
     return 0

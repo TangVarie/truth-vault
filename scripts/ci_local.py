@@ -6,7 +6,7 @@ Usage (from anywhere; REPO must be a git clone, check_gate1_review needs `git ch
 - Runs each `run:` step of the chosen job with `bash -e -o pipefail`, in the step's
   working-directory, with GITHUB_STEP_SUMMARY / GITHUB_OUTPUT / GITHUB_ENV sent to /dev/null.
 - Skips steps that only install dependencies: install scripts/requirements.lock (plus pyyaml,
-  fastapi, 'httpx<0.28', starlette, uvicorn) into the interpreter running this file first.
+  fastapi, starlette, uvicorn) into the interpreter running this file first.
   Steps that pip-install inline and then test are run as they are.
 - The `sql` job needs a throwaway Postgres 16 and a database named tv_ci; it is not run here
   (see docs/handoff-2026-11-22-four-repos.md section 5).

@@ -2,7 +2,7 @@
 -- security_revoke_anon_write_public_tables.sql
 -- 防篡改:撤掉 anon / authenticated 对若干 public.* 表的写权限。
 --
--- 背景:看板客户端内嵌的 anon key 是公开的。这些 public 表 RLS 关闭,
+-- 背景:看板客户端内嵌的 anon key 是公开的(2026-08 时的情况, 现在 anon key 只在看板服务端读 v_dash_*)。这些 public 表 RLS 关闭,
 -- 默认 anon/authenticated 可读写 → 任何拿到 anon key 的人都能改库。
 -- 决策(用户):不开 RLS、保留读权限(不影响现有读取方),仅撤写权限。
 -- service_role 不受影响(只 REVOKE anon/authenticated)→ 后端 app 照常写。

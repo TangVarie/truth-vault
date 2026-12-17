@@ -285,6 +285,8 @@ _MAPPINGS_DIR = Path(__file__).resolve().parent.parent / "mappings"
 
 _ALLOWED_TIER_SOURCES = {"状态字段", "备注字段"}
 _ALLOWED_TITLE_EXTRACTION = {"column", "markers", "none"}   # docs/28 §3 第 4 条
+# sync_config.sync_interval (D-047): 只认这两个值; 不写 = 每晚跑 (只为老 mapping 兼容, skip_on_demand_on_cron 照跑)。
+_ALLOWED_SYNC_INTERVALS = {"daily", "on_demand"}
 
 # mapping yaml 允许出现的顶层键 (A11)。新增键要【同步】加进来, 否则 load_mapping 直接红。
 # 这份清单是 2026-09-22 从 18 份 mapping 的并集取的, 外加 brand_aliases(Q3 要写进 14 份,
@@ -360,6 +362,15 @@ def load_mapping(project_id: str) -> dict:
         both = sorted(set(ign) & set((m.get("direction_decomposition") or {}).keys()))
         if both:
             raise ValueError(f"{path}: {both} 既在 direction_ignore_tokens 里又是 direction_decomposition 的方向, 二选一")
+    # sync_interval 闭集 (D-047): 夜跑判「跳不跳」只认 == "on_demand"。以前拼错 (ondemand / on-demand) 或写模板里列过的
+    # weekly (从没实现) 都会静默当成 daily, 没验证过的表当晚就自动入库、按没拍板的方向做付费标注。不写照旧 = 每晚跑。
+    sc = m.get("sync_config")
+    si = sc.get("sync_interval") if isinstance(sc, dict) else None
+    if si is not None and si not in _ALLOWED_SYNC_INTERVALS:
+        raise ValueError(
+            f"{path}: sync_config.sync_interval={si!r} 不在 {sorted(_ALLOWED_SYNC_INTERVALS)} 里。"
+            f"没验证过的表写 on_demand, 验证过要进夜跑写 daily (D-047)。"
+        )
     # ── 顶层键白名单 (A11, 2026-09-22)────────────────────────────────────────
     # 拼错一个顶层键, 今天的失效方式是【静默】: 上面每一处都是 m.get(...), 取不到就退成
     # 默认值, 整段校验跳过。brand_aliases 就是典型 —— 写成 brand_alias 的话 :329 拿到
@@ -1885,8 +1896,8 @@ def fetch_long_vanished(sb, project_id: Optional[str] = None,
 
 # D-129 挪表的 id 映射 (old_id → new_id, 9 行废稿 new_id 为空)。发现半 / 留出半按 old_id 定 (D-128 补记)。
 # ⚠️ 它名字里带 backup, 但只要还有人按半区取数 (读者题闸二、每季度找新特征 G-18) 就不能删 —— 删了 fetch_half_alias
-#    会让这两条路 fail closed。所以永久保留: verify_supabase_state.sql #92 把它除外、OPEN-ITEMS S-02 不删它
-#    (check_gate2_run §8c 守着这两处)。
+#    会让这两条路 fail closed。所以永久保留: verify_supabase_state.sql #92 把它除外、OPEN-ITEMS 里任何说「可删」的分句
+#    都不带它 (S-02 开着时还要写明永久保留; check_gate2_run §8c 守着这几处, 条目关了挪进「已关」也照核, D-235)。
 D129_ID_MAP_TABLE = "backup_d129_ids_20261026"
 
 

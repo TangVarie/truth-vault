@@ -1,5 +1,7 @@
 # Truth Vault · 实施手册 (Implementation Guide)
 
+> **生产早已运行，本文只当历史看（D-235，2026-12-17）。** 不要照本文建库、跑迁移（Step 3 / 4 的 `sanshengliubu-patches/`、`autowriter-migrations/` 已被各仓自己的 migrations 取代）或改 cron（Step 8：定时一直开着，12-07 起夜跑由 tv-worker 准时派，S-26）；通道 1（D-217）和通道 2 的 push（D-038）都已退役。现在的入口是 [docs/roc-1.0-release.md](docs/roc-1.0-release.md)，TV 日常看 [HANDOFF.md](HANDOFF.md)，部署设置见 [docs/railway-service-settings.json](docs/railway-service-settings.json)。
+
 > **这份文档给谁看**
 > - 第一次接手 Truth Vault 部署 / 集成 / 运维的工程师
 > - 假设你**完全不熟悉**这三个项目, 也不熟悉 Supabase / 飞书 OpenAPI / GitHub Actions
@@ -306,7 +308,7 @@ source .env  # 把环境变量加载进当前 shell
 # 第一步: feishu → TV 主数据
 python sync_feishu_notes_to_truth_vault.py NUC_phase1 --dry-run --limit 5
 
-# 第二步: TV → ssll (没爆款的话会直接 "Found 0 pending", 那也算对)
+# 第二步: TV → ssll (已退役 D-217, 只看名单; 没爆款的话会直接 "Found 0 pending", 那也算对)
 python sync_truth_vault_baokuan_to_sanshengliubu.py --dry-run
 
 # 第三步: TV → autowriter
@@ -329,6 +331,8 @@ python preview_injection_candidates.py --project NUC_phase1
 - `mapping_to_autowriter_project_id IS NULL`: 该 TV 项目还没建跟 autowriter 项目的映射. 见 § 4.
 
 ### Step 8 · 启用 daily-sync cron (~5 分钟)
+
+> **历史，不要再做（D-235）**：生产的定时一直开着，12-07 起夜跑由 tv-worker 准时派（S-26）；下面「取消 `# schedule:` 注释」那一步是 05 月第一次部署时的写法。
 
 **前置**: Step 7 全部 dry-run 通过.
 

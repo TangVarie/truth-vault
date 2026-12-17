@@ -11,9 +11,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
  *  · done 单调棘轮(进度条不回退);事件流按吞吐节拍出:done 前进时出解析「第 N 篇✓」,
  *    追平在途后出非计数活动事件(判级/回流/快照/借卡)→ 视觉常活但解析序号不暴冲。
  * 唯一"模拟"的是处理节奏与在途量;核心总数(曝光/爆款/经验卡)在别处都是真值。
+ * 以上只在 live=true(对外看板)。live=false(对内座舱)不出事件流,中栏是「端口快照」—— 只列各端口传进来的真实计数;
+ * 端口在线数按在线比例上色(全在线绿 / 部分橄榄 / 0 个红),不是绿色的端口(掉线、陈旧、无信号、不判)圆点和信号柱不动(D-235)。
  */
 
-const MUTE = "#8A8F98", BORD = "rgba(255,255,255,0.08)", LIME = "#C6F24E", LAV = "#BFB9E6", CORAL = "#F2542D";
+const MUTE = "#8A8F98", BORD = "rgba(255,255,255,0.08)", LIME = "#C6F24E", LAV = "#BFB9E6", CORAL = "#F2542D", OLIVE = "#B0A41C";
 const mono = "var(--font-geist-mono)";
 
 export type Port = { name: string; color: string; val: string; kind?: "parse" };
@@ -64,7 +66,7 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
   const base = notes > 0 ? (annotated / notes) * 100 : 0;
   const remaining0 = Math.max(0, notes - annotated);
   // 在途带宽 cap —— 内外严格分离的关键开关:
-  //  · live=false(对内座舱)→ 0:不模拟在途量, done 恒 = 真实 annotated, 全部真实快照、不动。
+  //  · live=false(对内座舱)→ 0:不模拟在途量, done 恒 = 真实 annotated, 全部真实快照、不动(也不出事件流, 中栏只列端口真实计数)。
   //  · live=true (对外看板)→ 真值上方 ≤48 篇且 ≤annotated 的窄带(放大"变动幅度":不同时刻打开差异更明显),
   //    annotated=0 仍为 0(空表/冷启动绝不凭空造完成项)。
   const cap = live ? Math.min(remaining0, 48, annotated) : 0;
@@ -86,11 +88,10 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
     tickClock();
     const c = setInterval(tickClock, 1000);
 
-    // ── 对内座舱(live=false):全部真实快照 —— done = 真实 annotated, 进度/待篇/事件流全用真值,
-    //    不跑任何模拟、不推进、不造在途量。时钟照走(真实当前时间)。 ──
+    // ── 对内座舱(live=false):全部真实快照 —— done = 真实 annotated, 进度/待篇全用真值,
+    //    不跑任何模拟、不推进、不造在途量, 也不出事件流(中栏是端口快照)。时钟照走(真实当前时间)。 ──
     if (!live) {
       head.current = annotated;
-      setEvs(buildVisible(annotated, L));
       setDone(annotated);
       setPct(notes > 0 ? Math.round((annotated / notes) * 1000) / 10 : 0);
       return () => clearInterval(c);
@@ -137,6 +138,10 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
   }, [annotated, notes, cap, live, L]);
 
   const remaining = Math.max(0, notes - done);
+  // 端口在线数的颜色: 对外看板照旧绿色; 对内座舱按在线比例 —— 全在线绿、部分在线橄榄、一个都不在线红(0/3 不再是绿的)
+  const onlineColor = live || (online > 0 && online >= total) ? LIME : online > 0 ? OLIVE : CORAL;
+  // 对内座舱里不是绿色的端口(掉线 / 陈旧 / 无信号 / 不判)圆点和信号柱不动, 不让掉线的端口看起来也在跑
+  const still = (p: Port) => !live && p.color !== LIME;
 
   return (
     <>
@@ -160,29 +165,41 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
             const val = p.kind === "parse" ? `已标注 ${done.toLocaleString()}/${notes.toLocaleString()}` : p.val;
             return (
               <div key={p.name} style={{ display: "flex", alignItems: "center", gap: 9, padding: "5px 0", fontSize: 12 }}>
-                <span className="lm-dot" style={{ width: 7, height: 7, borderRadius: 99, background: p.color, boxShadow: `0 0 8px ${p.color}`, animationDelay: `${i * 0.3}s`, flexShrink: 0 }} />
+                <span className={still(p) ? undefined : "lm-dot"} style={{ width: 7, height: 7, borderRadius: 99, background: p.color, boxShadow: `0 0 8px ${p.color}`, animationDelay: `${i * 0.3}s`, flexShrink: 0 }} />
                 <span style={{ width: 74, color: "#cfd3da", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flexShrink: 0 }}>{p.name}</span>
                 <span suppressHydrationWarning style={{ flex: 1, color: MUTE, fontFamily: mono, fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{val}</span>
                 <span style={{ width: 24, height: 12, display: "inline-flex", alignItems: "flex-end", gap: 2, flexShrink: 0 }}>
-                  {[0, 1, 2, 3].map((b) => <span key={b} className="lm-bar" style={{ flex: 1, height: "50%", background: p.color, opacity: 0.7, borderRadius: 1, animationDelay: `${b * 0.13 + i * 0.1}s` }} />)}
+                  {[0, 1, 2, 3].map((b) => <span key={b} className={still(p) ? undefined : "lm-bar"} style={{ flex: 1, height: "50%", background: p.color, opacity: 0.7, borderRadius: 1, animationDelay: `${b * 0.13 + i * 0.1}s` }} />)}
                 </span>
               </div>
             );
           })}
         </div>
-        {/* 事件流:每完成一条按序号生成 */}
+        {/* 事件流:每完成一条按序号生成(只在对外看板); 对内座舱这一栏是端口快照, 只列真实计数 */}
         <div className="lm-mid" style={{ borderLeft: `1px solid ${BORD}`, borderRight: `1px solid ${BORD}`, paddingLeft: 18, paddingRight: 18 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: MUTE, fontFamily: mono, letterSpacing: "0.1em", marginBottom: 12 }}><span suppressHydrationWarning>{live ? `实时事件流 · 吞吐 ≈${rate} 条/分` : "近期标注 · 真实快照"}</span><span style={{ color: LIME }} suppressHydrationWarning>{clock}</span></div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {evs.map((e, i) => (
-              <div key={e.id} className={i === 0 ? "lm-in" : undefined} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, fontFamily: mono, opacity: 1 - i * 0.16 }}>
-                <span style={{ width: 6, height: 6, borderRadius: 99, background: e.color, flexShrink: 0 }} />
-                <span style={{ color: "#cfd3da", minWidth: 92, flexShrink: 0 }}>{e.name}</span>
-                <span style={{ color: "#aeb4bd", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.line}</span>
-                <span style={{ color: e.color, opacity: 0.9, flexShrink: 0 }}>✓</span>
-              </div>
-            ))}
-          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: MUTE, fontFamily: mono, letterSpacing: "0.1em", marginBottom: 12 }}><span suppressHydrationWarning>{live ? `实时事件流 · 吞吐 ≈${rate} 条/分` : "端口快照 · 真实计数"}</span><span style={{ color: LIME }} suppressHydrationWarning>{clock}</span></div>
+          {!live ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {ports.map((p) => (
+                <div key={p.name} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, fontFamily: mono }}>
+                  <span style={{ width: 6, height: 6, borderRadius: 99, background: p.color, flexShrink: 0 }} />
+                  <span style={{ color: "#cfd3da", minWidth: 92, flexShrink: 0 }}>{p.name}</span>
+                  <span style={{ color: "#aeb4bd", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.val}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {evs.map((e, i) => (
+                <div key={e.id} className={i === 0 ? "lm-in" : undefined} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, fontFamily: mono, opacity: 1 - i * 0.16 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: 99, background: e.color, flexShrink: 0 }} />
+                  <span style={{ color: "#cfd3da", minWidth: 92, flexShrink: 0 }}>{e.name}</span>
+                  <span style={{ color: "#aeb4bd", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.line}</span>
+                  <span style={{ color: e.color, opacity: 0.9, flexShrink: 0 }}>✓</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
         {/* 计数:真值锚 + wall-clock 在途推进(与左/中同源) */}
         <div>
@@ -195,7 +212,7 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: MUTE, marginTop: 5 }}><span className="lm-dot" style={{ width: 5, height: 5, borderRadius: 99, background: LIME }} /><span suppressHydrationWarning>结构化解析 · 待 {remaining.toLocaleString()} 篇</span></div>
           </div>
-          <div><div style={{ fontSize: 24, fontWeight: 800, fontFamily: mono, color: LIME, letterSpacing: "-0.02em" }}>{online}<span style={{ color: MUTE, fontSize: 15 }}>/{total}</span></div><div style={{ fontSize: 11, color: MUTE, marginTop: 2 }}>端口在线</div></div>
+          <div><div style={{ fontSize: 24, fontWeight: 800, fontFamily: mono, color: onlineColor, letterSpacing: "-0.02em" }}>{online}<span style={{ color: MUTE, fontSize: 15 }}>/{total}</span></div><div style={{ fontSize: 11, color: MUTE, marginTop: 2 }}>端口在线</div></div>
         </div>
       </div>
     </>

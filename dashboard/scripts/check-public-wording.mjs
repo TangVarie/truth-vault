@@ -38,7 +38,7 @@ const require = createRequire(import.meta.url);
 /** 不许出现在对外页面上的内部叫法(不分大小写)。加词只改这里。 */
 const BANNED = [
   "ssll", "autowriter", "馆员", "essence", "通道", "sub_direction", "子方向",
-  // 仓库名 / 系统代号(带空格的写法和中文名是这些名字实际当显示标签用的样子，见 config/flywheel.ts)
+  // 仓库名 / 系统代号(带空格的写法和中文名是这些名字实际当显示标签用的样子，已删的 config/flywheel.ts 就这么写过)
   // 注意：不要加 "jev" 这种三个字母的短词——成品层查的是整份 HTML 和压缩后的脚本，里面有每次构建随机生成的
   // 构建号和压缩后的变量名，三个字母碰巧撞上就会误报，构建时好时坏。完整的仓库名 jevforcoentent 已在表里。
   "truth_vault", "truth-vault", "truthvault", "truth vault", "sanshengliubu", "三生六部", "deskcore", "jevforcoentent", "linkcheck", "librarian",

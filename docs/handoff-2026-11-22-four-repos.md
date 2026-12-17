@@ -132,11 +132,11 @@
 四个库 CI 都是 Python 3.11；本机默认 3.13 也能跑绿，但别用 3.12 以后才有的语法；要和 CI 完全一致就用 `/usr/bin/python3.11`（本机有 `uv`）。每个库各建一个 venv。上一个会话的 venv 和草稿目录不会带过来。
 
 **TV**（11-22 实跑：python 108/108、yaml 4/4 是 `scripts/ci_local.py` 在本 PR 上跑的；sql 60/60 是在 7312ede 上手动照 sql job 跑的）
-- 环境：`pip install -r scripts/requirements.lock pyyaml fastapi 'httpx<0.28' starlette uvicorn`（`scripts/requirements-first-image.txt` 只给两个首图 workflow 用）。
+- 环境：`pip install -r scripts/requirements.lock pyyaml fastapi starlette uvicorn`（`scripts/requirements-first-image.txt` 只给两个首图 workflow 用）。
 - 照 CI 跑一遍：`python scripts/ci_local.py <TV 的 git 克隆> [--job python|yaml] [--out 结果.json]`。必须是 git 克隆（`check_gate1_review.py` 要 `git check-ignore`），不能是 `git archive` 出来的目录。
 - sql job 要一个临时的 Postgres 16（`/usr/lib/postgresql/16/bin`），数据库名必须是 `tv_ci`（`check_first_image_pg.py` 等只认 `tv_ci` / `tv_repair` / `tv_full_ci`）；`PGHOST=localhost PGPORT=5433 PGUSER=postgres PGPASSWORD=postgres PGDATABASE=tv_ci`，从仓库根目录依次跑 ci.yml 里 `sql` job 的每个 `run:`（跳过 apt-get）。先跑 `scripts/bootstrap_ci_supabase_roles.sql`，每份 `schemas/*.sql` 跑两次证明可重跑。
 - 单项：`python3 scripts/check_system_map.py`、`python3 scripts/check_codex_gate.py`、`cd scripts && python3 check_first_image_pass.py`（10 节）。
-- 看板：`cd dashboard && npm ci && npm run typecheck && npm run test:check && node scripts/check-public-wording.mjs --source-only`（完整构建要拉 Google Fonts，离线会失败；ci.yml 里没有看板的 job）。
+- 看板：`cd dashboard && npm ci && npm run typecheck && npm run test:check && npm run test:routes && node scripts/check-public-wording.mjs --source-only`（字体全部自托管（`geist` 包，12-17 起不再用 `next/font/google`，D-235），完整构建不需要外网；ci.yml 的 dashboard job 跑 `npm ci`、typecheck、两组 node 单测和这条措辞检查，D-235）。
 
 **aw**（11-22 在默认分支 `ef7d531` 上、Python 3.11、装全依赖实跑：5027 passed / 1 skipped / 7 xfailed；唯一的 skip 是 `tests/test_generation_service.py` 在浅克隆里取不到旧提交）
 - 环境：`pip install -r requirements.lock -r requirements-dev.txt -r deskcore/requirements.txt httpx`。不用设 PYTHONPATH，`tests/conftest.py` 会处理。要是跑出来约 4764 passed / 34 skipped、skip 原因是 could not import fastapi / mcp，就是没装 `deskcore/requirements.txt`；CI 第二遍装全之后，日志里出现 "could not import" 会判红。

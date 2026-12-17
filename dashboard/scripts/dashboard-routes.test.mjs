@@ -26,6 +26,7 @@ function loadTs(relPath, mocks = {}, cache = new Map()) {
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2022,
       esModuleInterop: true,
+      jsx: ts.JsxEmit.ReactJSX,
     },
     fileName: absPath,
   }).outputText;
@@ -144,7 +145,9 @@ function makeFixtureViews(opts = {}) {
   };
 }
 
-function createFakeSb(views, failView = null) {
+// failView: 该视图的查询直接抛异常 (网络层 / 客户端自己出错);
+// errorViews: 该视图照 supabase-js 的真实做法 resolve 成 {data:null, error:{code,…}}, 不抛 —— 视图权限被收、重建失败、超时都是这样
+function createFakeSb(views, failView = null, errorViews = []) {
   const calls = [];
   return {
     calls,
@@ -159,6 +162,10 @@ function createFakeSb(views, failView = null) {
         then(resolve, reject) {
           if (failView === viewName) {
             return Promise.reject(new Error(`synthetic failure on ${viewName}`)).then(resolve, reject);
+          }
+          if (errorViews.includes(viewName)) {
+            const error = { code: "42501", message: `permission denied for view ${viewName}`, details: "row-secret", hint: null };
+            return Promise.resolve({ data: null, error, status: 401 }).then(resolve, reject);
           }
           let data = structuredClone(views[viewName] ?? null);
           if (Array.isArray(data) && lim != null) data = data.slice(0, lim);
@@ -306,6 +313,13 @@ test("最小权限 anon 优先、no-store 实时防陈旧、空库/异常安全�
     try {
       await capturedOptions.global.fetch("https://example.invalid/rest/v1/v_dash_overview", { headers: {} });
       assert.equal(seenInit.cache, "no-store");
+      // 没带 signal 时加一个超时 signal (库慢时不挂到函数超时); 调用方自己带了 signal 就原样用它的
+      assert.ok(seenInit.signal instanceof AbortSignal, "自定义 fetch 没带超时 signal");
+      assert.equal(seenInit.signal.aborted, false);
+      const own = new AbortController();
+      await capturedOptions.global.fetch("https://example.invalid/rest/v1/v_dash_overview", { headers: {}, signal: own.signal });
+      assert.equal(seenInit.signal, own.signal);
+      assert.equal(seenInit.cache, "no-store");
     } finally {
       globalThis.fetch = origFetch;
     }
@@ -335,4 +349,275 @@ test("最小权限 anon 优先、no-store 实时防陈旧、空库/异常安全�
   assert.equal(lowTraffic.prunedOnDemandQueries, 260);
   assert.equal(lowTraffic.periodicSnapshotQueries, 672);
   assert.equal(lowTraffic.preferOnDemandReadOnly, true);
+});
+
+test("单个视图出错 (supabase-js 回 {data:null,error}, 不抛): 其余视图照常解析, 日志只记视图名和错误码", async () => {
+  const dash = loadTs("lib/dashboard-data.ts");
+  const views = makeFixtureViews({ withV7: true });
+  const logged = [];
+  const origError = console.error;
+  console.error = (...args) => { logged.push(args); };
+  try {
+    const okConsole = await dash.getConsoleDashboardData(createFakeSb(views));
+    const okBoard = await dash.getBoardDashboardData(createFakeSb(views));
+    assert.deepEqual(logged, [], "全部视图正常时不该记日志");
+
+    // 座舱: 杠杆视图读不到 → 只有 leverPerf 空, 别的字段和正常时一样
+    const c1 = await dash.getConsoleDashboardData(createFakeSb(views, null, ["v_dash_lever_perf"]));
+    assert.equal(c1.o.ok, true);
+    assert.deepEqual(c1.leverPerf, []);
+    for (const key of ["o", "projects", "matrix", "valence", "archetypes", "intent", "funnel", "projectPerf", "audience", "formats", "reach", "pulse"]) {
+      assert.deepEqual(c1[key], okConsole[key], `杠杆视图出错连带坏了 ${key}`);
+    }
+    // 座舱: 脉搏视图读不到 → pulse 为 null, 别的照常
+    const c2 = await dash.getConsoleDashboardData(createFakeSb(views, null, ["v_dash_system_pulse"]));
+    assert.equal(c2.pulse, null);
+    assert.deepEqual(c2.leverPerf, okConsole.leverPerf);
+    assert.deepEqual(c2.projects, okConsole.projects);
+    // 对外看板: 脉搏 / 杠杆出错不影响别的字段
+    const b1 = await dash.getBoardDashboardData(createFakeSb(views, null, ["v_dash_system_pulse"]));
+    assert.equal(b1.o.ok, true);
+    assert.equal(b1.pulse, null);
+    for (const key of ["o", "projects", "projectTier", "hits", "monthly", "activity"]) {
+      assert.deepEqual(b1[key], okBoard[key], `脉搏视图出错连带坏了 /board 的 ${key}`);
+    }
+    // 总览出错 → 整页走空数据兜底 (和以前一样), 但这回日志里有一行
+    const h1 = await dash.getHomeDashboardData(createFakeSb(views, null, ["v_dash_overview"]));
+    assert.equal(h1.o.ok, false);
+
+    assert.deepEqual(logged, [
+      ["[dash] view failed", "v_dash_lever_perf", "42501"],
+      ["[dash] view failed", "v_dash_system_pulse", "42501"],
+      ["[dash] view failed", "v_dash_system_pulse", "42501"],
+      ["[dash] view failed", "v_dash_overview", "42501"],
+    ]);
+    // 只记视图名和错误码: 报错正文 / details 不进日志
+    const flat = JSON.stringify(logged);
+    assert.ok(!flat.includes("permission denied") && !flat.includes("row-secret"), flat);
+  } finally {
+    console.error = origError;
+  }
+});
+
+test("座舱 LiveMonitor (live=false): 不出算法生成的事件流, 中栏只列端口真实计数; 在线数按比例上色; 不是绿色的端口不动; /board (live=true) 照旧", () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const LM = loadTs("components/LiveMonitor.tsx").default;
+  const LIME = "#C6F24E", OLIVE = "#B0A41C", CORAL = "#F2542D", MUTE = "#8A8F98";
+  const ports = [
+    { name: "写作台", color: CORAL, val: "掉线 12-13 18:30 · 血缘 55 篇" },
+    { name: "飞书投放表", color: OLIVE, val: "陈旧 12-13 10:29 · 1,850 条" },
+    { name: "指标快照", color: LIME, val: "在线 12-13 10:29 · 6,400 快照" },
+    { name: "essence 解析", kind: "parse", color: MUTE, val: "已标注 1,420/1,850" },
+    { name: "ssll 资产库", color: MUTE, val: "最近 12-13 11:02 · 142 条" },
+  ];
+  const render = (props) => renderToStaticMarkup(React.createElement(LM, { annotated: 1420, notes: 1850, ...props }));
+  const text = (html) => html.replace(/<style[\s\S]*?<\/style>/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const onlineColor = (html) => html.match(/<div style="[^"]*color:(#[0-9A-Fa-f]{6})[^"]*">\d+<span/)?.[1];
+
+  const inner = render({ ports, online: 1, total: 3, live: false });
+  const it = text(inner);
+  assert.match(it, /端口快照 · 真实计数/);
+  for (const p of ports) assert.ok(it.includes(p.val), `中栏少了端口的真实计数: ${p.val}`);
+  for (const fake of ["判级", "爆款入库", "借阅经验卡", "篇 ✓", "采集窗口", "近期标注", "实时事件流"]) {
+    assert.ok(!it.includes(fake), `座舱里还有算法生成的事件: ${fake}`);
+  }
+  // 圆点 / 信号柱动画: 只给绿色端口 (这里只有「指标快照」一个) —— 左栏 1 个 lm-dot + 右栏进度那 1 个; 4 根 lm-bar
+  assert.equal((inner.match(/class="lm-dot"/g) ?? []).length, 2);
+  assert.equal((inner.match(/class="lm-bar"/g) ?? []).length, 4);
+  // 在线数颜色: 部分在线橄榄、0 个红、全在线绿
+  assert.equal(onlineColor(inner), OLIVE);
+  assert.equal(onlineColor(render({ ports, online: 0, total: 3, live: false })), CORAL);
+  assert.equal(onlineColor(render({ ports, online: 3, total: 3, live: false })), LIME);
+
+  // 对外看板 (live=true) 不动: 事件流照旧、全部端口都在动、在线数照旧绿色
+  const pub = render({ ports, online: 0, total: 7, live: true });
+  const pt = text(pub);
+  assert.match(pt, /实时事件流/);
+  assert.ok(!pt.includes("端口快照"));
+  assert.equal((pub.match(/class="lm-bar"/g) ?? []).length, 20);
+  assert.equal(onlineColor(pub), LIME);
+});
+
+test("滑动胶囊 (座舱分区导航 / 看板图例): 宽高直接设成按钮尺寸 + translate3d(x, y), 不对带边框的盒子做 scaleX", () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const Nav = loadTs("components/ConsoleNav.tsx").default;
+  const scope = loadTs("components/BoardFrontScope.tsx");
+  const nav = renderToStaticMarkup(React.createElement(Nav, { sections: [{ id: "a", label: "甲" }, { id: "b", label: "乙" }] }));
+  const front = { project_id: "P01_phase1", label: "P01", short: "P01", color: "#F2542D", dImp: 1, dBk: 1, notes: 1, pct: 100 };
+  const hero = renderToStaticMarkup(React.createElement(scope.default, { fronts: [front], totalImp: 1, hits: [], oOk: true, oBaokuan: 1, topInteractions: 1, projects: 1 },
+    React.createElement(scope.BoardHeroCard, { span: "" })));
+  for (const [name, html, cls] of [["ConsoleNav", nav, "cn-pill"], ["BoardHeroCard", hero, "bf-pill-indicator"]]) {
+    const style = html.match(new RegExp(`class="${cls}"[^>]*style="([^"]*)"`))?.[1];
+    assert.ok(style, `${name} 找不到胶囊`);
+    assert.ok(!/scale/i.test(style), `${name} 胶囊又在做 scale: ${style}`);
+    assert.match(style, /width:0/);
+    assert.match(style, /height:0/);
+    assert.match(style, /translate3d\(0px, 0px, 0\)/);
+  }
+  // 两处 CSS 不再写死 1px 宽 / 100% 高 / transform-origin, 过渡只给 transform 和 opacity (D-226 禁布局属性过渡)
+  const rule = (file, sel) => fs.readFileSync(path.join(DASH_ROOT, file), "utf8").match(new RegExp(`^\\${sel}\\{[^\\n]*$`, "m"))?.[0] ?? "";
+  for (const r of [rule("app/console/page.tsx", ".cn-pill"), rule("app/board/page.tsx", ".bf-pill-indicator")]) {
+    assert.ok(r, "找不到胶囊的 CSS");
+    assert.ok(!/width:1px|height:100%|transform-origin/.test(r), r);
+    assert.match(r, /transition:transform [^;]*,opacity [^;]*[;}]/);
+  }
+});
+
+test("/board 手机宽度: Top 爆款表列宽走 .bf-hits-grid (≤560px 收窄、藏「态」列), 系统解构在窄屏换 5 个阶段的文字列表", async () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const dash = loadTs("lib/dashboard-data.ts");
+  const page = loadTs("app/board/page.tsx", {
+    "next/link": { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) },
+    "@/lib/dashboard-data": { ...dash, getBoardDashboardData: () => dash.getBoardDashboardData(createFakeSb(makeFixtureViews())) },
+  });
+  const html = renderToStaticMarkup(await page.default());
+  // 表头 + 每一行都用 class 定列宽; inline 的 grid-template-columns 会压过 class 里的断点, 不许再写
+  const grids = html.match(/<div class="bf-hits-grid[^"]*"[^>]*>/g) ?? [];
+  assert.ok(grids.length >= 2, "表头和行没有用 .bf-hits-grid");
+  for (const g of grids) assert.ok(!/grid-template-columns/.test(g), g);
+  assert.match(html, /\.bf-hits-grid\{display:grid;grid-template-columns:44px minmax\(0,1fr\) 130px 150px 70px;gap:12px\}/);
+  assert.match(html, /@media\(max-width:560px\)\{\.bf-hits-grid\{grid-template-columns:24px minmax\(0,1fr\) 68px 68px;gap:8px\}\.bf-hits-grid>:nth-child\(5\)\{display:none\}\}/);
+  // 系统解构: 宽屏是 SVG, ≤560px 藏 SVG、显示 5 个阶段 (SVG 上不许写 inline display, 不然压过断点)
+  assert.match(html, /@media\(max-width:560px\)\{\.sd-svg\{display:none\}\.sd-list\{display:grid\}\}/);
+  const svgTag = html.match(/<svg class="sd-svg"[^>]*>/)?.[0];
+  assert.ok(svgTag && !/display:/.test(svgTag), svgTag);
+  const list = html.match(/<ol class="sd-list"[^>]*>([\s\S]*?)<\/ol>/);
+  assert.ok(list && !/style="[^"]*display:/.test(list[0].slice(0, list[0].indexOf(">"))), "sd-list 上不许写 inline display");
+  assert.equal((list[1].match(/<li /g) ?? []).length, 5);
+  for (const t of ["解构", "大书库 · 经验卡库", "AI 管理员", "去中心化 · 全国真人网络", "新爆款 · 复利回流"]) assert.ok(list[1].includes(t), t);
+});
+
+test("登录 next 参数: 制表符 / 换行 / 回车、// 和反斜杠都回 /console, 跳转不离开本站 origin", () => {
+  const { sanitizeNext, sameOriginNext } = loadTs("lib/safe-next.ts");
+  const base = "https://dash.example.invalid/api/auth/login";
+  const origin = new URL(base).origin;
+  const bad = ["/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/\t\t/evil.example", "//evil.example",
+    "/\\evil.example", "\\\\evil.example", "https://evil.example/", "", "console", "/x\u007F", null, undefined, ["/console/workbench"], 7];
+  for (const n of bad) {
+    assert.equal(sanitizeNext(n), "/console", JSON.stringify(n));
+    const u = sameOriginNext(n, base);
+    assert.equal(u.origin, origin, JSON.stringify(n));
+    assert.equal(u.pathname, "/console", JSON.stringify(n));
+  }
+  // 没有这条控制字符的拦法时, 这几个值会被 URL 解析成别的站 (守卫不是空转)
+  assert.notEqual(new URL("/\t/evil.example", base).origin, origin);
+  for (const n of ["/console", "/console/workbench", "/console/workbench?wb=1", "/board"]) {
+    assert.equal(sanitizeNext(n), n);
+    const u = sameOriginNext(n, base);
+    assert.equal(u.origin, origin);
+    assert.equal(u.pathname + u.search, n);
+  }
+  // 跳转只带 pathname + search, 不带 hash
+  assert.equal(sameOriginNext("/console#x", base).href, `${origin}/console`);
+  assert.equal(sameOriginNext("/console/workbench?wb=1#x", base).href, `${origin}/console/workbench?wb=1`);
+  // 点段规范化后 pathname 以 "//" 开头: 跳转还得留在本站 (codex review on truth-vault#435)
+  for (const n of ["/foo/..//evil.example", "/a/../..//evil.example", "/.//evil.example", "/%2e%2e//evil.example", "/x/%2E%2E//evil.example/p?q=1"]) {
+    const u = sameOriginNext(n, base);
+    assert.equal(u.origin, origin, JSON.stringify(n));
+    assert.equal(new URL(u.href).origin, origin, JSON.stringify(n));   // 序列化成 Location 再读回来也在本站
+    // 反证: 拿 pathname 重新解析一遍 (之前的写法) 会跳去 evil.example
+    assert.notEqual(new URL(new URL(n, base).pathname, base).origin, origin, JSON.stringify(n));
+  }
+});
+
+test("/board 取数失败 (o.ok=false) 不对外显示一屏 0: 数字都是「—」、不放实时监测条; 有数时照常", async () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const dash = loadTs("lib/dashboard-data.ts");
+  const render = async (getBoard) => {
+    const page = loadTs("app/board/page.tsx", {
+      "next/link": { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) },
+      "@/lib/dashboard-data": { ...dash, getBoardDashboardData: getBoard },
+    });
+    return renderToStaticMarkup(await page.default()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  };
+  for (const getBoard of [() => dash.getBoardDashboardData(null), () => dash.getBoardDashboardData(createFakeSb(makeFixtureViews(), "v_dash_projects"))]) {
+    const text = await render(getBoard);
+    assert.match(text, /快照同步暂缓/);
+    assert.match(text, /公开战绩快照同步中/);
+    for (const bad of ["0 条战线", "累计曝光 0", "命中率 0%", "LIVE · 更新于", "端口在线", "共 0 条", "收束 0 爆款"]) {
+      assert.ok(!text.includes(bad), `空数据时对外出现了「${bad}」`);
+    }
+    assert.ok(!/(内容资产|展示爆款|策略经验卡|结构化内核|受众维度|情绪杠杆|单篇最高互动) 0 /.test(text), "总量 / 峰值格里出现了 0");
+  }
+  // 有数时照常: LIVE、战线数、实时监测条都在 (守卫不是空转)
+  const live = await render(() => dash.getBoardDashboardData(createFakeSb(makeFixtureViews())));
+  assert.match(live, /LIVE · 更新于/);
+  assert.match(live, /公开战绩组合 · \d+ 条战线/);
+  assert.match(live, /端口在线/);
+  assert.ok(!live.includes("公开战绩快照同步中"));
+});
+
+test("/console 挖掘区: 副标题不写死结论; 最常用和最有效是同一个杠杆 (或没有 n≥20 的) 时不出「核心洞察」那句", async () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const dash = loadTs("lib/dashboard-data.ts");
+  const render = async (views) => {
+    const page = loadTs("app/console/page.tsx", {
+      "next/link": { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) },
+      "next/headers": { cookies: async () => ({ get: () => ({ value: "x" }) }) },
+      "next/navigation": { redirect: () => { throw new Error("redirect"); } },
+      "@/lib/auth": { SESSION_COOKIE: "s", verifySessionToken: async () => true },
+      "@/lib/workbench-auth": { WB_COOKIE: "w", isWorkbenchConfigured: () => false, verifyWorkbenchToken: async () => false },
+      "@/lib/dashboard-data": { ...dash, getConsoleDashboardData: () => dash.getConsoleDashboardData(createFakeSb(views)) },
+    });
+    return renderToStaticMarkup(await page.default()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  };
+  const lever = (name, n, rate) => ({ lever: name, n, hits: Math.round((n * rate) / 100), hit_rate: rate, avg_inter: 100 });
+  const base = makeFixtureViews();
+  const cases = [
+    [[lever("甲", 320, 13.1)], false],                                   // 只有一个: 最常用 = 最有效
+    [[lever("甲", 320, 13.1), lever("乙", 12, 40)], false],              // 命中率更高的那个 n<20: 不回落到第一条
+    [[lever("甲", 320, 13.1), lever("乙", 60, 30)], true],
+  ];
+  for (const [levers, shown] of cases) {
+    const text = await render({ ...base, v_dash_lever_perf: levers });
+    assert.equal(text.includes("核心洞察"), shown, JSON.stringify(levers));
+    if (shown) assert.match(text, /最常用的「甲」.*而「乙」命中/);
+    for (const bad of ["胜出", "黑洞", "直给推销不出", "转化几乎不出"]) assert.ok(!text.includes(bad), `写死的结论还在: ${bad}`);
+    assert.match(text, /含我方铺评/);
+  }
+});
+
+test("看板 / 座舱的时间按北京显示: 带 +00:00、不带时区 (按 UTC)、带小数秒都对, 和服务器本地时区无关; /board 超过 48 小时不写 LIVE", async () => {
+  const prevTz = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";      // 不带时区的串若按服务器本地时区解析, 下面就会差出 16 小时
+  try {
+    const { bjShort, ageHours } = loadTs("lib/time.ts");
+    const cases = [
+      ["2026-12-13T10:30:00+00:00", "12-13 18:30"],
+      ["2026-12-13T10:30:00+00", "12-13 18:30"],
+      ["2026-12-13T20:47:00", "12-14 04:47"],
+      ["2026-06-06 06:46:28.123456", "06-06 14:46"],
+      ["2026-12-13T16:00:00.5Z", "12-14 00:00"],
+      ["2026-12-13T10:30:00.123+08:00", "12-13 10:30"],
+      [null, "—"], [undefined, "—"], ["", "—"], ["2026-12-13", "—"], ["不是时间", "—"],
+    ];
+    for (const [s, want] of cases) assert.equal(bjShort(s), want, JSON.stringify(s));
+    assert.equal(ageHours("2026-12-13T10:30:00Z", "2026-12-16T12:00:00+00:00"), 73.5);
+    assert.equal(ageHours(null, "2026-12-16T12:00:00Z"), null);
+  } finally {
+    if (prevTz === undefined) delete process.env.TZ;
+    else process.env.TZ = prevTz;
+  }
+
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const dash = loadTs("lib/dashboard-data.ts");
+  const render = async (views) => {
+    const page = loadTs("app/board/page.tsx", {
+      "next/link": { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) },
+      "@/lib/dashboard-data": { ...dash, getBoardDashboardData: () => dash.getBoardDashboardData(createFakeSb(views)) },
+    });
+    return renderToStaticMarkup(await page.default()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  };
+  const views = makeFixtureViews();
+  const pulse = views.v_dash_system_pulse[0];
+  assert.match(await render(views), /LIVE · 更新于 12-13 18:30/);             // 10:30 UTC = 北京 18:30
+  const stale = await render({ ...views, v_dash_system_pulse: [{ ...pulse, server_now: "2026-12-16T12:00:00Z" }] });
+  assert.ok(!stale.includes("LIVE · 更新于"), "最近一次更新是 3 天前, 还写着 LIVE");
+  assert.match(stale, /快照 12-13/);
 });

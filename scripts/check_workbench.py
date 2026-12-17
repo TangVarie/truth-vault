@@ -24,7 +24,7 @@
   §5  不能说的话: 工作台页面和组件的字里, 和 SQL 里会显示到页面上的中文字串 (状态词、写法、W-64 原话、影子核对的「看什么」;
       注释和 COMMENT ON 不算) 里, 没有 docs/35 第 2 节「不能说」的那些话 (固定的几句否定说法除外), 也没有 AUC、OR、value 这种词
   §6  CI 和文档接上了: ci.yml 的 sql job 跑这份 SQL 两遍 + 夹具, python job 跑本脚本和设密码脚本的自检; docs/00 的索引里有 docs/35;
-      OPEN-ITEMS 的 W-63 有 11-25 v0 那一行; docs/35 第 4 节让 owner 用设密码脚本 (不在 SQL editor 写明文)
+      OPEN-ITEMS 的 W-63 还开着时那一行有 11-25 v0 (关了挪进「已关」就不核, D-235); docs/35 第 4 节让 owner 用设密码脚本 (不在 SQL editor 写明文)
 
 反证 (改坏之后必须变红):
   ① SQL 里 c_min_prior 改成 10 / 文档里所有「不到 20 篇」改成「不到 10 篇」                     → §1
@@ -361,9 +361,8 @@ def check_wiring() -> None:
         fail("§6 docs/35 要让 owner 用 scripts/workbench_role_password.py 设密码、写明 log_statement 的原因、密码只用字母和数字")
     if "| `35-workbench` |" not in read(INDEX):
         fail("§6 docs/00-START-HERE.md 的索引里没有 docs/35")
-    oi = read(OPEN_ITEMS)
-    row = next((ln for ln in oi.splitlines() if ln.startswith("| W-63 |")), "")
-    if "11-25 v0" not in row:
+    row = next((ln for ln in read(OPEN_ITEMS).splitlines() if ln.startswith("| W-63 |")), None)
+    if row is not None and "11-25 v0" not in row:
         fail("§6 OPEN-ITEMS 的 W-63 那一行要有 11-25 v0 的进度和 owner 要跑什么")
     if not PG_FIXTURE.exists():
         fail("§6 scripts/check_workbench_pg.sql 不在")

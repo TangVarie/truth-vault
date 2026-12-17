@@ -368,7 +368,7 @@ def check_workflow() -> None:
     steps = _wf_steps()
     val = next(v for k, v in steps.items() if k.startswith("Validate inputs"))
     ids = "NUC_phase1_recSynthA,NUC_phase1_recSynthB"
-    base = {"PROJECT": "NUC_phase1", "BATCH": "6", "MAXB": "3", "NOTE_IDS": "", "RUN_TAG": "", "BANK_SHA": "",
+    base = {"PROJECT": "NUC_phase1", "BATCH": "2", "MAXB": "3", "NOTE_IDS": "", "RUN_TAG": "", "BANK_SHA": "",
             "REANNOTATE": "false", "MODEL": "", "CODE_ONLY": "true", "BANK": "", "CODE_EXTRACTOR": "code:v2"}
     for env in (base, {**base, "CODE_EXTRACTOR": ""}, {**base, "CODE_EXTRACTOR": "code:v1", "CODE_ONLY": "false"},
                 {**base, "NOTE_IDS": ids, "PROJECT": "g24", "RUN_TAG": "primary"}):
@@ -381,7 +381,7 @@ def check_workflow() -> None:
     # note_ids 模式: v2 要 worker 回显; 请求体只在 v2 时带 code_extractor
     nid = next(v for k, v in steps.items() if k.startswith("Run only the given note_ids"))
     line = "x · bank=fq-v0.1 sha=ba0f570c47d5… model=m run_tag=primary title_extraction=x"
-    env = {"NOTE_IDS": ids, "BATCH": "6", "RUN_TAG": "primary", "MODEL": "", "BANK_SHA": "", "BANK": "",
+    env = {"NOTE_IDS": ids, "BATCH": "2", "RUN_TAG": "primary", "MODEL": "", "BANK_SHA": "", "BANK": "",
            "REANNOTATE": "false", "CODE_ONLY": "true", "CODE_EXTRACTOR": "code:v2"}
     good = {"ok": True, "note_ids_count": 1, "code_extractor": "code:v2", "stderr_tail": line}
     chunk = {"ok": True, "note_ids_count": 2, "returncode": 0, "code_extractor": "code:v2", "stdout_tail": "Done: {}"}
