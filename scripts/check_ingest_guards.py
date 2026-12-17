@@ -28,7 +28,7 @@ main 的计数和告警借 §9 那一趟端到端核。反证 (12-02 临时替�
   ⑭ 告警不带 record_id                               → §9 那一趟红
   ⑮ 告警里回显格子的原值                             → §9 那一趟红
 
-§0 / §11 (D-234): 隔离写入的重试认 PostgREST 自己的 503 / 504 码 (PGRST000-003) 和 httpx 超时 / 断线, 永久错误照旧 1 次就抛;
+§0 / §11 (D-235): 隔离写入的重试认 PostgREST 自己的 503 / 504 码 (PGRST000-003) 和 httpx 超时 / 断线, 永久错误照旧 1 次就抛;
 main 里每处 quarantine_writer.write 都在 try 里 (AST), 继承分支写隔离表抛了只算这一行没处理成, 后面的行照常入库。
 反证 (12-17 在临时副本里实跑): 继承分支的写入挪回 try 外 → §11 AST 和行为两处都红; 判据改回只认 502/503/504 → §0 红。
 
@@ -262,7 +262,7 @@ def check_wiring() -> None:
     i_stamp = body.index('n["last_seen_run_id"] = run_id')
     assert i_stamp < i_clear < i_plan < i_block < i_upsert, "§7 三道闸都要在盖戳之后、upsert 之前, 顺序 清空 → 计划 → 挡"
     assert 'stats["errors"] += 1' in body[i_block:i_upsert], "§7 挡住要红(errors+1), 不能只告警"
-    # D-055 否决了 known_empty_core_columns 白名单, load_mapping 也不认这个键: 报错不能再叫人往 mapping 里写它 (D-234)
+    # D-055 否决了 known_empty_core_columns 白名单, load_mapping 也不认这个键: 报错不能再叫人往 mapping 里写它 (D-235)
     import _common
     assert "known_empty_core_columns" not in _common._ALLOWED_MAPPING_KEYS and "known_empty_core_columns" not in body, \
         "§7 核心列消失的报错指向了不存在的 mapping 键: 照做下一晚 load_mapping 就红"
@@ -821,7 +821,7 @@ def check_quarantine_retry():
                 raise AssertionError("must propagate permanent or exhausted failure")
             assert write.call_count == count
 
-    # D-234: PostgREST 自己回的 503 / 504 带的是它的错误码 (PGRST000-003), 不是 HTTP 码; httpx 超时 / 断线没有 code。
+    # D-235: PostgREST 自己回的 503 / 504 带的是它的错误码 (PGRST000-003), 不是 HTTP 码; httpx 超时 / 断线没有 code。
     # 这些是 Supabase 侧最常见的瞬时故障, 以前一律只试 1 次。永久错误 (PGRST116、SQLSTATE) 照旧 1 次就抛。
     import httpx
     from postgrest.exceptions import APIError
@@ -858,7 +858,7 @@ def check_quarantine_retry():
     print("  §0 隔离写入: 代理层 5xx / PostgREST 503·504 (PGRST000-003) / httpx 超时断线 重试, 永久错误 1 次就抛, 共享预算 ✓")
 
 
-# ── §11 继承分支的隔离写入抛了不中断整个项目 (D-234) ────────────────────────────────────────
+# ── §11 继承分支的隔离写入抛了不中断整个项目 (D-235) ────────────────────────────────────────
 class _CallsInTry:
     """main 里每个 quarantine_writer.write(...) 调用都要落在某个 try 的 body 里 (被 except 接住)。"""
 

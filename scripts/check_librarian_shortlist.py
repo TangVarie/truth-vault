@@ -102,7 +102,7 @@ prompt cache 也不走 cache_control 那一发), 没带 thinking 的 400 不闩,
   (145) 本品牌的缓存行不补四个键 / (146)–(149) map / own / ext / 情境卡认「其他」/ (150) alias_bad 不数「其他」           → 红
   (check_external_shelf.py §10) 对齐表的值写成 OTC / 写成「其他」/ 少一行 / load_config 不核形状 / tiers 抄的词表少一个词 → 红
 
-§14 预热 (D-232 / D-233; 12-17 D-234 补测): 夜跑按空 delta 把活跃项目的缓存先选好。只用假库 (CacheSB / WarmSB) 和打桩的模型,
+§14 预热 (D-232 / D-233; 12-17 D-235 补测): 夜跑按空 delta 把活跃项目的缓存先选好。只用假库 (CacheSB / WarmSB) 和打桩的模型,
 不连库、不花钱。预热的结果只为进缓存: 进不了 (新卡还没答完) 就不调模型; 写缓存不碰 last_hit_at (真借阅的信号, D-126) 和
 select_ms (定超时用的, D-074); 计数分得清花没花钱; brief 和写作台真借卡的一字不差 (写作台那份抄在 §14 ⑤)。
 反证 (12-17 实跑, 14 个都红):
@@ -2406,7 +2406,7 @@ print("✓ D-191: 认品类 map > (情境卡, 预留) > own > ext > word, 每步
       "「其他」不算品类; 外部卡不动; 先遮再加投流那一句; 词表不冻结; "
       "后台读数 10 分钟一次、失败沿用 / 60 秒重读、卡住不堵借阅、不占锁; /health 只有数; 夜跑那一段只印、6 位哈希")
 
-# ══ §14 · 预热 (D-232 / D-233; D-234 补测): 进不了缓存就不付钱、不抹真实借阅时间戳、计数分得清、和写作台的键对得上 ══════
+# ══ §14 · 预热 (D-232 / D-233; D-235 补测): 进不了缓存就不付钱、不抹真实借阅时间戳、计数分得清、和写作台的键对得上 ══════
 # 夹具全是假项目 (p-a / p-b …)、假品牌。每样东西测完都换回去。
 
 
@@ -2697,7 +2697,7 @@ assert wsb.reads.count(("autowriter", "tv_project_map")) == 3 and wsb.reads.coun
 
 (core.get_cache, core.put_cache, core._with_hits, core._select_via_llm, core.active_mapped_projects,
  core.librarian_select, core._cached_or_select, core._land, core._WARM_PAGE) = saved_w
-print("✓ D-232 / D-233 预热 (D-234 补测): 新卡没答完不调模型、不写缓存 (status=skipped_unanswered, 真借阅照旧); 写缓存不带 "
+print("✓ D-232 / D-233 预热 (D-235 补测): 新卡没答完不调模型、不写缓存 (status=skipped_unanswered, 真借阅照旧); 写缓存不带 "
       "last_hit_at / select_ms, 同一个键上真借阅的戳留着; 命中不刷戳、标 cache=hit; 跳过的那次不给并上来的请求; 计数 skipped / "
       "cached 不算失败、老判据不误报、只回数和固定状态词; 预热 brief 和写作台空 delta 借卡一字不差; 活跃项目排 ingest、翻完每一页")
 print("\ncheck_librarian_shortlist: all checks passed")

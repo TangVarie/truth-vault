@@ -1302,7 +1302,7 @@ def sec13_haiku_key() -> None:
           f"只设 Haiku 专用钥匙、没配备用站 = 老路, 不碰这把钥匙 ({BUILT})")
 
 
-# ── §14 三仓逐字节一致 (约束 5, D-234) ─────────────────────────────────────
+# ── §14 三仓逐字节一致 (约束 5, D-235) ─────────────────────────────────────
 # relay_failover.py 在三个仓是逐字节同一份 (D-148): 本仓根目录 relay_failover.py、autowriter 根目录 relay_failover.py、
 # JevforCoentent/judge/relay.py。跨仓读不到别的仓, 所以三处各钉同一个 sha256 (aw: tests/test_anthropic_relay_failover.py,
 # Jev: tests/test_relay_backup.py, 同名常量)。改这个文件: 三仓同改 (同一份原样拷过去), 再把三处钉的值一起换成新的 sha。

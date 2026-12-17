@@ -1,6 +1,6 @@
 # 24 · 飞轮总看板(Flywheel Dashboard)落地计划
 
-> ⚠️ **已被 D-226~228 取代**(2026-12):本文的组件清单和页面设计是早期计划,现役路由、组件和取数见 [`dashboard/README.md`](../dashboard/README.md);文中的 LivePresence、`/api/live/presence`、Flywheel 等组件已在 D-234 删除。
+> ⚠️ **已被 D-226~228 取代**(2026-12):本文的组件清单和页面设计是早期计划,现役路由、组件和取数见 [`dashboard/README.md`](../dashboard/README.md);文中的 LivePresence、`/api/live/presence`、Flywheel 等组件已在 D-235 删除。
 
 > **一句话**:做一个**在线网站**(不是本地脚本),实时照见 **autowriter / Truth Vault / sanshengliubu(及未来去中心化)
 > 各板块、各通道、各环节的状态**。两个用途:**对外装逼**(让人一眼看到"这套飞轮活着、在转、有护城河")+

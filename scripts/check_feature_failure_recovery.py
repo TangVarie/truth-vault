@@ -204,7 +204,7 @@ def main():
                 assert A.retry_state(queue()[0])=='ready', 'an API failure must leave the note eligible for the next run'
         # The rejection looks like PostgREST's 23514: details = the whole failing row (answer / evidence = the note's own
         # sentences). The log line goes into the worker's stdout_tail, which cannot tell a public log apart, so it carries
-        # class + code only; the full text stays in the worker-local failure record (D-234).
+        # class + code only; the full text stays in the worker-local failure record (D-235).
         from postgrest.exceptions import APIError
         row_text='Failing row contains (AUDIT_1, FAKECELL_evidence_quote_7731)'
         class RejectingStore(Store):

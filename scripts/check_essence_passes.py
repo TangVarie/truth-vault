@@ -2,7 +2,7 @@
 
 D-137 之后 OKMAN 268 篇真改过正文的旧篇要几晚才消完, 中转站慢的那一小时 (约 96 秒一篇) 一来, 按字母序排在后面的项目
 当晚的新篇会被时限挤掉。夜跑改成两趟 (先所有项目的新篇, 再正文改过的) + 时限。这里钉住脚本那一半和 workflow 接线。
-末尾一节钉 on_demand 闸认的那个值 (D-047 / D-234): sync_config.sync_interval 只认 daily / on_demand, 拼错或写 weekly 在
+末尾一节钉 on_demand 闸认的那个值 (D-047 / D-235): sync_config.sync_interval 只认 daily / on_demand, 拼错或写 weekly 在
 load_mapping 就红 (以前静默当 daily, 没验证过的表当晚就进 essence / 策展); 不写照旧 = 每晚跑。
 反证: 去掉 _common.load_mapping 里的闭集校验 → weekly / ondemand 那两条红。
 在 scripts/ 下跑: python check_essence_passes.py

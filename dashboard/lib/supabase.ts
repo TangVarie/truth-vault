@@ -33,7 +33,7 @@ export function getSupabase() {
       // 否则 Next/Vercel 会把 v_dash_* 的 GET 响应进 Data Cache,且该缓存【跨部署持久】——
       // 哪怕页面是 force-dynamic、哪怕改了库/换了 env,前端也会一直吐被冻住的旧快照。
       // no-store = 既不读也不写缓存 → 永远拿 kduysqedr 当前真值(配合实时视图,前端零运维自动跟新)。
-      // 另加 8 秒超时(调用方自己带了 signal 就用它的):库慢时页面不再一直挂到函数超时,超时的视图按「读不到」走兜底并记日志(D-234)。
+      // 另加 8 秒超时(调用方自己带了 signal 就用它的):库慢时页面不再一直挂到函数超时,超时的视图按「读不到」走兜底并记日志(D-235)。
       fetch: (input, init) => fetch(input, { ...init, cache: "no-store", signal: init?.signal ?? AbortSignal.timeout(8000) }),
     },
   });

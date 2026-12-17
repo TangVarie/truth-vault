@@ -18,7 +18,7 @@ D-153 additions:
 F12 走真的 main() 和不打码的 StreamHandler: 文本在源头就干净, 不是靠 formatter 打码。
 F13 (复审补): code=0 可回包没有 data 等形状不对 → 报、整轮红、不对账, 不当空页 (老代码在这上面也是抛的)。
 F14 (复审补): 读超时、刷 token 不占次数、view_id 掩掉、log_id 不像 id 不写、5xx 带 code=0 不算成功。
-F15 (D-234): 换 token 的 POST 也按瞬时错误 (超时 / 断线 / 5xx / 429) 重试 3 次; 别的 HTTP 错、code 不是 0 一次就报, 报错不带 URL。
+F15 (D-235): 换 token 的 POST 也按瞬时错误 (超时 / 断线 / 5xx / 429) 重试 3 次; 别的 HTTP 错、code 不是 0 一次就报, 报错不带 URL。
 
 12-0x 补 (I-42 ④, check_onboarder_feishu_client): 接表用的 onboarder/clients.py 另有一份飞书客户端, 照 sync 这一套抄了
 (它在 Railway 上跑、刻意不 import 同步脚本, 所以是抄、不是共用)。O0 把它钉在 sync 上: 码表 / 等待上限 / 报错格式逐个相等,
@@ -171,7 +171,7 @@ class FakeResp:
         if self._body is None:
             raise ValueError('synthetic non-JSON body')
         return self._body
-    def raise_for_status(self):              # sync 的 _ensure_token D-234 起不再用; 留着, 谁又调了也和 requests 一样抛
+    def raise_for_status(self):              # sync 的 _ensure_token D-235 起不再用; 留着, 谁又调了也和 requests 一样抛
         if self.status_code >= 400:
             raise requests.HTTPError(f'{self.status_code} synthetic')
 
@@ -412,7 +412,7 @@ def check_feishu_client():
     exc, s, h = _fails([FakeResp(503, dict(code=0, msg='success', data=dict(items=[], has_more=False)))] * 3)
     assert len(h.calls) == 3 and 'HTTP 503' in s and 'code=0' in s, f'F14e: {s}'
 
-    # F15 (D-234) 换 token 的 POST 也按瞬时错误重试: 超时 / 断线 / 5xx / 429 最多 3 次、等 1 / 2 秒; 别的 HTTP 错和
+    # F15 (D-235) 换 token 的 POST 也按瞬时错误重试: 超时 / 断线 / 5xx / 429 最多 3 次、等 1 / 2 秒; 别的 HTTP 错和
     #     code 不是 0 (凭证错) 一次就报。以前一次抖动这个项目当晚就红。报错同 F9: 不带 URL、不挂 requests 的异常链。
     good = lambda: FakeResp(200, dict(code=0, tenant_access_token='t-new', expire=7200))
     fresh = lambda: sync.FeishuClient('synthetic', 'synthetic')._ensure_token()

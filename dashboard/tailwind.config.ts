@@ -18,7 +18,7 @@ const config: Config = {
         lavender: "#A6A2D8",
         bone:     "#EFE9DC",
         carbon:   "#1c1c22",
-        // 旧的 bywood / flywheel 色板和 spin / gradient / float 动画随死组件一起删了 (D-234, 生成的 CSS 逐字不变)
+        // 旧的 bywood / flywheel 色板和 spin / gradient / float 动画随死组件一起删了 (D-235, 生成的 CSS 逐字不变)
       },
     },
   },

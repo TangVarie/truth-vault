@@ -692,7 +692,7 @@ def sec8(c: Ctx) -> str:
     assert re.search(r"(?<![\w-])phrase-dryrun(?![\w-])", aw_row.split("|")[2] if aw_row else ""), \
         f"R-032 矩阵里要有 {AW_TOKEN} 那一行, TV Actions 格写 phrase-dryrun"
     ci = CI.read_text(encoding="utf-8")
-    # 编译那一步: D-234 起是 compileall 整个 scripts 目录 (手写清单的老写法也认, 只要它在)
+    # 编译那一步: D-235 起是 compileall 整个 scripts 目录 (手写清单的老写法也认, 只要它在)
     comp = next((ln.split() for ln in ci.splitlines() if ln.strip().startswith("run: python -m compileall ")), [])
     compiled = "scripts" in comp or "scripts/check_phrase_dryrun_workflow.py \\" in ci
     assert "run: python check_phrase_dryrun_workflow.py" in ci and compiled, \

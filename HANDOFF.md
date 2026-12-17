@@ -3,15 +3,15 @@
 > **先读 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md)**：四个库、两个会话的分工、每件事做到哪、等 owner 的、排了日子的都在那份里。这一页只写 TV 自己的。
 > 以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 
-## 12-17 ROC1.0 审查修复（D-234，最新）
+## 12-17 ROC1.0 审查修复（D-235，最新）
 
-- 扶摇ROC系统 v1.0 发版前的多代理审查，本仓的修复在分支 `roc10-fixes`（基线 `446d032`）。**逐条理由、代价和回退写在 `DECISIONS.md` D-234**，这里只列改了已写进文档的五项：
+- 扶摇ROC系统 v1.0 发版前的多代理审查，本仓的修复在分支 `roc10-fixes`（基线 `446d032`）。**逐条理由、代价和回退写在 `DECISIONS.md` D-235**，这里只列改了已写进文档的五项：
   - `FLYWHEEL_WARM_ON_CURATE` 默认关（推翻 D-232 的默认开）；要策展收尾预热设 `=1`。定时预热只走 daily-sync 那一步（D-233）。
   - `POST /librarian/warm` 撤了；手动预热用 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`。
   - 预热碰到新卡还没答完、结果进不了缓存的项目回 `skipped_unanswered`，不调模型、不写缓存（新卡多的晚上大多会跳过，等卡答完的下一趟再预热）；daily-sync 预热那一步多打 `skipped` / `cached` / `statuses`。
   - mapping 的 `sync_interval` 只认 `daily` / `on_demand`，别的值加载就红；不写照旧每晚跑。
   - 通道 1 推送脚本真跑要加 `--i-know-channel1-is-retired`，否则退出码 2、不连库；`--dry-run` 照旧。
-- 其余（夜跑 workflow 只读权限与 502 / 409 处理、公开日志回显过滤、同步引擎重试、看板修复与删死代码、CI 整目录编译与 dashboard job、守卫不再按行首核台账）见 D-234 第 3 条。0 数据库迁移、0 新依赖、0 新的必配环境变量；W-62 仍冻结至 2027-02-08。
+- 其余（夜跑 workflow 只读权限与 502 / 409 处理、公开日志回显过滤、同步引擎重试、看板修复与删死代码、CI 整目录编译与 dashboard job、守卫不再按行首核台账）见 D-235 第 3 条。0 数据库迁移、0 新依赖、0 新的必配环境变量；W-62 仍冻结至 2027-02-08。
 - 合并后要看：下一趟合格夜跑 daily-sync 预热那一步的 `skipped` / `cached` 计数；essence / 策展失败时公开日志只剩认得的行和异常类名，逐篇原因本地重跑或查库。
 
 ## 12-16 D-233 工作台第三轮与 D-232 巡检工作流
@@ -24,7 +24,7 @@
 
 ## 12-15 馆员基线缓存预热与首图口径对齐（D-232）
 
-- **D-232 W1（truth-vault 侧）**：`librarian/core.py` 新增 `build_warm_brief` / `active_mapped_projects` / `warm_active_projects`：读取近 30 天有真实成稿批（排除 `params.source == "ingest"`）的已映射项目，按空 delta、规律臂 `explore=False` 串行跑一遍馆员选卡并写入 `truth_vault.flywheel_librarian_cache`；命中热缓存直接返回。新增内部鉴权端点 `POST /librarian/warm`（可选 body `{"days": 30, "model": "..."}`，只回计数与固定状态词）（**12-17 撤，D-234**：没有调用方，却能拿写作台那把钥匙同步触发 N 次付费选卡、还能自选模型；预热以 D-233 的夜跑为唯一定时入口，同一条 CLI 手动可跑）及 `python -m librarian.cli warm-active --days 30`（**12-17 补，D-234**：新卡还没答完、结果进不了缓存的项目不再调模型，记 `skipped`；命中已有缓存记 `cached`；预热写缓存不再带 `last_hit_at` 和 `select_ms`，同一个键上真实借阅的时间戳留着；测试在 `check_librarian_shortlist.py` §14）；`scripts/curate_flywheel_lessons.py` 整库手动真跑收尾带一次预热（`FLYWHEEL_WARM_ON_CURATE=0` 可关）（**12-17 改成默认关，D-234**：不带 `--project` 的重策展（recurate-lessons 的循环、worker `/curate`）每一轮都换掉整架的缓存键，收尾预热付的钱下一轮就作废；要预热设 `FLYWHEEL_WARM_ON_CURATE=1`，定时预热只走 daily-sync 那一步）。夜跑 `daily-sync.yml` 在策展循环收尾的非 dry-run 步骤待有 `workflow` 权限的提交补入（当前 token 无 workflow scope，本批未改 workflow 文件，补入命令为 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`，失败只 warning）。本批 0 SQL 迁移、0 新依赖、不改 `surfaced_questions`，严守 W-62 冻结至 2027-02-08。
+- **D-232 W1（truth-vault 侧）**：`librarian/core.py` 新增 `build_warm_brief` / `active_mapped_projects` / `warm_active_projects`：读取近 30 天有真实成稿批（排除 `params.source == "ingest"`）的已映射项目，按空 delta、规律臂 `explore=False` 串行跑一遍馆员选卡并写入 `truth_vault.flywheel_librarian_cache`；命中热缓存直接返回。新增内部鉴权端点 `POST /librarian/warm`（可选 body `{"days": 30, "model": "..."}`，只回计数与固定状态词）（**12-17 撤，D-235**：没有调用方，却能拿写作台那把钥匙同步触发 N 次付费选卡、还能自选模型；预热以 D-233 的夜跑为唯一定时入口，同一条 CLI 手动可跑）及 `python -m librarian.cli warm-active --days 30`（**12-17 补，D-235**：新卡还没答完、结果进不了缓存的项目不再调模型，记 `skipped`；命中已有缓存记 `cached`；预热写缓存不再带 `last_hit_at` 和 `select_ms`，同一个键上真实借阅的时间戳留着；测试在 `check_librarian_shortlist.py` §14）；`scripts/curate_flywheel_lessons.py` 整库手动真跑收尾带一次预热（`FLYWHEEL_WARM_ON_CURATE=0` 可关）（**12-17 改成默认关，D-235**：不带 `--project` 的重策展（recurate-lessons 的循环、worker `/curate`）每一轮都换掉整架的缓存键，收尾预热付的钱下一轮就作废；要预热设 `FLYWHEEL_WARM_ON_CURATE=1`，定时预热只走 daily-sync 那一步）。夜跑 `daily-sync.yml` 在策展循环收尾的非 dry-run 步骤待有 `workflow` 权限的提交补入（当前 token 无 workflow scope，本批未改 workflow 文件，补入命令为 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`，失败只 warning）。本批 0 SQL 迁移、0 新依赖、不改 `surfaced_questions`，严守 W-62 冻结至 2027-02-08。
 - **首图标题重算口径更正**：合并 `truth-vault#428` 后已在线上执行 `scripts/recompute_first_image_title_match.py --apply`（修复 `101 / 103` 行，有效带字样本 `72 / 150`）；下方 D-229 条目里的「未执行 `--apply`」是本机 dry-run 当时的历史记录，线上已按上述结果生效。
 
 ## 12-15 面板第四批与首图标题修复（D-229）

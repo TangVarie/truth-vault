@@ -10,7 +10,7 @@
                     参考书架上 (external.shelf_state); 写作台照它跟模型说清没有外部卡是因为没登记品类, 不是库里没有。
   GET  /health      → {ok, service, auth{...}, config{...}, relay{...}, select{...}}   (Railway healthcheck; ok 恒 true,
                     要看的是 auth.ok; 只回布尔、整数和固定状态词, 不回显地址、key、品牌或 note_id, 见 health())
-  (D-232 加过的 POST /librarian/warm 已撤 (D-234): 预热只走夜跑 daily-sync 里那一步 `python -m librarian.cli warm-active`。)
+  (D-232 加过的 POST /librarian/warm 已撤 (D-235): 预热只走夜跑 daily-sync 里那一步 `python -m librarian.cli warm-active`。)
 
 鉴权: 请求须带 header `X-Librarian-Key: <key>`, 和环境变量 LIBRARIAN_API_KEY 比。没配 LIBRARIAN_API_KEY 一律 401
       (仓库根 service_auth, SUP-001), 不再静默放行; 本地开发要免钥匙, 显式设 LIBRARIAN_ALLOW_ANONYMOUS=1。

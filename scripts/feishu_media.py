@@ -95,7 +95,7 @@ def download(client: Any, f: dict, max_bytes: int, *, http_get=None) -> bytes:
         try:
             bearer = client._ensure_token()
         except Exception:  # noqa: BLE001 — FeishuClient 换 token 失败的报错里有飞书回的 code / msg (凭证错时), 不往外传;
-            # 超时 / 5xx / 429 它自己已经重试过 3 次 (D-234), 到这里就是真拿不到
+            # 超时 / 5xx / 429 它自己已经重试过 3 次 (D-235), 到这里就是真拿不到
             raise MediaError(AUTH_FAILED) from None
         resp = None
         try:

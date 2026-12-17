@@ -258,7 +258,7 @@ class FeishuClient:
     def _ensure_token(self) -> str:
         if self._token and time.time() < self._token_expires_at - 60:
             return self._token
-        # 换 token 的 POST 也按瞬时错误重试 (D-234): 超时 / 断线 / HTTP 5xx / 429 最多试 3 次, 中间等 1 / 2 秒
+        # 换 token 的 POST 也按瞬时错误重试 (D-235): 超时 / 断线 / HTTP 5xx / 429 最多试 3 次, 中间等 1 / 2 秒
         # (同 _get_with_retry 的退避)。以前一次抖动这个项目当晚就红。HTTP 别的错立刻报; code != 0 (凭证错) 重试也一样错, 不重试。
         # 报错只写 HTTP 状态 / 异常类名和 code (FeishuAPIError, from None): requests 的异常文本里是整条 URL,
         # 鉴权回包的 msg 可能回显 app_id, 都不往外带。
@@ -2994,7 +2994,7 @@ def complete_sync_run(sb, run_id: str, note_ids: set[str],
     }).execute()
 
 
-# 隔离写入可重试的瞬时故障 (D-234 补全): exc.code 不一定是 HTTP 状态 —— 代理回非 JSON 页面时 postgrest 才把 HTTP 状态填进
+# 隔离写入可重试的瞬时故障 (D-235 补全): exc.code 不一定是 HTTP 状态 —— 代理回非 JSON 页面时 postgrest 才把 HTTP 状态填进
 # code (502 / 503 / 504); PostgREST 自己回的 503 / 504 带的是它的错误码: PGRST000-002 连不上库 / schema cache 在重载 (503),
 # PGRST003 拿连接超时 (504)。httpx 的超时 / 断线没有 code, 按类型认。别的 (PGRST116、4xx、SQLSTATE) 重试也一样错, 照抛。
 _QUARANTINE_RETRY_CODES = frozenset({"502", "503", "504", "PGRST000", "PGRST001", "PGRST002", "PGRST003"})
@@ -3279,7 +3279,7 @@ def main() -> int:
 
     def _count_row_failed(record_id: str, exc: Exception) -> None:
         """一行没处理成 (同逐行 try 底下那个 except): 公开日志只打类名 + code, 记进 failed_record_ids、计错。
-        给逐行 try 外面的那处用 —— 继承失败的隔离写入抛了, 不能穿出循环让整个项目当晚中断 (D-234)。"""
+        给逐行 try 外面的那处用 —— 继承失败的隔离写入抛了, 不能穿出循环让整个项目当晚中断 (D-235)。"""
         if public_log():
             logger.error("一行没处理成: %s", brief_exc(exc))
         else:
@@ -3354,7 +3354,7 @@ def main() -> int:
                 fresh = None
                 if not args.dry_run:
                     # 这一处在逐行 try 外面: 写隔离表抛了 (重试用完的 5xx、别的 PostgREST 错) 不能穿出循环、让整个项目当晚中断
-                    # (笔记 / 指标一行都不写、账本不提交)。照逐行 try 的 except 处理: 记没处理成、计错, 接着下一行 (D-234)
+                    # (笔记 / 指标一行都不写、账本不提交)。照逐行 try 的 except 处理: 记没处理成、计错, 接着下一行 (D-235)
                     try:
                         fresh = quarantine_writer.write(sb, mapping["project_id"], feishu_record_id,
                                                         raw_fields, [content_col], reason=inh_reason)

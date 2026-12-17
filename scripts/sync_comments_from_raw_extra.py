@@ -943,7 +943,7 @@ def collect_cleared_vanished(sb, cleared: list, unparseable: set, vanished_log: 
 
     existing_by_note: main 开头那次项目级读的结果 (fetch_project_comments_by_source 的运营那一份, 已滤掉巡查来的行、
     按 comment_order 排好)。给了就直接用, 不再逐篇 existing_comments —— 清空的 note 只收集不删, 会永远留在名单里,
-    逐篇查一次就是每晚 2×N 次请求、随时间只增不减 (D-234)。不给 (老调用) 照旧逐篇读。"""
+    逐篇查一次就是每晚 2×N 次请求、随时间只增不减 (D-235)。不给 (老调用) 照旧逐篇读。"""
     for note_id in cleared:
         why = "unparseable" if note_id in unparseable else "source_empty"
         rows = existing_by_note.get(note_id, []) if existing_by_note is not None else existing_comments(sb, note_id)

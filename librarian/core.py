@@ -943,7 +943,7 @@ def put_cache(sb, key: str, brief: dict, lib_version: str, selected: list,
     """写缓存行。``select_ms`` = 这次 LLM 选卡跑了多久(毫秒)。
     ``touch=False``: D-232 预热写行 —— 载荷里【不带】``last_hit_at``: 新行没有默认值, 就是 NULL, 等第一次真写作台命中时由
     get_cache 刷上; 同一个键已有的行 (prune --delivery-only 只清 selected 留下的、写手刚命中过的) upsert 只改载荷里的列,
-    原来的 last_hit_at 留着 (D-234; 以前显式写 NULL, 会把 D-126 特意保住的真实借阅时间戳抹掉)。
+    原来的 last_hit_at 留着 (D-235; 以前显式写 NULL, 会把 D-126 特意保住的真实借阅时间戳抹掉)。
     这样 check_librarian_traffic 的「写作台来借过」信号既不会把合成预热算成真实借阅, 也不会因为预热漏数。
 
     ⚠️ 只有【冷路径】才传它 —— 命中缓存那次压根没调 LLM, 记个 0 会把分布污染成
@@ -1383,7 +1383,7 @@ STATUS_OK = "ok"                  # 选到了卡
 STATUS_NO_MATCH = "no_match"      # 跑通了, 但没有相关卡(含空库)
 STATUS_DEGRADED = "degraded"      # LLM / 内部失败, 已降级返回空
 # D-232 预热 (warm=True) 专用, 真实借阅永远拿不到: 这份结果进不了缓存 (新策展的卡还没答完, 见下面的 _ANSWER_GRACE_S;
-# 或者命中查询失败), 预热选了也白选, 所以不调模型、不写缓存 (D-234)。不算失败; warm_active_projects 记进 succeeded、另数 skipped。
+# 或者命中查询失败), 预热选了也白选, 所以不调模型、不写缓存 (D-235)。不算失败; warm_active_projects 记进 succeeded、另数 skipped。
 STATUS_WARM_SKIPPED = "skipped_unanswered"
 
 
@@ -1601,7 +1601,7 @@ def librarian_select(brief: dict, *, model: Optional[str] = None,
         chosen = _cached_or_select(sb, brief, key, lib_v, cards, shown, delivery, model, use_cache, st, tctx,
                                    warm=warm)
         selected = _label_paid(T.structure_only(chosen, tctx), _paid_boosted(sb))
-        # 预热跳过的那次 (没选、空列表) 不给并到这一次上的请求: 当成没有结果, 它们自己选 (D-234)
+        # 预热跳过的那次 (没选、空列表) 不给并到这一次上的请求: 当成没有结果, 它们自己选 (D-235)
         outcome = (selected, st.get("status")) if st.get("status") != STATUS_WARM_SKIPPED else None
         return selected
     finally:
@@ -1614,7 +1614,7 @@ def _cached_or_select(sb, brief: dict, key: str, lib_v: str, cards: list[dict], 
                       tiers: Optional["T.Ctx"] = None, *, warm: bool = False) -> list:
     """命中缓存 → 那一行; 没命中 → 调模型选、写缓存。每条返回路径都把 status 写进 _status_out (在飞合并靠它)。
     ``warm=True``: D-232 预热 —— 命中不刷 last_hit_at, 写行不带 last_hit_at、不带 select_ms (见 put_cache), 不影响真实借阅流量灯;
-    这份结果进不了缓存 (hits_ok 为假) 就不调模型, status = STATUS_WARM_SKIPPED (D-234)。命中缓存时 _status_out["cache"] = "hit"。"""
+    这份结果进不了缓存 (hits_ok 为假) 就不调模型, status = STATUS_WARM_SKIPPED (D-235)。命中缓存时 _status_out["cache"] = "hit"。"""
     if use_cache:
         cached = get_cache(sb, key, touch=False) if warm else get_cache(sb, key)
         if cached is not None:
@@ -1627,14 +1627,14 @@ def _cached_or_select(sb, brief: dict, key: str, lib_v: str, cards: list[dict], 
                     if c["external"]:
                         _refresh_external(c, now)
             _status_out["status"] = STATUS_OK if cached else STATUS_NO_MATCH
-            _status_out["cache"] = "hit"   # warm_active_projects 数「已经热着、没花钱」的项目 (D-234)
+            _status_out["cache"] = "hit"   # warm_active_projects 数「已经热着、没花钱」的项目 (D-235)
             return cached
 
     hits_ok = True
     if delivery:
         shown, hits_ok = _with_hits(sb, shown, delivery)
     if warm and not hits_ok:
-        # D-234: 预热选出来的东西只为写进缓存; 这次写不进 (新卡还没答完 / 命中查询失败), 就不付这次选卡的钱。
+        # D-235: 预热选出来的东西只为写进缓存; 这次写不进 (新卡还没答完 / 命中查询失败), 就不付这次选卡的钱。
         # 写手第二天第一次借卡照样冷选, 和没预热一样。真实借阅 (warm=False) 不走这里, 一字不改。
         _status_out["status"] = STATUS_WARM_SKIPPED
         return []
@@ -1667,7 +1667,7 @@ def _cached_or_select(sb, brief: dict, key: str, lib_v: str, cards: list[dict], 
     if use_cache and hits_ok:
         try:
             if warm:
-                # select_ms 不写: 这一列只用来给 Railway 上的冷选定超时 (D-074), 预热量的是 GitHub runner 到中转站 (D-234)
+                # select_ms 不写: 这一列只用来给 Railway 上的冷选定超时 (D-074), 预热量的是 GitHub runner 到中转站 (D-235)
                 put_cache(sb, key, brief, lib_v, selected, select_ms=None, touch=False)
             else:
                 put_cache(sb, key, brief, lib_v, selected, select_ms=select_ms)
@@ -1770,7 +1770,7 @@ def warm_active_projects(sb=None, *, days: int = WARM_DEFAULT_DAYS, model: Optio
     truth_vault.flywheel_librarian_cache(命中已有热缓存则直接返回、不重复花钱)。
 
     返回只有计数和固定状态词(不带项目名 / 品牌 / 原文)。任何单个项目失败只记 failed, 不抛。
-    D-234: succeeded = 没出错的 (ok / no_match / skipped_unanswered), 其中 skipped = 新卡还没答完、这次没调模型的
+    D-235: succeeded = 没出错的 (ok / no_match / skipped_unanswered), 其中 skipped = 新卡还没答完、这次没调模型的
     (STATUS_WARM_SKIPPED), cached = 命中已有缓存、没调模型的; 两者都不算 failed。skipped 记进 succeeded 是为了
     夜跑老判据 (succeeded == attempted) 不因为它误报, 真花了钱的那几个 = succeeded - skipped - cached。"""
     sb = sb or get_supabase()

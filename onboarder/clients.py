@@ -176,7 +176,7 @@ class FeishuClient:
     def _ensure_token(self) -> str:
         """拿 tenant_access_token(缓存到过期前 60 秒)。只试一次。
 
-        和 sync 不同: sync 那份 D-234 起对超时 / 断线 / HTTP 5xx / 429 重试 3 次 (夜跑没人盯), 这里是接表时人点的一次请求,
+        和 sync 不同: sync 那份 D-235 起对超时 / 断线 / HTTP 5xx / 429 重试 3 次 (夜跑没人盯), 这里是接表时人点的一次请求,
         失败当场报; code 不是 0 时 sync 报 RuntimeError(code · msg), 这里报 FeishuAPIError("auth", HTTP · code · msg),
         不带网址, msg 里的 app_secret 和 app_id 也掩掉。"""
         import requests  # lazy

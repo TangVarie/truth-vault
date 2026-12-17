@@ -7,7 +7,7 @@ ci_move_proof.py —— 把 ci.yml 的内联 heredoc 块【逐字】搬进 scrip
 它要证明的是「CI 还在查同样的东西」, 逐条:
   (a) ci.yml 的顶层键、每个 job 除 steps 以外的键都没动; 每个 job 的步骤数没变。
   (b) 除了下面两类, 每一步都和基线一模一样:
-      · Compile all scripts: 别的键不许动; 编译目标只许【加】、不许少 (D-234 起是 compileall 整目录):
+      · Compile all scripts: 别的键不许动; 编译目标只许【加】、不许少 (D-235 起是 compileall 整目录):
           - 新旧都是 python -m compileall -q <目标…>: 选项不许变, 旧目标一个都不许少, 新加的必须是仓里真有的 .py 或目录;
           - 新旧都是 python -m py_compile 清单 (老写法): 只许加 scripts/ 下真有的 .py, 一条都不许少;
           - 旧的是 py_compile 清单、新的是 compileall (换写法那一次): 选项只许 -q, 旧清单里每个文件都得被新目标盖住

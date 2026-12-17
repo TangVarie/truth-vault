@@ -25,7 +25,7 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   §3b 读失败: main 里换成假的那几个读库 / 读飞书表结构的函数 (含 _common 读已认领隔离行那个) 拿真的直接调, 公开日志只有类名 + code。
   §4 没接住的异常: install_public_excepthook 只打类名 + code, 退出码照旧 1; 三个脚本入口都装了 (子进程真跑);
      闸三打分 gate3_score.py 的入口也装了 (12-09: 它的报错正文可能是整行带 note_id; 别的公开日志行在 check_gate3 §8 / §8b);
-     essence 标注 annotate_essence_pass.py 的入口也装了 (D-234: daily-sync 直连跑它, 失败时 tail 它的输出)。
+     essence 标注 annotate_essence_pass.py 的入口也装了 (D-235: daily-sync 直连跑它, 失败时 tail 它的输出)。
   §5 评论 main() --dry-run: 找不到了的评论、整条清空、巡查评论格认不出只打个数; 「源被清空」对账读库失败只打类名 + code
      (退出码照旧 1, Done 行 notes_source_cleared=-1); comment_order 写失败的异常文字不带 note_id。
   §6 通道 1: 大批首推闸 (日志 + step summary) 不打名单, 查旧样本失败只打类名 + code; 放行后插入失败只打类名 + code;
@@ -38,9 +38,9 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
      「# 公开回显」): 抠出来真跑, 喂带假 note_id 和假整行报错的日志 + traceback —— 回显里不许有假 id 和假正文, systemic /
      gateway_filtered 那行 id 换成 <id>, stderr 只剩异常类名 (worker 超时那句照打)。这三份里读 stdout_tail / stderr_tail /
      /tmp/b.log 往日志打的行都得带这个记号, 没带的直接红 (worker 在 Railway 上判不出公开日志, 只能在回显这头过滤)。
-     daily-sync 直连跑 essence / 策展, 读 /tmp/ess.log、/tmp/cur.log 往日志打的行同样要带记号、同样真跑 (D-234 复审:
+     daily-sync 直连跑 essence / 策展, 读 /tmp/ess.log、/tmp/cur.log 往日志打的行同样要带记号、同样真跑 (D-235 复审:
      失败分支原来整段 tail, 逐篇失败那几行带 note_id; 汇总那行吃进逐篇的 gateway_filtered, 也换成 <id>)。
-  §9 essence 写回被拒 (D-234): 真的 main(), 写回抛 23514 (details 带整行) —— 公开日志只有 write_essence_back failed: APIError
+  §9 essence 写回被拒 (D-235): 真的 main(), 写回抛 23514 (details 带整行) —— 公开日志只有 write_essence_back failed: APIError
      code=23514, 不带 note_id 和整行; 本地照旧打 note_id 和报错正文; 两遍退出码 / Done 行一样。特征那条链 (写库被拒那行一律
      只打类名 + code, worker 判不出公开日志) 钉在 check_feature_failure_recovery 的 RejectingStore 那段。
 
@@ -302,7 +302,7 @@ _RealFeishu = engine.FeishuClient
 
 class _AuthReply:
     """鉴权失败的回包: 除了 code / msg 还带别的字段, 异常文字只该有 code / msg。"""
-    status_code = 200        # HTTP 200 + code != 0: 凭证错 (D-234 起 _ensure_token 先看 HTTP 状态再读回包)
+    status_code = 200        # HTTP 200 + code != 0: 凭证错 (D-235 起 _ensure_token 先看 HTTP 状态再读回包)
 
     def raise_for_status(self):
         pass
@@ -524,7 +524,7 @@ def check_comments() -> None:
         local_must=(f"note={n1} 有 1 条", f"content='{CELL}", f"['{n3}']", f"note={n2} 「评论区快照」认不出"))
     assert rp == rl == 0 and _done(tp) == _done(tl), "§5 两遍的退出码 / Done 行不一样"
 
-    # 「源被清空」对账 (n3: 库里有评论、这一轮没解析出来) 出错, 报错正文是整行 (note_id、评论原文)。D-234 起它用开头那次
+    # 「源被清空」对账 (n3: 库里有评论、这一轮没解析出来) 出错, 报错正文是整行 (note_id、评论原文)。D-235 起它用开头那次
     # 项目级读、不再逐篇读库, 所以直接让它抛; main 里那道 except 还在, 公开日志的写法照旧要钉
     def cleared_fails(*_a, **_k):
         raise _api_error()

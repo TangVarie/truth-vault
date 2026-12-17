@@ -13,7 +13,7 @@
   ② 去掉 on_demand + 定时跑的跳过                           → §3 红
   ③ reconcile 失败仍 return 0                               → §4 红
   ④ fetch_project_comments_by_source 不按 note 分组 / 丢 comment_order → §2 该插 1 条变成插多条, 红
-  ⑤ 「源被清空」对账不用项目级那份、逐篇 existing_comments (D-234 之前) → §6 多出按 note_id 的 select, 红
+  ⑤ 「源被清空」对账不用项目级那份、逐篇 existing_comments (D-235 之前) → §6 多出按 note_id 的 select, 红
 
 跑法: cd scripts && python check_comments_sync_cost.py
 """
@@ -243,7 +243,7 @@ def check_write_comments_without_existing_still_reads() -> None:
     print("  §5 write_comments 不传 existing 时行为不变 ✓")
 
 
-# ── §6 「源被清空」对账用开头那次项目级读, 不逐篇再查 (D-234) ───────────────────────────
+# ── §6 「源被清空」对账用开头那次项目级读, 不逐篇再查 (D-235) ───────────────────────────
 def check_cleared_reconcile_reuses_project_read() -> None:
     """清空的 note 只收集不删, 会永远留在名单里: 逐篇 existing_comments 就是每晚 2×N 次请求、只增不减。"""
     import tempfile

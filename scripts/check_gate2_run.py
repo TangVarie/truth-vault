@@ -783,7 +783,7 @@ def check_secondary_half_alias() -> None:
                                                primary=SEC_PRIMARY), "fail closed", "映射表读不了")
     # 映射表永久保留: 名字像备份, 运维清单不能把它当过期备份删 (删了闸二和每季度 G-18 fail closed, 41 篇的半区也算不回来)。
     # verify #92 (名字像备份、却没登记的表数, 期望 0; D-172) 要把它除外。OPEN-ITEMS 整份 (连「已关」) 按「；。」和换行切分句,
-    # 说到「可删」的分句一律不能带它 —— 条目开着、关了挪到「已关」都成立, 不按行首找哪一行 (D-234)。
+    # 说到「可删」的分句一律不能带它 —— 条目开着、关了挪到「已关」都成立, 不按行首找哪一行 (D-235)。
     # S-02 那一行还开着时, 照旧要写明永久保留和那句 COMMENT; 关了 (挪进「已关」、行首变成日期) 就不核这两句。
     import re as _re
     root = Path(__file__).resolve().parent.parent

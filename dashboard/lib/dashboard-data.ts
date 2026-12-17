@@ -172,7 +172,7 @@ const portState = (x: unknown): PortState => (typeof x === "string" && PORT_STAT
 
 /**
  * supabase-js 查一个视图出错 (权限被收、视图重建失败、超时) 时不抛异常, 只回 {data:null, error}。
- * 每个视图的结果都过这一道: 出错就在服务端日志里记一行视图名和错误码 (不打印行内容), 返回 null 交给各 parse 兜成空 (D-234)。
+ * 每个视图的结果都过这一道: 出错就在服务端日志里记一行视图名和错误码 (不打印行内容), 返回 null 交给各 parse 兜成空 (D-235)。
  * 以前 .error 从来不读, 某个视图读不到时座舱只显示「暂无样本」或旧灯, 日志里什么都没有。
  */
 function viewRows(res: { data?: unknown; error?: { code?: string | null } | null } | null | undefined, view: string): unknown {

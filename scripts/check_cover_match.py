@@ -2075,7 +2075,7 @@ def sec11(M, c) -> str:
     assert n_wf >= 12 and f"TV Actions {n_wf} 个" in sec.group(0) and f"({n_wf} 个 workflow" in sec.group(0), \
         f"R-032 的数要跟着改成 {n_wf} 个 workflow (盘上用 service_role 的 workflow 数)"
     ci = CI.read_text(encoding="utf-8")
-    # 编译那一步: D-234 起是 compileall 整个 scripts 目录 (手写清单的老写法也认, 只要两个文件都在)
+    # 编译那一步: D-235 起是 compileall 整个 scripts 目录 (手写清单的老写法也认, 只要两个文件都在)
     comp = next((ln.split() for ln in ci.splitlines() if ln.strip().startswith("run: python -m compileall ")), [])
     compiled = "scripts" in comp or ("scripts/cover_match.py \\" in ci and "scripts/check_cover_match.py \\" in ci)
     assert "check_cover_match.py" in ci and compiled, \

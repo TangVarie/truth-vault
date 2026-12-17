@@ -14,7 +14,7 @@
   §7 daily-sync 策展步分两遍 (复审 on 52f690e): 假 python 真跑这一步的 bash —— 先每个项目 new、再拿剩下的预算每个项目
      stale, 排在前面的项目的重策展抢不到后面项目的新卡; 预算用完点名; on_demand 两遍都跳; 没迁移时 stale 那遍见到
      「content_sha 还没建」就停
-  §8 整库收尾预热默认关 (D-234): main(['--recurate-stale']) 没设 FLYWHEEL_WARM_ON_CURATE 不调 warm_active_projects,
+  §8 整库收尾预热默认关 (D-235): main(['--recurate-stale']) 没设 FLYWHEEL_WARM_ON_CURATE 不调 warm_active_projects,
      设成 1 只调一次; 带 --project / --dry-run 设成 1 也不调。反证: 默认值改回 "1" → 第一条红
 """
 from __future__ import annotations
@@ -196,7 +196,7 @@ def main() -> int:
     # §7 daily-sync 策展步: 假 python 真跑这一步的 bash
     fails += _check_two_pass_loop()
 
-    # §8 整库收尾预热默认关 (D-234): recurate-lessons 的循环每轮不带 --project 跑一次 --recurate-stale, 每轮都换掉整架的
+    # §8 整库收尾预热默认关 (D-235): recurate-lessons 的循环每轮不带 --project 跑一次 --recurate-stale, 每轮都换掉整架的
     #    缓存键, 收尾预热付的钱下一轮就作废。假的 librarian.core, 不 import 真馆员、不联网。
     import types
     from unittest.mock import patch

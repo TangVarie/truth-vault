@@ -41,10 +41,10 @@ jobs:
       - name: Review merge gate rejects unknown findings
         run: python scripts/check_codex_gate.py
       - name: Compile all scripts
-        # 整目录编译 (仓里的 .py 都在这几处; 以前手写清单, 漏了 36 个, D-234): 新脚本不用再登记, 有语法错就红。
+        # 整目录编译 (仓里的 .py 都在这几处; 以前手写清单, 漏了 36 个, D-235): 新脚本不用再登记, 有语法错就红。
         # 新开顶层目录或在根上加 .py 时, 把它加进这一行。
         run: python -m compileall -q service_auth.py relay_failover.py scripts librarian worker onboarder sanshengliubu-patches
-      - name: ci_move_proof 自检 (编译那一步的比对规则, D-234)
+      - name: ci_move_proof 自检 (编译那一步的比对规则, D-235)
         run: python scripts/ci_move_proof.py --selftest
       - name: 本工作流里每个内联 python 块都有结束符 (防"守卫被静默吞掉")
         run: |
@@ -6850,7 +6850,7 @@ jobs:
           print("  ✓ 所有 workflow 的表达式: 非空 / 无非法字符 / 上下文根名都认识")
           PY
 
-  # 看板 (Vercel) 的类型检查和两组 node 单测 (D-234)。Vercel 构建只跑源码层措辞检查和 next build, 不跑这两组单测;
+  # 看板 (Vercel) 的类型检查和两组 node 单测 (D-235)。Vercel 构建只跑源码层措辞检查和 next build, 不跑这两组单测;
   # 不要 secret、不拉字体、不连库。
   dashboard:
     name: Dashboard typecheck + node tests
