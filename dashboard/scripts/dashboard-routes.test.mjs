@@ -512,6 +512,15 @@ test("登录 next 参数: 制表符 / 换行 / 回车、// 和反斜杠都回 /c
   }
   // 跳转只带 pathname + search, 不带 hash
   assert.equal(sameOriginNext("/console#x", base).href, `${origin}/console`);
+  assert.equal(sameOriginNext("/console/workbench?wb=1#x", base).href, `${origin}/console/workbench?wb=1`);
+  // 点段规范化后 pathname 以 "//" 开头: 跳转还得留在本站 (codex review on truth-vault#435)
+  for (const n of ["/foo/..//evil.example", "/a/../..//evil.example", "/.//evil.example", "/%2e%2e//evil.example", "/x/%2E%2E//evil.example/p?q=1"]) {
+    const u = sameOriginNext(n, base);
+    assert.equal(u.origin, origin, JSON.stringify(n));
+    assert.equal(new URL(u.href).origin, origin, JSON.stringify(n));   // 序列化成 Location 再读回来也在本站
+    // 反证: 拿 pathname 重新解析一遍 (之前的写法) 会跳去 evil.example
+    assert.notEqual(new URL(new URL(n, base).pathname, base).origin, origin, JSON.stringify(n));
+  }
 });
 
 test("/board 取数失败 (o.ok=false) 不对外显示一屏 0: 数字都是「—」、不放实时监测条; 有数时照常", async () => {

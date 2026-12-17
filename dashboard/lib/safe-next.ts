@@ -13,10 +13,13 @@ export function sanitizeNext(n: unknown): string {
   return n;
 }
 
-// 接口那头再兜一层: 按请求地址解析, 换了 origin 就回 /console; 跳转只用 pathname + search (不带 hash)。
+// 接口那头再兜一层: 按请求地址解析, 换了 origin 就回 /console; 跳转用核过的这个 URL 本身, 只去掉 hash。
+// 不能再拿 pathname 重新解析一遍: "/foo/..//evil.example" 规范化后 pathname 是 "//evil.example",
+// 再 new URL 就成了协议相对地址 https://evil.example/ (codex review on truth-vault#435)。
 export function sameOriginNext(n: unknown, base: string): URL {
   const b = new URL(base);
   const u = new URL(sanitizeNext(n), b);
   if (u.origin !== b.origin) return new URL(FALLBACK, b);
-  return new URL(u.pathname + u.search, b);
+  u.hash = "";
+  return u;
 }
