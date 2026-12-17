@@ -242,7 +242,9 @@ def check_ci_wiring() -> None:
                      r"-f scripts/check_paid_boost\.sql", ci), "ci.yml 的 sql job 没有用夹具跑 check_paid_boost.sql"
     assert ci.count("psql -v ON_ERROR_STOP=1 -f schemas/notes_v1_22_paid_boost_evidence.sql") == 2, \
         "ci.yml 要把 v1_22 apply 两遍 (幂等)"
-    assert "python check_paid_boost.py" in ci and "scripts/check_paid_boost.py" in ci
+    # 编译那一步: D-234 起是 compileall 整个 scripts 目录 (手写清单的老写法也认, 只要它在)
+    comp = next((ln.split() for ln in ci.splitlines() if ln.strip().startswith("run: python -m compileall ")), [])
+    assert "python check_paid_boost.py" in ci and ("scripts" in comp or "scripts/check_paid_boost.py \\" in ci)
     verify = (HERE / "verify_supabase_state.sql").read_text(encoding="utf-8")
     for ord_, needle in (("98", "v_paid_boost_evidence"), ("99", "v_paid_boost_quarantine"), ("100", "marker_like_unrecognized")):
         m = re.search(r"SELECT '" + ord_ + r"',.*?(?=\nUNION ALL|\n\))", verify, re.S)

@@ -478,7 +478,9 @@ def s9_wiring() -> None:
     agg = [s for s in steps if s.get("name", "").startswith("Fail job on any sync failure")][0]["run"]
     assert "gate3_score:" in agg, "没进失败聚合"
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "scripts/gate3_score.py" in ci and "python check_gate3.py" in ci
+    # 编译那一步: D-234 起是 compileall 整个 scripts 目录 (手写清单的老写法也认, 只要它在)
+    comp = next((ln.split() for ln in ci.splitlines() if ln.strip().startswith("run: python -m compileall ")), [])
+    assert ("scripts" in comp or "scripts/gate3_score.py \\" in ci) and "python check_gate3.py" in ci
     src = (ROOT / "scripts/gate3_score.py").read_text(encoding="utf-8")
     assert 'print(f"' + sentinel + '{rc}")' in src
     print("  §9 接线: daily-sync 步骤位置 / 失败聚合 / 哨兵 / CI ✓")

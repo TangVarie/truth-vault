@@ -33,8 +33,8 @@
      不 eval; 哪里都没有 --write-phrases
   §7 依赖: 装的是 scripts/requirements-phrase-dryrun.txt, 在跑脚本之前; 里面有 requests, 每一个都钉死 (==) 而且和夜跑的
      requirements.lock 同一个版本
-  §8 登记和说明: RISKS.md R-032 service_role 那一行、AW_READ_TOKEN 那一行都写了 phrase-dryrun; ci.yml 跑这个守卫、py_compile
-     带上它; 文件头写了为什么放在 TV、只跑合了的 commit、只出计数、什么时候点、smoke 不是读数、AW_READ_TOKEN 可选只读、没配时退回
+  §8 登记和说明: RISKS.md R-032 service_role 那一行、AW_READ_TOKEN 那一行都写了 phrase-dryrun; ci.yml 跑这个守卫、编译那一步
+     编译到它 (compileall 整个 scripts); 文件头写了为什么放在 TV、只跑合了的 commit、只出计数、什么时候点、smoke 不是读数、AW_READ_TOKEN 可选只读、没配时退回
 
 反证 (每次都跑; --selftest 只跑反证): 把 workflow 原文 (和依赖文件) 改坏几十处, 每一处都要在它那一节变红。
 跑法: cd scripts && python check_phrase_dryrun_workflow.py
@@ -692,8 +692,11 @@ def sec8(c: Ctx) -> str:
     assert re.search(r"(?<![\w-])phrase-dryrun(?![\w-])", aw_row.split("|")[2] if aw_row else ""), \
         f"R-032 矩阵里要有 {AW_TOKEN} 那一行, TV Actions 格写 phrase-dryrun"
     ci = CI.read_text(encoding="utf-8")
-    assert "run: python check_phrase_dryrun_workflow.py" in ci and "scripts/check_phrase_dryrun_workflow.py \\" in ci, \
-        "ci.yml 的 python job 要跑这个守卫、py_compile 要带上它"
+    # 编译那一步: D-234 起是 compileall 整个 scripts 目录 (手写清单的老写法也认, 只要它在)
+    comp = next((ln.split() for ln in ci.splitlines() if ln.strip().startswith("run: python -m compileall ")), [])
+    compiled = "scripts" in comp or "scripts/check_phrase_dryrun_workflow.py \\" in ci
+    assert "run: python check_phrase_dryrun_workflow.py" in ci and compiled, \
+        "ci.yml 的 python job 要跑这个守卫、编译那一步要编译到它 (compileall 整个 scripts 目录)"
     head = c.raw.split("\nname:", 1)[0]
     for needle in ("scripts/phrase_dryrun_run.py", "aw#185", "scripts/check_phrase_dryrun_workflow.py", "没有生产库的钥匙",
                    "first-parent", "PR 里的中间 commit 不算", "squash 合并",
