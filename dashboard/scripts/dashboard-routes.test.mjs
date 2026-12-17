@@ -389,3 +389,34 @@ test("/board 取数失败 (o.ok=false) 不对外显示一屏 0: 数字都是「�
   assert.match(live, /端口在线/);
   assert.ok(!live.includes("公开战绩快照同步中"));
 });
+
+test("/console 挖掘区: 副标题不写死结论; 最常用和最有效是同一个杠杆 (或没有 n≥20 的) 时不出「核心洞察」那句", async () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const dash = loadTs("lib/dashboard-data.ts");
+  const render = async (views) => {
+    const page = loadTs("app/console/page.tsx", {
+      "next/link": { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) },
+      "next/headers": { cookies: async () => ({ get: () => ({ value: "x" }) }) },
+      "next/navigation": { redirect: () => { throw new Error("redirect"); } },
+      "@/lib/auth": { SESSION_COOKIE: "s", verifySessionToken: async () => true },
+      "@/lib/workbench-auth": { WB_COOKIE: "w", isWorkbenchConfigured: () => false, verifyWorkbenchToken: async () => false },
+      "@/lib/dashboard-data": { ...dash, getConsoleDashboardData: () => dash.getConsoleDashboardData(createFakeSb(views)) },
+    });
+    return renderToStaticMarkup(await page.default()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  };
+  const lever = (name, n, rate) => ({ lever: name, n, hits: Math.round((n * rate) / 100), hit_rate: rate, avg_inter: 100 });
+  const base = makeFixtureViews();
+  const cases = [
+    [[lever("甲", 320, 13.1)], false],                                   // 只有一个: 最常用 = 最有效
+    [[lever("甲", 320, 13.1), lever("乙", 12, 40)], false],              // 命中率更高的那个 n<20: 不回落到第一条
+    [[lever("甲", 320, 13.1), lever("乙", 60, 30)], true],
+  ];
+  for (const [levers, shown] of cases) {
+    const text = await render({ ...base, v_dash_lever_perf: levers });
+    assert.equal(text.includes("核心洞察"), shown, JSON.stringify(levers));
+    if (shown) assert.match(text, /最常用的「甲」.*而「乙」命中/);
+    for (const bad of ["胜出", "黑洞", "直给推销不出", "转化几乎不出"]) assert.ok(!text.includes(bad), `写死的结论还在: ${bad}`);
+    assert.match(text, /含我方铺评/);
+  }
+});

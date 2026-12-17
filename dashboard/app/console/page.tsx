@@ -134,7 +134,8 @@ export default async function ConsolePage() {
   const hitRate = o.notes ? Math.round((o.baokuanReal / o.notes) * 1000) / 10 : 0;
 
   const byUse = [...leverPerf].sort((a, b) => b.n - a.n)[0];
-  const byEff = [...leverPerf].filter((l) => l.n >= 20).sort((a, b) => b.hit_rate - a.hit_rate)[0] ?? leverPerf[0];
+  // 篇数够 (n≥20) 的里命中率最高的; 没有就不出「核心洞察」那句 (不回落到第一条, 免得和 byUse 是同一个、自己跟自己比)
+  const byEff = [...leverPerf].filter((l) => l.n >= 20).sort((a, b) => b.hit_rate - a.hit_rate)[0];
 
   const tot = (k: "lever" | "audience", v: string) => matrix.filter((m) => m[k] === v).reduce((s, m) => s + m.n, 0);
   const levOrder = Array.from(new Set(matrix.map((m) => m.lever))).sort((a, b) => tot("lever", b) - tot("lever", a)).slice(0, 8);
@@ -227,16 +228,17 @@ export default async function ConsolePage() {
 
           {/* ── 挖掘 ── */}
           <div id="挖掘" className="s12 canchor" style={{ height: 0 }} />
-          {byUse && byEff && (
+          {byUse && byEff && byUse.lever !== byEff.lever && (
             <section className="s12 cc" style={{ background: CORAL, color: INKC }}>
               <span style={{ display: "inline-flex", border: "1.5px solid rgba(0,0,0,0.4)", borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, alignSelf: "flex-start" }}>核心洞察 · WHY IT HITS</span>
               <p style={{ fontSize: "clamp(18px,2.2vw,28px)", fontWeight: 700, lineHeight: 1.4, marginTop: 16, maxWidth: 980 }}>最常用的「{byUse.lever}」用了 <b>{comma(byUse.n)}</b> 篇,命中仅 <b>{byUse.hit_rate}%</b>;而「{byEff.lever}」命中 <b>{byEff.hit_rate}%</b> —— 你投得最多的,往往不是最有效的。</p>
             </section>
           )}
-          <HitList className="s6" title="情绪杠杆 · 命中率" sub="高强度负面/羞耻系胜出,泛共鸣不出" color={CORAL} items={leverPerf.map((l) => ({ label: l.lever, n: l.n, rate: l.hit_rate }))} />
-          <HitList className="s6" title="人性原型 · 命中率" sub="焦虑/冲突系胜出" color={LAV} items={archetypes.map((a) => ({ label: a.archetype, n: a.n, rate: a.hit_rate }))} />
-          <HitList className="s4" title="受众 · 命中率" sub="具体共情受众胜出,通用是黑洞" color={OLIVE} items={audience.map((a) => ({ label: a.audience, n: a.n, rate: a.hit_rate }))} />
-          <HitList className="s4" title="内容形态 · 命中率" sub="情感叙事赢,直给推销不出" color={LIME} items={formats.map((f) => ({ label: f.fmt, n: f.n, rate: f.hit_rate }))} />
+          {/* 副标题只说排序和口径, 不写死结论 (W-64: 爆是含我方铺评的评论线, 跨项目合计会混进稿件角色的差异) */}
+          <HitList className="s6" title="情绪杠杆 · 命中率" sub="按命中率排序 · n≥5 · 跨项目合计" color={CORAL} items={leverPerf.map((l) => ({ label: l.lever, n: l.n, rate: l.hit_rate }))} />
+          <HitList className="s6" title="人性原型 · 命中率" sub="按命中率排序 · n≥5 · 跨项目合计" color={LAV} items={archetypes.map((a) => ({ label: a.archetype, n: a.n, rate: a.hit_rate }))} />
+          <HitList className="s4" title="受众 · 命中率" sub="按命中率排序 · n≥10 · 跨项目合计" color={OLIVE} items={audience.map((a) => ({ label: a.audience, n: a.n, rate: a.hit_rate }))} />
+          <HitList className="s4" title="内容形态 · 命中率" sub="按命中率排序 · n≥10 · 跨项目合计" color={LIME} items={formats.map((f) => ({ label: f.fmt, n: f.n, rate: f.hit_rate }))} />
           {reach && (
             <section className="s4 ct">
               <h3 style={{ fontSize: 16, fontWeight: 800 }}>触达集中度</h3><p style={{ fontSize: 11.5, color: MUTE, marginTop: 4 }}>爆款即一切 · 二八之上</p>
@@ -248,6 +250,7 @@ export default async function ConsolePage() {
               </div>
             </section>
           )}
+          <p className="s12" style={{ fontSize: 11, color: MUTE, fontFamily: mono, margin: "-4px 2px 0" }}>口径:爆 = 最终评论过线,含我方铺评;跨项目合计,未分稿件角色 (W-64)。命中率高只说明更容易过评论线。</p>
           {/* 共振矩阵 */}
           <section className="s8 ct">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><h3 style={{ fontSize: 16, fontWeight: 800 }}>策略 × 受众 · 共振矩阵</h3><span style={{ fontSize: 10.5, color: MUTE, fontFamily: mono }}>深 = 该组合内容多</span></div>
@@ -284,7 +287,7 @@ export default async function ConsolePage() {
           </section>
           {/* 意图 + tier 漏斗 */}
           <section className="s6 ct">
-            <h3 style={{ fontSize: 16, fontWeight: 800 }}>意图分野</h3><p style={{ fontSize: 11.5, color: MUTE, marginTop: 4, marginBottom: 14 }}>种草出爆款,转化几乎不出</p>
+            <h3 style={{ fontSize: 16, fontWeight: 800 }}>意图分野</h3><p style={{ fontSize: 11.5, color: MUTE, marginTop: 4, marginBottom: 14 }}>按篇数排序 · 跨项目合计 · 未分稿件角色 (W-64)</p>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {intent.map((it) => (
                 <div key={it.intent} style={{ display: "grid", gridTemplateColumns: "84px 1fr 74px", gap: 10, alignItems: "center" }}><span style={{ fontSize: 13, color: "#cfd3da" }}>{it.intent === "traffic" ? "种草 traffic" : it.intent === "conversion" ? "转化 conversion" : it.intent}</span><span style={{ height: 10, background: "rgba(255,255,255,0.06)", borderRadius: 999 }}><span style={{ display: "block", height: "100%", width: `${Math.max(2, Math.min(100, it.hit_rate * 8))}%`, background: LIME, borderRadius: 999 }} /></span><span style={{ fontFamily: mono, fontSize: 11.5, textAlign: "right" }}>{it.hit_rate}% · {comma(it.n)}</span></div>
