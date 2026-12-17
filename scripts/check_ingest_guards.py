@@ -28,10 +28,15 @@ main 的计数和告警借 §9 那一趟端到端核。反证 (12-02 临时替�
   ⑭ 告警不带 record_id                               → §9 那一趟红
   ⑮ 告警里回显格子的原值                             → §9 那一趟红
 
+§0 / §11 (D-234): 隔离写入的重试认 PostgREST 自己的 503 / 504 码 (PGRST000-003) 和 httpx 超时 / 断线, 永久错误照旧 1 次就抛;
+main 里每处 quarantine_writer.write 都在 try 里 (AST), 继承分支写隔离表抛了只算这一行没处理成, 后面的行照常入库。
+反证 (12-17 在临时副本里实跑): 继承分支的写入挪回 try 外 → §11 AST 和行为两处都红; 判据改回只认 502/503/504 → §0 红。
+
 跑法: cd scripts && python check_ingest_guards.py
 """
 from __future__ import annotations
 
+import ast
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -257,6 +262,10 @@ def check_wiring() -> None:
     i_stamp = body.index('n["last_seen_run_id"] = run_id')
     assert i_stamp < i_clear < i_plan < i_block < i_upsert, "§7 三道闸都要在盖戳之后、upsert 之前, 顺序 清空 → 计划 → 挡"
     assert 'stats["errors"] += 1' in body[i_block:i_upsert], "§7 挡住要红(errors+1), 不能只告警"
+    # D-055 否决了 known_empty_core_columns 白名单, load_mapping 也不认这个键: 报错不能再叫人往 mapping 里写它 (D-234)
+    import _common
+    assert "known_empty_core_columns" not in _common._ALLOWED_MAPPING_KEYS and "known_empty_core_columns" not in body, \
+        "§7 核心列消失的报错指向了不存在的 mapping 键: 照做下一晚 load_mapping 就红"
     print("  §6 开关三条路(CLI / env / workflow 输入)都在, 定时跑不放行; §7 调用顺序在 upsert 之前且挡住要红 ✓")
 
 
@@ -812,6 +821,131 @@ def check_quarantine_retry():
                 raise AssertionError("must propagate permanent or exhausted failure")
             assert write.call_count == count
 
+    # D-234: PostgREST 自己回的 503 / 504 带的是它的错误码 (PGRST000-003), 不是 HTTP 码; httpx 超时 / 断线没有 code。
+    # 这些是 Supabase 侧最常见的瞬时故障, 以前一律只试 1 次。永久错误 (PGRST116、SQLSTATE) 照旧 1 次就抛。
+    import httpx
+    from postgrest.exceptions import APIError
+
+    def pg(code):
+        return APIError({"code": code, "message": "private-row", "details": None, "hint": None})
+
+    transient = [pg("PGRST000"), pg("PGRST001"), pg("PGRST002"), pg("PGRST003"),
+                 httpx.ReadTimeout("private-row"), httpx.ConnectError("private-row")]
+    for exc in transient:
+        with patch.object(engine.time, "sleep"), patch.object(engine, "quarantine_record") as write:
+            write.side_effect = [exc, True]
+            assert engine._QuarantineWriter().write(*args, reason="missing") is True and write.call_count == 2, \
+                f"§0 瞬时故障 {type(exc).__name__} {getattr(exc, 'code', '')} 要重试"
+    for exc in (pg("PGRST116"), pg("23514"), pg("PGRST204")):
+        with patch.object(engine.time, "sleep") as pause, patch.object(engine, "quarantine_record") as write:
+            write.side_effect = [exc, True]
+            try:
+                engine._QuarantineWriter().write(*args, reason="missing")
+            except APIError:
+                pass
+            else:
+                raise AssertionError(f"§0 永久错误 {exc.code} 不该重试")
+            assert write.call_count == 1 and not pause.called, exc.code
+    with patch.object(engine.time, "sleep"), patch.object(engine, "quarantine_record") as write:
+        write.side_effect = [pg("PGRST002")] * 3
+        try:
+            engine._QuarantineWriter().write(*args, reason="missing")
+        except APIError:
+            pass
+        else:
+            raise AssertionError("§0 试满 3 次要抛")
+        assert write.call_count == 3
+    print("  §0 隔离写入: 代理层 5xx / PostgREST 503·504 (PGRST000-003) / httpx 超时断线 重试, 永久错误 1 次就抛, 共享预算 ✓")
+
+
+# ── §11 继承分支的隔离写入抛了不中断整个项目 (D-234) ────────────────────────────────────────
+class _CallsInTry:
+    """main 里每个 quarantine_writer.write(...) 调用都要落在某个 try 的 body 里 (被 except 接住)。"""
+
+    def __init__(self):
+        self.calls: list[tuple[int, bool]] = []
+
+    def visit(self, node, in_try=False):
+        if isinstance(node, ast.Try):
+            for child in node.body:
+                self.visit(child, True)
+            for child in node.handlers + node.orelse + node.finalbody:
+                self.visit(child, in_try)
+            return
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "write"
+                and isinstance(node.func.value, ast.Name) and node.func.value.id == "quarantine_writer"):
+            self.calls.append((node.lineno, in_try))
+        for child in ast.iter_child_nodes(node):
+            self.visit(child, in_try)
+
+
+def check_quarantine_write_failure_contained() -> None:
+    import contextlib, io, json, logging, os, sys
+    from unittest.mock import patch
+    import httpx
+
+    tree = ast.parse(Path(engine.__file__).read_text(encoding="utf-8"))
+    main_fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    v = _CallsInTry()
+    v.visit(main_fn)
+    assert len(v.calls) >= 2, f"§11 前提: main 里该有继承和缺必填两处隔离写入: {v.calls}"
+    outside = [ln for ln, ok in v.calls if not ok]
+    assert not outside, f"§11 main 里第 {outside} 行的 quarantine_writer.write 不在 try 里: 一次写失败会穿出循环、整个项目当晚中断"
+
+    # 行为: 抖音行找不到上一行文案 → 隔离; 隔离写入抛 httpx.ReadTimeout (重试用完) → 这一行计错, 后面的行照常入库
+    m = {"project_id": "INH_phase1", "platform": "xiaohongshu",
+         "field_mapping": {"正文": "raw_content", "方向": "_direction_raw"},
+         "content_inherit_from_previous_row": {"when": {"方向": "抖音"}, "platform_override": "douyin"},
+         "sync_config": {"feishu_app_token": "app_fake", "feishu_table_id": "tbl_fake"}}
+    rows = [{"record_id": "recD", "fields": {"方向": "抖音"}},                       # 没有上一行 → inherit_parent_not_found
+            {"record_id": "recX", "fields": {"正文": "小红书正文正文正文", "方向": "别的"}},
+            {"record_id": "recY", "fields": {"正文": "另一篇正文正文正文", "方向": "别的"}}]
+
+    class F:
+        def __init__(self, *a, **k): pass
+        def list_records(self, *a, **k): return iter(rows)
+
+    cap: dict = {"notes": [], "writes": 0}
+
+    def boom(self, *a, **k):
+        cap["writes"] += 1
+        raise httpx.ReadTimeout("private-row")
+
+    def up(_sb, notes, dry_run=False, **_):
+        cap["notes"] = [n["note_id"] for n in notes]
+        return set(cap["notes"])
+
+    stubs = dict(FeishuClient=F, get_supabase_client=lambda *a, **k: _Chain(), assert_db_schema_ready=lambda *a, **k: None,
+                 begin_sync_run=lambda *a, **k: None, complete_sync_run=lambda *a, **k: None,
+                 ensure_project_exists=lambda *a, **k: None, fetch_acknowledged_quarantine=lambda *a: set(),
+                 fetch_previous_inheritance=lambda *a: {}, ensure_accounts_batch=lambda *a, **k: [],
+                 upsert_metrics_batch=lambda *a, **k: (0, []), update_project_date_range=lambda *a, **k: None,
+                 fetch_all_pages=lambda *a, **k: [], upsert_notes_batch=up, load_mapping=lambda _p: m,
+                 _detect_missing_core_columns=lambda *a, **k: [], _detect_missing_capabilities=lambda *a, **k: [],
+                 _current_tiers=lambda *a, **k: {}, risk_source_columns=lambda *a, **k: {},
+                 prepare_content_layer=lambda *a, **k: True)
+    buf = io.StringIO()
+    h = logging.StreamHandler(buf)
+    engine.logger.addHandler(h)
+    try:
+        with patch.multiple(engine, **stubs), patch.object(engine._QuarantineWriter, "write", boom), \
+             patch.object(sys, "argv", ["x", "INH_phase1"]), \
+             patch.dict(os.environ, {"FEISHU_APP_ID": "x", "FEISHU_APP_SECRET": "y", "GITHUB_ACTIONS": "true"}), \
+             contextlib.redirect_stdout(io.StringIO()):
+            rc = engine.main()
+    finally:
+        engine.logger.removeHandler(h)
+    log = buf.getvalue()
+    st = json.loads(log.split("Done: ")[1].split("\n")[0])
+    assert cap["writes"] == 1, f"§11 前提: 抖音行该走继承失败 → 隔离写入那条路: {cap}"
+    assert sorted(cap["notes"]) == ["INH_phase1_recX", "INH_phase1_recY"], f"§11 后面的行要照常入库: {cap['notes']}"
+    assert st["total"] == 3 and st["errors"] >= 1 and st["quarantined"] == 0 and rc == 1, \
+        f"§11 写失败的那行计错、不算隔离成功, 整轮红但跑完: {st}"
+    assert "一行没处理成: ReadTimeout" in log and "private-row" not in log and "recD" not in log, \
+        "§11 公开日志只打类名, 不打 record_id / 报错正文"
+    assert "inherit_parent_not_found" not in log, "§11 写失败的那行不算进公开日志的隔离个数"
+    print("  §11 继承分支的隔离写入都在 try 里 (AST); 写失败那行计错、后面的行照常入库、Done 行照出, 公开日志只打类名 ✓")
+
 
 def main() -> int:
     check_quarantine_retry()
@@ -825,7 +959,8 @@ def main() -> int:
     check_reuse_previous_inheritance()
     check_missing_body_recovery()
     check_lineage_id_cells()
-    print("\ncheck_ingest_guards: 11 节全过")
+    check_quarantine_write_failure_contained()
+    print("\ncheck_ingest_guards: 12 节全过")
     return 0
 
 
