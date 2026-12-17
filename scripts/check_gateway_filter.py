@@ -414,7 +414,9 @@ def check_workflows() -> None:
                 "2026 [WARNING] annotate_features · gateway_filtered B_2: 2 组被中转站敏感词拦截\n")
         j.write_text(json.dumps({"stdout_tail": tail}), encoding="utf-8")
         out = _bash(arrow)
-        assert "↳ systemic A_1:" in out and "↳ gateway_filtered B_2:" in out and "q=" not in out, out
+        # 公开日志 (仓库和 Actions 日志都公开): id 换成 <id>, 原 id 一个都不许出现 (别的回显行在 check_public_log §8)
+        assert "↳ systemic <id>:" in out and "↳ gateway_filtered <id>:" in out and "q=" not in out, out
+        assert "A_1" not in out and "B_2" not in out, out
     # 跨批合计的红线在: features-sync 一处, backfill-features 两种模式各一处
     assert 'if [ "$gf_total" -ge 3 ]; then' in fs and fs.count("gf_total=$((gf_total + gf))") == 1
     assert bf.count('[ "$gf_total" -lt 3 ] ||') == 2 and bf.count("gf_total=$((gf_total + gf))") == 2
@@ -424,7 +426,8 @@ def check_workflows() -> None:
     assert i_gf < i_stop < i_proj < i_red, (i_gf, i_stop, i_proj, i_red)
     for anchor in ("gf_total=$((gf_total + gf))\n              # 到 3 篇就停", "gf_total=$((gf_total + gf))\n            [ \"$gf_total\" -lt 3 ] ||"):
         assert anchor in bf, anchor
-    print("  ✓ workflow: # D-125 gf 那行从 Done 行取 gateway_filtered (没有 / 坏了按 0, pipefail 下不炸); ↳ 那行不吃单问日志; ≥3 篇的红线在")
+    print("  ✓ workflow: # D-125 gf 那行从 Done 行取 gateway_filtered (没有 / 坏了按 0, pipefail 下不炸); ↳ 那行不吃单问日志、id 换成 <id>;"
+          " ≥3 篇的红线在")
 
 
 def main() -> int:

@@ -33,6 +33,10 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
      run_main 钉: 那里 main() 每次公开 / 本地各跑一遍, 比假客户端收到的写, 调用方核的是公开那遍。
   §7 preflight main() 读飞书出错: FeishuAPIError 只打类名 + 飞书 code、接口、第几页、HTTP 状态码, 别的异常只打类名;
      不打飞书回的 msg、log_id 和 traceback (traceback 里有报错正文); 退出码照旧 1, 本地照旧整段 traceback。
+  §8 标注三个 workflow (features-sync / backfill-features / backfill-essence) 回显 worker 和 pass 输出的那几行 (行尾
+     「# 公开回显」): 抠出来真跑, 喂带假 note_id 和假整行报错的日志 + traceback —— 回显里不许有假 id 和假正文, systemic /
+     gateway_filtered 那行 id 换成 <id>, stderr 只剩异常类名 (worker 超时那句照打)。这三份里读 stdout_tail / stderr_tail /
+     /tmp/b.log 往日志打的行都得带这个记号, 没带的直接红 (worker 在 Railway 上判不出公开日志, 只能在回显这头过滤)。
 
 反证 (改坏之后必须变红, 12-08 实跑):
   ① 末尾「运营新加了 N 个未声明列」改回打列名               → §1 红
@@ -49,6 +53,7 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   ⑫ preflight 读飞书出错改回公开也打 traceback.format_exc()   → §7 红
   ⑬ 稿件 ID 格 / 绊线那两行 dry-run 时改回「名单在库里 … 私下查」 → §2 红
   ⑭ _common.fetch_acknowledged_quarantine 的 exc_for_log(exc) 改回 exc → §3b 红
+  ⑮ 标注 workflow 的回显改回 `jq -r '.stderr_tail' … | tail -8` / `tail -n 8 /tmp/b.log`, 或拿掉 ↳ 那行的 <id> 替换 → §8 红
 本守卫单独跑、把改动 (_common + 三个脚本 + preflight, 12-08 复审后共 109 段) 逐段反向打回去, 除了只动注释 / 文档的段,
 仍是绿的只剩两处, 都另有钉: begin_sync_run 出错那行 (check_sync_runs, GITHUB_ACTIONS=true 那遍才红, CI 上就是这样跑的)、
 接父行正文那行 INFO (check_ingest_guards; check_sync_runs 钉不住)。_common.fetch_acknowledged_quarantine 那行以前也是绿的
@@ -61,8 +66,10 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -666,6 +673,96 @@ def check_preflight_read_failure() -> None:
           "traceback; 本地照旧 traceback ✓")
 
 
+# ── §8 标注 workflow 的公开回显 ───────────────────────────────────────────────────────────────────
+_ECHO_MARK = "# 公开回显"
+_ECHO_WFS = ("features-sync.yml", "backfill-features.yml", "backfill-essence.yml")
+_NID, _NID2 = f"{PID}_rec_fake_e01", f"{PID}_rec_fake_e02"
+
+
+def _echo_log(level: str, name: str, msg: str) -> str:
+    """_common.setup_logger 的格式。"""
+    return f"2026-12-17 01:00:00,000 [{level}] {name} · {msg}"
+
+
+_ECHO_OUT = "\n".join([
+    _echo_log("INFO", "annotate_features", f"Found 2 notes to annotate for project {PID}"),
+    _echo_log("INFO", "annotate_features", f"[0/2] {_NID} ok=1 failed=0 answered=3 invalid=0"),
+    _echo_log("ERROR", "annotate_features", f"Hygiene assertion failed on {_NID}: {CELL}"),
+    _echo_log("WARNING", "annotate_features", f"write rejected {_NID}: {{'code': '23514', 'details': "
+                                              f"'Failing row contains ({_NID}, {CELL})'}} Not Found failed ok="),
+    _echo_log("ERROR", "annotate_features", f"模型题零有效 note_id={_NID}: 不写完成标记"),
+    _echo_log("WARNING", "annotate_features", f"systemic {_NID}: api_error: InternalServerError('boom')"),
+    _echo_log("WARNING", "annotate_features", "single_gateway_filtered q=opening_type: InternalServerError('x')"),
+    _echo_log("WARNING", "annotate_features", f"gateway_filtered {_NID2}: 2 组被中转站敏感词拦截"),
+    _echo_log("WARNING", "annotate_essence", f"Failed after retry for {_NID}: ['json_parse_failed']"),
+    _echo_log("WARNING", "annotate_essence", f"write_essence_back failed {_NID} (APIError): Failing row contains ({_NID}, {CELL})"),
+    _echo_log("INFO", "annotate_features", 'Done: {"ok": 1, "failed": 1, "systemic_failed": 1, "gateway_filtered": 1}'),
+    _echo_log("ERROR", "annotate_features", "feature pass 判红: hygiene_failed=1 systemic_failed=1 model_no_valid=0 ok=1"),
+    _echo_log("ERROR", "annotate_essence", "essence 全部失败 (2 条) —— 多半系统性(模型 env / 余额 / 限流), 需排查。"),
+    _echo_log("ERROR", "annotate_essence", "ANTHROPIC_API_KEY must be set (or use --dry-run)"),
+]) + "\n"
+_ECHO_ERR = ("Traceback (most recent call last):\n"
+             '  File "annotate_feature_pass.py", line 1, in <module>\n'
+             f"    write_answers(sb, rows)  # {_NID}\n"
+             f"postgrest.exceptions.APIError: {{'details': 'Failing row contains ({_NID}, {CELL})'}}\n")
+_ECHO_TIMEOUT = "timeout after 900s (调小 daily-sync 的 limit 或调大 WORKER_RUN_TIMEOUT_S)"
+
+
+def _echo_lines(wf: str) -> list[str]:
+    """这份 workflow 里往日志回显 worker / pass 输出的行。没带「# 公开回显」的直接红。"""
+    marked, bare = [], []
+    for ln in wf.splitlines():
+        s = ln.strip()
+        if s.startswith("#") or not re.search(r"\.std(out|err)_tail|/tmp/b\.log", s):
+            continue
+        if re.match(r"[A-Za-z_][A-Za-z0-9_]*=\$\(", s) or "> /tmp/b.log" in s:
+            continue                                   # 赋值 (gf= / bank_line= / v2_done= …) 和往 b.log 里写的那行不打日志
+        if s.startswith("echo ") and "grep -o 'Done:" in s:
+            continue                                   # 只取 Done 行 (计数)
+        (marked if s.endswith(_ECHO_MARK) else bare).append(s)
+    assert not bare, f"这几行往公开日志回显 worker / pass 输出、没走过滤 (行尾没有「{_ECHO_MARK}」): {bare}"
+    return marked
+
+
+def check_annotate_echo() -> None:
+    root = HERE.parent / ".github" / "workflows"
+    n = 0
+    with tempfile.TemporaryDirectory() as td:
+        js, log = Path(td) / "r.json", Path(td) / "b.log"
+        for name in _ECHO_WFS:
+            lines = _echo_lines((root / name).read_text(encoding="utf-8"))
+            assert lines, f"{name}: 一行「{_ECHO_MARK}」都没找到"
+            for line in lines:
+                cmd = re.sub(r"/tmp/b\.log", str(log), re.sub(r"/tmp/[a-z0-9_]+\.json", str(js), line))
+                exc_only = "(Error|Exception|" in line         # stderr / traceback 那头: 只留异常类名
+                for out, err, must in (
+                        (_ECHO_OUT, _ECHO_ERR, ("postgrest.exceptions.APIError",) if exc_only else ()),
+                        ("", _ECHO_TIMEOUT, (_ECHO_TIMEOUT,) if exc_only else ()),
+                        (None, None, ())):
+                    data = {} if out is None else {"stdout_tail": out, "stderr_tail": err, "detail": "x"}
+                    js.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                    log.write_text((out or "") + (err or ""), encoding="utf-8")
+                    r = subprocess.run(["bash", "-eo", "pipefail", "-c", cmd], capture_output=True, text=True)
+                    assert r.returncode == 0, f"{name}: 回显那行在 pipefail 下退出码 {r.returncode} (少了 || true?): {line}"
+                    leaked = [t for t in (_NID, _NID2, CELL, "Failing row", "Traceback") if t in r.stdout]
+                    assert not leaked, f"{name}: 回显里出现了 {leaked}: {line}"
+                    missing = [m for m in must if m not in r.stdout]
+                    assert not missing, f"{name}: 回显里少了 {missing} (过滤得太狠?): {line}"
+                    if out and "stdout_tail" in line:
+                        assert "systemic <id>:" in r.stdout and "gateway_filtered <id>:" in r.stdout, (name, line, r.stdout)
+                        assert "q=" not in r.stdout, (name, line, r.stdout)      # 单问那行不吃
+                    if out and "Done:" in line:
+                        assert "Done:" in r.stdout, (name, line, r.stdout)
+                    if out and "ANTHROPIC_API_KEY" in line:
+                        assert "ANTHROPIC_API_KEY must be set" in r.stdout, (name, line, r.stdout)
+                n += 1
+    # 夹具有效: 原样 tail (改动前的写法) 会把假 id 和假正文打出来
+    raw = subprocess.run(["bash", "-c", "printf '%s' \"$0\" | tail -n 8", _ECHO_OUT + _ECHO_ERR], capture_output=True, text=True).stdout
+    assert _NID in raw and CELL in raw, "夹具没带上假 id / 假正文, 守卫空转了"
+    print(f"  §8 标注 workflow 公开回显 ({n} 行): 不打 note_id / 报错正文 / traceback, systemic · gateway_filtered 的 id 换成 <id>,"
+          " stderr 只剩异常类名; 读 worker / pass 输出的回显行都带记号 ✓")
+
+
 def main() -> int:
     check_sync_main()
     check_sync_side_failures()
@@ -677,7 +774,8 @@ def main() -> int:
     check_comments()
     check_ssll()
     check_preflight_read_failure()
-    print("\ncheck_public_log: 10 节全过")
+    check_annotate_echo()
+    print("\ncheck_public_log: 11 节全过")
     return 0
 
 
