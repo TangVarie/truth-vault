@@ -44,6 +44,8 @@ jobs:
         # 整目录编译 (仓里的 .py 都在这几处; 以前手写清单, 漏了 36 个, D-234): 新脚本不用再登记, 有语法错就红。
         # 新开顶层目录或在根上加 .py 时, 把它加进这一行。
         run: python -m compileall -q service_auth.py relay_failover.py scripts librarian worker onboarder sanshengliubu-patches
+      - name: ci_move_proof 自检 (编译那一步的比对规则, D-234)
+        run: python scripts/ci_move_proof.py --selftest
       - name: 本工作流里每个内联 python 块都有结束符 (防"守卫被静默吞掉")
         run: |
           python - <<'PY'
