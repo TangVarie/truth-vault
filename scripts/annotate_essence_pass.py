@@ -62,12 +62,15 @@ except ImportError:        # run as a script: sys.path[0] is the script's dir, t
     import relay_failover  # noqa: E402
 
 from _common import (
+    brief_exc,
     fetch_all_pages,
     get_supabase_client,
+    install_public_excepthook,
     is_gateway_filtered,
     load_mapping,
     mask_secrets,
     notes_content_sha_supported,
+    public_log,
     setup_logger,
     _iso_now,
     effective_direction_key,
@@ -1235,8 +1238,13 @@ def main() -> int:
             # post-validation failures, and APIError / network errors on transient
             # Supabase / Cloudflare 520/522 blips (S-14). Route to failed_queue instead
             # of crashing the loop so the rest of the batch still runs.
-            logger.warning("write_essence_back failed %s (%s): %s",
-                           note["note_id"], type(exc).__name__, mask_secrets(str(exc))[:300])
+            # 公开日志 (daily-sync 直连跑, GITHUB_ACTIONS=true) 只打类名 + code: PostgREST 拒行时 details 是整行
+            # (note_id、正文、证据), mask_secrets 盖不住。本地照旧打 note_id 和报错前 300 字 (check_public_log §9)。
+            if public_log():
+                logger.warning("write_essence_back failed: %s", brief_exc(exc))
+            else:
+                logger.warning("write_essence_back failed %s (%s): %s",
+                               note["note_id"], type(exc).__name__, mask_secrets(str(exc))[:300])
             stats["failed_after_retry"] += 1
             write_failed += 1
             # 写入端拒绝 / 写库异常 = 非内容校验类 → 计 systemic:
@@ -1372,4 +1380,5 @@ def _append_failed_queue(path: Path, note: dict, project_id: str,
 
 
 if __name__ == "__main__":
+    install_public_excepthook()   # 公开日志里没接住的异常只打类名 + code (traceback 末行可能是带整行的报错正文)
     sys.exit(main())

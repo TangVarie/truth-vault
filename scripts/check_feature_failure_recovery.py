@@ -202,16 +202,25 @@ def main():
                 assert A.main(argv)==1               # origin/main rule: systemic and nothing succeeded
                 assert queue()[0]['attempts']==0 and queue()[0]['last_error']=='systemic'
                 assert A.retry_state(queue()[0])=='ready', 'an API failure must leave the note eligible for the next run'
+        # The rejection looks like PostgREST's 23514: details = the whole failing row (answer / evidence = the note's own
+        # sentences). The log line goes into the worker's stdout_tail, which cannot tell a public log apart, so it carries
+        # class + code only; the full text stays in the worker-local failure record (D-234).
+        from postgrest.exceptions import APIError
+        row_text='Failing row contains (AUDIT_1, FAKECELL_evidence_quote_7731)'
         class RejectingStore(Store):
             def rpc_call(self,name,p):
-                if name=='write_feature_answers_preserving_valid':raise RuntimeError('synthetic constraint violation')
+                if name=='write_feature_answers_preserving_valid':
+                    raise APIError({'message':'violates check constraint','code':'23514','details':row_text,'hint':None})
                 return super().rpc_call(name,p)
-        rejecting=RejectingStore()
+        rejecting=RejectingStore(); messages.clear()
         with patch.object(A,'get_supabase_client',side_effect=lambda:rejecting), patch.object(A,'_llm',side_effect=good_llm(calls)):
             assert A.main(argv)==1
         row=rejecting.rows['feature_annotation_failures'][0]
         assert row['attempts']==0 and row['last_error']=='write_rejected' and A.retry_state(row)=='ready'
         assert not rejecting.rows['note_feature_answers'], 'a non-missing write error must not fall back to a plain upsert'
+        assert 'write rejected AUDIT_1: APIError code=23514' in messages, 'the rejection is still logged (class + code)'
+        assert not any('FAKECELL' in m or 'Failing row' in m for m in messages), 'the row text must not reach the log'
+        assert 'FAKECELL_evidence_quote_7731' in open(tmp+'/failed.jsonl').read(), 'the local failure record keeps the full error'
         # One transient error on the claim RPC costs that one note, not the batch: no model call for it, no
         # attempt counted, the rest of the batch is annotated and the Done line is still printed.
         class FlakyClaim(Store):

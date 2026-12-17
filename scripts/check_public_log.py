@@ -24,7 +24,8 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
      探内容层, 公开日志只有 APIError code=23514 和个数。
   §3b 读失败: main 里换成假的那几个读库 / 读飞书表结构的函数 (含 _common 读已认领隔离行那个) 拿真的直接调, 公开日志只有类名 + code。
   §4 没接住的异常: install_public_excepthook 只打类名 + code, 退出码照旧 1; 三个脚本入口都装了 (子进程真跑);
-     闸三打分 gate3_score.py 的入口也装了 (12-09: 它的报错正文可能是整行带 note_id; 别的公开日志行在 check_gate3 §8 / §8b)。
+     闸三打分 gate3_score.py 的入口也装了 (12-09: 它的报错正文可能是整行带 note_id; 别的公开日志行在 check_gate3 §8 / §8b);
+     essence 标注 annotate_essence_pass.py 的入口也装了 (D-234: daily-sync 直连跑它, 失败时 tail 它的输出)。
   §5 评论 main() --dry-run: 找不到了的评论、整条清空、巡查评论格认不出只打个数; 「源被清空」对账读库失败只打类名 + code
      (退出码照旧 1, Done 行 notes_source_cleared=-1); comment_order 写失败的异常文字不带 note_id。
   §6 通道 1: 大批首推闸 (日志 + step summary) 不打名单, 查旧样本失败只打类名 + code; 放行后插入失败只打类名 + code;
@@ -37,6 +38,9 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
      「# 公开回显」): 抠出来真跑, 喂带假 note_id 和假整行报错的日志 + traceback —— 回显里不许有假 id 和假正文, systemic /
      gateway_filtered 那行 id 换成 <id>, stderr 只剩异常类名 (worker 超时那句照打)。这三份里读 stdout_tail / stderr_tail /
      /tmp/b.log 往日志打的行都得带这个记号, 没带的直接红 (worker 在 Railway 上判不出公开日志, 只能在回显这头过滤)。
+  §9 essence 写回被拒 (D-234): 真的 main(), 写回抛 23514 (details 带整行) —— 公开日志只有 write_essence_back failed: APIError
+     code=23514, 不带 note_id 和整行; 本地照旧打 note_id 和报错正文; 两遍退出码 / Done 行一样。特征那条链 (写库被拒那行一律
+     只打类名 + code, worker 判不出公开日志) 钉在 check_feature_failure_recovery 的 RejectingStore 那段。
 
 反证 (改坏之后必须变红, 12-08 实跑):
   ① 末尾「运营新加了 N 个未声明列」改回打列名               → §1 红
@@ -54,6 +58,8 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   ⑬ 稿件 ID 格 / 绊线那两行 dry-run 时改回「名单在库里 … 私下查」 → §2 红
   ⑭ _common.fetch_acknowledged_quarantine 的 exc_for_log(exc) 改回 exc → §3b 红
   ⑮ 标注 workflow 的回显改回 `jq -r '.stderr_tail' … | tail -8` / `tail -n 8 /tmp/b.log`, 或拿掉 ↳ 那行的 <id> 替换 → §8 红
+  ⑯ essence 写回失败那行改回公开也打 note_id 和 mask_secrets(str(exc))[:300] → §9 红 (12-17 实跑)
+  ⑰ 拿掉 annotate_essence_pass.py 入口的 install_public_excepthook → §4 红 (12-17 实跑)
 本守卫单独跑、把改动 (_common + 三个脚本 + preflight, 12-08 复审后共 109 段) 逐段反向打回去, 除了只动注释 / 文档的段,
 仍是绿的只剩两处, 都另有钉: begin_sync_run 出错那行 (check_sync_runs, GITHUB_ACTIONS=true 那遍才红, CI 上就是这样跑的)、
 接父行正文那行 INFO (check_ingest_guards; check_sync_runs 钉不住)。_common.fetch_acknowledged_quarantine 那行以前也是绿的
@@ -80,6 +86,7 @@ from unittest.mock import patch
 from postgrest.exceptions import APIError
 
 import _common as c
+import annotate_essence_pass as ess
 import preflight_mapping as pf
 import sync_comments_from_raw_extra as cm
 import sync_feishu_notes_to_truth_vault as engine
@@ -130,7 +137,7 @@ def _run(fn, *, public: bool, env: dict | None = None):
     public=True 照 Actions 里跑; 否则按本地跑 —— 真 CI 上 GITHUB_ACTIONS=true 是继承来的, 这里显式摘掉。"""
     buf, out, err = io.StringIO(), io.StringIO(), io.StringIO()
     h = logging.StreamHandler(buf)
-    saved_log = [(lg, lg.handlers[:], lg.level) for lg in (engine.logger, cm.logger, ssll.logger)]
+    saved_log = [(lg, lg.handlers[:], lg.level) for lg in (engine.logger, cm.logger, ssll.logger, ess.logger)]
     for lg, _, _ in saved_log:
         lg.handlers = [h]
         lg.setLevel(logging.INFO)
@@ -483,10 +490,11 @@ def check_excepthook() -> None:
     for args, cls in ((["sync_feishu_notes_to_truth_vault.py", "NO_SUCH_fake_project"], "FileNotFoundError"),
                       (["sync_comments_from_raw_extra.py", "NO_SUCH_fake_project"], "FileNotFoundError"),
                       (["sync_truth_vault_baokuan_to_sanshengliubu.py", "--dry-run"], "RuntimeError"),
-                      (["gate3_score.py"], "RuntimeError")):
+                      (["gate3_score.py"], "RuntimeError"),
+                      (["annotate_essence_pass.py", "NO_SUCH_fake_project", "--dry-run"], "FileNotFoundError")):
         rc, out = _sub(args, public=True)
         assert rc == 1 and f"没接住的异常: {cls}" in out and "Traceback" not in out, f"§4 {args[0]} 入口没装 excepthook: rc={rc}"
-    print("  §4 没接住的异常: 公开日志只打类名 + code, 退出码照旧 1; 三个脚本和闸三打分的入口都装了; 本地照旧 traceback ✓")
+    print("  §4 没接住的异常: 公开日志只打类名 + code, 退出码照旧 1; 三个脚本、闸三打分和 essence 标注的入口都装了; 本地照旧 traceback ✓")
 
 
 # ── §5 评论 ────────────────────────────────────────────────────────────────────────────────────
@@ -763,6 +771,35 @@ def check_annotate_echo() -> None:
           " stderr 只剩异常类名; 读 worker / pass 输出的回显行都带记号 ✓")
 
 
+# ── §9 essence 写回被拒 ──────────────────────────────────────────────────────────────────────────
+def check_essence_write_rejected() -> None:
+    nid = f"{PID}_rec_fake_w01"
+    parsed = {"essence": {}, "audience": {}}
+
+    def reject(*_a, **_k):
+        raise _api_error()
+
+    with tempfile.TemporaryDirectory() as td:
+        argv = ["annotate_essence_pass.py", PID, "--qps", "0", "--failed-queue", str(Path(td) / "fq.jsonl")]
+
+        def run():
+            with patch.object(sys, "argv", argv), \
+                 patch.multiple(ess, load_mapping=lambda _p: {}, get_supabase_client=lambda: None,
+                                fetch_unannotated_notes=lambda *_a, **_k: [{"note_id": nid, "projects": {}}],
+                                build_mode_a_prompt=lambda _info, _note: ("sys", "user"),
+                                get_sub_directions_for_note=lambda _m, _n: None,
+                                _annotate_with_retry=lambda *_a, **_k: (parsed, [], "raw", False),
+                                write_essence_back=reject):
+                return ess.main()
+
+        rp, rl, tp, tl = _both("§9 essence 写回被拒", run, ("write_essence_back failed: APIError code=23514",),
+                               (nid, "Failing row contains", "write_essence_back failed"),
+                               env={"ANTHROPIC_API_KEY": "synthetic"})
+    assert rp == rl == 1, f"§9 整批写回都被拒 = systemic、一篇没成, 两遍都该退 1: 公开 {rp!r} / 本地 {rl!r}"
+    assert _done(tp) and _done(tp) == _done(tl), "§9 两遍的 Done 行要一样 (只换打印)"
+    print("  §9 essence 写回被拒: 公开日志只有 APIError code=23514, 不带 note_id 和整行; 本地照旧; 退出码 / Done 行一样 ✓")
+
+
 def main() -> int:
     check_sync_main()
     check_sync_side_failures()
@@ -775,7 +812,8 @@ def main() -> int:
     check_ssll()
     check_preflight_read_failure()
     check_annotate_echo()
-    print("\ncheck_public_log: 11 节全过")
+    check_essence_write_rejected()
+    print("\ncheck_public_log: 12 节全过")
     return 0
 
 
