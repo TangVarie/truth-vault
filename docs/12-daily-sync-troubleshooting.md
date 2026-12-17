@@ -1,5 +1,7 @@
 # docs/12 · Daily TV sync 失败排查手册 (runbook)
 
+> **1.0 起先看这一段（D-235，2026-12-17）**：§1–§7 是 2026-05-27 那次排查的快照，步骤名和步骤数以现在的 `.github/workflows/daily-sync.yml` 为准；D-217 起夜跑里没有通道 1 那一步，看真错先点「feishu → TV (per project from mappings/)」这一步；§7 随通道 1 作废；§8 备用中转站是现行的。系统入口见 [roc-1.0-release.md](roc-1.0-release.md)。
+
 > 2026-05-27 一次排查的沉淀。
 > 症状: GitHub Actions「Daily TV sync」红叉, 末尾 `Fail job on any sync failure`
 > 报 `failed steps: feishu_sync comments_sync ssll_sync aw_sync prepublish_sync`
@@ -15,9 +17,9 @@
   这步聚合: 任一 `outcome == failure` → 整 job `exit 1` → GitHub 默认发邮件。
 - 所以那条红色 `failed steps: ...` **只是汇总器**, 真正的 Python traceback 藏在
   绿勾步骤内部。
-- **看真错的方法**: 点开绿勾步骤 **「comments raw_extra → truth_vault.comments」**
-  (这步纯 Supabase、不碰飞书, 报错最干净; 以前指的「通道 1」那一步 D-217 起已经不在夜跑里) → 拉到
-  日志最底部, 最后 1–2 行就是根因。
+- **看真错的方法**: 点开绿勾步骤 **「feishu → TV (per project from mappings/)」** → 拉到
+  日志最底部, 最后 1–2 行就是根因。只想确认 Supabase 连没连上, 点「comments raw_extra → truth_vault.comments」更干净
+  (这步纯 Supabase、不碰飞书); 以前指的「通道 1」那一步 D-217 起已经不在夜跑里。
 
 ## 2. 根因 (2026-05-27 实锤) · `ClientOptions(schema=None)` 代码 bug
 
@@ -117,7 +119,7 @@ attribute 'encode'`**。显式 `.schema("truth_vault")` 也盖不住。
 
 ---
 
-## 7. 飞轮健康自查 (R-022 / 通道1 下游验证)
+## 7. 飞轮健康自查 (R-022 / 通道1 下游验证)（D-217 起作废）
 
 > 跟上面的"sync 失败排查"用途不同: 这节是 **sync 都绿了之后, 验证飞轮在 ssll 侧
 > 真闭环** —— ① TV 把爆款上架到 `public.reference_samples`(写入), ② ssll 写稿时
@@ -153,7 +155,7 @@ ssll 真写过稿后才有。所以新部署的正常节奏: 标爆款 → Check
 见 [docs/10 "TV 日报跨仓查 R-022 audit"](10-sister-repo-followups.md)。建议把本脚本接进
 `daily-sync.yml`(sync 步骤之后), 让飞轮健康每天自动可见。
 
-> **2026-06-01 现场快照**: Check 1 = 1(参考笔记 `WTG_phase1_recvk9VPCTNG1b` 已上架,
+> **2026-06-01 现场快照**: Check 1 = 1(WTG_phase1 1 篇参考笔记已上架,
 > 写入路径实锤); Check 2 = 0 审计行(ssll 还没跑过 vibe_loop, 消费侧待验)。即"货上架了、
 > 还没人来借过"。
 

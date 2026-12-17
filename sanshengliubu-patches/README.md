@@ -1,5 +1,7 @@
 # sanshengliubu-patches/
 
+> **已停用，不要再对生产部署（D-235 复审，2026-12-17）**：这是 2026-05 的通道 1 集成包。通道 1 D-217 起停推（12-14），三省六部那边的 schema 以 sanshengliubu 仓自己的 `db/migrations/` 为准（它的任务队列用的是自己的 `007_worker_queue.sql`，没用这里的 004）；004 / 005 从没跑过，跑了 anon 也读得到（见下面那段）。目录先留着：TV 的 CI sql 作业拿 `001` 当夹具给 `public.reference_samples` 建列，`check_sql_audit_regressions.py` 还读 `004` 的文本，CI 也编译 `import_truth_vault_baokuan.py`；删不删 1.0 之后再定。下面的内容只当历史记录看。
+
 Truth Vault 通道 1 集成 patch 包. 部署到 sanshengliubu 仓库 / Supabase 实例.
 
 ## 内容
