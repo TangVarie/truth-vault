@@ -322,8 +322,10 @@ def write_lesson_back(sb, note_id: str, model: str, parsed: dict, dry_run: bool)
 
 def _warm_active_librarian_cache(sb) -> None:
     """D-232 W1: 策展收尾给近 30 天活跃映射项目预热空 delta 馆员缓存(规律臂 explore=False)。
-    失败只记日志, 绝不把策展夜跑拖红; FLYWHEEL_WARM_ON_CURATE=0 可临时关掉。"""
-    if (os.environ.get("FLYWHEEL_WARM_ON_CURATE") or "1").strip().lower() in ("0", "false", "off", "no"):
+    失败只记日志, 绝不把策展夜跑拖红。默认关 (D-234), 设 FLYWHEEL_WARM_ON_CURATE=1 才预热: 不带 --project 的重策展
+    (recurate-lessons 最多 20 轮的循环、worker /curate) 每一轮都把 curated_at 置成现在, 整架的 library_version 跟着变,
+    上一轮收尾付钱写进去的缓存行马上作废。定时预热只走 daily-sync 那一步 (D-233)。"""
+    if (os.environ.get("FLYWHEEL_WARM_ON_CURATE") or "0").strip().lower() not in ("1", "true", "on", "yes"):
         return
     try:
         root = Path(__file__).resolve().parent.parent
@@ -476,8 +478,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         else:
             logger.warning("curate 有 %d 张失败(已各重试一次),ok=%d;失败卡下轮幂等重试,不拖红本次。",
                            stats["failed"], stats["ok"])
-    # D-232 W1: 整库手动真跑(不带 --project / --note-ids / --dry-run)收尾顺手预热活跃项目缓存;
-    # daily-sync 的 per-project 循环另在 workflow 收尾只调一次 warm-active (避免 N 个项目重复预热)。
+    # D-232 W1: 整库手动真跑(不带 --project / --note-ids / --dry-run)、且显式设了 FLYWHEEL_WARM_ON_CURATE=1 时, 收尾预热
+    # 活跃项目缓存 (D-234 起默认关); daily-sync 的 per-project 循环另在 workflow 收尾只调一次 warm-active (D-233)。
     if not args.dry_run and note_ids is None and not args.project:
         _warm_active_librarian_cache(sb)
     return 0

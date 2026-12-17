@@ -14,6 +14,8 @@
   §7 daily-sync 策展步分两遍 (复审 on 52f690e): 假 python 真跑这一步的 bash —— 先每个项目 new、再拿剩下的预算每个项目
      stale, 排在前面的项目的重策展抢不到后面项目的新卡; 预算用完点名; on_demand 两遍都跳; 没迁移时 stale 那遍见到
      「content_sha 还没建」就停
+  §8 整库收尾预热默认关 (D-234): main(['--recurate-stale']) 没设 FLYWHEEL_WARM_ON_CURATE 不调 warm_active_projects,
+     设成 1 只调一次; 带 --project / --dry-run 设成 1 也不调。反证: 默认值改回 "1" → 第一条红
 """
 from __future__ import annotations
 
@@ -194,13 +196,41 @@ def main() -> int:
     # §7 daily-sync 策展步: 假 python 真跑这一步的 bash
     fails += _check_two_pass_loop()
 
+    # §8 整库收尾预热默认关 (D-234): recurate-lessons 的循环每轮不带 --project 跑一次 --recurate-stale, 每轮都换掉整架的
+    #    缓存键, 收尾预热付的钱下一轮就作废。假的 librarian.core, 不 import 真馆员、不联网。
+    import types
+    from unittest.mock import patch
+    warm_calls: list = []
+    fake_core = types.ModuleType("librarian.core")
+    fake_core.warm_active_projects = lambda _sb=None, days=30, **_k: warm_calls.append(days) or {}
+
+    def run8(argv: list, warm_env):
+        warm_calls.clear()
+        sb8 = _SB({"v_flywheel_lesson_cards": [], "notes": [], "v_notes_vanished": []})
+        with patch.dict(sys.modules, {"librarian.core": fake_core}), \
+             patch.dict(os.environ, {"ANTHROPIC_API_KEY": "synthetic"}), \
+             patch.object(cur, "get_supabase_client", lambda: sb8):
+            os.environ.pop("FLYWHEEL_WARM_ON_CURATE", None)
+            if warm_env is not None:
+                os.environ["FLYWHEEL_WARM_ON_CURATE"] = warm_env
+            rc8 = cur.main(argv + ["--qps", "0"])
+        return rc8, list(warm_calls)
+
+    for argv, warm_env, want in ((["--recurate-stale"], None, []), (["--recurate-stale"], "0", []),
+                                 (["--recurate-stale"], "1", [30]),
+                                 (["--recurate-stale", "--project", "P_fake"], "1", []),
+                                 (["--recurate-stale", "--dry-run"], "1", [])):
+        got8 = run8(argv, warm_env)
+        if got8 != (0, want):
+            fails.append(f"§8 {argv} FLYWHEEL_WARM_ON_CURATE={warm_env!r}: 期望 (0, {want}), 实际 {got8}")
+
     for f in fails:
         print("  ❌", f)
     if fails:
         print(f"❌ curate stale: {len(fails)} 条不过")
         return 1
     print("✅ curate stale: §1 挑选 · §2 时区 · §3 取数 · §4 worker 映射 · §5 收敛前提 · §6 夜跑先新卡再重策展过期卡"
-          "(没迁移照旧) · §7 daily-sync 两遍 (全局先新卡) 全过")
+          "(没迁移照旧) · §7 daily-sync 两遍 (全局先新卡) · §8 整库收尾预热默认关 全过")
     return 0
 
 
