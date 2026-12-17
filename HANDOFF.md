@@ -3,7 +3,18 @@
 > **先读 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md)**：四个库、两个会话的分工、每件事做到哪、等 owner 的、排了日子的都在那份里。这一页只写 TV 自己的。
 > 以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 
-## 12-16 D-233 工作台第三轮与 D-232 巡检工作流（最新）
+## 12-17 ROC1.0 审查修复（D-234，最新）
+
+- 扶摇ROC系统 v1.0 发版前的多代理审查，本仓的修复在分支 `roc10-fixes`（基线 `446d032`）。**逐条理由、代价和回退写在 `DECISIONS.md` D-234**，这里只列改了已写进文档的五项：
+  - `FLYWHEEL_WARM_ON_CURATE` 默认关（推翻 D-232 的默认开）；要策展收尾预热设 `=1`。定时预热只走 daily-sync 那一步（D-233）。
+  - `POST /librarian/warm` 撤了；手动预热用 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`。
+  - 预热碰到新卡还没答完、结果进不了缓存的项目回 `skipped_unanswered`，不调模型、不写缓存（新卡多的晚上大多会跳过，等卡答完的下一趟再预热）；daily-sync 预热那一步多打 `skipped` / `cached` / `statuses`。
+  - mapping 的 `sync_interval` 只认 `daily` / `on_demand`，别的值加载就红；不写照旧每晚跑。
+  - 通道 1 推送脚本真跑要加 `--i-know-channel1-is-retired`，否则退出码 2、不连库；`--dry-run` 照旧。
+- 其余（夜跑 workflow 只读权限与 502 / 409 处理、公开日志回显过滤、同步引擎重试、看板修复与删死代码、CI 整目录编译与 dashboard job、守卫不再按行首核台账）见 D-234 第 3 条。0 数据库迁移、0 新依赖、0 新的必配环境变量；W-62 仍冻结至 2027-02-08。
+- 合并后要看：下一趟合格夜跑 daily-sync 预热那一步的 `skipped` / `cached` 计数；essence / 策展失败时公开日志只剩认得的行和异常类名，逐篇原因本地重跑或查库。
+
+## 12-16 D-233 工作台第三轮与 D-232 巡检工作流
 
 - **A3 工作流补齐（本仓）**：`.github/workflows/daily-sync.yml` 在 `id: curate_sync` 完整步骤之后、内容层补填之前插入单个 D-233 预热步骤（仅 `TV_SCHEDULED_RUN=true`、前置策展成功、密钥就绪且非 dry_run / skip_essence / 单项目时执行 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`，`continue-on-error`，失败只打固定 warning，日志只含四个计数）；`.github/workflows/ci.yml` 在 `jobs.python.steps` 的 `check_title_match_readiness.py --selftest` 之后插入 `python recompute_first_image_title_match.py --selftest`（失败会使 CI 失败，不跑 `--apply`）。包内 `qa/check_workflows.py`（位置 / 唯一性 / bash -n / 五种替身输出）通过，`scripts/check_system_map.py` 8/8 通过。
 - **其余两仓**：`linkcheck` D-233 U1～U7（监控计数与付费边界、运营日程/上传续传、数据/素人筛选、策略矩阵、全站平面视觉与字体）；`autowriter` D-233 U8（规定页治理摘要全量计数与暂无法核验、个人卡主题变量）；详见 DECISIONS D-233。`JevforCoentent` 无改动。
