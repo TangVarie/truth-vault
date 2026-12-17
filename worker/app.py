@@ -1,8 +1,9 @@
 """worker/app.py — FastAPI 端点(部署在 Railway)。
 
-为什么在 Railway:它连得上中转站(实测 GitHub Actions 海外 runner 连不上,connect=0)。
-这些任务本来在 daily-sync(GitHub Actions)里直接跑 scripts/*.py,因连不上网关而失败;
-搬到 Railway 后由 GitHub daily-sync 调本服务端点触发(保留 GitHub 的失败→邮件告警)。
+为什么在 Railway:当初(D-038 收尾)GitHub Actions 海外 runner 连不上旧中转站(connect=0),essence / 策展搬到这里跑。
+D-100(10-09)起换了新中转站, GitHub 直连得上: daily-sync 的 essence、策展, recurate-lessons, D-233 的馆员预热都回到
+GitHub 直跑(GitHub 仍要 ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL)。本服务现在只剩特征层 /annotate-features 有调用方
+(features-sync / backfill-features, 保留 GitHub 的失败→邮件告警); /annotate-essence、/curate 保留可用但没有调用方 (S-08)。
 
   POST /annotate-essence  body={project, limit?, dry_run?, reannotate?}
   POST /annotate-features body={project, limit?, dry_run?, reannotate?, run_tag?, single?, code_only?, model?, note_ids?, done_by?, bank?, code_extractor?}
