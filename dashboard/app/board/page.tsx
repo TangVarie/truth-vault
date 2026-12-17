@@ -208,7 +208,7 @@ export default async function BoardPage() {
 
           {/* ── 战役期峰值(s8) + 投放节奏 周几(s4)── */}
           <section className="s8 bb-tile" style={{ justifyContent: "space-between" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}><Pill dark>战役期峰值 · PEAKS</Pill><span style={{ fontSize: 11, color: MUTE, fontFamily: mono }}>真实战绩天花板</span></div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}><Pill dark>战役期峰值 · PEAKS</Pill><span style={{ fontSize: 11, color: MUTE, fontFamily: mono }}>公开展示口径</span></div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 14 }}>
               {records.map((r, i) => (
                 <div key={r.k} style={{ borderLeft: i ? `1px solid ${BORD}` : "none", paddingLeft: i ? 18 : 0 }}>
@@ -269,7 +269,7 @@ export default async function BoardPage() {
             <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 20 }}>
               <div>
                 <div style={{ fontFamily: mono, fontSize: 11, letterSpacing: "0.16em", opacity: 0.6 }}>LET&apos;S TALK</div>
-                <h2 style={{ fontSize: "clamp(26px,3.4vw,46px)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.06, marginTop: 8 }}>把你的品类,做成下一个<br />可查证的真实战绩。</h2>
+                <h2 style={{ fontSize: "clamp(26px,3.4vw,46px)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.06, marginTop: 8 }}>把你的品类,做成下一条<br />公开战绩。</h2>
               </div>
               <Link href="/" data-pub-navlink="" style={{ background: INKC, color: "#fff", borderRadius: 999, padding: "13px 28px", fontSize: 15, fontWeight: 700, textDecoration: "none" }}>预约策略咨询 →</Link>
             </div>

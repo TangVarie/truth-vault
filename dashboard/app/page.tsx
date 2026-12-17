@@ -83,7 +83,7 @@ export default async function Page() {
             把策略翻译成可滚动执行、可独立交付、可累积加固的增长动作 —— 解决新品教育、品类占位、口碑建设、搜索拦截。
           </p>
           <div style={{ display: "flex", gap: 12, marginTop: 28, flexWrap: "wrap" }}>
-            <Link href="/board" data-pub-navlink="" style={{ background: INKC, color: "#fff", borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>查看真实战绩 →</Link>
+            <Link href="/board" data-pub-navlink="" style={{ background: INKC, color: "#fff", borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>查看公开战绩 →</Link>
             <span style={{ display: "inline-flex", alignItems: "center", fontSize: 13, fontWeight: 600, opacity: 0.6 }}>全域阵地 · 小红书 / 播客 / 知乎 / 今日头条 / 微博</span>
           </div>
           {/* 极简战绩证明 */}
