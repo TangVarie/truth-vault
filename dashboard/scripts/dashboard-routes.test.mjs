@@ -465,6 +465,31 @@ test("滑动胶囊 (座舱分区导航 / 看板图例): 宽高直接设成按钮
   }
 });
 
+test("/board 手机宽度: Top 爆款表列宽走 .bf-hits-grid (≤560px 收窄、藏「态」列), 系统解构在窄屏换 5 个阶段的文字列表", async () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const dash = loadTs("lib/dashboard-data.ts");
+  const page = loadTs("app/board/page.tsx", {
+    "next/link": { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) },
+    "@/lib/dashboard-data": { ...dash, getBoardDashboardData: () => dash.getBoardDashboardData(createFakeSb(makeFixtureViews())) },
+  });
+  const html = renderToStaticMarkup(await page.default());
+  // 表头 + 每一行都用 class 定列宽; inline 的 grid-template-columns 会压过 class 里的断点, 不许再写
+  const grids = html.match(/<div class="bf-hits-grid[^"]*"[^>]*>/g) ?? [];
+  assert.ok(grids.length >= 2, "表头和行没有用 .bf-hits-grid");
+  for (const g of grids) assert.ok(!/grid-template-columns/.test(g), g);
+  assert.match(html, /\.bf-hits-grid\{display:grid;grid-template-columns:44px minmax\(0,1fr\) 130px 150px 70px;gap:12px\}/);
+  assert.match(html, /@media\(max-width:560px\)\{\.bf-hits-grid\{grid-template-columns:24px minmax\(0,1fr\) 68px 68px;gap:8px\}\.bf-hits-grid>:nth-child\(5\)\{display:none\}\}/);
+  // 系统解构: 宽屏是 SVG, ≤560px 藏 SVG、显示 5 个阶段 (SVG 上不许写 inline display, 不然压过断点)
+  assert.match(html, /@media\(max-width:560px\)\{\.sd-svg\{display:none\}\.sd-list\{display:grid\}\}/);
+  const svgTag = html.match(/<svg class="sd-svg"[^>]*>/)?.[0];
+  assert.ok(svgTag && !/display:/.test(svgTag), svgTag);
+  const list = html.match(/<ol class="sd-list"[^>]*>([\s\S]*?)<\/ol>/);
+  assert.ok(list && !/style="[^"]*display:/.test(list[0].slice(0, list[0].indexOf(">"))), "sd-list 上不许写 inline display");
+  assert.equal((list[1].match(/<li /g) ?? []).length, 5);
+  for (const t of ["解构", "大书库 · 经验卡库", "AI 管理员", "去中心化 · 全国真人网络", "新爆款 · 复利回流"]) assert.ok(list[1].includes(t), t);
+});
+
 test("登录 next 参数: 制表符 / 换行 / 回车、// 和反斜杠都回 /console, 跳转不离开本站 origin", () => {
   const { sanitizeNext, sameOriginNext } = loadTs("lib/safe-next.ts");
   const base = "https://dash.example.invalid/api/auth/login";

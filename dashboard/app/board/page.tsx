@@ -62,6 +62,8 @@ const css = `
 .bf-empty-ico{width:40px;height:40px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.04);border:1px solid ${BORD};color:${MUTE};flex:none}
 .bf-ghost{border:1px solid rgba(255,255,255,0.18);background:transparent;color:#fff;border-radius:999px;padding:5px 14px;font:600 12px var(--font-geist-sans);cursor:pointer}
 .bf-hit-row{animation:bf-hit-in 220ms var(--ease-out-strong) both}
+.bf-hits-grid{display:grid;grid-template-columns:44px minmax(0,1fr) 130px 150px 70px;gap:12px}
+@media(max-width:560px){.bf-hits-grid{grid-template-columns:24px minmax(0,1fr) 68px 68px;gap:8px}.bf-hits-grid>:nth-child(5){display:none}}
 @media (prefers-reduced-motion: reduce){.bf-num-swap,.bf-hit-row{animation:none}.bf-pill-indicator,.bf-front-card,.bf-pill{transition:none}}
 `;
 

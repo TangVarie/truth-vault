@@ -295,7 +295,8 @@ export function BoardTopHitsCard() {
         <span style={{ display: "inline-flex", alignItems: "center", gap: 7, border: "1.5px solid rgba(255,255,255,0.22)", color: "#fff", borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>Top 爆款 · 样本</span>
         <span style={{ fontSize: 11, color: MUTE, fontFamily: mono }}>{summary}</span>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "44px 1fr 130px 150px 70px", gap: 12, fontSize: 10.5, color: MUTE, fontFamily: mono, letterSpacing: "0.08em", paddingBottom: 8, borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+      {/* 列宽走 board 页的 .bf-hits-grid (手机宽度下收窄、藏掉「态」那列); 这里不写 inline 列宽, 不然压过 class 的断点 */}
+      <div className="bf-hits-grid" style={{ fontSize: 10.5, color: MUTE, fontFamily: mono, letterSpacing: "0.08em", paddingBottom: 8, borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
         <span>#</span><span>战线</span><span style={{ textAlign: "right" }}>互动</span><span style={{ textAlign: "right" }}>曝光</span><span style={{ textAlign: "right" }}>态</span>
       </div>
       {emptyFront || emptyGlobal ? (
@@ -310,11 +311,8 @@ export function BoardTopHitsCard() {
         shown.map((h, i) => (
           <div
             key={`${active ?? "all"}-${h.rank}-${h.project_id}-${i}`}
-            className="bf-hit-row"
+            className="bf-hits-grid bf-hit-row"
             style={{
-              display: "grid",
-              gridTemplateColumns: "44px 1fr 130px 150px 70px",
-              gap: 12,
               alignItems: "center",
               padding: "11px 0",
               borderBottom: "1px solid rgba(255,255,255,0.08)",
