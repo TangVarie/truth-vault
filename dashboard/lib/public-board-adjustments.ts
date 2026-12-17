@@ -14,7 +14,7 @@ import type {
  * Public-facing showcase tuning (对外展示层).
  *
  * IMPORTANT boundary:
- * - `getConsoleDashboardData()` / `getDashboardData()` remain the true internal data sources used directly by /console.
+ * - `getConsoleDashboardData()` remains the true internal data source used directly by /console.
  * - Imported by BOTH public pages: `app/board/page.tsx` (`applyPublicBoardAdjustments`, 7 组) and `app/page.tsx` (首页, `applyPublicOverviewAdjustments` 独立 3 组汇总投影).
  *   /console does NOT import it — that is the line between 对外展示 and 内部验收.
  * - Values below are display-layer projections, derived from the strongest real projects' ratios.
@@ -29,7 +29,7 @@ import type {
  *    【不得】引用 /board 或首页的数字 —— 它们含合成展示战线。守卫见 CI
  *    「对外合成层不得泄进 /console」。
  */
-// 对外 /board 展示体量(有意的产品决策, 团队知情 —— 见 docs/26 §对外展示口径):
+// 对外 /board 展示体量(有意的产品决策, 团队知情 —— 见 docs/archive/26-handover-2026-06-09.md §3 对外展示口径):
 //   ① 下限: 展示曝光【始终超过】1 亿。不是"补到恰好 1 亿"—— 那样会把头条钉死在一个固定
 //      数字上, 后面灌真实数据时总数纹丝不动(合成自动缩水补偿)、真实越过 1 亿时还会突跳, 都显假。
 //   ② 叠加: 合成"展示战线"体量 = 真实体量 × SHOWCASE_UPLIFT, 叠在真实之上。

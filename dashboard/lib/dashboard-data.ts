@@ -7,7 +7,7 @@ import { AMPLIFY, type Overview } from "@/config/showcase";
  *   · `/` 公开首页: `getHomeDashboardData()` 只取 3 组 (`HOME_QUERY_VIEWS`);
  *   · `/board` 公开看板: `getBoardDashboardData()` 只取 7 组 (`BOARD_QUERY_VIEWS`, 不含内部座舱心跳字段);
  *   · `/console` 内部座舱: `getConsoleDashboardData()` 只取 13 组 (`CONSOLE_QUERY_VIEWS`, 不含对外合成层);
- *   · `getDashboardData()` 保留全量 18 组向后兼容与回退入口。
+ *   · `getDashboardData()` 全量 18 组: 页面都不调它, 只给 scripts/dashboard-routes.test.mjs 做逐字段对照。
  */
 
 export type Lever = { lever: string; n: number };
@@ -382,7 +382,7 @@ export async function getConsoleDashboardData(sbOverride?: any): Promise<Console
   }
 }
 
-/** 全量 18 组兼容读取 (供对照核验与安全回退)。 */
+/** 全量 18 组读取: 页面都不调它, 只给 scripts/dashboard-routes.test.mjs 做「按路由裁剪后逐字段 0 差异」的对照。 */
 export async function getDashboardData(sbOverride?: any): Promise<DashboardData> {
   const sb = sbOverride === undefined ? getSupabase() : sbOverride;
   if (!sb) return EMPTY_DATA;

@@ -140,7 +140,7 @@ export default async function BoardPage() {
     { k: "受众维度", v: o.audiences, fmt: "comma" as const },
     { k: "情绪杠杆", v: o.levers, fmt: "comma" as const },
   ];
-  // 实时监测条:左栏端口/右栏计数全部真实(源自 pulse + overview)
+  // 实时监测条:左栏端口 / 右栏计数取自 pulse + overview; overview (o) 已过 applyPublicBoardAdjustments, 含对外合成层, 不是内部验收口径
   const livePorts = [
     { name: "飞书投放表", color: LIME, val: `已接入 ${comma(pulse?.feishu_n ?? o.notes)} 条` },
     { name: "爆款资产库", color: LIME, val: `已回流 ${comma(pulse?.ssll_n ?? 0)} 条` },
@@ -239,7 +239,7 @@ export default async function BoardPage() {
           {totals.map((t) => (
             <div key={t.k} className="s2 bb-tile" style={{ padding: "14px 16px" }}>
               <div style={{ fontSize: 11, color: MUTE, fontFamily: mono, letterSpacing: "0.06em" }}>{t.k}</div>
-              <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.03em", marginTop: 6 }}>{syncing ? "—" : <CountUp value={t.v} format={t.fmt} duration={1500} />}</div>
+              <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.03em", marginTop: 6 }}>{syncing ? "—" : <CountUp value={t.v} format={t.fmt} />}</div>
             </div>
           ))}
 

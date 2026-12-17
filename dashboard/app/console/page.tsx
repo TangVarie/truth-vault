@@ -215,7 +215,7 @@ export default async function ConsolePage() {
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 24 }}>
               <div>
                 <span style={{ display: "inline-flex", border: "1.5px solid rgba(0,0,0,0.4)", borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600 }}>态势 · 飞轮总览 · RESTRICTED</span>
-                <div style={{ fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 0.86, fontSize: "clamp(46px,7vw,104px)", marginTop: 16 }}><CountUp value={o.impressions} format="cn" duration={2000} /></div>
+                <div style={{ fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 0.86, fontSize: "clamp(46px,7vw,104px)", marginTop: 16 }}><CountUp value={o.impressions} format="cn" /></div>
                 <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.6, marginTop: 6 }}>累计内容曝光 · {o.projects} 条战线</div>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(96px,1fr))", gap: "16px 22px", maxWidth: 520 }}>

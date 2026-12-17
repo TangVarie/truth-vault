@@ -138,7 +138,7 @@ export function BoardHeroCard({ span }: { span: string }) {
       <div style={{ marginTop: 18 }}>
         <div className="bf-num-wrap" style={{ fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 0.84, fontSize: "clamp(50px,8vw,120px)" }}>
           <span key={active ?? "all"} className="bf-num-swap">
-            {current ? cnNum(current.dImp) : oOk ? <CountUp value={totalImp} format="cn" duration={2200} /> : "—"}
+            {current ? cnNum(current.dImp) : oOk ? <CountUp value={totalImp} format="cn" /> : "—"}
           </span>
         </div>
         <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.62, marginTop: 6 }}>{sub}</div>
