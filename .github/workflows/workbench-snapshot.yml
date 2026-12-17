@@ -20,6 +20,7 @@
 #     (缺 secret、SQL 没跑、调失败, 都只打一行说明, 退出码 0; 步骤另带 continue-on-error)。拍没拍成看这次运行的 Summary,
 #     里面只有计数和状态词。
 # 只用已有的 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY, 不加新 secret; GITHUB_TOKEN 只读本 workflow 和夜跑的运行记录。
+#     三把都只给拍快照那一步, 别的步骤 (checkout、装依赖) 拿不到 (同 phrase-dryrun)。
 name: Workbench snapshot
 
 on:
@@ -53,10 +54,6 @@ jobs:
     permissions:
       actions: read      # 兜底和手动那一趟读夜跑和本 workflow 今天的运行记录; 只读
       contents: read
-    env:
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -72,6 +69,9 @@ jobs:
         timeout-minutes: 3
         working-directory: scripts
         env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # 夜跑跑完之后那一趟: 触发它的那趟夜跑是怎么起的 (schedule / workflow_dispatch)、标题 (nightly 那一趟以
           # 「 (nightly)」结尾, D-198)、什么时候起的、什么结论; 别的起法下是空的
           NIGHTLY_EVENT: ${{ github.event.workflow_run.event }}
