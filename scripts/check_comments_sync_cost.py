@@ -13,6 +13,7 @@
   ② 去掉 on_demand + 定时跑的跳过                           → §3 红
   ③ reconcile 失败仍 return 0                               → §4 红
   ④ fetch_project_comments_by_source 不按 note 分组 / 丢 comment_order → §2 该插 1 条变成插多条, 红
+  ⑤ 「源被清空」对账不用项目级那份、逐篇 existing_comments (D-234 之前) → §6 多出按 note_id 的 select, 红
 
 跑法: cd scripts && python check_comments_sync_cost.py
 """
@@ -242,13 +243,44 @@ def check_write_comments_without_existing_still_reads() -> None:
     print("  §5 write_comments 不传 existing 时行为不变 ✓")
 
 
+# ── §6 「源被清空」对账用开头那次项目级读, 不逐篇再查 (D-234) ───────────────────────────
+def check_cleared_reconcile_reuses_project_read() -> None:
+    """清空的 note 只收集不删, 会永远留在名单里: 逐篇 existing_comments 就是每晚 2×N 次请求、只增不减。"""
+    import tempfile
+    notes = [_note("n1", "1. 好用")]
+    comments = [_crow("n1", 1, "好用"), _crow("n8", 2, "第二条"), _crow("n8", 1, "【贴主回复】带标签的旧行"),
+                _crow("n9", 1, "孤儿")]
+    sb = _RecSB(notes, comments)
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "vanished.jsonl")
+        rc, st, _ = _drive(sb, argv=("--vanished-out", out))
+        with open(out, encoding="utf-8") as f:
+            got = [json.loads(line) for line in f]
+    assert rc == 0 and st["notes_source_cleared"] == 2, (rc, st)
+    cs = _comment_selects(sb)
+    assert len(cs) == 1 and not any(k == "note_id" for f in cs for _, k, _v in f), \
+        f"§6 对账阶段不该再按 note_id 查 comments (项目级那次已经读到了): {cs}"
+    # 名单和老路径 (逐篇 existing_comments) 逐行一样: 同样的行、同样的顺序 (comment_order)、同样的 kind / note_cleared
+    old: list[dict] = []
+    saved = M.fetch_all_pages
+    M.fetch_all_pages = lambda q, page_size=1000, order_by=None: list(q.execute().data)
+    try:
+        M.collect_cleared_vanished(_RecSB([], comments), ["n8", "n9"], set(), old)
+    finally:
+        M.fetch_all_pages = saved
+    assert got == old and [v["comment_id"] for v in got] == ["n8_h1", "n8_h2", "n9_h1"], (got, old)
+    assert not sb.inserts and not sb.updates, "§6 只收集, 不写"
+    print("  §6 「源被清空」对账: comments 表仍只读 1 次(按项目), vanished 名单和逐篇读的老路径逐行一样 ✓")
+
+
 def main() -> int:
     check_one_read_per_project()
     check_delta_writes_only_what_changed()
     check_on_demand_skipped_on_cron()
     check_reconcile_failure_is_nonzero()
     check_write_comments_without_existing_still_reads()
-    print("\ncheck_comments_sync_cost: 5 节全过")
+    check_cleared_reconcile_reuses_project_read()
+    print("\ncheck_comments_sync_cost: 6 节全过")
     return 0
 
 

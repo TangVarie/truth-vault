@@ -299,6 +299,7 @@ _RealFeishu = engine.FeishuClient
 
 class _AuthReply:
     """鉴权失败的回包: 除了 code / msg 还带别的字段, 异常文字只该有 code / msg。"""
+    status_code = 200        # HTTP 200 + code != 0: 凭证错 (D-234 起 _ensure_token 先看 HTTP 状态再读回包)
 
     def raise_for_status(self):
         pass
@@ -520,14 +521,17 @@ def check_comments() -> None:
         local_must=(f"note={n1} 有 1 条", f"content='{CELL}", f"['{n3}']", f"note={n2} 「评论区快照」认不出"))
     assert rp == rl == 0 and _done(tp) == _done(tl), "§5 两遍的退出码 / Done 行不一样"
 
-    # 「源被清空」对账读 n3 (库里有评论、这一轮没解析出来) 的评论时库报错: 报错正文是整行 (note_id、评论原文)
-    def cleared_read_fails(_sb, nid):
-        if nid == n3:
-            raise _api_error()
-        return by_note.get(nid, [])
+    # 「源被清空」对账 (n3: 库里有评论、这一轮没解析出来) 出错, 报错正文是整行 (note_id、评论原文)。D-234 起它用开头那次
+    # 项目级读、不再逐篇读库, 所以直接让它抛; main 里那道 except 还在, 公开日志的写法照旧要钉
+    def cleared_fails(*_a, **_k):
+        raise _api_error()
+
+    def go_cleared_fails():
+        with patch.object(cm, "collect_cleared_vanished", cleared_fails):
+            return go()
 
     rp, rl, tp, tl = _both(
-        "§5 「源被清空」对账失败", lambda: go(cleared_read_fails),
+        "§5 「源被清空」对账失败", go_cleared_fails,
         public_must=("「源被清空」对账查询失败: APIError code=23514",), local_must=("Failing row contains", "Traceback"))
     assert rp == rl == 1 and _done(tp) == _done(tl) and '"notes_source_cleared": -1' in _done(tp), \
         "§5 对账失败: 两遍的退出码 / Done 行不一样, 或没记成 -1"
