@@ -9,7 +9,8 @@ NUC 15 张卡策展时人群被夜跑冲掉 (提示里写「未标」); 恢复�
      飞书已删照样跳过; 超过一块的 id 分块 in_ (每块 ≤ NOTE_IDS_CHUNK, .in_ 走 URL); 合起来按 rank_score 降序
   §3 main --note-ids: 少一张 (不在候选 / 项目对不上 / 已删) → rc=2 一次模型都不调、一行不写; 和 --recurate /
      --recurate-stale 同用 → rc=2; dry-run 不调不写; 真跑只写点名的那几张; --limit 小于张数时按 rank 截断并点名推迟的;
-     Found 行带 dry_run=true/false (workflow 从这里取); 部分失败 rc=0, 失败的 id 单独一行「note_ids 失败」, 不说「下轮重试」
+     Found 行带 dry_run=true/false (workflow 从这里取); 部分失败 rc=0, 失败的 id 单独一行「note_ids 失败」, 不说「下轮重试」;
+     call_claude 抛异常 (它自己的重试已用完) 外层不再重提, 每张只调 1 次, 坏 JSON 才重提一次 (D-235)
   §4 默认路 / --recurate-stale 不受影响 (不带 note_ids 时照旧按 is_curated 取, 不发 in_)
   §5 recurate-lessons.yml: note_ids / dry_run 输入走 env 不插进 shell; 点名那步只跑一轮、带 --note-ids 和 --limit;
      循环那步在点名模式下不跑; 入参校验那段 shell 真跑一遍 (好 id 过、坏格式 / 没 mapping / 项目对不上 / 超 limit / 超 50 红);
@@ -22,7 +23,7 @@ NUC 15 张卡策展时人群被夜跑冲掉 (提示里写「未标」); 恢复�
      "${PROJ_FLAG[@]}" → §5 红; ✅ 行回显 $DRY_RUN 而不是日志 → §5 红; 点名步的 grep 不带 [dry-run] → §5 红;
      部分失败不 ::warning:: → §5 红; 循环步 DRY_FLAG 判错 → §5 红; 循环步去掉 dry_run 的 MAXB=1 → §5 红;
      循环步丢掉 "${PROJ_FLAG[@]}" → §5 红; 脚本不打失败名单 → §3 红; Found 行不带 dry_run → §3 / §5 红;
-     点名模式仍说「下轮重试」→ §3 红。
+     点名模式仍说「下轮重试」→ §3 红。D-235: 卡循环里 API 错误那支的 break 改回 continue (外层整轮重提) → §3 红。
 """
 from __future__ import annotations
 
@@ -106,12 +107,18 @@ class _Log(logging.Handler):
 GOOD_REPLY = json.dumps({"hook_type": "h", "structure": "s", "why_it_worked": "w", "transferable_tactic": "t"})
 
 
-def _run_main(argv, sb, *, vanished=frozenset(), reply=None, fail=frozenset()):
+def _run_main(argv, sb, *, vanished=frozenset(), reply=None, fail=frozenset(), boom=frozenset()):
+    """boom: 这几张假模型直接抛异常 (= call_claude 自己的重试已经用完, 中转站挂了 / 余额没了)。"""
     calls: list[str] = []
     cur.get_supabase_client = lambda: sb
     cur.fetch_vanished_note_ids = lambda _sb, project_id=None: set(vanished)
-    cur.call_claude = lambda prompt, model: calls.append(prompt) or (
-        reply or ("not json" if any(f in prompt for f in fail) else GOOD_REPLY))
+
+    def _fake(prompt, model):
+        calls.append(prompt)
+        if any(b in prompt for b in boom):
+            raise RuntimeError("relay down (假)")
+        return reply or ("not json" if any(f in prompt for f in fail) else GOOD_REPLY)
+    cur.call_claude = _fake
     h = _Log()
     cur.logger.addHandler(h)
     try:
@@ -253,6 +260,23 @@ def s3_main(fails: list[str]) -> None:
         fails.append(f"§3 部分失败要一行点名失败的卡 (按处理顺序, 逗号分隔, 能直接贴回 note_ids), 实际 {line}")
     if any("下轮" in ln for ln in log):
         fails.append(f"§3 点名模式不许承诺「下轮重试」(已策展的卡夜跑和 --recurate-stale 都挑不到): {[ln for ln in log if '下轮' in ln]}")
+
+    # API 错误外层不再整轮重提 (D-235): call_claude 抛出来就是它自己的重试已经用完 (或 400 / 鉴权这类再发也一样),
+    # 每张卡只调 1 次; 只有坏 JSON / 不合规才重提一次 (上面部分失败那条: 5 次)。全军覆没 rc=1 的口径不变。
+    sb = _SB({"v_flywheel_lesson_cards": VIEW})
+    rc, calls, log = _run_main(["--note-ids", ",".join(want)], sb, boom=set(want))
+    done = [ln for ln in log if ln.startswith("Done: ")]
+    if rc != 1 or len(calls) != 3 or sb.writes or not done or json.loads(done[-1][6:]).get("failed") != 3 \
+            or any("(try 2)" in ln for ln in log):
+        fails.append(f"§3 call_claude 恒抛异常: 要 rc=1、每张只调 1 次 (共 3 次)、不写、Done failed=3、没有 try 2, "
+                     f"实际 rc={rc} 调用 {len(calls)} 写 {len(sb.writes)} {done}")
+    sb = _SB({"v_flywheel_lesson_cards": VIEW})
+    rc, calls, log = _run_main(["--note-ids", ",".join(want)], sb, boom={"NUC_phase1_recB"})
+    written = [w[1]["note_id"] for w in sb.writes]
+    if rc != 0 or len(calls) != 3 or written != ["NUC_phase1_recC", "NUC_phase1_recA"] \
+            or [ln for ln in log if ln.startswith("note_ids 失败 ")] != ["note_ids 失败 1 张: NUC_phase1_recB"]:
+        fails.append(f"§3 一张 API 失败: 要 rc=0、共 3 次调用 (失败那张不重提)、写另外两张、点名 recB, "
+                     f"实际 rc={rc} 调用 {len(calls)} 写 {written}")
 
 
 def s4_default_paths(fails: list[str]) -> None:

@@ -427,6 +427,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         # 单卡最多试 2 次。call_claude 自身只重试【API 错误】,不重试"HTTP 200 但返回非法 JSON /
         # 不合规"——而 LLM 偶发吐坏 JSON 正是此类(实测 NRT_2 15 张里偶发 1 张 json_parse_failed)。
         # curate 是 best-effort 富集,单卡抽风不该拖红整条 daily-sync,故失败重提一次。
+        # 外层只为 json_parse_failed / validate 失败重提: call_claude 抛出来的 API 错误, 要么它自己已经按退避重试过,
+        # 要么是 400 / 鉴权这类再发也一样的, 外层不再整轮重来 (D-235: 以前单卡最坏 2×3×3 个请求)。
         parsed, errors = None, ["not_attempted"]
         for attempt in (1, 2):
             try:
@@ -434,7 +436,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             except Exception as exc:
                 errors = [f"api_failed: {exc!r}"]
                 logger.warning("curate API failed for %s (try %d): %r", note_id, attempt, exc)
-                continue
+                break
             parsed = parse_claude_json(raw)
             errors = validate_lesson(parsed) if parsed is not None else ["json_parse_failed"]
             if not errors:
