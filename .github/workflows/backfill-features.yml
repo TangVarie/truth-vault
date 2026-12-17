@@ -202,7 +202,9 @@ jobs:
           nc=$(jq -r '.note_ids_count // empty' /tmp/probe.json 2>/dev/null)
           if [ "$code" != "200" ] || [ -z "$nc" ]; then
             echo "::error::worker 探针失败或不认识 note_ids (HTTP $code, note_ids_count='$nc') —— 旧版本会按 project+limit 跑别的笔记, 停。等 Railway 部署带 note_ids 的版本再触发。"
-            jq -r '.stderr_tail // .detail // ""' /tmp/probe.json 2>/dev/null | tail -4
+            # 公开回显 (仓库和 Actions 日志都公开): 只回显认得的行, note_id 换成 <id>; stderr 只留异常类名 (traceback 末行可能是带整行的报错正文)。worker 本地日志照旧全有。check_public_log §8 逐行跑。
+            jq -r '.detail // ""' /tmp/probe.json 2>/dev/null | tail -2
+            jq -r '.stderr_tail // ""' /tmp/probe.json 2>/dev/null | grep -oE '^([A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b|timeout after [0-9]+s.*)' | tail -3 || true   # 公开回显
             exit 1
           fi
           echo "✅ worker 认识 note_ids (探针 note_ids_count=$nc)"
@@ -269,7 +271,7 @@ jobs:
                 ok=$(jq -r '.ok // false' /tmp/b.json 2>/dev/null)
                 nc=$(jq -r '.note_ids_count // empty' /tmp/b.json 2>/dev/null)
                 echo "   [try $attempt] HTTP $code · ok=$ok · note_ids_count=${nc:-?} · returncode=$(jq -r '.returncode // "?"' /tmp/b.json 2>/dev/null)"
-                jq -r '.stdout_tail // ""' /tmp/b.json 2>/dev/null | grep -E "Found|Done|ok=|failed|· systemic |· gateway_filtered " | tail -4
+                jq -r '.stdout_tail // ""' /tmp/b.json 2>/dev/null | grep -E '· (Found [0-9]+ notes|Done: |systemic |gateway_filtered |特征|feature pass 判红)' | sed -E 's/· (systemic|gateway_filtered) [^ :]+/· \1 <id>/' | tail -4 || true   # 公开回显
                 if [ "$BANK" != "primary" ] && [ "$code" = "200" ]; then
                   # 探针只查一次: 之后 Railway 换回不认 bank 的 worker, 它会吞掉 bank 按主题库跑 (≈3× 钱、fqr- 下混进主题库的题)。每批都对回显; 重试也一样错, 当场停
                   cb=$(jq -r '.bank // empty' /tmp/b.json 2>/dev/null)
@@ -299,7 +301,7 @@ jobs:
                   esac
                 fi
                 echo "::warning::$proj 第 $((i/BATCH+1)) 批 try $attempt 失败 (HTTP $code, ok=$ok);等 60s 重试"
-                jq -r '.stderr_tail // ""' /tmp/b.json 2>/dev/null | tail -4
+                jq -r '.stderr_tail // ""' /tmp/b.json 2>/dev/null | grep -oE '^([A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b|timeout after [0-9]+s.*)' | tail -3 || true   # 公开回显
                 sleep 60
               done
               sent=$((sent+${#chunk[@]}))
@@ -393,7 +395,7 @@ jobs:
               read -r code curl_rc < <(post_batch "{\"project\":\"$PROJECT\",\"limit\":${BATCH}${CO_JSON}}")
               ok=$(jq -r '.ok // false' /tmp/b.json 2>/dev/null)
               echo "   [try $attempt] HTTP $code · ok=$ok · returncode=$(jq -r '.returncode // "?"' /tmp/b.json 2>/dev/null)"
-              jq -r '.stdout_tail // ""' /tmp/b.json 2>/dev/null | tail -4
+              jq -r '.stdout_tail // ""' /tmp/b.json 2>/dev/null | grep -E '· (Found [0-9]+ notes|Done: |systemic |gateway_filtered |特征|feature pass 判红)' | sed -E 's/· (systemic|gateway_filtered) [^ :]+/· \1 <id>/' | tail -4 || true   # 公开回显
               if [ "$CODE_EXTRACTOR" != "code:v1" ] && [ "$code" = "200" ]; then
                 cx=$(jq -r '.code_extractor // empty' /tmp/b.json 2>/dev/null)
                 [ "$cx" = "$CODE_EXTRACTOR" ] || { echo "::error::batch $i: worker 没回显 code_extractor=$CODE_EXTRACTOR (收到 '${cx:-空}') —— 探针之后换成了旧 worker。停。"; exit 1; }
@@ -412,7 +414,7 @@ jobs:
               # 下一轮 remaining 照实数, 下一个请求撞到锁走上面的 409 等待 (同 features-sync)。
               if [ "$code" = "502" ]; then edge=true; break; fi
               echo "::warning::batch $i try $attempt 失败 (HTTP $code, ok=$ok);等 60s 重试(网关瞬断 / worker 重启;已抽的不丢)"
-              jq -r '.stderr_tail // ""' /tmp/b.json 2>/dev/null | tail -6
+              jq -r '.stderr_tail // ""' /tmp/b.json 2>/dev/null | grep -oE '^([A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b|timeout after [0-9]+s.*)' | tail -3 || true   # 公开回显
               sleep 60
             done
             if [ "$edge" = "true" ]; then

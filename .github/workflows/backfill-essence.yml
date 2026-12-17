@@ -134,10 +134,11 @@ jobs:
             rc=1
             for attempt in 1 2; do
               python annotate_essence_pass.py "$PROJECT" --limit "$BATCH" $COUNT_FLAG > /tmp/b.log 2>&1; rc=$?
-              grep -E 'Found [0-9]+ notes|Done:|全部失败|卫生断言|有 [0-9]+ 条失败' /tmp/b.log | tail -4
+              grep -E 'Found [0-9]+ notes|Done:|全部失败|卫生断言|有 [0-9]+ 条失败' /tmp/b.log | tail -4 || true   # 公开回显
               [ "$rc" = "0" ] && break
               echo "::warning::batch $i try $attempt 退出码 $rc; 等 60s 再试一次 (中转站瞬断 / 限流)"
-              tail -n 8 /tmp/b.log
+              # 公开回显 (仓库和 Actions 日志都公开): 只回显认得的行, note_id 换成 <id>; stderr 只留异常类名 (traceback 末行可能是带整行的报错正文)。worker 本地日志照旧全有。check_public_log §8 逐行跑。
+              { grep -E '· (ANTHROPIC_API_KEY|gateway canary failed|validation canary failed)' /tmp/b.log; grep -oE '^([A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b|timeout after [0-9]+s.*)' /tmp/b.log; } | tail -n 8 || true   # 公开回显
               sleep 60
             done
             if [ "$rc" != "0" ]; then
