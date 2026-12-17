@@ -20,7 +20,7 @@
 外加 check_gate1_review §1b 4 处、discover 自检 1 处; 复审后又补 18 处, 逐个改坏确认变红再改回):
   ⑪ 副题库收了 --write / --rows-out, 或读的时候调了 write_validation              → §8b 红
   ⑫ 半区按 note_id 不按 D-129 old_id / 映射没读到照跑 / fetch_half_alias 0 对不抛 / 映射表读不了不转成拒跑 /
-     名单里新旧两行同在、有点名剔掉的篇不拒 / verify #92 不把映射表除外、OPEN-ITEMS S-02 把它列进可删 → §8a / §8c 红
+     名单里新旧两行同在、有点名剔掉的篇不拒 / verify #92 不把映射表除外 → §8a / §8c 红
   ⑬ MH 只按项目分层 (不分 ear × afh)                                           → §8a / §8d 红
   ⑭ 3% 线差一 / 截断 NULL 算成缺 / 截断 NULL 进了比较基数                          → §8a / §8e / §8f 红
   ⑮ 取值行 / 合并行的基数没剔「没问读者」/ 阳性对照的基数剔了 / 合并行的取值集合不对 / 分析不限名单 → §8a / §8f 红
@@ -781,20 +781,13 @@ def check_secondary_half_alias() -> None:
     _refused(lambda: G.fetch_dataset_secondary(_FakeSB({}, missing={C.D129_ID_MAP_TABLE}), bank=SEC_BANK,
                                                primary=SEC_PRIMARY), "fail closed", "映射表读不了")
     # 映射表永久保留: 名字像备份, 运维清单不能把它当过期备份删 (删了闸二和每季度 G-18 fail closed, 41 篇的半区也算不回来)。
-    # verify #92 (名字像备份、却没登记的表数, 期望 0; D-172) 要把它除外; OPEN-ITEMS S-02 里说到「可删」的句子不能有它
-    # (S-02 现在可以一句「可删」都没有, D-136 起备份都不删)
-    import re as _re
-    root = Path(__file__).resolve().parent.parent
+    # verify #92 (名字像备份、却没登记的表数, 期望 0; D-172) 要把它除外。OPEN-ITEMS S-02 的行文不在这里核
+    # (台账按规矩关条目、挪到「已关」, 按行首找那一行会红; D-234); 永久保留写在 _common 和 verify #92 里。
     verify = (Path(__file__).resolve().parent / "verify_supabase_state.sql").read_text(encoding="utf-8")
     v92 = verify[verify.index("SELECT '92'"):verify.index("SELECT '93'")]
     assert f"(n.nspname, c.relname) <> ('truth_vault', '{C.D129_ID_MAP_TABLE}')" in v92, "verify #92 没把 D-129 映射表除外"
-    s02 = next(ln for ln in (root / "OPEN-ITEMS.md").read_text(encoding="utf-8").splitlines() if ln.startswith("| S-02 |"))
-    droppable = [seg for seg in _re.split(r"[；。]", s02) if "可删" in seg]
-    assert not any(C.D129_ID_MAP_TABLE in seg for seg in droppable), "S-02 把 D-129 映射表列进了可删"
-    assert f"`truth_vault.{C.D129_ID_MAP_TABLE}`（old_id → new_id 映射）**永久保留、不删**" in s02
-    assert f"COMMENT ON TABLE truth_vault.{C.D129_ID_MAP_TABLE} IS '" in s02 and "永久保留" in s02
     print("  §8c 半区: 换了 id 的按 old_id (两个方向); 去掉映射 / 映射为空 / 读不了 → 拒; 新旧两行同在、点名的篇 → 拒; "
-          "映射表 verify #92 除外、S-02 不删 ✓")
+          "映射表 verify #92 除外 ✓")
 
 
 # ── §8d 辛普森: 不分层 OR > 1, 分层题内 OR = 1 ────────────────────────────────────────

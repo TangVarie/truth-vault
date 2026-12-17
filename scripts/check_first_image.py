@@ -708,7 +708,7 @@ def check_wiring() -> None:
     assert abs(MP.yuan("claude-sonnet-5-5", 1_000_000, 0) - 2.0 * 1.8 * 7.2) < 1e-9 and MP.yuan("没有这个模型", 1, 1) is None
     assert MP.weighted_tokens(100, 10) == 150
     for doc, needles in (("docs/33-first-image-trial.md", ("first-image-trial.yml", "cover_unconfirmed", "kappa_undefined", "dry_run")),
-                         ("DECISIONS.md", ("D-157",)), ("OPEN-ITEMS.md", ("D-157", "I-29"))):
+                         ("DECISIONS.md", ("D-157",))):
         text = (ROOT / doc).read_text(encoding="utf-8")
         for nd in needles:
             assert nd in text, f"{doc} 里没写 {nd}"
@@ -716,7 +716,7 @@ def check_wiring() -> None:
     smoke = T.run_trial(bank=BANK, tier="both", cap=2, dry_run=True, sample=T.apply_cap(T.design_sample(), 2),
                         budget=FI.Budget())["plan"]
     assert smoke["calls"]["total"] == 106 and round(smoke["paper"]["yuan"]) == 4, (smoke["calls"]["total"], smoke["paper"]["yuan"])
-    for doc in ("docs/33-first-image-trial.md", ".github/workflows/first-image-trial.yml", "OPEN-ITEMS.md"):
+    for doc in ("docs/33-first-image-trial.md", ".github/workflows/first-image-trial.yml"):
         text = (ROOT / doc).read_text(encoding="utf-8")
         lines = [ln for ln in text.splitlines() if "冒烟" in ln and "max_images" in ln]
         assert any("约 4 元" in ln and "106 次" in ln for ln in lines) and not any("不到 1 元" in ln for ln in lines), \

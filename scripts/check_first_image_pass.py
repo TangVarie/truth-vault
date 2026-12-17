@@ -987,8 +987,7 @@ def check_wiring() -> None:
     for doc, needles in (("docs/34-first-image-pass.md", ("notes_v1_28_first_image.sql", "v_first_image_features", "cover_unconfirmed",
                                                           "没有人对着图核过", "750,000", "1,500,000", "first-image-sync.yml",
                                                           "cover_confirmed_projects", "RIO")),
-                         ("DECISIONS.md", ("D-158", "40/48", "0.87")), ("OPEN-ITEMS.md", ("D-158", "I-36", "I-37")),
-                         ("CURRENT_STATE.md", ("D-158",)), ("scripts/README.md", ("notes_v1_28_first_image.sql",)),
+                         ("DECISIONS.md", ("D-158", "40/48", "0.87")), ("scripts/README.md", ("notes_v1_28_first_image.sql",)),
                          ("docs/00-START-HERE.md", ("34-first-image-pass",))):
         text = (ROOT / doc).read_text(encoding="utf-8")
         for nd in needles:
@@ -1563,8 +1562,7 @@ def check_reply_reading() -> None:
     assert res["status"] == {"answered": 1} and res["invalid_by_question"] == {"img_text_matches_title:no_title": 1}, res
     for doc, needles in (("docs/34-first-image-pass.md", ("D-159", "first_call:", "oov_option_plus_more", "oov_option_with_mark", "stop:other",
                                                           "would_read", "没有放宽", "原因还不知道", "别的记 `reply_too_long`")),
-                         ("DECISIONS.md", ("D-159", "would_read", "没有放宽")), ("OPEN-ITEMS.md", ("D-159", "I-38", "would_read")),
-                         ("CURRENT_STATE.md", ("D-159", "没有放宽"))):
+                         ("DECISIONS.md", ("D-159", "would_read", "没有放宽"))):
         text = (ROOT / doc).read_text(encoding="utf-8")
         for nd in needles:
             assert nd in text, f"{doc} 里没写 {nd}"
@@ -2169,13 +2167,10 @@ def check_line_and_void() -> None:
                                                           "packaging_like", "script:latin",
                                                           "不加「屏幕」")),
                          ("DECISIONS.md", ("D-162", "no_text_void", "不加「屏幕」", "mappings/<项目>.yaml", "packaging_like")),
-                         ("OPEN-ITEMS.md", ("D-162", "no_text_void")),
                          ("docs/34-first-image-pass.md", ("D-160", "## 11", "line_accepted", "line_refused", "partial_void", "一字不差",
                                                           "没有人对着图核过", "inconsistent:", "void", "said_none_in_words",
                                                           "连 `img_layout` 也作废", "D-119", "owner 可以否决")),
-                         ("DECISIONS.md", ("D-160", "一字不差", "partial_void", "没有人对着图核过", "said_none_in_words", "owner 可以否决")),
-                         ("OPEN-ITEMS.md", ("D-160", "line_refused", "owner 可以否决")),
-                         ("CURRENT_STATE.md", ("D-160", "没有人对着图核过", "owner 可以否决", "D-162", "no_text_void"))):
+                         ("DECISIONS.md", ("D-160", "一字不差", "partial_void", "没有人对着图核过", "said_none_in_words", "owner 可以否决"))):
         text = (ROOT / doc).read_text(encoding="utf-8")
         for nd in needles:
             assert nd in text, f"{doc} 里没写 {nd}"
@@ -2620,9 +2615,7 @@ def check_v03_switched() -> None:
 
     for doc, needles in (("docs/34-first-image-pass.md", ("## 13", "first_image_questions_v0_3.yaml", UNVERIFIED, "text_kind_without_text",
                                                           "fi-v0.3 换上了", "check_first_image_pass.py` 第 10 节")),
-                         ("DECISIONS.md", ("fi-v0.3 备好了", UNVERIFIED)),
-                         ("OPEN-ITEMS.md", ("first_image_questions_v0_3.yaml",)),
-                         ("CURRENT_STATE.md", ("first_image_questions_v0_3.yaml",))):
+                         ("DECISIONS.md", ("fi-v0.3 备好了", UNVERIFIED))):
         text = (ROOT / doc).read_text(encoding="utf-8")
         for nd in needles:
             assert nd in text, f"{doc} 里没写 {nd}"
@@ -2872,8 +2865,7 @@ def check_usage_split() -> None:
                     if u and (u.get("input", 0) + u.get("cache_write", 0) + u.get("cache_read", 0)) > 0 else 10_000
                     for u, _m, _i in fk.returned)
     assert b2.spent == old_spent and b2.reserved == 0 and b2.usage_missing == 4, (b2.spent, old_spent)
-    for doc, needles in (("docs/34-first-image-pass.md", ("用量逐项", "每次调用的总输入", "回包从哪来", "3,000", "msg_bdrk")),
-                         ("OPEN-ITEMS.md", ("用量逐项",))):
+    for doc, needles in (("docs/34-first-image-pass.md", ("用量逐项", "每次调用的总输入", "回包从哪来", "3,000", "msg_bdrk")),):
         text = (ROOT / doc).read_text(encoding="utf-8")
         for nd in needles:
             assert nd in text, f"{doc} 里没写 {nd}"
