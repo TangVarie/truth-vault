@@ -336,3 +336,27 @@ test("最小权限 anon 优先、no-store 实时防陈旧、空库/异常安全�
   assert.equal(lowTraffic.periodicSnapshotQueries, 672);
   assert.equal(lowTraffic.preferOnDemandReadOnly, true);
 });
+
+test("登录 next 参数: 制表符 / 换行 / 回车、// 和反斜杠都回 /console, 跳转不离开本站 origin", () => {
+  const { sanitizeNext, sameOriginNext } = loadTs("lib/safe-next.ts");
+  const base = "https://dash.example.invalid/api/auth/login";
+  const origin = new URL(base).origin;
+  const bad = ["/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/\t\t/evil.example", "//evil.example",
+    "/\\evil.example", "\\\\evil.example", "https://evil.example/", "", "console", "/x\u007F", null, undefined, ["/console/workbench"], 7];
+  for (const n of bad) {
+    assert.equal(sanitizeNext(n), "/console", JSON.stringify(n));
+    const u = sameOriginNext(n, base);
+    assert.equal(u.origin, origin, JSON.stringify(n));
+    assert.equal(u.pathname, "/console", JSON.stringify(n));
+  }
+  // 没有这条控制字符的拦法时, 这几个值会被 URL 解析成别的站 (守卫不是空转)
+  assert.notEqual(new URL("/\t/evil.example", base).origin, origin);
+  for (const n of ["/console", "/console/workbench", "/console/workbench?wb=1", "/board"]) {
+    assert.equal(sanitizeNext(n), n);
+    const u = sameOriginNext(n, base);
+    assert.equal(u.origin, origin);
+    assert.equal(u.pathname + u.search, n);
+  }
+  // 跳转只带 pathname + search, 不带 hash
+  assert.equal(sameOriginNext("/console#x", base).href, `${origin}/console`);
+});
