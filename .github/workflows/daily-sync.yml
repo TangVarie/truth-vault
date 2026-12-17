@@ -75,7 +75,9 @@ on:
 # 同一时刻只允许一个 daily-sync 在跑。cron 与手动 workflow_dispatch 会撞:
 # 两个 run 各自快照同一批 essence_annotated_at IS NULL 的笔记 → 重复烧 LLM、
 # 且非确定性互相覆盖 essence(与 backfill-essence.yml:30 同一类事故)。
-# cancel-in-progress: false = 后来者排队等前一个跑完(sync/标注都幂等), 不打断在飞的批次。
+# cancel-in-progress: false = 不打断在飞的批次(sync/标注都幂等)。但 GitHub 同组最多 1 个在跑、1 个排队:
+#   再来一个会挤掉排队中的那个 (结论 cancelled; docs/28 发 backfill-features 那段、D-100 记过)。nightly 被挤掉时由
+#   worker/nightly_timer.py 重派 (每格最多 3 趟); 别的 (手动点的、定时那一趟) 被挤掉不会自己重来, 看门狗看得到。
 # ⚠️ 本 group 只挡 daily-sync 自己; 与 backfill-essence 的跨 workflow 相撞由
 #    worker 侧的每脚本互斥锁兜底(worker/app.py _script_lock → 409 busy)。
 concurrency:
@@ -121,7 +123,7 @@ jobs:
     # 于是这一整晚静默丢三步、没有任何告警。
     # 所以这次两件事一起做: 特征层拆去 features-sync.yml, 且把上限提到 240 ≈ 2x 真实观测上限。
     # 仍远小于 GitHub 默认 360 —— 某次 curl/worker 挂死不至于白烧 6h runner。
-    # ⚠️ 大头是 comments(44min) 和 essence(67min), 两者都随语料增长; 240 也不是永久答案,
+    # ⚠️ 大头是 comments 和 essence (各自用了多久以下面「夜跑用时」那盏灯的读数为准), 两者都随语料增长; 240 也不是永久答案,
     #    哪天再逼近就该拆 comments/essence 而不是继续往上加数字。
     timeout-minutes: 240
     env:
@@ -129,9 +131,6 @@ jobs:
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
       FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
-      # essence/curate 的 LLM 调用已搬到 Railway worker(GitHub 海外 runner 连不上中转站;
-      # D-038 / docs/17 §7-D)。GitHub 这边只【触发】worker —— 不再需要 ANTHROPIC_*/ESSENCE_MODEL。
-      # 未配 WORKER_URL → essence/curate 优雅跳过(不再因 GitHub 连不上网关而红)。
       # D-100: essence / curate 直连中转站 (worker 只剩特征层, 在 features-sync.yml)
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
@@ -140,10 +139,9 @@ jobs:
       ANTHROPIC_API_KEY_BACKUP: ${{ secrets.ANTHROPIC_API_KEY_BACKUP }}
       ANTHROPIC_API_KEY_BACKUP_HAIKU: ${{ secrets.ANTHROPIC_API_KEY_BACKUP_HAIKU }}   # 备用站 Haiku 专用通道钥匙 (遮名字步骤用 Haiku); 没设 = 用通用备用钥匙
       RELAY_FORCE: ${{ vars.RELAY_FORCE }}
-      # essence 每日上限/项目。essence 步骤会【循环多个 ≤15 的子批】凑够这个数 —— 因为单个
-      # worker 请求受 Railway 边缘【~5min 超时】约束,每请求最多 ~15 条(≈3.5min;>15 会 502)。
-      # 想每天标更多就在 repo Variables 调大 WORKER_LIMIT(如 50 = 每天每项目最多 50,内部
-      # 自动拆成 ≤15 的多轮)。curate 待办是爆款数量级、远少,每请求封顶 15 不随之放大。
+      # WORKER_LIMIT = essence 每项目每晚的上限 (新篇、重标两趟合计); 名字是 essence 走 Railway worker 那时留下的,
+      # 直连 (D-100) 之后不再拆 ≤15 的子批。想每天标更多就在 repo Variables 调大它 (守卫钉着这个名字, 不改名)。
+      # curate 用 min(它, 15) 当全部项目共享的每晚预算, 不随之放大。
       WORKER_LIMIT: ${{ vars.WORKER_LIMIT || '15' }}
       # 只跑某项目 (workflow_dispatch 的 project 输入); 空 = 全部. cron 触发时为空.
       PROJECT_FILTER: ${{ github.event.inputs.project }}
@@ -174,7 +172,7 @@ jobs:
         id: check
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
-            # 定时跑缺 secret 必须红(D-090): 六个阻塞步全跳过时 aggregate 把 skipped 当合法、
+            # 定时跑缺 secret 必须红(D-090): 收尾聚合列的那几个阻塞步全跳过时 aggregate 把 skipped 当合法、
             # 看门狗只看 conclusion=success —— 一把 secret 被删 / 过期, 夜跑会【永远静默绿】,
             # 没有任何灯会亮。手动 / push 触发保留优雅跳过(本地分支、fork 上没 secret 是正常的)。
             # nightly 那一趟 (TV_SCHEDULED_RUN=true, D-198) 和定时一样红。
@@ -722,7 +720,7 @@ jobs:
           # ⚠️ 老实说清楚这条补丁能做到什么: 它让本步打出 ::error 并点名, 不再假报绿。
           #    它【不能】让邮件发出来 —— job 被 cancel 时结论就是 cancelled, 本步 exit 1 也盖不过去。
           #    真正防这件事的是上面那个 timeout-minutes: 240 和把特征层拆去 features-sync.yml。
-          # 定时跑时 skipped 也算失败 (外部审计 11-02 F01): 下面六步在定时跑里没有合法的跳过 —— skip_essence 只有手动
+          # 定时跑时 skipped 也算失败 (外部审计 11-02 F01): 下面列的这几步在定时跑里没有合法的跳过 —— skip_essence 只有手动
           # 触发才有, 缺 secret 已经在检查那一步红了。还能让它们 skipped 的只剩"某个条件悄悄不成立"(比如入库那步的
           # FEISHU_APP_ID 条件), 那正是整晚静默绿的样子。手动 / dispatch 触发的 skipped 照旧算合法跳过;
           # tv-worker 派的 nightly 那一趟 (TV_SCHEDULED_RUN=true, D-198) 按定时算。
