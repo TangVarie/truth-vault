@@ -161,6 +161,16 @@ const PORT_STATES: readonly string[] = ["online", "stale", "down", "none"];
 // 认不出的状态词一律当 "none": 不算在线 (scripts/check_console_pulse.py §2 钉着)
 const portState = (x: unknown): PortState => (typeof x === "string" && PORT_STATES.includes(x) ? (x as PortState) : "none");
 
+/**
+ * supabase-js 查一个视图出错 (权限被收、视图重建失败、超时) 时不抛异常, 只回 {data:null, error}。
+ * 每个视图的结果都过这一道: 出错就在服务端日志里记一行视图名和错误码 (不打印行内容), 返回 null 交给各 parse 兜成空 (D-234)。
+ * 以前 .error 从来不读, 某个视图读不到时座舱只显示「暂无样本」或旧灯, 日志里什么都没有。
+ */
+function viewRows(res: { data?: unknown; error?: { code?: string | null } | null } | null | undefined, view: string): unknown {
+  if (res?.error) console.error("[dash] view failed", view, res.error.code || "unknown");
+  return res?.data ?? null;
+}
+
 function parseOverview(d: any): Overview | null {
   if (!d) return null;
   return {
@@ -279,12 +289,12 @@ export async function getHomeDashboardData(sbOverride?: any): Promise<HomeDashbo
       sb.from("v_dash_projects").select("*"),
       sb.from("v_dash_project_tier").select("*"),
     ]);
-    const o = parseOverview(ov.data);
+    const o = parseOverview(viewRows(ov, "v_dash_overview"));
     if (!o) return EMPTY_HOME_DATA;
     return {
       o,
-      projects: (pj.data as Project[]) ?? [],
-      projectTier: parseProjectTier(pt.data),
+      projects: (viewRows(pj, "v_dash_projects") as Project[]) ?? [],
+      projectTier: parseProjectTier(viewRows(pt, "v_dash_project_tier")),
     };
   } catch {
     return EMPTY_HOME_DATA;
@@ -305,16 +315,16 @@ export async function getBoardDashboardData(sbOverride?: any): Promise<BoardDash
       sb.from("v_dash_monthly").select("*"),
       sb.from("v_dash_pub_activity").select("*"),
     ]);
-    const o = parseOverview(ov.data);
+    const o = parseOverview(viewRows(ov, "v_dash_overview"));
     if (!o) return EMPTY_BOARD_DATA;
     return {
       o,
-      projects: (pj.data as Project[]) ?? [],
-      projectTier: parseProjectTier(pt.data),
-      hits: (th.data as TopHit[]) ?? [],
-      pulse: parsePublicPulse(ps.data),
-      monthly: parseMonthly(mo.data),
-      activity: parseActivity(ac.data),
+      projects: (viewRows(pj, "v_dash_projects") as Project[]) ?? [],
+      projectTier: parseProjectTier(viewRows(pt, "v_dash_project_tier")),
+      hits: (viewRows(th, "v_dash_top_hits") as TopHit[]) ?? [],
+      pulse: parsePublicPulse(viewRows(ps, "v_dash_system_pulse")),
+      monthly: parseMonthly(viewRows(mo, "v_dash_monthly")),
+      activity: parseActivity(viewRows(ac, "v_dash_pub_activity")),
     };
   } catch {
     return EMPTY_BOARD_DATA;
@@ -341,22 +351,22 @@ export async function getConsoleDashboardData(sbOverride?: any): Promise<Console
       sb.from("v_dash_reach_concentration").select("*"),
       sb.from("v_dash_system_pulse").select("*"),
     ]);
-    const o = parseOverview(ov.data);
+    const o = parseOverview(viewRows(ov, "v_dash_overview"));
     if (!o) return EMPTY_CONSOLE_DATA;
     return {
       o,
-      projects: (pj.data as Project[]) ?? [],
-      matrix: (mx.data as Matrix[]) ?? [],
-      leverPerf: parseLeverPerf(lp.data),
-      valence: parseValence(vm.data),
-      archetypes: parseArchetypes(ar.data),
-      intent: parseIntent(it.data),
-      funnel: parseFunnel(tf.data),
-      projectPerf: parseProjectPerf(pp.data),
-      audience: parseAudience(aud.data),
-      formats: parseFormats(fp.data),
-      reach: parseReach(rc.data),
-      pulse: parseSystemPulse(ps.data),
+      projects: (viewRows(pj, "v_dash_projects") as Project[]) ?? [],
+      matrix: (viewRows(mx, "v_dash_matrix") as Matrix[]) ?? [],
+      leverPerf: parseLeverPerf(viewRows(lp, "v_dash_lever_perf")),
+      valence: parseValence(viewRows(vm, "v_dash_valence_matrix")),
+      archetypes: parseArchetypes(viewRows(ar, "v_dash_archetype_perf")),
+      intent: parseIntent(viewRows(it, "v_dash_intent_perf")),
+      funnel: parseFunnel(viewRows(tf, "v_dash_tier_funnel")),
+      projectPerf: parseProjectPerf(viewRows(pp, "v_dash_project_perf")),
+      audience: parseAudience(viewRows(aud, "v_dash_audience_perf")),
+      formats: parseFormats(viewRows(fp, "v_dash_format_perf")),
+      reach: parseReach(viewRows(rc, "v_dash_reach_concentration")),
+      pulse: parseSystemPulse(viewRows(ps, "v_dash_system_pulse")),
     };
   } catch {
     return EMPTY_CONSOLE_DATA;
@@ -388,27 +398,27 @@ export async function getDashboardData(sbOverride?: any): Promise<DashboardData>
       sb.from("v_dash_monthly").select("*"),
       sb.from("v_dash_pub_activity").select("*"),
     ]);
-    const o = parseOverview(ov.data);
+    const o = parseOverview(viewRows(ov, "v_dash_overview"));
     if (!o) return EMPTY_DATA;
     return {
       o,
-      levers: (lv.data as Lever[]) ?? [],
-      projects: (pj.data as Project[]) ?? [],
-      matrix: (mx.data as Matrix[]) ?? [],
-      hits: (th.data as TopHit[]) ?? [],
-      leverPerf: parseLeverPerf(lp.data),
-      valence: parseValence(vm.data),
-      archetypes: parseArchetypes(ar.data),
-      intent: parseIntent(it.data),
-      funnel: parseFunnel(tf.data),
-      projectPerf: parseProjectPerf(pp.data),
-      projectTier: parseProjectTier(pt.data),
-      audience: parseAudience(aud.data),
-      formats: parseFormats(fp.data),
-      reach: parseReach(rc.data),
-      pulse: parseSystemPulse(ps.data),
-      monthly: parseMonthly(mo.data),
-      activity: parseActivity(ac.data),
+      levers: (viewRows(lv, "v_dash_levers") as Lever[]) ?? [],
+      projects: (viewRows(pj, "v_dash_projects") as Project[]) ?? [],
+      matrix: (viewRows(mx, "v_dash_matrix") as Matrix[]) ?? [],
+      hits: (viewRows(th, "v_dash_top_hits") as TopHit[]) ?? [],
+      leverPerf: parseLeverPerf(viewRows(lp, "v_dash_lever_perf")),
+      valence: parseValence(viewRows(vm, "v_dash_valence_matrix")),
+      archetypes: parseArchetypes(viewRows(ar, "v_dash_archetype_perf")),
+      intent: parseIntent(viewRows(it, "v_dash_intent_perf")),
+      funnel: parseFunnel(viewRows(tf, "v_dash_tier_funnel")),
+      projectPerf: parseProjectPerf(viewRows(pp, "v_dash_project_perf")),
+      projectTier: parseProjectTier(viewRows(pt, "v_dash_project_tier")),
+      audience: parseAudience(viewRows(aud, "v_dash_audience_perf")),
+      formats: parseFormats(viewRows(fp, "v_dash_format_perf")),
+      reach: parseReach(viewRows(rc, "v_dash_reach_concentration")),
+      pulse: parseSystemPulse(viewRows(ps, "v_dash_system_pulse")),
+      monthly: parseMonthly(viewRows(mo, "v_dash_monthly")),
+      activity: parseActivity(viewRows(ac, "v_dash_pub_activity")),
     };
   } catch {
     return EMPTY_DATA;

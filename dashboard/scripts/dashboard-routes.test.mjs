@@ -145,7 +145,9 @@ function makeFixtureViews(opts = {}) {
   };
 }
 
-function createFakeSb(views, failView = null) {
+// failView: 该视图的查询直接抛异常 (网络层 / 客户端自己出错);
+// errorViews: 该视图照 supabase-js 的真实做法 resolve 成 {data:null, error:{code,…}}, 不抛 —— 视图权限被收、重建失败、超时都是这样
+function createFakeSb(views, failView = null, errorViews = []) {
   const calls = [];
   return {
     calls,
@@ -160,6 +162,10 @@ function createFakeSb(views, failView = null) {
         then(resolve, reject) {
           if (failView === viewName) {
             return Promise.reject(new Error(`synthetic failure on ${viewName}`)).then(resolve, reject);
+          }
+          if (errorViews.includes(viewName)) {
+            const error = { code: "42501", message: `permission denied for view ${viewName}`, details: "row-secret", hint: null };
+            return Promise.resolve({ data: null, error, status: 401 }).then(resolve, reject);
           }
           let data = structuredClone(views[viewName] ?? null);
           if (Array.isArray(data) && lim != null) data = data.slice(0, lim);
@@ -307,6 +313,13 @@ test("最小权限 anon 优先、no-store 实时防陈旧、空库/异常安全�
     try {
       await capturedOptions.global.fetch("https://example.invalid/rest/v1/v_dash_overview", { headers: {} });
       assert.equal(seenInit.cache, "no-store");
+      // 没带 signal 时加一个超时 signal (库慢时不挂到函数超时); 调用方自己带了 signal 就原样用它的
+      assert.ok(seenInit.signal instanceof AbortSignal, "自定义 fetch 没带超时 signal");
+      assert.equal(seenInit.signal.aborted, false);
+      const own = new AbortController();
+      await capturedOptions.global.fetch("https://example.invalid/rest/v1/v_dash_overview", { headers: {}, signal: own.signal });
+      assert.equal(seenInit.signal, own.signal);
+      assert.equal(seenInit.cache, "no-store");
     } finally {
       globalThis.fetch = origFetch;
     }
@@ -336,6 +349,54 @@ test("最小权限 anon 优先、no-store 实时防陈旧、空库/异常安全�
   assert.equal(lowTraffic.prunedOnDemandQueries, 260);
   assert.equal(lowTraffic.periodicSnapshotQueries, 672);
   assert.equal(lowTraffic.preferOnDemandReadOnly, true);
+});
+
+test("单个视图出错 (supabase-js 回 {data:null,error}, 不抛): 其余视图照常解析, 日志只记视图名和错误码", async () => {
+  const dash = loadTs("lib/dashboard-data.ts");
+  const views = makeFixtureViews({ withV7: true });
+  const logged = [];
+  const origError = console.error;
+  console.error = (...args) => { logged.push(args); };
+  try {
+    const okConsole = await dash.getConsoleDashboardData(createFakeSb(views));
+    const okBoard = await dash.getBoardDashboardData(createFakeSb(views));
+    assert.deepEqual(logged, [], "全部视图正常时不该记日志");
+
+    // 座舱: 杠杆视图读不到 → 只有 leverPerf 空, 别的字段和正常时一样
+    const c1 = await dash.getConsoleDashboardData(createFakeSb(views, null, ["v_dash_lever_perf"]));
+    assert.equal(c1.o.ok, true);
+    assert.deepEqual(c1.leverPerf, []);
+    for (const key of ["o", "projects", "matrix", "valence", "archetypes", "intent", "funnel", "projectPerf", "audience", "formats", "reach", "pulse"]) {
+      assert.deepEqual(c1[key], okConsole[key], `杠杆视图出错连带坏了 ${key}`);
+    }
+    // 座舱: 脉搏视图读不到 → pulse 为 null, 别的照常
+    const c2 = await dash.getConsoleDashboardData(createFakeSb(views, null, ["v_dash_system_pulse"]));
+    assert.equal(c2.pulse, null);
+    assert.deepEqual(c2.leverPerf, okConsole.leverPerf);
+    assert.deepEqual(c2.projects, okConsole.projects);
+    // 对外看板: 脉搏 / 杠杆出错不影响别的字段
+    const b1 = await dash.getBoardDashboardData(createFakeSb(views, null, ["v_dash_system_pulse"]));
+    assert.equal(b1.o.ok, true);
+    assert.equal(b1.pulse, null);
+    for (const key of ["o", "projects", "projectTier", "hits", "monthly", "activity"]) {
+      assert.deepEqual(b1[key], okBoard[key], `脉搏视图出错连带坏了 /board 的 ${key}`);
+    }
+    // 总览出错 → 整页走空数据兜底 (和以前一样), 但这回日志里有一行
+    const h1 = await dash.getHomeDashboardData(createFakeSb(views, null, ["v_dash_overview"]));
+    assert.equal(h1.o.ok, false);
+
+    assert.deepEqual(logged, [
+      ["[dash] view failed", "v_dash_lever_perf", "42501"],
+      ["[dash] view failed", "v_dash_system_pulse", "42501"],
+      ["[dash] view failed", "v_dash_system_pulse", "42501"],
+      ["[dash] view failed", "v_dash_overview", "42501"],
+    ]);
+    // 只记视图名和错误码: 报错正文 / details 不进日志
+    const flat = JSON.stringify(logged);
+    assert.ok(!flat.includes("permission denied") && !flat.includes("row-secret"), flat);
+  } finally {
+    console.error = origError;
+  }
 });
 
 test("登录 next 参数: 制表符 / 换行 / 回车、// 和反斜杠都回 /console, 跳转不离开本站 origin", () => {
