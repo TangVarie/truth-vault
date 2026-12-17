@@ -322,7 +322,7 @@ sync_config:
   feishu_app_token: IKDabbT7HascF5szHrRciBe0ndg   # NUC_1 表标识 (非密钥). 与 NRT_phase2 同一个飞书 Base, 仅 table_id 不同
   feishu_table_id: tblGK9Kjv7vHntGu               # NUC_1 表标识 (非密钥)
   feishu_view_id: null              # 留空 = 读全表 (机器人需已授权为协作者; 同 Base 的 NRT_2 已通, 协作权天然满足)
-  sync_interval: on_demand   # 数据已停更(末贴 2025-12-28, >3mo)→ 退出夜间 cron(2026-06-08)。essence 仍由 cron 增量补标。
+  sync_interval: on_demand   # 数据已停更(末贴 2025-12-28, >3mo)→ 退出夜间 cron(2026-06-08)。夜间 cron 不入库、不标注、不策展(D-047); 要更新就手动 Run workflow(填 project)。
   # ⚠️ App ID / App Secret 不在这里 — 走 env / GitHub Secrets:
   #    FEISHU_APP_ID, FEISHU_APP_SECRET (密钥绝不进 git)
 
