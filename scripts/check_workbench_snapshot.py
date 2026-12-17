@@ -753,15 +753,21 @@ def check_workflow() -> None:
     job = wf["jobs"]["snapshot"]
     assert "if" not in job, "job 不按夜跑的结论过滤: 夜跑红了、被取消了, 由脚本看入库那一步定"
     assert job["permissions"] == {"actions": "read", "contents": "read"}, "读夜跑和本 workflow 的运行记录, 只读"
-    assert job["env"] == {"SUPABASE_URL": "${{ secrets.SUPABASE_URL }}",
-                          "SUPABASE_SERVICE_ROLE_KEY": "${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}",
-                          "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}, f"job 的 env: {job.get('env')}"
-    # 脚本读的就是 job 里那个名字: 照 job 的 env 原样起一个兜底, GitHub 的接口要拿到那把 token (换了名字就读不到夜跑, 永远不拍)
+    # 库钥匙和 token 只给拍快照那一步 (同 phrase-dryrun): job 级和别的步骤 (checkout、装依赖) 一把都拿不到
+    assert "env" not in job and "env" not in wf, f"job / workflow 级不放 env (装依赖那一步也读得到): {job.get('env')}"
+    snap = next(s for s in job["steps"] if s.get("id") == "snap")
+    keys = {"SUPABASE_URL": "${{ secrets.SUPABASE_URL }}",
+            "SUPABASE_SERVICE_ROLE_KEY": "${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}",
+            "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}
+    assert {k: snap.get("env", {}).get(k) for k in keys} == keys, f"拍快照那一步的 env: {snap.get('env')}"
+    for s in job["steps"]:
+        assert s is snap or "secrets." not in str(s), f"{s.get('name') or s.get('uses')}: 只有拍快照那一步拿钥匙"
+    # 脚本读的就是那一步里那个名字: 照它原样起一个兜底, GitHub 的接口要拿到那把 token (换了名字就读不到夜跑, 永远不拍)
     got: list = []
     old_api = W.github_api
     try:
         W.github_api = lambda repo, token: got.append((repo, token)) or fake_api([], nightly=[nrun(utc(11, 28, 10, 50))])[0]
-        wf_env = {k: f"stub-{k}" for k in job["env"]}
+        wf_env = {k: f"stub-{k}" for k in keys}
         rc, out, outs, n = run_main(["--event", "schedule"], env=dict(wf_env, GITHUB_REPOSITORY="o/r"),
                                     now=bj(2026, 11, 28, 21))
     finally:
@@ -802,7 +808,8 @@ def check_workflow() -> None:
         r'python workbench_snapshot\.py --event "\$GITHUB_EVENT_NAME" > "\$RUNNER_TEMP/workbench-snapshot\.txt"'
         r' \|\| echo "::warning::[^"$`\\]*"', py_lines[0]), f"拍快照那一行原样钉着 (不加 --force / --strict): {py_lines}"
     assert snap["working-directory"] == "scripts"
-    assert snap["env"] == {"NIGHTLY_EVENT": "${{ github.event.workflow_run.event }}",
+    assert snap["env"] == {**keys,
+                           "NIGHTLY_EVENT": "${{ github.event.workflow_run.event }}",
                            "NIGHTLY_CREATED_AT": "${{ github.event.workflow_run.created_at }}",
                            "NIGHTLY_CONCLUSION": "${{ github.event.workflow_run.conclusion }}",
                            "NIGHTLY_TITLE": "${{ github.event.workflow_run.display_title }}",
