@@ -80,7 +80,7 @@ ROC 是芭梧对客户讲的执行框架（对外首页上那三张 R-O-C 卡）
 
 ## 4. 1.0 修了什么
 
-五个仓的修复都在同名分支 `claude/sharp-davinci-a2hv3m` 上。写作台、Jev、linkcheck、三省六部四个仓的 draft PR 已经开了，号写在各小节标题里；TV 的分支还没推上去，工程开好 PR 后补号。每条修复都先在本地复现或写出会红的用例，再改，再跑全量测试；每个仓最后由一个没参与修复的代理整体复审一遍，复审提出的问题也已修完。五个仓都没有数据库迁移、新的必配环境变量、新的付费调用或模型更换。
+五个仓的修复都在同名分支 `claude/sharp-davinci-a2hv3m` 上。五个仓的 draft PR 都开了，号写在各小节标题里。每条修复都先在本地复现或写出会红的用例，再改，再跑全量测试；每个仓最后由一个没参与修复的代理整体复审一遍，复审提出的问题也已修完。五个仓都没有数据库迁移、新的必配环境变量、新的付费调用或模型更换。
 
 **团队会感觉到的变化**（其余都是看不见的加固）：
 
@@ -93,7 +93,7 @@ ROC 是芭梧对客户讲的执行框架（对外首页上那三张 R-O-C 卡）
 
 合并顺序建议：TV → autowriter → JevforCoentent → linkcheck → sanshengliubu（时间窗口见 §6 第 1 条）。
 
-### 4.1 truth-vault（TangVarie/truth-vault，分支还没推上去，PR 待开）
+### 4.1 truth-vault（TangVarie/truth-vault#435）
 
 **对外合成展示层（TV-04）的口径和逻辑一个没动**（只改了一处类型导入路径和两行注释）；**W-62 冻结、闸三冻结模型、馆员真实借阅和曝光写入一行没动**；`relay_failover.py` 一字未改。
 
@@ -210,7 +210,7 @@ ROC 是芭梧对客户讲的执行框架（对外首页上那三张 R-O-C 卡）
 按急缓排。每条最后一句写「不拍板会怎样」，有截止日的写在标题里。
 
 1. **合并五个 PR（现在就可以）**。你在 GitHub 上依次点合并就行，或者跟工程说一声「合」，其余的都由工程做。
-   - 顺序：TV → 写作台（autowriter）→ Jev → linkcheck → 三省六部。TV 的分支还没推上去，工程开好 PR 后再合。
+   - 顺序：TV（TangVarie/truth-vault#435）→ 写作台（TangVarie/autowriter#226）→ Jev（TangVarie/JevforCoentent#62）→ linkcheck（TangVarie/linkcheck#191）→ 三省六部（TangVarie/sanshengliubu#61）。
    - 时间（北京时间）：TV 别在晚上 20:47 到次日 00:47 之间合；夜跑的特征同步（features-sync）还在排队或在跑的时候也别合。其余四个仓避开早 8 点、下午 4 点、半夜 12 点这三个整点前后，那时定时任务在跑。
    - 每合一个，线上服务会重新部署一次。
    - 合 Jev 之前，工程先记一个数：Jev 重启会把「受限钥匙还有没有人在用」的计数清零（`/health` 的 `auth_requests`），S-21 正在查这件事。

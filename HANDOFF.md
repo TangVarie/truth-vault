@@ -6,7 +6,7 @@
 
 ## 12-17 ROC1.0 审查修复（D-235，最新）
 
-- 扶摇ROC系统 v1.0 发版前的多代理审查。D-235 是扶摇ROC 1.0 的系统级条目（五个仓一条，系统入口是 [docs/roc-1.0-release.md](docs/roc-1.0-release.md)），这一节只写 TV 这一仓。本仓的修复在分支 `claude/sharp-davinci-a2hv3m`（基线 `446d032`；还没推上去、PR 待开，开了把 PR 号补进 D-235，合并后补合并 SHA）。**逐条理由、代价和回退写在 `DECISIONS.md` D-235 第 2 条**，这里只列 TV 改了已写进文档的五项：
+- 扶摇ROC系统 v1.0 发版前的多代理审查。D-235 是扶摇ROC 1.0 的系统级条目（五个仓一条，系统入口是 [docs/roc-1.0-release.md](docs/roc-1.0-release.md)），这一节只写 TV 这一仓。本仓的修复在分支 `claude/sharp-davinci-a2hv3m`（基线 `446d032`；TangVarie/truth-vault#435，draft；合并后把合并 SHA 补进 D-235）。**逐条理由、代价和回退写在 `DECISIONS.md` D-235 第 2 条**，这里只列 TV 改了已写进文档的五项：
   - `FLYWHEEL_WARM_ON_CURATE` 默认关（推翻 D-232 的默认开）；要策展收尾预热设 `=1`。定时预热只走 daily-sync 那一步（D-233）。
   - `POST /librarian/warm` 撤了；手动预热用 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`。
   - 预热碰到新卡还没答完、结果进不了缓存的项目回 `skipped_unanswered`，不调模型、不写缓存（新卡多的晚上大多会跳过，等卡答完的下一趟再预热；以前这种结果本来就进不了缓存，写手体验不变）；daily-sync 预热那一步多打 `skipped` / `cached` / `statuses`。
