@@ -317,9 +317,10 @@ jobs:
             # 「content_sha 还没建」= v1_23 没跑, 正文改过的那一种不查
             n_new=$(sed -nE 's/.*Found ([0-9]+) notes.*/\1/p' /tmp/ess.log | tail -n 1)
             ESS_NEW_FOUND[$p]="${n_new:-0}"
-            grep -E 'Found [0-9]+ notes|Done:|全部失败|卫生断言|有 [0-9]+ 条失败|· gateway_filtered[ :]|content_sha 还没建|到了时限|relay: ' /tmp/ess.log | tail -10 || true
+            grep -E 'Found [0-9]+ notes|Done:|全部失败|卫生断言|有 [0-9]+ 条失败|· gateway_filtered[ :]|content_sha 还没建|到了时限|relay: ' /tmp/ess.log | sed -E 's/· (systemic|gateway_filtered) [^ :]+/· \1 <id>/' | tail -10 || true   # 公开回显
             if [ "$rc" != "0" ]; then
-              tail -n 12 /tmp/ess.log
+              # 公开回显 (仓库和 Actions 日志都公开): 逐篇失败那几行带 note_id, traceback 末行可能是带整行的报错正文 —— 只回显认得的行和异常类名, 本地重跑看全。check_public_log §8 逐行跑。
+              { grep -E '· (ANTHROPIC_API_KEY|gateway canary failed|validation canary failed)|^没接住的异常: ' /tmp/ess.log; grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b' /tmp/ess.log; } | tail -n 12 || true   # 公开回显
               # 脚本退非零 = 全军覆没 / hygiene 漂移 / 参数错 —— 多半是模型名 · 中转站 · 余额这类系统性问题, 判红排查。
               # 零星单条失败脚本自己退 0 并告警, 下轮幂等续标, 不拖红 (对齐 best-effort 富集定位)。
               echo "::error::essence $p 退出码 $rc —— 全军覆没 / hygiene 漂移 / 配置 (模型名 · 中转站 · 余额), 需排查; 已标的不丢, 下轮幂等续标。"
@@ -342,9 +343,9 @@ jobs:
             fi
             echo "─── essence annotate (直连) · pass=stale · project=$p · 上限=$lim ───"
             rc=0; python annotate_essence_pass.py "$p" --limit "$lim" --pass stale --deadline-epoch "$ESS_DEADLINE" $DRY_FLAG > /tmp/ess.log 2>&1 || rc=$?
-            grep -E 'Found [0-9]+ notes|Done:|全部失败|卫生断言|有 [0-9]+ 条失败|· gateway_filtered[ :]|到了时限|relay: ' /tmp/ess.log | tail -10 || true
+            grep -E 'Found [0-9]+ notes|Done:|全部失败|卫生断言|有 [0-9]+ 条失败|· gateway_filtered[ :]|到了时限|relay: ' /tmp/ess.log | sed -E 's/· (systemic|gateway_filtered) [^ :]+/· \1 <id>/' | tail -10 || true   # 公开回显
             if [ "$rc" != "0" ]; then
-              tail -n 12 /tmp/ess.log
+              { grep -E '· (ANTHROPIC_API_KEY|gateway canary failed|validation canary failed)|^没接住的异常: ' /tmp/ess.log; grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b' /tmp/ess.log; } | tail -n 12 || true   # 公开回显
               echo "::error::essence $p (pass=stale) 退出码 $rc —— 全军覆没 / hygiene 漂移 / 配置 (模型名 · 中转站 · 余额), 需排查; 已标的不丢, 下轮幂等续标。"
               ESS_FAILED[$p]=1
             fi
@@ -430,7 +431,7 @@ jobs:
               fi
               echo "─── curate (直连) · $pass · project=$p · 本轮剩余预算=$remaining ───"
               rc=0; python curate_flywheel_lessons.py --project "$p" --limit "$remaining" --daily-pass "$pass" $DRY_FLAG > /tmp/cur.log 2>&1 || rc=$?
-              grep -E 'Done:|全部失败|有 [0-9]+ 张失败' /tmp/cur.log | tail -3 || true
+              grep -E 'Done:|全部失败|有 [0-9]+ 张失败' /tmp/cur.log | tail -3 || true   # 公开回显
               if [ "$rc" = "0" ]; then
                 done_any=1
                 # 扣掉这个项目真策展了几张 (Done: {"ok": N,...}); 取不到就保守按 0 扣, 宁可多跑一轮也别把预算算没了
@@ -438,7 +439,8 @@ jobs:
                 n=$(grep -o '"ok": *[0-9][0-9]*' /tmp/cur.log | tail -1 | grep -o '[0-9][0-9]*$' || true)
                 [ -n "$n" ] && remaining=$((remaining - n))
               else
-                tail -n 8 /tmp/cur.log
+                # 公开回显 (仓库和 Actions 日志都公开): 逐张失败那几行带 note_id, traceback 末行可能是带整行的报错正文 —— 只回显认得的行和异常类名, 本地重跑看全。check_public_log §8 逐行跑。
+                { grep -E '· ANTHROPIC_API_KEY|^没接住的异常: ' /tmp/cur.log; grep -oE '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt|Timeout)\b' /tmp/cur.log; } | tail -n 8 || true   # 公开回显
                 # 脚本退非零 = 全军覆没 (ok=0 且有失败) / 参数错 —— 系统性, 判红; 零星单卡失败脚本退 0 并告警,
                 # 失败卡 is_curated=false 下轮幂等重试。一个项目挂了不带走其余项目, 但收尾判红。
                 echo "::error::curate $p ($pass) 退出码 $rc —— 全军覆没 / 配置 (模型名 · 中转站 · 余额), 需排查; 失败卡下轮幂等重试。"
