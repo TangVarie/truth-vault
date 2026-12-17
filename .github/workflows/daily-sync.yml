@@ -471,13 +471,17 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
+          # D-234: succeeded 含 skipped (新卡还没答完、没调模型); cached = 命中已有缓存。真花了钱的 = succeeded - skipped - cached。
+          # statuses 只有固定状态词 (ok / no_match / degraded / error / skipped_unanswered) 和整数。
           if ! PYTHONPATH=.. python -m librarian.cli warm-active --days 30 2>/dev/null | python -c '
           import json, sys
           try:
               x = json.load(sys.stdin)
-              keys = ("active_projects", "attempted", "succeeded", "failed")
+              keys = ("active_projects", "attempted", "succeeded", "skipped", "cached", "failed")
               if not all(type(x[k]) is int and x[k] >= 0 for k in keys): sys.exit(1)
-              print(" ".join(k+"="+str(x[k]) for k in keys))
+              st = x.get("statuses") or {}
+              print(" ".join(k+"="+str(x[k]) for k in keys), "statuses=" + ",".join(
+                  k+":"+str(v) for k, v in sorted(st.items()) if k.replace("_", "").isalpha() and type(v) is int))
               sys.exit(int(bool(x.get("error") or x["failed"] or x["active_projects"] != x["attempted"] or x["succeeded"] != x["attempted"])))
           except Exception:
               sys.exit(1)
