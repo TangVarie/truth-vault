@@ -1,14 +1,14 @@
 # 00 · START HERE — Truth Vault 从零到现在的完整对齐
 
-> **当前交接入口（2026-11-22）：[四库交接](handoff-2026-11-22-four-repos.md)**。项目是四个库：truth-vault、autowriter、JevforCoentent、linkcheck；待办见[OPEN-ITEMS.md](../OPEN-ITEMS.md)（四个库统一的清单）。本文演进路线中的早期状态与数字保留为历史；§3.4、§7 第 1 条「模型调用都在 Railway」已过时（D-100 起 essence 和书架策展从 GitHub runner 直接调中转站，只有特征层还走 Railway worker）。
+> **系统入口（扶摇ROC 1.0 起，2026-12-17）：[roc-1.0-release.md](roc-1.0-release.md)**，和本文冲突时以它为准；TV 日常看 [HANDOFF.md](../HANDOFF.md)，待办只看 [OPEN-ITEMS.md](../OPEN-ITEMS.md)（五个库统一的清单）。11-22、12-09 两份四库交接都已降为历史。本文是 TV 的阅读路线和演进脉络，演进路线中的早期状态与数字保留为历史；§3.4、§7 第 1 条原来写的「模型调用都在 Railway」12-17 已改正（D-100 起 essence 和书架策展从 GitHub runner 直接调中转站，只有特征层还走 Railway worker）。
 
-> **第一次接手就从这里读。** 读完这一篇,你能把"项目为什么存在 → 核心设计内核 → 每一轮迭代
+> **想弄懂 TV 为什么这样设计,从这里读。** 读完这一篇,你能把"项目为什么存在 → 核心设计内核 → 每一轮迭代
 > → 当前状态"整条线串起来,并且**不会被仓库里的过时描述带偏**(§6 专门列了哪些说法已作废)。
 >
 > 这份文档是**地图**;详细内容在它指向的各篇 docs(§9 索引)。`README.md` 是**项目宪法**
 > (定义 TV 是什么 / 不是什么 / 不可违反的原则),本文是**阅读路线 + 演进脉络**,二者互补。
 >
-> **还没做完的事只看根目录 `OPEN-ITEMS.md`**(三仓统一清单, 2026-10-12 起):定了「后做 / 等 X / owner 待定」的事,
+> **还没做完的事只看根目录 `OPEN-ITEMS.md`**(五个库统一的清单, 2026-10-12 起):定了「后做 / 等 X / owner 待定」的事,
 > 同一个 PR 里在那里加一行;每周一有定时检查对线上逐条核状态。
 >
 > **推荐阅读顺序**:本文 §1-§2 → `README.md`(宪法) → `docs/01`(三层架构的 why) →
@@ -100,7 +100,7 @@ flowchart TD
 
     N --> CM[script:sync_comments_from_raw_extra.py] --> C[(tv:comments)]
 
-    N -->|Railway worker /annotate| ES[script:annotate_essence_pass.py]
+    N -->|wf:daily-sync.yml runner 直跑 · D-100| ES[script:annotate_essence_pass.py]
     ES -->|essence + sub_direction 回填| N
 
     N -->|wf:features-sync.yml 每日 12:47 UTC<br/>Railway worker /annotate-features| FP[script:annotate_feature_pass.py]
@@ -115,11 +115,11 @@ flowchart TD
     FIP --> NFI[(tv:note_first_image<br/>首图: 每篇一行的状态)]
     NFI --> VFI[/tv:v_first_image_features<br/>首图答案给下游读的那一面 · 还没有人读/]
 
-    N -->|Railway worker /curate| CU[script:curate_flywheel_lessons.py]
+    N -->|wf:daily-sync.yml runner 直跑 · D-100| CU[script:curate_flywheel_lessons.py]
     CU --> FLA[(tv:flywheel_lesson_annotations<br/>书架)]
     FLA --> CARDS[/tv:v_flywheel_lesson_cards<br/>经验卡/]
 
-    N -.通道 1 · push · D-217 停.-> SSLL[script:sync_truth_vault_baokuan_to_sanshengliubu.py]
+    N -.通道 1 · D-217 停 · 历史.-> SSLL[script:sync_truth_vault_baokuan_to_sanshengliubu.py]
     SSLL --> RS[(public.reference_samples<br/>三生六部)]
 
     N -->|只读 raw_extra 白名单五列 · D-133| PM[/tv:v_paid_marker_elements<br/>投流标记逐元素/]
@@ -195,7 +195,7 @@ flowchart TD
 - **Supabase**(共享 prod, schema `truth_vault`/`autowriter`/`public`, PG17) · **Railway** 3 服务
   (librarian / onboarder / worker) · **GitHub Actions**(cron + 手动) · **中转站/NewAPI**(LLM 网关,
   `ANTHROPIC_BASE_URL`) · **飞书 OpenAPI**(数据源)。
-- ⚠️ **LLM 调用必须在 Railway** —— GitHub Actions 海外 runner 连不上中转站(网络层)。GitHub 只触发。
+- ⚠️ **D-100 起 essence 和策展由 runner 直连中转站,只有特征层走 Railway worker**(原来这里写「LLM 调用必须在 Railway、GitHub runner 连不上中转站」,已过时)。
 - ⚠️ **cron 漂移实测：daily-sync 4.8–5.4h / features-sync 3.7h / watchdog 1.9h**，每个 workflow
   漂得不一样。**「到点了没跑」在这个仓里不构成故障证据**，要等够一个漂移周期再判。
 
@@ -247,7 +247,7 @@ flowchart TD
 >
 > **今天的状态去这三处看,它们是活的:**
 > · 系统怎么串 → 本文 §3 的数据流向图(有守卫)
-> · 每个决定为什么这么做 → `DECISIONS.md`(append-only,84 条)
+> · 每个决定为什么这么做 → `DECISIONS.md`(只追加,最新以最后一个 `## D-` 标题为准)
 > · 每盏灯谁在看 → `docs/29-lights-registry.md`
 >
 > 2026-06 之后发生的大事(不在下面那份快照里):内容特征层 D-070 / 角度台账 D-071 /
@@ -283,7 +283,7 @@ flowchart TD
 
 ## 7. 不可违反的不变量(违反 = 中途出错)
 
-1. **LLM 调用必须在 Railway**(GitHub 连不上中转站);GitHub 只触发。
+1. **D-100 起 essence 和策展由 runner 直连中转站,只有特征层走 Railway worker**(原来这条是「LLM 调用必须在 Railway」,已过时)。
 2. **essence(书架)慢衰减不硬切 / surface(ssll·注入)快衰减切老的** —— 别混。半衰期是 `0.5^(age/H)` 不是 `exp`。
 3. **飞书 cell 可能是 list/dict**(多选/富文本):任何拿 cell 做 dict-key / 解析的地方都要先展平
    (`_direction_key`;观众分析用 `_audience_text` 空串拼接)。**写新字段解析时务必记住。**
@@ -306,11 +306,12 @@ flowchart TD
 
 | 文档 | 一句话 |
 |---|---|
+| `roc-1.0-release` | **系统入口**(扶摇ROC 1.0 版本说明, D-235):五个仓库谁管哪一步、1.0 修了什么、带着走的限制、等 owner 拍板的 |
 | `README.md` | **项目宪法**:TV 是什么/不是什么/不可违反原则 |
-| `DECISIONS.md` | **决策考古层**(D-001~D-038,只追加):每个决定的 What/Why/Rejected/Implications |
+| `DECISIONS.md` | **决策考古层**(只追加,最新以最后一个 `## D-` 标题为准):每个决定的 What/Why/Rejected/Implications |
 | `RISKS.md` | 风险登记(R-001~R-031;开着的 = 已知缺口) |
 | `CURRENT_STATE.md` | 会话/迭代时间线(Session #9~#16) |
-| **本文 `00`** | **总入口**:从零到现在的完整对齐 + 过时描述清单 |
+| **本文 `00`** | **TV 的阅读路线**:从零到现在的完整对齐 + 过时描述清单(系统入口是 `roc-1.0-release`) |
 | `01-architecture` | 三层架构的 **why**(最该先读的设计文档) |
 | `02-schema-v1` | schema 字段落地 |
 | `03-mapping-protocol` | A/B/C 家族字段映射协议 |

@@ -1,15 +1,16 @@
 # Truth Vault · 帆谷种草决策飞轮
 
-> **评论线云端交接**：[数据/回填接手说明及完整材料入口](docs/comment-handoff-online-2026-10-15.md)，可直接在GitHub阅读。
-
-> **接手当前进度（2026-10-15）先读 [HANDOFF.md](HANDOFF.md)**：本轮检查、已合并改动、生产验证、未完成事项和下一步执行顺序。
+> **从这里读（扶摇ROC 1.0 起，2026-12-17，D-235）**，按顺序：
+> 1. [docs/roc-1.0-release.md](docs/roc-1.0-release.md)：系统入口。五个仓库谁管哪一步、1.0 修了什么、带着走的限制、等 owner 拍板的。
+> 2. [HANDOFF.md](HANDOFF.md)：这个仓日常跑着什么、怎么测、怎么合。
+> 3. [OPEN-ITEMS.md](OPEN-ITEMS.md)：唯一的待办清单。
+> 4. [DECISIONS.md](DECISIONS.md)：决定日志，只追加；最新一条以 DECISIONS.md 最后一个 `## D-` 标题为准。
+>
+> 以前叠在这里的几层入口（10-15 评论线交接、10-15 的 HANDOFF、`docs/00-START-HERE.md`）都降为历史或阅读材料，和上面冲突时以 1.0 版本说明为准。
 
 > 这个文档分两半。**上半是项目宪法**（定位 / 边界 / 三个原则）—— 一旦定稿不轻易修改。
 > **下半是当前事实**（跑了多少数据、有哪些闸、目录长什么样）—— 每次大变动后更新。
 > 读的时候注意区分：宪法是"不能违反的"，事实是"现在是这样的"。
-
-> 🧭 **第一次接手?** 先读 **[docs/00-START-HERE.md](docs/00-START-HERE.md)** —— 从零到最新迭代的完整对齐
-> （含"过时描述清单"，避免被旧文档带偏）。
 
 ---
 
@@ -89,7 +90,7 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 - **数据库**: Supabase Postgres（跟 sanshengliubu 一致）
 - **导入器**: 飞书 OpenAPI（lark-oapi）
 - **调度**: GitHub Actions（夜间 cron）
-- **常驻服务**: Railway（`librarian/` 馆员 · `worker/` essence+curate · `onboarder/` 接表）
+- **常驻服务**: Railway（`librarian/` 馆员 · `worker/` 特征层 + 夜跑准时派发 · `onboarder/` 接表；夜跑的 essence 和策展 D-100 起在 GitHub runner 上直连中转站）
 - **看板**: Vercel（`dashboard/`）
 - **API 网关**: NewAPI / OneAPI（统一 LLM 调用入口）
 - **向量索引**: pgvector（阶段 3 启用，尚未启用）
@@ -110,6 +111,8 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 ---
 
 # 下半 · 当前事实（2026-09-16）
+
+> 下半的数字、表格和目录是 2026-09 前后的快照（个别格子到 10-08），没有守卫钉着，不再逐条更新；现在的状态看 [docs/roc-1.0-release.md](docs/roc-1.0-release.md)，TV 线上跑着什么看 [HANDOFF.md](HANDOFF.md)。「入库闸」和三条守卫纪律仍是现行规矩。
 
 ## 数据现状
 
@@ -205,10 +208,10 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 ```
 truth-vault/
 ├── README.md                ← 本文件 · 宪法 + 当前事实
-├── ONBOARDING.md            ← 新人第一周 checklist ⭐ 第一次接手必读
+├── ONBOARDING.md            ← 新人第一周 checklist（05-22 的清单，只当历史看）
 ├── IMPLEMENTATION_GUIDE.md  ← 部署 + 集成实操手册
 ├── CURRENT_STATE.md         ← 当前进度快照 + 延后清单
-├── DECISIONS.md             ← 决策日志 D-001 ~ D-059（只追加）⭐ 改任何闸之前必读
+├── DECISIONS.md             ← 决策日志（只追加，最新以最后一个 ## D- 标题为准）⭐ 改任何闸之前必读
 ├── RISKS.md                 ← 生产风险登记
 ├── MIGRATION_PLAN.md        ← 跨库迁移计划
 │
@@ -226,12 +229,12 @@ truth-vault/
 │   └── sync_truth_vault_baokuan_to_sanshengliubu.py  ← 通道 1（已退役 D-217，只留供测试 / 考古）
 │
 ├── librarian/               ← Railway · LLM 馆员服务（通道 2 pull）
-├── worker/                  ← Railway · essence 标注 + 策展
+├── worker/                  ← Railway · 特征层 + 夜跑准时派发（夜跑的 essence、策展 D-100 起在 runner 上跑）
 ├── onboarder/               ← Railway · 接表 agent
 ├── dashboard/               ← Vercel · 三界面看板
 │
-├── sanshengliubu-patches/   ← 通道 1 集成包（部署到 ssll 仓库）
-├── autowriter-migrations/   ← 通道 2 集成包（部署到 autowriter 仓库）
+├── sanshengliubu-patches/   ← 旧的通道 1 集成包，已停用、不要再部署（001 仍是 CI sql 作业的夹具）
+├── autowriter-migrations/   ← 旧的通道 2 集成包，已停用（写作台 schema 以 aw 仓 migrations/ 为准；001–003 仍是 CI 夹具）
 └── data-analysis/           ← 项目数据审计
 ```
 
@@ -239,16 +242,18 @@ truth-vault/
 
 ### 第一次接手
 
+先读顶上那四份（1.0 版本说明 → HANDOFF → OPEN-ITEMS → DECISIONS）。下表是想弄懂 TV 为什么这样设计时的阅读顺序。
+
 | 顺序 | 文件 | 用途 |
 |---|---|---|
 | 0 ⭐⭐ | [docs/00-START-HERE.md](docs/00-START-HERE.md) | **从零到最新的完整对齐**（含过时描述清单） |
-| 0 ⭐ | [ONBOARDING.md](ONBOARDING.md) | 第一周 checklist + 找谁要凭证 + FAQ |
+| 0 | [ONBOARDING.md](ONBOARDING.md) | 第一周 checklist + 找谁要凭证 + FAQ（05-22 的清单，只当历史看） |
 | 1 | 本文件 | 边界、原则、当前事实、入库闸 |
 | 2 | [CURRENT_STATE.md](CURRENT_STATE.md) | 当前 scope + 已知 gap + 延后清单 |
-| 3 ⭐ | [DECISIONS.md](DECISIONS.md) | D-001 ~ D-059 · **改任何东西之前必读** |
+| 3 ⭐ | [DECISIONS.md](DECISIONS.md) | 只追加，最新以 DECISIONS.md 最后一个 `## D-` 标题为准 · **改任何东西之前必读** |
 | 4 ⭐ | [docs/09-system-integration.md](docs/09-system-integration.md) | 双通道集成（核心理论） |
 | 5 | [docs/01-architecture.md](docs/01-architecture.md) | 三层架构 |
-| 6 | [RISKS.md](RISKS.md) | 生产前会咬人的事 |
+| 6 | [RISKS.md](RISKS.md) | 生产前会咬人的事（05-22 起冻结，只有 R-032 密钥矩阵还在更新、有守卫读；现行风险看 OPEN-ITEMS §7 的 S- 条目） |
 
 ### 运营 / 接新表
 
@@ -266,8 +271,8 @@ truth-vault/
 |---|---|
 | [docs/02-schema-v1.md](docs/02-schema-v1.md) | schema 字段级详解 |
 | [scripts/README.md](scripts/README.md) | 脚本的部署 + cron + 故障排查 |
-| [sanshengliubu-patches/README.md](sanshengliubu-patches/README.md) | 通道 1 集成 patch |
-| [autowriter-migrations/RUNBOOK.md](autowriter-migrations/RUNBOOK.md) | 通道 2 + schema 迁移 |
+| [sanshengliubu-patches/README.md](sanshengliubu-patches/README.md) | 通道 1 集成 patch（已停用，只当历史） |
+| [autowriter-migrations/RUNBOOK.md](autowriter-migrations/RUNBOOK.md) | 通道 2 + schema 迁移（已停用，只当历史） |
 | [docs/14-channel2-pull-librarian.md](docs/14-channel2-pull-librarian.md) | 馆员服务设计 |
 
 ### 数据 / 标注
@@ -327,6 +332,6 @@ truth-vault/
 
 ---
 
-> 📌 **给下一个接手的人**：这个仓库最贵的东西不是代码，是 [DECISIONS.md](DECISIONS.md) 里 59 条
-> "为什么当初那么做"。每一条 Rejected 段都是真的试过或者真的算过。改任何闸之前先翻它，
+> 📌 **给下一个接手的人**：这个仓库最贵的东西不是代码，是 [DECISIONS.md](DECISIONS.md) 里一条条
+> "为什么当初那么做"（只追加，最新以最后一个 `## D-` 标题为准）。每一条 Rejected 段都是真的试过或者真的算过。改任何闸之前先翻它，
 > 大概率你想到的方案已经被试过并且记了为什么不行。
