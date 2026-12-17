@@ -8,9 +8,10 @@
 清单在 scripts/README.md「第一次部署」:
   Step 0  = 同步之前必须跑的迁移 (notes_v1_*; 漏了 preflight 会拒绝同步)
   Step 0b = 看板视图、工作台和安全补丁 (不是同步的前置), 按 ci.yml sql job 的先后顺序列
-不在两张清单里的, 写进下面的 NOT_LISTED, 并写明理由。
+  Step 0c = 已在生产执行过的一次性数据修正 (写死了生产期望数, 空库上会停; 新库跳过)
+不在三张清单里的, 写进下面的 NOT_LISTED, 并写明理由。
 
-  §1 每份 schemas/*.sql 只在一处: Step 0、Step 0b、NOT_LISTED 三选一
+  §1 每份 schemas/*.sql 只在一处: Step 0、Step 0b、Step 0c、NOT_LISTED 四选一
   §2 清单里没有盘上不存在的文件; NOT_LISTED 里没有已经不存在的文件
   §3 每份 schemas/*.sql 在 ci.yml sql job 里至少被一条 psql 命令用 `-f schemas/<文件>` 跑过, 否则写进 NOT_IN_CI 并写明理由。
      只认真的 psql 命令: shell 注释里的、echo 之类别的命令的参数、heredoc 正文里的都不算。
@@ -37,15 +38,18 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# 不在 Step 0 / Step 0b 里的文件, 必须显式登记并写明理由 —— 不许静默跳过。
+# 不在 Step 0 / Step 0b / Step 0c 里的文件, 必须显式登记并写明理由 —— 不许静默跳过。
 NOT_LISTED = {
     "notes_v1_2_cross_schema_views.sql": "D-029 (notes_v1_2.sql 末尾部署步骤第 4 步): 要等 ssll / autowriter 两个 schema 就绪, 不是 sync 的前置",
+    "notes_v1_8_positive_pool_saturation_fix.sql": "同 notes_v1_2_cross_schema_views (D-029): 重建它的 v_autowriter_positive_pool_saturation, "
+                                                   "读 autowriter.items / batches, 要在它之后跑, 不是 sync 的前置",
 }
 # 不在 ci.yml sql job 里跑的文件, 同样要写明理由。今天没有。
 NOT_IN_CI: dict[str, str] = {}
 
 STEP0 = re.compile(r"# Step 0 ·.*?(?=\n# Step 0b)", re.S)
-STEP0B = re.compile(r"# Step 0b ·.*?(?=\n# Step 1)", re.S)
+STEP0B = re.compile(r"# Step 0b ·.*?(?=\n# Step 0c)", re.S)
+STEP0C = re.compile(r"# Step 0c ·.*?(?=\n#\n|\n# Step 1)", re.S)
 LISTED = re.compile(r"schemas/([A-Za-z0-9_]+\.sql)")
 SCHEMA_FILE = re.compile(r"schemas/([A-Za-z0-9_]+\.sql)")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
@@ -112,28 +116,29 @@ def applied_files(run_text: str) -> list[str]:
 def check(files: list[str], readme: str, ci_text: str,
           not_listed: dict[str, str], not_in_ci: dict[str, str]) -> list[str]:
     fails: list[str] = []
-    m0, m0b = STEP0.search(readme), STEP0B.search(readme)
-    if not m0 or not m0b:
-        return ["scripts/README.md 里找不到「# Step 0 ·」…「# Step 0b ·」…「# Step 1」这几段, 清单格式变了?"]
+    m0, m0b, m0c = STEP0.search(readme), STEP0B.search(readme), STEP0C.search(readme)
+    if not m0 or not m0b or not m0c:
+        return ["scripts/README.md 里找不到「# Step 0 ·」…「# Step 0b ·」…「# Step 0c ·」…「# Step 1」这几段, 清单格式变了?"]
     step0 = LISTED.findall(m0.group(0))
     step0b = LISTED.findall(m0b.group(0))
+    step0c = LISTED.findall(m0c.group(0))
     on_disk = set(files)
 
     # §1 每份只在一处
     for f in files:
         where = [name for name, ok in (("Step 0", f in step0), ("Step 0b", f in step0b),
-                                       ("NOT_LISTED", f in not_listed)) if ok]
+                                       ("Step 0c", f in step0c), ("NOT_LISTED", f in not_listed)) if ok]
         if not where:
-            fails.append(f"§1 {f} 不在 Step 0 / Step 0b 里, 也没登记进 NOT_LISTED")
+            fails.append(f"§1 {f} 不在 Step 0 / Step 0b / Step 0c 里, 也没登记进 NOT_LISTED")
         elif len(where) > 1:
             fails.append(f"§1 {f} 同时在 {' 和 '.join(where)} 里, 只能在一处")
-    for name, seq in (("Step 0", step0), ("Step 0b", step0b)):
+    for name, seq in (("Step 0", step0), ("Step 0b", step0b), ("Step 0c", step0c)):
         dup = sorted({f for f in seq if seq.count(f) > 1})
         if dup:
             fails.append(f"§1 {name} 里重复列了 {dup}")
 
     # §2 幽灵条目
-    ghosts = sorted((set(step0) | set(step0b)) - on_disk)
+    ghosts = sorted((set(step0) | set(step0b) | set(step0c)) - on_disk)
     if ghosts:
         fails.append(f"§2 清单里列了盘上不存在的文件: {ghosts}")
     stale = sorted(f for f in list(not_listed) + list(not_in_ci) if f not in on_disk)
@@ -177,6 +182,10 @@ def selftest() -> int:
     dv1 = "#   - schemas/dashboard_views_v1.sql"
     dv1_line = next(ln for ln in m0b.splitlines() if ln.startswith(dv1))
     v12 = "notes_v1_12_comment_tier.sql"
+    m0 = STEP0.search(readme).group(0)
+    v39_line = next(ln for ln in STEP0C.search(readme).group(0).splitlines()
+                    if ln.startswith("#   - schemas/notes_v1_39_quarantine_close_i42.sql"))
+    v12_line = next(ln for ln in m0.splitlines() if ln.startswith(f"#   - schemas/{v12}"))
     cases = {
         "Step 0b 删掉 dashboard_views_v1 那一行": (
             files, readme.replace(dv1_line + "\n", "", 1), ci_text, NOT_LISTED, NOT_IN_CI, "§1"),
@@ -185,6 +194,11 @@ def selftest() -> int:
             ci_text, NOT_LISTED, NOT_IN_CI, "§2"),
         "已列在 Step 0 的文件又登记进 NOT_LISTED": (
             files, readme, ci_text, {**NOT_LISTED, v12: "反证"}, NOT_IN_CI, "§1"),
+        "Step 0c 的一次性修正又列回 Step 0": (
+            files, readme.replace(v12_line, v12_line + "\n" + v39_line.split(" → ")[0], 1),
+            ci_text, NOT_LISTED, NOT_IN_CI, "§1"),
+        "Step 0c 删掉 v1_39 那一行": (
+            files, readme.replace(v39_line + "\n", "", 1), ci_text, NOT_LISTED, NOT_IN_CI, "§1"),
         "schemas/ 下多了一份 sql job 没跑的文件": (
             files + ["security_ci_never_applied.sql"],
             readme.replace(dv1_line, dv1_line + "\n#   - schemas/security_ci_never_applied.sql", 1),
@@ -259,13 +273,13 @@ def main() -> int:
     for f in fails:
         print("  ❌", f)
     if fails:
-        print(f"❌ schema 部署清单: {len(fails)} 条不过 (scripts/README.md Step 0 / Step 0b, 或 ci.yml sql job)")
+        print(f"❌ schema 部署清单: {len(fails)} 条不过 (scripts/README.md Step 0 / Step 0b / Step 0c, 或 ci.yml sql job)")
         return 1
     for f, why in NOT_LISTED.items():
-        print(f"  {f}: 不在 Step 0 / 0b (已登记: {why})")
-    m0b = STEP0B.search(readme).group(0)
-    print(f"  ✓ schemas/ 下 {len(files)} 份 .sql 都已登记 (Step 0b {len(LISTED.findall(m0b))} 份, 顺序同 CI), "
-          "且都在 ci.yml sql job 里跑过")
+        print(f"  {f}: 不在 Step 0 / 0b / 0c (已登记: {why})")
+    m0b, m0c = STEP0B.search(readme).group(0), STEP0C.search(readme).group(0)
+    print(f"  ✓ schemas/ 下 {len(files)} 份 .sql 都已登记 (Step 0b {len(LISTED.findall(m0b))} 份, 顺序同 CI; "
+          f"Step 0c 一次性修正 {len(LISTED.findall(m0c))} 份), 且都在 ci.yml sql job 里跑过")
     return selftest()   # 反证每次都跑 (CI 只调一行)
 
 

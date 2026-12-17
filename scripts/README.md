@@ -92,7 +92,6 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #   - schemas/notes_v1_5_librarian_cache.sql          → 馆员结果缓存表 (pull / D-038)
 #   - schemas/notes_v1_6_sync_status_pending_fix.sql  → v_flywheel_sync_status 的 pending_* 对齐 (视图)
 #   - schemas/notes_v1_7_surface_three_tier_decay.sql → 注入视图 surface 三级时间衰减 (视图, D-009)
-#   - schemas/notes_v1_8_positive_pool_saturation_fix.sql → 正例饱和度视图盲点修复 (视图, D-041)
 #   - schemas/notes_v1_9_last_seen_reconcile.sql      → notes 加 last_seen_at / last_seen_run_id
 #         ⚠️ **这一条是硬前置, 不是可选**: sync 脚本每次完整同步都会在 note
 #            upsert 里带上这两列。没跑它的库上, **每一条 note 的 upsert 都会
@@ -151,43 +150,21 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #         essence_content_sha (打分用的标签来自哪份正文; AU-F02b ②, D-137)。全是加法, 已有的分不回填、不重打。
 #         不是同步的前置: 没跑之前 gate3_score.py 写库报没有这一列时喊一次 warning、去掉这一列重写, 照旧打分。
 #         可重跑, 先合代码还是先跑都行; 跑完对照 verify #108。
-#   - schemas/notes_v1_31_commenter_codes_cleanup.sql → 数据清理 (owner 跑一次): 「随贴评论素人」(素人编号) 被当成评论灌进来的
-#         29 行假评论和 judge 给它们打的 270 行分, 先整行备份再删 (列体检 2026-11-25 §3a #1)。不是同步的前置; 代码合并之后跑。可重跑
-#         (夹具 check_owner_sql_b2.sql)。
 #   - schemas/notes_v1_32_paid_boost_effect_increment.sql → 视图 v_paid_boost_events 的 ops_effect_metric_flag 改成 increment
 #         (「维护效果」= 投流后的曝光增量, 11-02 口径; G-15)。只重建这一个视图, 在 v1_22 之后; 重跑 v1_22 之后要再跑它。
 #         不是同步的前置 (夹具 check_paid_boost_v1_32.sql)。
-#   - schemas/notes_v1_33_direction_switch_restore.sql → 数据修正 (owner 跑一次, I-17 Step 2): 方向改成抬不了的值之后, 备份
-#         人群 / 痛点 / 产品焦点 / content_format, 把 33 篇的 content_format 换回 essence 最后一次写的值。在 I-17 的代码合并【之前】跑
-#         (合并后第一次夜跑清三列, 要先有备份)。不是同步的前置。可重跑 (夹具 check_owner_sql_b2.sql)。
 #   - schemas/notes_v1_34_shelf_account_prior.sql → 书架排序的账号项换成收缩后的账号先验 (G-06): 只重建 v_flywheel_lesson_cards,
 #         v1_14 的列不变, 末尾加 account_prior / account_prior_n。不是同步的前置 (没跑之前书架照旧排)。要在 v1_14、v1_15 之后;
 #         可重跑; 跑完看文件最后一个 SELECT (夹具 check_shelf_account_prior.sql)。生产上的视图列不是 v1_14 的样子就报错停下。
 #         什么时候跑 (D-180): 写手收工后; 避开北京 20:47–00:47; 和 G-24 的批准层 v4 (PR-2 合并) 至少错开 3 天。
 #   - schemas/notes_v1_35_l2_outcomes.sql → 新视图 v_l2_outcomes (W-64 ①): 不含我方铺评的学习结果 (阅读过本项目中位数) 和
 #         y_hit 并排。只加视图, 不动表, 不改任何默认。不是同步的前置。要在 v1_15、v1_22、v1_27 之后; 可重跑 (夹具 check_l2_outcomes.sql)。
-#   - schemas/notes_v1_36_on_demand_posthoc_backfill.sql → 数据补写 (owner 跑一次, I-40): 按需 B 族 5 个项目 (飞书表 TableIdNotFound,
-#         补跑不了) 在库里补上补跑会写的 (D-175): 置顶 / 控评格子里有做过的标签、或「评论状态」含 改评发布 / 二次评论 / 改评显示
-#         → 起量后干预 (129 篇 = 格子 109 + 只靠评论状态的 20; reason 和补跑一字不差), 旧键 _comment_text_persona → _commenter_codes
-#         (2,003 篇)。synthetic / paid_promoted 要的格子不在库里, 写不了 (文件头写了)。先整份备份 data_quality_flags / raw_extra
-#         (2,005 篇); 期望数写死, 库里对不上就停、什么都不改。
-#         不是同步的前置。可重跑 (第二遍 0 行变化; 夹具 check_on_demand_backfill_pg.py / check_on_demand_backfill.py)。
 #   - schemas/notes_v1_37_blue_word_hits.sql → 新视图 v_blue_word_hits / v_blue_word_hits_weekly (D-169 ⑤): 从「蓝词来源」拆出每个蓝词
 #         第一次被巡查找到的时刻 (北京时间)、那时发了几天、那时的档, 和每个项目每周新找到的篇数。只加视图, 不动表, 不是同步的前置,
 #         只给 service_role (蓝词里可能有竞品名)。只依赖 notes; 可重跑 (夹具 check_blue_word_hits.sql); 跑完对照 verify #114 / #115。
 #   - schemas/notes_v1_38_commenter_network.sql → 新视图 v_commenter_network (I-41): 素人编号 → 本项目发帖号, 只在同一项目里对;
 #         只加视图, 不动表, 不是同步的前置, 只给 service_role (带账号编号)。要在 v1_36 之后; 可重跑 (夹具 check_commenter_network.sql);
 #         跑完对照 verify #116。
-#   - schemas/notes_v1_39_quarantine_close_i42.sql → 数据清理 (owner 跑一次, I-42 ②): 隔离表里 D-055 (09-11) 之前因为没声明的列
-#         「下次巡查时间」整行隔离、一直 pending 的 139 行 (ANSHEN_phase1 69、TUGE_phase1 70), 先备份 4 个审阅列再标 resolved +
-#         'owner (via I-42)' (同 I-03)。同一记录的 missing_required 行不碰。期望数写死, 库里对不上就停、什么都不改。
-#         不是同步的前置 (没有代码读 pending 的隔离行)。备份表 backup_quarantine_i42_20261208 先登记 (docs/backup-registry.md、
-#         verify #92), 登记的 PR 合了再跑。可重跑 (第二遍 0 行变化; 回滚在备份表注释里; 夹具 check_quarantine_close_i42.sql)。
-#   - schemas/notes_v1_40_audience_inferred_at_backfill.sql → 数据回填 (owner 跑一次, 批 4 ⑩c, D-169 ⑦): 人群画像非空、
-#         audience_inferred_at 还空着的篇填成 essence_annotated_at (12-01 约 7.5k 篇; 之后 essence 写人群时自己盖戳)。先备份
-#         note_id 和原值; 回填那一段同一个事务里关掉审计 / updated_at 触发器 (同 v1_23), 期间别的会话写 notes 要等 (读不受影响)。
-#         在代码合并、过了一晚 essence 之后跑; 避开 daily-sync、features-sync 和 14:00 UTC 写作台 tv-sync。不是同步的前置。
-#         可重跑 (第二遍 0 行变化; 夹具 check_audience_inferred_at_backfill_setup.sql / check_audience_inferred_at_backfill.sql); 跑完看 verify #117。
 #   - schemas/notes_v1_41_feishu_sources.sql → 新表的飞书坐标存库 (W-69): 表 truth_vault.feishu_sources, 一个项目一张飞书表一行;
 #         mapping 写 sync_config.coords: db 的项目从这里取, 老的 19 份不读它。RLS 开、service_role 只读、anon / authenticated 没有,
 #         文件末尾自己核。不是同步的前置 (没跑时 coords: db 的项目打一行、按没接入跳过)。可重跑。坐标由 owner 用本地 SQL 填, 不进仓库。
@@ -219,6 +196,31 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #   - schemas/strategy_v1.sql                       → 策略版本 (owner 12-08): strategy.versions 只能新增、append_version 写、v_current / v_history 读、角色 tv_strategy_rw (NOLOGIN); 先于 aw 迁移 026
 #   生产上现在应有: v_dash_* 视图 18 个; anon 在 public 下没有写权限; 5 张三省六部表 RLS 都开着。
 #   跑完对照 verify_supabase_state.sql #105 / #106 / #107 / #113。
+# Step 0c · 已在生产执行过的一次性数据修正 (新库跳过): 每份都是对着生产数据写的, 有的写死了期望行数, 空库上对不上就停
+#   (v1_36 / v1_39 直接 RAISE)。以前混在 Step 0 里, 照顺序跑会停在 v1_36, 后面的迁移和 Step 0b 都不会被应用。
+#   灾备重建、新开 Supabase 项目、搭测试环境时整段跳过; 生产上都已跑过, 不用再跑。CI 的 sql job 先灌各自的夹具再跑。
+#   - schemas/notes_v1_31_commenter_codes_cleanup.sql → 数据清理 (owner 跑一次): 「随贴评论素人」(素人编号) 被当成评论灌进来的
+#         29 行假评论和 judge 给它们打的 270 行分, 先整行备份再删 (列体检 2026-11-25 §3a #1)。不是同步的前置; 代码合并之后跑。可重跑
+#         (夹具 check_owner_sql_b2.sql)。
+#   - schemas/notes_v1_33_direction_switch_restore.sql → 数据修正 (owner 跑一次, I-17 Step 2): 方向改成抬不了的值之后, 备份
+#         人群 / 痛点 / 产品焦点 / content_format, 把 33 篇的 content_format 换回 essence 最后一次写的值。在 I-17 的代码合并【之前】跑
+#         (合并后第一次夜跑清三列, 要先有备份)。不是同步的前置。可重跑 (夹具 check_owner_sql_b2.sql)。
+#   - schemas/notes_v1_36_on_demand_posthoc_backfill.sql → 数据补写 (owner 跑一次, I-40): 按需 B 族 5 个项目 (飞书表 TableIdNotFound,
+#         补跑不了) 在库里补上补跑会写的 (D-175): 置顶 / 控评格子里有做过的标签、或「评论状态」含 改评发布 / 二次评论 / 改评显示
+#         → 起量后干预 (129 篇 = 格子 109 + 只靠评论状态的 20; reason 和补跑一字不差), 旧键 _comment_text_persona → _commenter_codes
+#         (2,003 篇)。synthetic / paid_promoted 要的格子不在库里, 写不了 (文件头写了)。先整份备份 data_quality_flags / raw_extra
+#         (2,005 篇); 期望数写死, 库里对不上就停、什么都不改。
+#         不是同步的前置。可重跑 (第二遍 0 行变化; 夹具 check_on_demand_backfill_pg.py / check_on_demand_backfill.py)。
+#   - schemas/notes_v1_39_quarantine_close_i42.sql → 数据清理 (owner 跑一次, I-42 ②): 隔离表里 D-055 (09-11) 之前因为没声明的列
+#         「下次巡查时间」整行隔离、一直 pending 的 139 行 (ANSHEN_phase1 69、TUGE_phase1 70), 先备份 4 个审阅列再标 resolved +
+#         'owner (via I-42)' (同 I-03)。同一记录的 missing_required 行不碰。期望数写死, 库里对不上就停、什么都不改。
+#         不是同步的前置 (没有代码读 pending 的隔离行)。备份表 backup_quarantine_i42_20261208 先登记 (docs/backup-registry.md、
+#         verify #92), 登记的 PR 合了再跑。可重跑 (第二遍 0 行变化; 回滚在备份表注释里; 夹具 check_quarantine_close_i42.sql)。
+#   - schemas/notes_v1_40_audience_inferred_at_backfill.sql → 数据回填 (owner 跑一次, 批 4 ⑩c, D-169 ⑦): 人群画像非空、
+#         audience_inferred_at 还空着的篇填成 essence_annotated_at (12-01 约 7.5k 篇; 之后 essence 写人群时自己盖戳)。先备份
+#         note_id 和原值; 回填那一段同一个事务里关掉审计 / updated_at 触发器 (同 v1_23), 期间别的会话写 notes 要等 (读不受影响)。
+#         在代码合并、过了一晚 essence 之后跑; 避开 daily-sync、features-sync 和 14:00 UTC 写作台 tv-sync。不是同步的前置。
+#         可重跑 (第二遍 0 行变化; 夹具 check_audience_inferred_at_backfill_setup.sql / check_audience_inferred_at_backfill.sql); 跑完看 verify #117。
 #
 # 文件命名 (只记录, 不改名; 改名会让已经跑过的记录对不上):
 #   - 三种写法并存: notes_v1_<N>_<主题>.sql (truth_vault 的迁移, N 递增)、dashboard_views_v<N>[_<主题>].sql (看板视图)、
@@ -227,7 +229,7 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #     之后在 SQL editor 跑的 v1_20–v1_28 都没登记进去。v1_3 在那张表里登记的名字是 add_reference_tier。
 #     哪份跑过, 以本节 Step 0 / Step 0b 清单和 verify_supabase_state.sql 的读数为准
 #     (D-066 续: v1_10 在清单里放了几个月却没跑过, 就是只看清单、没对读数的结果)。
-#   - schemas/ 下每一份 .sql 都要在 Step 0 或 Step 0b 里, 或在 scripts/check_schema_deploy_list.py 的 NOT_LISTED 里写明理由;
+#   - schemas/ 下每一份 .sql 都要在 Step 0、Step 0b 或 Step 0c 里, 或在 scripts/check_schema_deploy_list.py 的 NOT_LISTED 里写明理由;
 #     还要在 ci.yml 的 sql job 里真跑过 (CI 跑这个守卫)。
 # Step 1: 共享 Supabase 已就绪（autowriter schema 已迁移，truth_vault schema 已建表）
 # Step 2: sanshengliubu 已部署，include import_truth_vault_baokuan 方法

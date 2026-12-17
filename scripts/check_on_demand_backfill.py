@@ -30,7 +30,7 @@ Python 的照抄一遍, 这里拿真的 Python 核同一份夹具:
              pg 夹具里每一处「109 / …」连写都是这一串 (说明、注释、报错不留旧数); 3 节 odd 用 i40_und_odd 判 _undeclared;
              夹具的期望数只在 CI 库名上认; 回滚段整段注释掉
   §6 接线: ci.yml sql job 有 seed → psql -f owner SQL → check 那一步、python job 跑本文件; 备份表登记在
-             docs/backup-registry.md 和 verify #92; scripts/README.md Step 0 列了这份文件
+             docs/backup-registry.md 和 verify #92; scripts/README.md Step 0c (已在生产执行过的一次性修正) 列了这份文件
   反证 (每次都跑): 置顶 TEXT 不还原直接判 / reason 改一个字 / 空白少一个 \\u3000 / 期望数改一个 / 登记册删掉 /
              项目列表多一个 TXQ_phase1 / 夹具期望数不看库名 / ⑤ 的词序换了 / ⑤ 的 reason 改一个字 / ⑤ 的词里混进 ASCII /
              ⑤ 的期望数改一个 / 夹具里 ⑤ 那句挪到置顶那句前面 / 夹具里 ⑤ 该命中的词换成位置在前的那个 /
@@ -375,7 +375,7 @@ def check_wiring(ci: str, registry: str, verify: str, readme: str) -> list[str]:
     if not re.fullmatch(pat, BACKUP):
         fails.append("§6 登记的规则配不上备份表名")
     if "#   - schemas/notes_v1_36_on_demand_posthoc_backfill.sql" not in readme:
-        fails.append("§6 scripts/README.md Step 0 没列 notes_v1_36_on_demand_posthoc_backfill.sql")
+        fails.append("§6 scripts/README.md Step 0c 没列 notes_v1_36_on_demand_posthoc_backfill.sql")
     return fails
 
 

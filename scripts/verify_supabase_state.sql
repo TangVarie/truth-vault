@@ -12,7 +12,7 @@
 -- 假设架构 (D-024 · 共享 Supabase): 单一 Supabase project, 三个 schema:
 --   truth_vault   — TV 自己的表
 --   autowriter    — autowriter 的表
---   public        — sanshengliubu 的表
+--   public        — sanshengliubu 的表 (通道 1 已由 D-217 退役, 通道 2 已由 D-038 退役; 下面 C、E 两段只是历史核对)
 --
 -- 如果 autowriter / sanshengliubu 在两个独立 Supabase project, 单 project
 -- 里只会看到一个 schema 的检查通过, 另一个全 ❌, 我看输出就能判断你的部署
@@ -106,7 +106,7 @@ SELECT '15', 'B · truth_vault',
     '2026-05-22 audit P1/P2-4: 防 decision sync 并发写重复; 旧库需要重跑 schemas/notes_v1_2.sql 的相应 CREATE UNIQUE INDEX IF NOT EXISTS 段'
 
 -- ═════════════════════════════════════════════════════════════════
--- C. autowriter schema 配置
+-- C. autowriter schema 配置 (历史：通道 1/2 已退役, 这段只核旧推送路径留下的结构)
 -- ═════════════════════════════════════════════════════════════════
 UNION ALL
 SELECT '21', 'C · autowriter',
@@ -176,7 +176,7 @@ SELECT '32', 'D · autowriter RLS',
     'true', '同上'
 
 -- ═════════════════════════════════════════════════════════════════
--- E. sanshengliubu (public) schema 配置
+-- E. sanshengliubu (public) schema 配置 (历史：通道 1/2 已退役, 这段只核旧推送路径留下的结构)
 -- ═════════════════════════════════════════════════════════════════
 UNION ALL
 SELECT '41', 'E · sanshengliubu',
