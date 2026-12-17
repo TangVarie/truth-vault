@@ -399,6 +399,46 @@ test("单个视图出错 (supabase-js 回 {data:null,error}, 不抛): 其余视�
   }
 });
 
+test("座舱 LiveMonitor (live=false): 不出算法生成的事件流, 中栏只列端口真实计数; 在线数按比例上色; 不是绿色的端口不动; /board (live=true) 照旧", () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const LM = loadTs("components/LiveMonitor.tsx").default;
+  const LIME = "#C6F24E", OLIVE = "#B0A41C", CORAL = "#F2542D", MUTE = "#8A8F98";
+  const ports = [
+    { name: "写作台", color: CORAL, val: "掉线 12-13 18:30 · 血缘 55 篇" },
+    { name: "飞书投放表", color: OLIVE, val: "陈旧 12-13 10:29 · 1,850 条" },
+    { name: "指标快照", color: LIME, val: "在线 12-13 10:29 · 6,400 快照" },
+    { name: "essence 解析", kind: "parse", color: MUTE, val: "已标注 1,420/1,850" },
+    { name: "ssll 资产库", color: MUTE, val: "最近 12-13 11:02 · 142 条" },
+  ];
+  const render = (props) => renderToStaticMarkup(React.createElement(LM, { annotated: 1420, notes: 1850, ...props }));
+  const text = (html) => html.replace(/<style[\s\S]*?<\/style>/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const onlineColor = (html) => html.match(/<div style="[^"]*color:(#[0-9A-Fa-f]{6})[^"]*">\d+<span/)?.[1];
+
+  const inner = render({ ports, online: 1, total: 3, live: false });
+  const it = text(inner);
+  assert.match(it, /端口快照 · 真实计数/);
+  for (const p of ports) assert.ok(it.includes(p.val), `中栏少了端口的真实计数: ${p.val}`);
+  for (const fake of ["判级", "爆款入库", "借阅经验卡", "篇 ✓", "采集窗口", "近期标注", "实时事件流"]) {
+    assert.ok(!it.includes(fake), `座舱里还有算法生成的事件: ${fake}`);
+  }
+  // 圆点 / 信号柱动画: 只给绿色端口 (这里只有「指标快照」一个) —— 左栏 1 个 lm-dot + 右栏进度那 1 个; 4 根 lm-bar
+  assert.equal((inner.match(/class="lm-dot"/g) ?? []).length, 2);
+  assert.equal((inner.match(/class="lm-bar"/g) ?? []).length, 4);
+  // 在线数颜色: 部分在线橄榄、0 个红、全在线绿
+  assert.equal(onlineColor(inner), OLIVE);
+  assert.equal(onlineColor(render({ ports, online: 0, total: 3, live: false })), CORAL);
+  assert.equal(onlineColor(render({ ports, online: 3, total: 3, live: false })), LIME);
+
+  // 对外看板 (live=true) 不动: 事件流照旧、全部端口都在动、在线数照旧绿色
+  const pub = render({ ports, online: 0, total: 7, live: true });
+  const pt = text(pub);
+  assert.match(pt, /实时事件流/);
+  assert.ok(!pt.includes("端口快照"));
+  assert.equal((pub.match(/class="lm-bar"/g) ?? []).length, 20);
+  assert.equal(onlineColor(pub), LIME);
+});
+
 test("登录 next 参数: 制表符 / 换行 / 回车、// 和反斜杠都回 /console, 跳转不离开本站 origin", () => {
   const { sanitizeNext, sameOriginNext } = loadTs("lib/safe-next.ts");
   const base = "https://dash.example.invalid/api/auth/login";
