@@ -7,8 +7,8 @@ import type {
   Project,
   ProjectTier,
   PublicSystemPulse,
+  TopHit,
 } from "@/lib/dashboard-data";
-import type { TopHit } from "@/components/Leaderboard";
 
 /**
  * Public-facing showcase tuning (对外展示层).

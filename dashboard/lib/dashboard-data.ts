@@ -1,6 +1,5 @@
 import { getPublicSupabase, getSupabase } from "@/lib/supabase";
 import { AMPLIFY, type Overview } from "@/config/showcase";
-import type { TopHit } from "@/components/Leaderboard";
 
 /**
  * 看板数据源(docs/24 §3):服务端只读 public 安全聚合视图(只吐大数/类别+rate,不吐明细)。
@@ -14,6 +13,16 @@ import type { TopHit } from "@/components/Leaderboard";
 export type Lever = { lever: string; n: number };
 export type Project = { project_id: string; notes: number; baokuan: number; essence: number; impressions: number; category: string; seq: number };
 export type Matrix = { lever: string; audience: string; n: number };
+/** Top 爆款一行 (public.v_dash_top_hits: 只有项目 / 杠杆 / 指标, 不含标题和正文)。原来定义在已删的 components/Leaderboard.tsx。 */
+export type TopHit = {
+  rank: number;
+  project_id: string;
+  lever: string | null;
+  tier: string;
+  interactions: number;
+  reads: number;
+  impressions: number;
+};
 
 export type LeverPerf = { lever: string; n: number; hits: number; hit_rate: number; avg_inter: number };
 export type ValenceCell = { valence: string; intensity: string; n: number; hits: number; hit_rate: number; avg_inter: number };
