@@ -102,6 +102,16 @@ prompt cache 也不走 cache_control 那一发), 没带 thinking 的 400 不闩,
   (145) 本品牌的缓存行不补四个键 / (146)–(149) map / own / ext / 情境卡认「其他」/ (150) alias_bad 不数「其他」           → 红
   (check_external_shelf.py §10) 对齐表的值写成 OTC / 写成「其他」/ 少一行 / load_config 不核形状 / tiers 抄的词表少一个词 → 红
 
+§14 预热 (D-232 / D-233; 12-17 D-234 补测): 夜跑按空 delta 把活跃项目的缓存先选好。只用假库 (CacheSB / WarmSB) 和打桩的模型,
+不连库、不花钱。预热的结果只为进缓存: 进不了 (新卡还没答完) 就不调模型; 写缓存不碰 last_hit_at (真借阅的信号, D-126) 和
+select_ms (定超时用的, D-074); 计数分得清花没花钱; brief 和写作台真借卡的一字不差 (写作台那份抄在 §14 ⑤)。
+反证 (12-17 实跑, 14 个都红):
+  (151) _cached_or_select 去掉「预热且新卡没答完就跳过」/ (152) put_cache touch=False 照写 last_hit_at=None / (153) 预热冷选照写 select_ms → 红
+  (154) skipped 算 failed / (155) 不数 cached / (156) 命中不标 cache=hit / (157) get_cache touch=False 也刷 last_hit_at              → 红
+  (158) build_warm_brief 的 consumer 改回 autowriter / (159) 多带一个写作台空 delta 不带的键 (draft_topic)                          → 红
+  (160) active_mapped_projects 不排 ingest / (161) 只读第一页 / (162) 映射缺 TV 项目也算                                             → 红
+  (163) 预热跳过的那次照给并上来的请求 / (164) warm_active_projects 真跑时不传 warm=True                                             → 红
+
 跑法: cd scripts && python check_librarian_shortlist.py
 """
 from __future__ import annotations
@@ -121,6 +131,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))   # repo
 from librarian import core  # noqa: E402
 
 REAL_CALL = core.call_anthropic   # §7b 走真的 clients.call_anthropic (假的 anthropic 模块), 别的节打桩
+REAL_GET_CACHE, REAL_PUT_CACHE = core.get_cache, core.put_cache   # §14 对着假库测真的缓存读写 (§7 起别的节打桩)
 
 # 投流标注 (D-151 第 13 条) 回包前会去读出处帖投过流的那两路 (10 分钟一次)。§1–§10 的假库不认这两路读数, 这里先换成
 # 「读到了, 一篇都没有」: 那几节的卡都是 paid_boost=false、一个字不加。§11 换回真的读法, 对着假库逐条测。
@@ -2394,4 +2405,299 @@ print("✓ D-191: 认品类 map > (情境卡, 预留) > own > ext > word, 每步
       "回包按书架现算 (部署前 / 回滚命中的缓存行本品牌照带原文); 批注和这一摞里每张别的客户的卡比; 有映射的项目按映射认本品牌; "
       "「其他」不算品类; 外部卡不动; 先遮再加投流那一句; 词表不冻结; "
       "后台读数 10 分钟一次、失败沿用 / 60 秒重读、卡住不堵借阅、不占锁; /health 只有数; 夜跑那一段只印、6 位哈希")
+
+# ══ §14 · 预热 (D-232 / D-233; D-234 补测): 进不了缓存就不付钱、不抹真实借阅时间戳、计数分得清、和写作台的键对得上 ══════
+# 夹具全是假项目 (p-a / p-b …)、假品牌。每样东西测完都换回去。
+
+
+class CacheSB:
+    """只认 truth_vault.flywheel_librarian_cache 的 select / update / upsert; upsert 学 PostgREST 的 merge-duplicates:
+    冲突时只改载荷里出现的列 (supabase-py 的 upsert 默认就是它)。"""
+
+    def __init__(self, rows=()):
+        self.rows = {r["cache_key"]: dict(r) for r in rows}
+        self.updates: list = []
+        self.upserts: list = []
+
+    def schema(self, name):
+        assert name == "truth_vault", name
+        return self
+
+    def table(self, name):
+        assert name == "flywheel_librarian_cache", name
+        return CacheQ(self)
+
+
+class CacheQ:
+    def __init__(self, sb):
+        self.sb, self.op, self.payload, self.key = sb, None, None, None
+
+    def select(self, cols):
+        assert cols == "selected", cols
+        self.op = "select"
+        return self
+
+    def update(self, payload):
+        self.op, self.payload = "update", dict(payload)
+        return self
+
+    def upsert(self, row, on_conflict=None):
+        assert on_conflict == "cache_key", on_conflict
+        self.op, self.payload = "upsert", dict(row)
+        return self
+
+    def eq(self, col, val):
+        assert col == "cache_key", col
+        self.key = val
+        return self
+
+    def limit(self, n):
+        return self
+
+    def execute(self):
+        rows = self.sb.rows
+        if self.op == "select":
+            r = rows.get(self.key)
+            return types.SimpleNamespace(data=[{"selected": r.get("selected")}] if r else [])
+        if self.op == "update":
+            self.sb.updates.append((self.key, self.payload))
+            if self.key in rows:
+                rows[self.key].update(self.payload)
+            return types.SimpleNamespace(data=[])
+        self.sb.upserts.append(self.payload)
+        rows.setdefault(self.payload["cache_key"], {}).update(self.payload)
+        return types.SimpleNamespace(data=[])
+
+
+saved_w = (core.get_cache, core.put_cache, core._with_hits, core._select_via_llm, core.active_mapped_projects,
+           core.librarian_select, core._cached_or_select, core._land, core._WARM_PAGE)
+core.get_cache, core.put_cache = REAL_GET_CACHE, REAL_PUT_CACHE
+HIT_AT = "2026-12-10T03:00:00+00:00"   # 写手真借过的时刻 (prune --delivery-only 清了 selected、行留着, D-126)
+
+# ── ① get_cache: 预热命中不刷 last_hit_at, 真借阅照刷 ──
+sb = CacheSB([{"cache_key": "k-hit", "selected": [{"source_note_id": "B_00"}], "last_hit_at": HIT_AT}])
+assert core.get_cache(sb, "k-hit", touch=False) == [{"source_note_id": "B_00"}] and sb.updates == [], \
+    "预热命中 (touch=False) 一次 update 都不发"
+assert core.get_cache(sb, "k-hit") and len(sb.updates) == 1 and set(sb.updates[0][1]) == {"last_hit_at"}, \
+    "真借阅命中照刷 last_hit_at (只这一列)"
+
+# ── ② put_cache: 预热写行不带 last_hit_at / select_ms, 同一个键上真实借阅的时间戳留着 ──
+sb = CacheSB([{"cache_key": "k-pruned", "selected": None, "last_hit_at": HIT_AT, "select_ms": 14000}])
+core.put_cache(sb, "k-pruned", BRIEF, "v1", [{"source_note_id": "B_00"}], select_ms=None, touch=False)
+assert "last_hit_at" not in sb.upserts[0] and "select_ms" not in sb.upserts[0], \
+    f"预热载荷不许带 last_hit_at (显式 NULL 会抹掉真借阅的戳) 和 select_ms: {sorted(sb.upserts[0])}"
+assert sb.rows["k-pruned"]["last_hit_at"] == HIT_AT and sb.rows["k-pruned"]["select_ms"] == 14000 \
+    and sb.rows["k-pruned"]["selected"] == [{"source_note_id": "B_00"}], "upsert 之后 selected 换了, 真借阅的戳和冷选耗时留着"
+core.put_cache(sb, "k-new", BRIEF, "v1", [], select_ms=None, touch=False)
+assert sb.rows["k-new"].get("last_hit_at") is None, "预热写的新行 last_hit_at 是空的 (表上没有默认值), 流量灯不算它"
+core.put_cache(sb, "k-cold", BRIEF, "v1", [], select_ms=1234)
+assert sb.upserts[-1].get("select_ms") == 1234 and sb.upserts[-1].get("last_hit_at"), "真借阅冷选照写 last_hit_at 和 select_ms"
+
+# ── ③ _cached_or_select: 预热时新卡没答完 → 不调模型、不写缓存; 真借阅一字不改 ──
+W_CARDS = [card("B_00", "BetaBrand", "酒类", 1.2), card("A_00", "AlphaBrand", "保健品", 1.9)]
+W_DELIVERY = {"extractors": {"q1": "llm", "q2": "code:v2"}}
+llm_calls: list = []
+
+
+def w_llm(brief, cards, model, delivery=None, tiers=None, *, shape=None):
+    llm_calls.append(brief.get("project_id"))
+    return [dict(cards[0], why_relevant="w", borrow_what="b")]
+
+
+def w_hits(ok):
+    return lambda sb, cards, delivery: (cards, ok)
+
+
+def w_select(sb, *, warm, hits_ok, delivery=W_DELIVERY, key="k1"):
+    core._with_hits = w_hits(hits_ok)
+    st: dict = {}
+    out = core._cached_or_select(sb, BRIEF, key, "v1", W_CARDS, list(W_CARDS), delivery, "m", True, st, None, warm=warm)
+    return out, st
+
+
+core._select_via_llm = w_llm
+sb = CacheSB()
+out, st = w_select(sb, warm=True, hits_ok=False)
+assert out == [] and st["status"] == core.STATUS_WARM_SKIPPED == "skipped_unanswered" and llm_calls == [] \
+    and sb.upserts == [], f"预热 + 新卡没答完: 不调模型、不写缓存、status=skipped_unanswered: {st} llm={llm_calls}"
+out, st = w_select(sb, warm=False, hits_ok=False)
+assert len(out) == 1 and st["status"] == "ok" and len(llm_calls) == 1 and sb.upserts == [], \
+    "真借阅 + 新卡没答完: 和以前一样照选、照回, 只是不写缓存"
+out, st = w_select(sb, warm=True, hits_ok=True, delivery=None)
+assert len(out) == 1 and st["status"] == "ok" and len(llm_calls) == 2 and len(sb.upserts) == 1, "没有规律 (delivery 空) 的预热照选"
+assert "last_hit_at" not in sb.upserts[0] and "select_ms" not in sb.upserts[0], \
+    f"预热冷选写缓存不带 last_hit_at / select_ms: {sorted(sb.upserts[0])}"
+sb = CacheSB([{"cache_key": "k1", "selected": None, "last_hit_at": HIT_AT}])
+out, st = w_select(sb, warm=True, hits_ok=True)
+assert len(llm_calls) == 3 and sb.rows["k1"]["last_hit_at"] == HIT_AT and sb.rows["k1"]["selected"] == out, \
+    "prune 清过 selected 的行: 预热重选写回, 真借阅的戳留着 (D-126 那次事故不重演)"
+out, st = w_select(sb, warm=True, hits_ok=False)
+assert len(llm_calls) == 3 and st == {"status": "ok", "cache": "hit"} and sb.updates == [], \
+    f"预热命中已有缓存: 不调模型、不刷 last_hit_at, 标 cache=hit (新卡答没答完不用看): {st}"
+out, st = w_select(sb, warm=False, hits_ok=True)
+assert len(llm_calls) == 3 and st.get("cache") == "hit" and len(sb.updates) == 1, "真借阅命中照刷 last_hit_at"
+
+# ── ③b librarian_select: 预热跳过的那次不给并到它上的请求 (它们自己选), 别的照给 ──
+landed: list = []
+core._land = lambda key, flight, outcome: (landed.append(outcome), saved_w[7](key, flight, outcome))
+core.get_supabase = lambda *a, **k: object()
+core.latest_gate2_run = lambda sb: None
+core.fetch_candidates = lambda sb, **kw: list(W_CARDS)
+seen_warm: list = []
+
+
+def w_stub(status, sel):
+    def f(sb, brief, key, lib_v, cards, shown, delivery, model, use_cache, st, tiers=None, *, warm=False):
+        seen_warm.append(warm)
+        st["status"] = status
+        return sel
+    return f
+
+
+core._cached_or_select = w_stub(core.STATUS_WARM_SKIPPED, [])
+st = {}
+assert core.librarian_select(BRIEF, warm=True, _status_out=st) == [] and st["status"] == "skipped_unanswered"
+assert landed == [None] and seen_warm == [True], f"预热跳过的那次落地时当没有结果 (并上来的请求自己选): {landed}"
+core._cached_or_select = w_stub("ok", [dict(W_CARDS[0], why_relevant="w", borrow_what="b")])
+assert len(core.librarian_select(BRIEF, warm=True)) == 1 and landed[1] is not None and landed[1][1] == "ok", \
+    "选到了的预热照常给并上来的请求"
+core._cached_or_select, core._land = saved_w[6], saved_w[7]
+
+# ── ④ warm_active_projects: ok / no_match / skipped / cached 不算失败, degraded / 抛了算失败; 只回数和固定状态词 ──
+W_PROJECTS = [{"id": f"p-{c}", "name": f"假项目{c}", "brand": "BetaBrand"} for c in "abcdef"]
+W_PLAN = {"p-a": ("ok", None), "p-b": ("no_match", None), "p-c": ("degraded", None), "p-d": (None, "boom"),
+          "p-e": ("skipped_unanswered", None), "p-f": ("ok", "hit")}
+
+
+def w_fn(brief, *, model=None, _status_out=None):
+    status, extra = W_PLAN[brief["project_id"]]
+    if status is None:
+        raise RuntimeError(extra)
+    _status_out["status"] = status
+    if extra == "hit":
+        _status_out["cache"] = "hit"
+    return []
+
+
+logging.getLogger("flywheel_librarian").disabled = True   # 「项目 p-d 预热失败」那几行 warning 不刷屏
+core.active_mapped_projects = lambda sb, days=30: list(W_PROJECTS)
+res = core.warm_active_projects(object(), select_fn=w_fn)
+assert {k: res[k] for k in ("active_projects", "attempted", "succeeded", "skipped", "cached", "failed", "error")} == \
+    {"active_projects": 6, "attempted": 6, "succeeded": 4, "skipped": 1, "cached": 1, "failed": 2, "error": None}, res
+assert res["statuses"] == {"ok": 2, "no_match": 1, "degraded": 1, "error": 1, "skipped_unanswered": 1}, res["statuses"]
+blob = json.dumps(res, ensure_ascii=False)
+assert not any(s in blob for s in ("p-a", "假项目", "BetaBrand", "boom")), f"回包不带项目 id / 名字 / 品牌 / 异常原文: {blob}"
+W_PLAN.update({"p-c": ("ok", None), "p-d": ("skipped_unanswered", None)})
+res = core.warm_active_projects(object(), select_fn=w_fn)
+assert res["failed"] == 0 and res["succeeded"] == res["attempted"] == res["active_projects"] == 6 and res["skipped"] == 2, \
+    f"新卡没答完的项目不让夜跑老判据 (succeeded == attempted) 误报: {res}"
+core.active_mapped_projects = lambda sb, days=30: (_ for _ in ()).throw(RuntimeError("db"))
+res = core.warm_active_projects(object(), select_fn=w_fn)
+assert res["error"] == "RuntimeError" and res["attempted"] == 0, "读活跃项目失败: 记异常类型名, 不抛"
+spy: list = []
+core.librarian_select = lambda brief, **kw: (spy.append(kw), kw["_status_out"].update(status="ok"), [])[-1]
+core.active_mapped_projects = lambda sb, days=30: W_PROJECTS[:1]
+core.warm_active_projects(object())
+assert spy and spy[0].get("warm") is True, f"真跑的预热要带 warm=True (不刷 last_hit_at、进不了缓存不付钱): {spy}"
+core.librarian_select, core.active_mapped_projects = saved_w[5], saved_w[4]
+logging.getLogger("flywheel_librarian").disabled = False
+
+# ── ⑤ 预热的 brief 和写作台真实借卡的一字不差 (缓存键对不上 = 每晚白付钱) ──
+# 写作台 (autowriter) librarian_client.build_brief(project) 空 delta, 再经 deskcore/core.py 的 _borrow_request 改
+# consumer="deskcore"、规律臂 explore=False。TV 的 CI 没有写作台的检出, 不能 import, 只能抄一份字段表: 写作台那两个函数
+# 改了字段 (或 W-62 之后情境卡那一行改了已映射项目的 system_prompt, 见 OPEN-ITEMS 2027-02-08 那一行), 这里和 build_warm_brief 一起改。
+
+
+def aw_desk_brief(project):
+    brief = {"consumer": "autowriter", "project_id": project.get("id"),
+             "brand": project.get("brand"), "project_name": project.get("name"),
+             "system_prompt": project.get("system_prompt"), "system_prompt_tone": project.get("system_prompt_tone"),
+             "system_prompt_exec": project.get("system_prompt_exec"), "tactics": project.get("tactics"),
+             "calibration_notes": project.get("calibration_notes"),
+             "tactic": "", "key_messages": "", "target_audience": "", "tone": "", "extra_instructions": ""}
+    brief["consumer"] = "deskcore"
+    brief["explore"] = False
+    return brief
+
+
+W_PROJ = {"id": "p-a", "name": "假项目a", "brand": "BetaBrand", "system_prompt": "写微醺场景", "system_prompt_tone": "口语",
+          "system_prompt_exec": None, "tactics": ["场景痛点"], "calibration_notes": "别写价格", "extra_col": "不进 brief"}
+wb, ab = core.build_warm_brief(W_PROJ), aw_desk_brief(W_PROJ)
+assert wb == ab, f"预热 brief 和写作台的不一样: 多 {sorted(set(wb) - set(ab))} 少 {sorted(set(ab) - set(wb))}"
+assert core.brief_digest(wb) == core.brief_digest(ab) and core.cache_key(wb, "v1") == core.cache_key(ab, "v1")
+assert core.cache_key(dict(ab, tactic="下班微醺"), "v1") != core.cache_key(wb, "v1"), "带了 delta 的借卡本来就不该命中空 delta 的那行"
+
+# ── ⑥ active_mapped_projects: 只要近 N 天有真实成稿批 (排除 ingest) 的已映射项目; 每张表都翻完 ──
+
+
+class WarmSB:
+    def __init__(self, tables):
+        self.tables, self.reads = tables, []
+
+    def schema(self, name):
+        self._schema = name
+        return self
+
+    def table(self, name):
+        return WarmQ(self, self._schema, name)
+
+
+class WarmQ:
+    def __init__(self, sb, schema, table):
+        self.sb, self.where, self.rng, self.only = sb, (schema, table), None, None
+        self.since = None
+
+    def select(self, cols):
+        return self
+
+    def gte(self, col, val):
+        self.since = (col, val)
+        return self
+
+    def in_(self, col, vals):
+        self.only = (col, set(vals))
+        return self
+
+    def order(self, col):
+        assert col == "id", col
+        return self
+
+    def range(self, a, b):
+        self.rng = (a, b)
+        return self
+
+    def execute(self):
+        rows = sorted(self.sb.tables[self.where], key=lambda r: r["id"])
+        if self.since:
+            rows = [r for r in rows if r[self.since[0]] >= self.since[1]]
+        if self.only:
+            rows = [r for r in rows if r[self.only[0]] in self.only[1]]
+        if self.rng:
+            rows = rows[self.rng[0]:self.rng[1] + 1]
+        self.sb.reads.append(self.where)
+        return types.SimpleNamespace(data=[dict(r) for r in rows])
+
+
+NEW, OLD = "2026-12-10T00:00:00+00:00", "2026-10-01T00:00:00+00:00"
+wsb = WarmSB({
+    ("autowriter", "tv_project_map"): [{"id": i, "project_id": p, "tv_project_id": tv} for i, (p, tv) in enumerate(
+        [("p-a", "T1"), ("p-b", "T2"), ("p-c", "T3"), ("p-d", None), ("p-e", "T5")])],
+    ("autowriter", "batches"): [{"id": i, "project_id": p, "created_at": at, "params": params} for i, (p, at, params) in enumerate([
+        ("p-a", NEW, {"source": "desk"}), ("p-b", NEW, '{"source": "ingest"}'), ("p-c", OLD, None),
+        ("p-d", NEW, None), ("p-x", NEW, None), ("p-e", NEW, "不是 JSON"), ("p-b", NEW, {"source": "ingest"})])],
+    ("autowriter", "projects"): [{"id": p, "name": f"假项目{p}"} for p in ("p-a", "p-b", "p-c", "p-d", "p-e", "p-x")],
+})
+core._WARM_PAGE = 2
+from datetime import datetime as _dt, timezone as _tz  # noqa: E402
+got = core.active_mapped_projects(wsb, days=30, now=_dt(2026, 12, 17, tzinfo=_tz.utc))
+assert [r["id"] for r in got] == ["p-a", "p-e"], \
+    f"只留近 30 天有非 ingest 成稿批的已映射项目 (ingest 不管是 dict 还是 JSON 串都排; 没映射 / 映射缺 TV 项目 / 批太老的不要): {got}"
+assert wsb.reads.count(("autowriter", "tv_project_map")) == 3 and wsb.reads.count(("autowriter", "batches")) == 4, \
+    f"每页 {core._WARM_PAGE} 行时两张表都要翻到最后一页 (p-e 的映射和批都在第 3 页; 末页满了再读一页空的): {wsb.reads}"
+
+(core.get_cache, core.put_cache, core._with_hits, core._select_via_llm, core.active_mapped_projects,
+ core.librarian_select, core._cached_or_select, core._land, core._WARM_PAGE) = saved_w
+print("✓ D-232 / D-233 预热 (D-234 补测): 新卡没答完不调模型、不写缓存 (status=skipped_unanswered, 真借阅照旧); 写缓存不带 "
+      "last_hit_at / select_ms, 同一个键上真借阅的戳留着; 命中不刷戳、标 cache=hit; 跳过的那次不给并上来的请求; 计数 skipped / "
+      "cached 不算失败、老判据不误报、只回数和固定状态词; 预热 brief 和写作台空 delta 借卡一字不差; 活跃项目排 ingest、翻完每一页")
 print("\ncheck_librarian_shortlist: all checks passed")

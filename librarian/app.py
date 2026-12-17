@@ -8,11 +8,13 @@
                     false = 没有标记、也不在投流事件里 (两路 1 小时内都读成了); null = 不知道 (没读成 / 手上那份太旧)。
                     带 explore 的请求 (写作台) 另有 external_shelf (D-189): registered / unregistered / off —— 品牌在不在外部
                     参考书架上 (external.shelf_state); 写作台照它跟模型说清没有外部卡是因为没登记品类, 不是库里没有。
-  GET  /health      → {"ok": true}      (Railway healthcheck)
+  GET  /health      → {ok, service, auth{...}, config{...}, relay{...}, select{...}}   (Railway healthcheck; ok 恒 true,
+                    要看的是 auth.ok; 只回布尔、整数和固定状态词, 不回显地址、key、品牌或 note_id, 见 health())
+  (D-232 加过的 POST /librarian/warm 已撤 (D-234): 预热只走夜跑 daily-sync 里那一步 `python -m librarian.cli warm-active`。)
 
-鉴权: 若设了环境变量 LIBRARIAN_API_KEY, 请求须带 header `X-Librarian-Key: <key>`;
-      没设则放行(本地/dev)。service_role 只在服务端, 绝不下发给调用方 —— 调用方只发
-      brief、收 selected。
+鉴权: 请求须带 header `X-Librarian-Key: <key>`, 和环境变量 LIBRARIAN_API_KEY 比。没配 LIBRARIAN_API_KEY 一律 401
+      (仓库根 service_auth, SUP-001), 不再静默放行; 本地开发要免钥匙, 显式设 LIBRARIAN_ALLOW_ANONYMOUS=1。
+      service_role 只在服务端, 绝不下发给调用方 —— 调用方只发 brief、收 selected。
 
 降级: 任何内部错误都返回 {"selected": []}(消费方据此回退到自有正例), 不抛 500 阻塞写稿。
       2026-09-17(TV-06) 起同时返回 `status`: ok / no_match / degraded / error ——
@@ -25,7 +27,7 @@
   env:    SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / ANTHROPIC_API_KEY /
           ANTHROPIC_BASE_URL(中转站/第三方网关, 可选; 不设走官方) /
           FLYWHEEL_LIBRARIAN_MODEL(可选, 默认 claude-sonnet-5-5) /
-          LIBRARIAN_API_KEY(鉴权, 生产建议设) /
+          LIBRARIAN_API_KEY(鉴权, 必配: 没配一律 401) /
           ANTHROPIC_BASE_URL_BACKUP + ANTHROPIC_API_KEY_BACKUP(备用中转站, 可选, 两个都配才启用, D-148) /
           RELAY_FORCE(可选, backup / primary / 空=自动) /
           RELAY_PRIMARY_TIMEOUT_S(可选, 配了备用站时主站等几秒就切; 不设 = 22, 见 clients.py 的 AU-F09 时限) /
@@ -40,7 +42,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 
@@ -51,7 +52,7 @@ from starlette.concurrency import run_in_threadpool
 from . import external as X
 from .tiers import tiers_health
 from .core import (MERGE_STATS, STATUS_DEGRADED, degraded_health, gate_health, librarian_select_full, merge_health,
-                   paid_health, vanished_health, warm_active_projects)
+                   paid_health, vanished_health)
 
 STATUS_ERROR = "error"   # 应用层崩溃(core 之外), 与 core 的 degraded 区分开
 
@@ -177,40 +178,3 @@ async def librarian(
     if shelf is not None:
         out["external_shelf"] = shelf
     return out
-
-
-@app.post("/librarian/warm")
-async def librarian_warm(
-    request: Request,
-    x_librarian_key: str | None = Header(default=None),
-) -> dict:
-    """D-232 W1: 活跃项目空 delta 基线缓存预热(内部鉴权端点, 只读库 + 只写 flywheel_librarian_cache)。
-
-    body 可选 JSON: {"days": 30, "model": "..."}。返回只有计数 / 固定状态词, 不带项目名、品牌或原文。
-    单个项目失败只记 failed; 读活跃项目列表失败回 ok=false(仍 200, 不抛 500)。"""
-    _check_auth(x_librarian_key)
-    body = {}
-    try:
-        raw = await request.body()
-        if raw and raw.strip():
-            parsed = json.loads(raw)
-            if not isinstance(parsed, dict):
-                raise HTTPException(status_code=400, detail="body must be a JSON object")
-            body = parsed
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=400, detail="body must be a JSON object")
-    days = body.get("days", 30)
-    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 365:
-        raise HTTPException(status_code=400, detail="days must be an integer between 1 and 365")
-    model = body.get("model")
-    if model is not None and (not isinstance(model, str) or not model.strip()):
-        raise HTTPException(status_code=400, detail="model must be a non-empty string")
-    try:
-        # run_in_threadpool: core 里是同步 DB / 模型调用, 不占事件循环
-        result = await run_in_threadpool(lambda: warm_active_projects(None, days=days, model=model))
-    except Exception:
-        logger.exception("librarian warm crashed")
-        return {"ok": False, "service": "flywheel-librarian", "error": "warm_failed"}
-    return {"ok": not result.get("error"), "service": "flywheel-librarian", **result}

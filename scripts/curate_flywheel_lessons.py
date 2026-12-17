@@ -331,9 +331,10 @@ def _warm_active_librarian_cache(sb) -> None:
             sys.path.insert(0, str(root))
         from librarian.core import warm_active_projects
         res = warm_active_projects(sb, days=30)
-        logger.info("Warm active librarian cache: active=%s attempted=%s succeeded=%s failed=%s statuses=%s error=%s",
-                    res.get("active_projects"), res.get("attempted"), res.get("succeeded"), res.get("failed"),
-                    res.get("statuses"), res.get("error"))
+        logger.info("Warm active librarian cache: active=%s attempted=%s succeeded=%s skipped=%s cached=%s failed=%s "
+                    "statuses=%s error=%s",
+                    res.get("active_projects"), res.get("attempted"), res.get("succeeded"), res.get("skipped"),
+                    res.get("cached"), res.get("failed"), res.get("statuses"), res.get("error"))
     except Exception as exc:  # noqa: BLE001 — 预热是增强项, 不能拖垮策展
         logger.warning("Warm active librarian cache skipped: %s", type(exc).__name__)
 

@@ -10,7 +10,8 @@
   GET  /onboard/jobs/<job_id>
                       → {status: running} | {status: done, result: <同 /onboard 的回包>}
                         | {status: error, status_code, detail}
-  GET  /health        → {"ok": true}
+  GET  /health        → {ok, service, auth{ok,required,mode,...}, relay{...}}   (ok 恒 true, 要看 auth.ok;
+                        只回布尔、整数和固定状态词, 不回显地址或 key)
 
 为什么有 jobs 这一对 (I-21, 2026-10-23): 宽表 (XIWU 52 列、BJS 48 列) 一次起草
 就超过 5 分钟, 而调用方和 Railway 边缘都在 ~5 分钟断开。日志里服务端三次都跑完、
@@ -27,7 +28,8 @@ uvicorn 进程, 抄本见 docs/railway-service-settings.json)。重启/重部署
 超时(全表 distinct 扫描 + 16k 输出),串起 N 张必超;② Railway 重启会丢内存里的
 批次状态;③ 逐表独立请求天然做到"一张挂了不拖垮整批",且不新增鉴权面。
 
-鉴权:设了 ONBOARDER_API_KEY 则请求须带 header `X-Onboarder-Key: <key>`;没设则放行(dev)。
+鉴权:请求须带 header `X-Onboarder-Key: <key>`,和环境变量 ONBOARDER_API_KEY 比;没配 ONBOARDER_API_KEY 一律 401
+     (仓库根 service_auth, SUP-001),不再静默放行;本地开发要免钥匙,显式设 ONBOARDER_ALLOW_ANONYMOUS=1。
 
 部署(Railway · 新建一个 service,与 librarian 并存):
   root = repo 根(让 `onboarder` 包可导入)
@@ -35,7 +37,7 @@ uvicorn 进程, 抄本见 docs/railway-service-settings.json)。重启/重部署
   start: uvicorn onboarder.app:app --host 0.0.0.0 --port $PORT
   healthcheck: /health
   env:   ANTHROPIC_BASE_URL / ANTHROPIC_API_KEY(用【能跑通的那条通道】)/
-         FEISHU_APP_ID / FEISHU_APP_SECRET / ONBOARDER_API_KEY(鉴权,建议设)/
+         FEISHU_APP_ID / FEISHU_APP_SECRET / ONBOARDER_API_KEY(鉴权,必配:没配一律 401)/
          ONBOARDER_MODEL(可选,默认 claude-sonnet-5-5)/
          ANTHROPIC_BASE_URL_BACKUP + ANTHROPIC_API_KEY_BACKUP(可选,备用中转站,两个都配才启用, D-148)/
          RELAY_FORCE(可选,backup / primary / 空=自动)
