@@ -66,6 +66,8 @@ audience_weight = 0.5 ** (age_months / 30)   # 半衰期 2.5 年
 TV 把合格爆款回流到两个现存系统:
 - **通道 1 · 三生六部(ssll)· push**:TV 直接 INSERT 进 `public.reference_samples`(证据包),
   ssll 的 `vibe_rewriter` 按 `platform+category` 检索注入。**喂的是仿写"审美"= surface。**
+  **⚠️ 已退役(D-217,12-14 起停推)**:夜跑不再推,表里已有的不删;那张表只有停着的老提示词工具读,写作台不读。
+  脚本留着供测试 / 考古,不带 `--dry-run` 真跑会被拒绝。
 - **通道 2 · autowriter · pull(D-038)**:TV **不再** push 写 `autowriter.items`;改为把爆款策展成
   **经验卡**放进图书馆视图 `v_flywheel_lesson_cards`,autowriter 写稿时带 brief 调 **LLM 馆员服务**
   (`librarian/`,Railway)按相关性借阅,注入 prompt。**喂的是可迁移的钩子/结构/手法 = essence。**
@@ -117,7 +119,7 @@ flowchart TD
     CU --> FLA[(tv:flywheel_lesson_annotations<br/>书架)]
     FLA --> CARDS[/tv:v_flywheel_lesson_cards<br/>经验卡/]
 
-    N -->|通道 1 · push| SSLL[script:sync_truth_vault_baokuan_to_sanshengliubu.py]
+    N -.通道 1 · push · D-217 停.-> SSLL[script:sync_truth_vault_baokuan_to_sanshengliubu.py]
     SSLL --> RS[(public.reference_samples<br/>三生六部)]
 
     N -->|只读 raw_extra 白名单五列 · D-133| PM[/tv:v_paid_marker_elements<br/>投流标记逐元素/]

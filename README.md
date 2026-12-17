@@ -23,13 +23,13 @@ Truth Vault 是帆谷的私有数据基础设施 —— 把每一次小红书种
 
 让发的越多 → 数据库越准 → 判断越精 → 后续投放命中率越高 —— 形成数据飞轮。
 
-具体来说，Truth Vault 把真实爆款回流到两个现存系统的飞轮注入点 —— 通道 1 直接 INSERT（push，D-024），通道 2 改为写稿时 pull（D-038）；都不是 HTTP RPC：
+具体来说，Truth Vault 把真实爆款回流到两个现存系统的飞轮注入点 —— 通道 1 直接 INSERT（push，D-024；**D-217 起已停推**），通道 2 改为写稿时 pull（D-038）；都不是 HTTP RPC：
 
-1. **sanshengliubu（三省六部）** —— Truth Vault 写入 `public.reference_samples`（v2 "证据包" 列：`post_title` / `post_body` / `top_comments` / `ai_analysis` / `quality_score`），sanshengliubu 的 `vibe_rewriter` 按 `platform + category` 检索并注入到 prompt 高权重位
+1. **sanshengliubu（三省六部）** —— **已退役（D-217，12-14 起停推）**：夜跑不再推，那张参考表只有三省六部停着的老提示词工具读，写作台不读；表里已有的不删，脚本留着供测试 / 考古，不带 `--dry-run` 真跑会被拒绝。〔原来是：〕Truth Vault 写入 `public.reference_samples`（v2 "证据包" 列：`post_title` / `post_body` / `top_comments` / `ai_analysis` / `quality_score`），sanshengliubu 的 `vibe_rewriter` 按 `platform + category` 检索并注入到 prompt 高权重位
 2. **autowriter（内容工作台）** —— **通道 2 已由 push 改为 pull（D-038）**：TV 不再写 `autowriter.items`，而是把合格爆款策展成"经验卡"放进图书馆视图 `truth_vault.v_flywheel_lesson_cards`；autowriter 写稿时带 brief 调 **LLM 馆员服务**（`librarian/`，Railway）按相关性借阅，注入 system prompt 的 P2 会话层。〔历史 push 路径（写 `autowriter.items`，`example_label='positive'`）已退役，脚本保留备查〕
 3. **去中心化写手网络（未来阶段）** —— 写手网络 codebase 尚未启动；规划是写手提交时由 TV 提供"这条相比历史爆款的差异点"诊断（具体集成模式待设计）
 
-> ⚠️ v1 spec（D-023）曾设计为 HTTP REST API，要求三个系统主动调用 TV 的 `/v1/anchor/query` 等端点；Session #7 后改为双通道直插模式（D-024）以最小化对现存系统的改造；其后 D-038 又把**通道 2 从 push 改为 pull + LLM 馆员**（通道 1 仍为 push）。任何"三个系统调用 Truth Vault 的 HTTP API"的描述都属于过时表述。
+> ⚠️ v1 spec（D-023）曾设计为 HTTP REST API，要求三个系统主动调用 TV 的 `/v1/anchor/query` 等端点；Session #7 后改为双通道直插模式（D-024）以最小化对现存系统的改造；其后 D-038 又把**通道 2 从 push 改为 pull + LLM 馆员**（通道 1 仍为 push，直到 D-217 停推）。任何"三个系统调用 Truth Vault 的 HTTP API"的描述都属于过时表述。
 
 ## 不解决什么（边界）
 
@@ -186,7 +186,7 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 
 | 文件 | 触发 | 干什么 |
 |---|---|---|
-| `daily-sync.yml` | cron `17 2 * * *`（**实际起跑会漂到 06:30~08:00 UTC**，GitHub 排队） | 飞书→TV / 评论 / essence / 策展 / 通道1 / 回流 |
+| `daily-sync.yml` | cron `17 2 * * *`（**实际起跑会漂到 06:30~08:00 UTC**，GitHub 排队） | 飞书→TV / 评论 / essence / 策展 / 回流（通道 1 已由 D-217 停推，不在夜跑里） |
 | `features-sync.yml` | cron `47 12 * * *` | 内容特征层增量抽取（D-073 从 daily-sync 拆出来） |
 | `sync-watchdog.yml` | cron `41 23 * * *` | 站在 job 外面查「昨天那几趟定时任务成了没有」（D-073） |
 | `ci.yml` | push + PR | python 79 步 + SQL 50 步 + yaml 7 步（2026-10-08） |
@@ -223,7 +223,7 @@ truth-vault/
 │   ├── preflight_mapping.py                  ← 接表前只读体检（投影真 sync 行为）
 │   ├── annotate_essence_pass.py              ← LLM 标注独立 pass（D-028）
 │   ├── curate_flywheel_lessons.py            ← 策展经验卡上架（通道 2）
-│   └── sync_truth_vault_baokuan_to_sanshengliubu.py  ← 通道 1
+│   └── sync_truth_vault_baokuan_to_sanshengliubu.py  ← 通道 1（已退役 D-217，只留供测试 / 考古）
 │
 ├── librarian/               ← Railway · LLM 馆员服务（通道 2 pull）
 ├── worker/                  ← Railway · essence 标注 + 策展
@@ -298,7 +298,7 @@ truth-vault/
 
 ## 现在在哪 / 下一步
 
-✅ **飞轮在转**：17 个项目 6,300 篇入库，10 个每晚自动同步；通道 1（ssll）+ 通道 2（pull/馆员）都 live；essence 标注覆盖 100%。哪里还没接上、哪里会断，看 `data-analysis/architecture-audit-2026-10-08.md`。
+✅ **飞轮在转**：17 个项目 6,300 篇入库，10 个每晚自动同步；通道 2（pull/馆员）live，通道 1（ssll）D-217 起停推；essence 标注覆盖 100%。哪里还没接上、哪里会断，看 `data-analysis/architecture-audit-2026-10-08.md`。
 
 ✅ **入库这一层基本稳了**：9 月密集补了 D-046 ~ D-059 一整套闸。现在运营改表的三种形态（加列 / 改名 / 清空）都能被正确分流 —— 加列不拖行、改名点名、要害字段空了直接红。
 

@@ -1306,7 +1306,7 @@ def _capabilities_absent(mapping: dict) -> dict[str, str]:
 # ── 整批 tier 翻转闸 (审计 A-06, D-091) ────────────────────────────────────────
 MASS_TIER_FLIP_MIN = 15          # 一晚翻转篇数的绝对下限: 小项目 10% 只有两三篇, 正常改标也会撞
 MASS_TIER_FLIP_RATIO = 0.10      # 相对存量(本轮 payload 里库里已有 note 的篇数)
-_FLIP_POSITIVE = frozenset({"爆", "大爆", "参考"})   # 通道 1 / 书架认的"正例"; 翻进翻出这个集合才算翻转
+_FLIP_POSITIVE = frozenset({"爆", "大爆", "参考"})   # 书架认的"正例" (以前也是通道 1 的, D-217 已停推); 翻进翻出这个集合才算翻转
 
 
 def _is_future_publish_time(value: Any, now=None, grace_hours: int = 24) -> bool:
@@ -3769,7 +3769,7 @@ def main() -> int:
         stats["errors"] += len(tripped)
         msg = (f"{mapping['project_id']}: 这张表没声明「{'、'.join(_CM_TICKET_DECLARED_ONLY)}」(引擎不当铺评工单列认), "
                f"可它在 {len(tripped)} 篇 爆/大爆 上有值, 扣掉这一格的行数评论数不过爆线 —— 认了就该挡, 现在没挡、会进书架 / "
-               f"通道 1 / L2 正例: "
+               f"L2 正例: "
                # 公开日志不打 note_id; dry-run 一行不写, 库里查不到这几篇 (同上面「稿件 ID 格不是 UUID」), 只能本地跑
                + (("名单公开日志不打; dry-run 没写库, 本地跑 --dry-run 看" if args.dry_run
                    else f"名单公开日志不打 —— 库里 tier 是 爆 / 大爆、raw_extra (或 raw_extra._undeclared) 里"

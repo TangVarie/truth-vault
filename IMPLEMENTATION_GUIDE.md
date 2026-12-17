@@ -306,7 +306,7 @@ source .env  # 把环境变量加载进当前 shell
 # 第一步: feishu → TV 主数据
 python sync_feishu_notes_to_truth_vault.py NUC_phase1 --dry-run --limit 5
 
-# 第二步: TV → ssll (没爆款的话会直接 "Found 0 pending", 那也算对)
+# 第二步: TV → ssll (已退役 D-217, 只看名单; 没爆款的话会直接 "Found 0 pending", 那也算对)
 python sync_truth_vault_baokuan_to_sanshengliubu.py --dry-run
 
 # 第三步: TV → autowriter

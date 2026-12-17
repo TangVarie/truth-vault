@@ -2,15 +2,22 @@
 sync_truth_vault_baokuan_to_sanshengliubu.py
 ═══════════════════════════════════════════════════════════════════════════
 
+⚠️ 已退役 (D-217, 2026-12-14): 通道 1 停推。夜跑和手动入口都不再推送 (daily-sync 里那一步和它的
+   workflow_dispatch 输入都已去掉); 那张参考表只有三省六部停着的老提示词工具读, 写作台不读。表里已有的不删、
+   不清空。这个脚本只留在仓库里供测试 / 考古, 勿在生产跑。真跑会往 public.reference_samples 插行, 开头的自愈回收
+   还会删三省六部的样本、清 TV 两列标记, 所以现在不带 --dry-run 直接跑会被拒绝 (退出码 2, 连库之前就停);
+   真要跑 (先问 owner) 得显式加 --i-know-channel1-is-retired。--dry-run 照常能跑, 一行不写。
+
 把 Truth Vault 中 tier ∈ ('爆', '大爆', '参考') 的笔记 sync 到
 public.reference_samples（sanshengliubu 保持在 public schema，D-024）。
 注入到 vibe_rewriter 的高权重检索池。
 
 用法:
-    python sync_truth_vault_baokuan_to_sanshengliubu.py
-    python sync_truth_vault_baokuan_to_sanshengliubu.py --project NUC_phase1
-    python sync_truth_vault_baokuan_to_sanshengliubu.py --dry-run
-    python sync_truth_vault_baokuan_to_sanshengliubu.py --allow-bulk-push   # 人看过名单, 放行这一次大批首推
+    python sync_truth_vault_baokuan_to_sanshengliubu.py --dry-run                         # 只看, 不写 (照常能跑)
+    python sync_truth_vault_baokuan_to_sanshengliubu.py --dry-run --project NUC_phase1
+    # 下面两条是真写, 已退役: 不加 --i-know-channel1-is-retired 会被拒绝
+    python sync_truth_vault_baokuan_to_sanshengliubu.py --i-know-channel1-is-retired
+    python sync_truth_vault_baokuan_to_sanshengliubu.py --i-know-channel1-is-retired --allow-bulk-push   # 人看过名单, 放行这一次大批首推
 
 ⚠️ 默认【不推】sync_interval=on_demand 的项目 —— 没翻 daily = 还没拍板, 而这一步是
    跨库单向的(写进三生六部的生产检索池, 推过去追不回来)。要单推走 --include-on-demand;
@@ -27,8 +34,8 @@ public.reference_samples（sanshengliubu 保持在 public schema，D-024）。
     重跑只会处理新出现的爆款。
 
 ⚠️ 大批首推闸 (I-06, D-119 第 14 条, D-130): 一轮要往 reference_samples【新插】超过 30 行 → 整步不推、
-   列名单、退出码 1 (daily-sync 那一步红)。人看过名单后用 `--allow-bulk-push` (daily-sync 的
-   workflow_dispatch 输入 allow_bulk_ssll_push) 放行那一次。详见 plan_bulk_first_push() 的 docstring。
+   列名单、退出码 1。人看过名单后本地加 `--allow-bulk-push` 放行那一次 (D-217 之后 daily-sync 里没有这一步,
+   也没有对应的 workflow 输入)。详见 plan_bulk_first_push() 的 docstring。
 
 自愈回收 (每次跑都先做, 不受 on_demand 闸管):
     已推进 ssll 但【现在】不满足 push 判据的样本会被撤回 (ssll 行按 id 删, TV 两列标记清空):
@@ -933,7 +940,7 @@ def report_bulk_first_push(plan: dict[str, Any], todo: list[dict[str, Any]], *, 
                 f"(D-119 第 14 条) —— 整步一篇不推")
         logger.error(
             "%s。按项目: %s。先看是不是映射事故 (飞书记录换号 / 状态列整批误标); 确认这批该推 → "
-            "Run workflow 勾 allow_bulk_ssll_push 再跑一次 (本地: --allow-bulk-push)。名单: %s",
+            "本地加 --allow-bulk-push 再跑一次。名单: %s",
             head, per_proj, names)
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
@@ -942,13 +949,17 @@ def report_bulk_first_push(plan: dict[str, Any], todo: list[dict[str, Any]], *, 
         with open(path, "a", encoding="utf-8") as f:
             f.write(f"### 通道 1 · {head}\n\n按项目: `{per_proj}`; 旧样本只补标记 {len(plan['orphans'])} 篇。\n\n")
             if not allow and not dry_run:
-                f.write("确认这批该推 → Run workflow 勾 `allow_bulk_ssll_push` 再跑一次。\n\n")
+                f.write("确认这批该推 → 本地加 `--allow-bulk-push` 再跑一次。\n\n")
             if public_log():
                 f.write(f"{_BULK_PTR}\n\n")
             else:
                 f.write("<details><summary>新插名单 (note_id)</summary>\n\n```\n" + "\n".join(new) + "\n```\n\n</details>\n\n")
     except OSError as exc:
         logger.warning("写 step summary 失败(%s), 名单见上面的日志行", exc)
+
+
+# 退役护栏 (D-217, 同通道 2 的 D-154): 不带 --dry-run 的真跑要显式带这个开关。名字故意长: 不会被顺手敲出来。
+RETIRED_OVERRIDE_FLAG = "--i-know-channel1-is-retired"
 
 
 def main() -> int:
@@ -965,10 +976,23 @@ def main() -> int:
     parser.add_argument(
         "--allow-bulk-push", action="store_true",
         help=f"放行大批首推闸 (I-06 / D-130)。默认一轮要往三生六部新插超过 {BULK_FIRST_PUSH_MAX} 篇就整步不推、"
-             "列名单、退出码 1; 人看过名单确认该推时用本开关 (daily-sync 的 workflow_dispatch 输入 "
-             "allow_bulk_ssll_push)。不放行 on_demand 闸 (那是 --include-on-demand)",
+             "列名单、退出码 1; 人看过名单确认该推时用本开关。不放行 on_demand 闸 (那是 --include-on-demand)",
+    )
+    parser.add_argument(
+        RETIRED_OVERRIDE_FLAG, dest="retired_override", action="store_true",
+        help="通道 1 push 已退役 (D-217)。不带 --dry-run 的真跑会往三生六部的参考表插行、先跑的回收还会删样本, 默认拒绝; "
+             "确实要跑 (先问 owner) 才加这个开关。--dry-run 不需要它",
     )
     args = parser.parse_args()
+
+    # 退役护栏 (D-217): 真跑必须显式放行。放在连库之前 —— 被拒绝的这一次什么都不碰 (回收也不跑)。
+    if not args.dry_run and not args.retired_override:
+        logger.error(
+            "通道 1 push 已退役 (D-217): 夜跑不再往三生六部的参考表推爆帖, 表里已有的不删。"
+            "这一次没有带 --dry-run, 已拒绝、一行没写。只想看名单: 加 --dry-run; 确实要真跑 (先问 owner): 加 %s",
+            RETIRED_OVERRIDE_FLAG,
+        )
+        return 2
 
     sb = get_supabase_client()
     if not args.dry_run:

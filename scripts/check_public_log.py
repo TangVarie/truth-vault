@@ -554,6 +554,9 @@ def check_ssll() -> None:
     summary = Path(tempfile.mkdtemp()) / "step_summary.md"
 
     def main_with(*argv, fail=False, existing=lambda *a: None):
+        if "--dry-run" not in argv:                # D-217 退役护栏: 真写那条路要显式放行 (护栏本身由 check_ssll_retract.py §7l 钉)
+            argv = (*argv, ssll.RETIRED_OVERRIDE_FLAG)
+
         def go():
             summary.write_text("", encoding="utf-8")
             with patch.multiple(ssll, get_supabase_client=lambda: _Q(fail), preflight_check=lambda _sb: None,

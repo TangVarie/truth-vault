@@ -15,8 +15,8 @@
   这步聚合: 任一 `outcome == failure` → 整 job `exit 1` → GitHub 默认发邮件。
 - 所以那条红色 `failed steps: ...` **只是汇总器**, 真正的 Python traceback 藏在
   绿勾步骤内部。
-- **看真错的方法**: 点开绿勾步骤 **「TV 爆款 → sanshengliubu.reference_samples
-  (通道 1)」** (这步纯 Supabase, `main()` 第一件事就是连库, 报错最干净) → 拉到
+- **看真错的方法**: 点开绿勾步骤 **「comments raw_extra → truth_vault.comments」**
+  (这步纯 Supabase、不碰飞书, 报错最干净; 以前指的「通道 1」那一步 D-217 起已经不在夜跑里) → 拉到
   日志最底部, 最后 1–2 行就是根因。
 
 ## 2. 根因 (2026-05-27 实锤) · `ClientOptions(schema=None)` 代码 bug
