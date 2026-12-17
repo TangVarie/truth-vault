@@ -800,11 +800,18 @@ def check_workflow_probe() -> None:
 
 
 # 按序回码的假 curl: codes 文件一行一个 (200 / 409 / 502 / rc<N> = curl 自己失败、退出码 N), 用完按 200; 探针永远 200。
+# GET /health 按 health 文件逐行回 (最后一行一直用; 没有就回 running 为空), 不占 codes、不记进 bodies。
 # 计数脚本按 rems 文件逐行回 (最后一行一直用); 恢复报告打桩, 不连库。
 _SEQ_CURL = r"""
 curl() {
-  local out="" body="" code
-  while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; -d) body="$2"; shift 2;; *) shift;; esac; done
+  local out="" body="" code url=""
+  while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; -d) body="$2"; shift 2;; http*) url="$1"; shift;; *) shift;; esac; done
+  case "$url" in */health)
+    echo health >> "$FAKE_DIR/health_calls"
+    if [ -s "$FAKE_DIR/health" ]; then head -1 "$FAKE_DIR/health"; [ "$(wc -l < "$FAKE_DIR/health")" -le 1 ] || sed -i 1d "$FAKE_DIR/health"
+    else echo '{"running":[]}'; fi
+    return 0;;
+  esac
   printf '%s\n' "$body" >> "$FAKE_DIR/bodies.jsonl"
   case "$body" in *'"dry_run":true'*) cp "$FAKE_DIR/probe_fixture.json" "$out"; printf 200; return 0;; esac
   code=$(head -1 "$FAKE_DIR/codes"); sed -i 1d "$FAKE_DIR/codes"
@@ -826,7 +833,8 @@ python() {
 """
 
 
-def _seq_run(step: str, env: dict, codes: list[str], rems: list[int] | None = None) -> tuple[int, str, list[dict], list[str]]:
+def _seq_run(step: str, env: dict, codes: list[str], rems: list[int] | None = None,
+             health: list[str] | None = None, calls: list | None = None) -> tuple[int, str, list[dict], list[str]]:
     script = _wf_step(step)
     with tempfile.TemporaryDirectory() as td:
         d = Path(td)
@@ -837,6 +845,8 @@ def _seq_run(step: str, env: dict, codes: list[str], rems: list[int] | None = No
                                                   "stdout_tail": "Done: {\"ok\": 2}"}), encoding="utf-8")
         (d / "codes").write_text("".join(c + "\n" for c in codes), encoding="utf-8")
         (d / "rems").write_text("".join(f"{n}\n" for n in (rems or [0])), encoding="utf-8")
+        if health:
+            (d / "health").write_text("".join(h + "\n" for h in health), encoding="utf-8")
         full = {"FAKE_DIR": td, "WORKER_URL": "http://worker.invalid", "WORKER_API_KEY": "k", "BATCH": "2",
                 "REANNOTATE": "false", "CODE_ONLY": "false", "RUN_TAG": "primary", "MODEL": "", "BANK_SHA": "",
                 "BANK": "", "CODE_EXTRACTOR": "", **env}
@@ -844,6 +854,9 @@ def _seq_run(step: str, env: dict, codes: list[str], rems: list[int] | None = No
         p, sl = d / "bodies.jsonl", d / "sleeps"
         sent = [json.loads(ln) for ln in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
         sleeps = sl.read_text(encoding="utf-8").split() if sl.exists() else []
+        hc = d / "health_calls"
+        if calls is not None:
+            calls.append(len(hc.read_text(encoding="utf-8").split()) if hc.exists() else 0)
         return r.returncode, r.stdout + r.stderr, [b for b in sent if not b.get("dry_run")], sleeps
 
 
@@ -860,6 +873,24 @@ def check_workflow_edge_502() -> None:
     assert all(b.get("reannotate") is True for b in sent), sent
     assert "边缘超时待核 1 批" in out and "失败 0 批" in out and "1 批 (共 2 篇)" in out and "[try 2]" not in out, out[-800:]
     assert sleeps == ["60", "60"] and "recSynth" not in out.split("── 结束")[1], (sleeps, out[-600:])   # 收尾只报数量, 不列 id
+    # 边缘超时的不是最后一批 (下一批会撞 409 等锁): 收尾不去问 /health
+    hc = []
+    _seq_run(nid, {"NOTE_IDS": ids, "REANNOTATE": "true"}, ["502", "409", "409", "200"], calls=hc)
+    assert hc == [0], hc
+    # 最后一批边缘超时 (codex review on truth-vault#435): 下一步要清馆员缓存, 先等 worker 的 /health 不再报
+    # annotate_feature_pass.py 在跑; 不重发、不花钱, 只 sleep 30s 再问
+    busy, free = '{"running":["annotate_feature_pass.py"]}', '{"running":[]}'
+    hc = []
+    rc, out, sent, sleeps = _seq_run(nid, {"NOTE_IDS": ids, "REANNOTATE": "true"}, ["200", "502"],
+                                     health=[busy, busy, free], calls=hc)
+    assert rc == 0 and posts(sent, ["NUC_phase1_recSynthC"]) == 1 and hc == [3], (rc, out[-800:], sent, hc)
+    assert sleeps == ["30", "30"] and "worker 后台那批跑完了" in out and "边缘超时待核 1 批" in out, (sleeps, out[-800:])
+    # /health 一直说在跑 (或读不到): 最多等 34 次就照常往下走, 提醒跑完后手动再清; 不判红 (边缘超时不算失败)
+    for h in (busy, "not json", '{"ok":true}'):
+        hc = []
+        rc, out, sent, sleeps = _seq_run(nid, {"NOTE_IDS": ids, "REANNOTATE": "true"}, ["200", "502"], health=[h], calls=hc)
+        assert rc == 0 and sleeps == ["30"] * 34 and hc == [35], (h, rc, sleeps, hc, out[-600:])
+        assert "手动再清一次" in out and "worker 后台那批跑完了" not in out and posts(sent, ["NUC_phase1_recSynthC"]) == 1, (h, out[-600:])
     # 请求发出去之后超时断开 (curl 28) 同理只发 1 次; 根本没连上 (curl 7) 什么都没跑, 照旧重试
     rc, out, sent, _ = _seq_run(nid, {"NOTE_IDS": ids, "REANNOTATE": "true"}, ["rc28"])
     assert rc == 0 and posts(sent, first) == 1 and "边缘超时待核 1 批" in out, (rc, out[-600:], sent)
@@ -894,7 +925,8 @@ def check_workflow_edge_502() -> None:
     rc, out, sent, _ = _seq_run(loop, whole, ["500"] * 6, [10])
     assert rc == 1 and len(sent) == 6 and "连续 6 次失败" in out, (rc, out[-600:], sent)
     print("  ✓ backfill-features 边缘 502 / 409 (bash + 按序回码的假 curl): 带 reannotate 的批 502 / 发出后断开只发 1 次、记待核不算失败、"
-          "收尾不列 id; 没连上照旧重试; 不带 reannotate 照旧重发; 409 等锁不占 6 次重试; 整项目 502→409→200 不判红, "
+          "收尾不列 id; 最后一批边缘超时先等 worker /health 不再报在跑再往下 (清缓存那步), 等不到最多 34×30s 后提醒手动再清; "
+          "没连上照旧重试; 不带 reannotate 照旧重发; 409 等锁不占 6 次重试; 整项目 502→409→200 不判红, "
           "连着 3 批 502 / 6 次真失败才停, 没 502 时停滞照样停")
 
 

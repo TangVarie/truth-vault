@@ -256,7 +256,7 @@ jobs:
             done
           }
           mapfile -t ids < <(echo "$NOTE_IDS" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -v '^$' | sort -u)
-          total=${#ids[@]}; sent=0; ok_chunks=0; bad_chunks=0; edge_chunks=0; edge_notes=0; gf_total=0
+          total=${#ids[@]}; sent=0; ok_chunks=0; bad_chunks=0; edge_chunks=0; edge_notes=0; gf_total=0; last_edge=false
           for proj in $(printf '%s\n' "${ids[@]}" | sed 's/_rec.*$//' | sort -u); do
             mapfile -t plist < <(printf '%s\n' "${ids[@]}" | grep "^${proj}_rec")
             for ((i=0; i<${#plist[@]}; i+=BATCH)); do
@@ -308,6 +308,7 @@ jobs:
               if [ "$code" = "200" ] && [ "$ok" = "true" ] && [ -n "$nc" ]; then ok_chunks=$((ok_chunks+1))
               elif [ "$edge" = "true" ]; then edge_chunks=$((edge_chunks+1)); edge_notes=$((edge_notes+${#chunk[@]}))
               else bad_chunks=$((bad_chunks+1)); fi
+              last_edge=$edge
               gf=$(jq -r '.stdout_tail // ""' /tmp/b.json 2>/dev/null | grep -o 'Done: .*' | tail -1 | sed 's/^Done: //' | jq -r '.gateway_filtered // 0' 2>/dev/null || true); case "$gf" in ''|*[!0-9]*) gf=0;; esac   # D-125 gf
               { [ "$code" = "200" ] && [ "$ok" = "true" ]; } || gf=0   # 失败的批不落行; /tmp/b.json 可能还是上一批的
               gf_total=$((gf_total + gf))
@@ -315,6 +316,22 @@ jobs:
               [ "$gf_total" -lt 3 ] || { echo "::error::$gf_total 篇有题被中转站敏感词拦截、记 NULL 已落库 (D-125) —— 中转站还在拦, 停。找中转站。"; [ "$bad_chunks" = "0" ] || echo "::error::另有 $bad_chunks 批连续 6 次都没成 —— 查 Railway worker 日志。"; exit 1; }
             done
           done
+          # 最后一批撞边缘超时、没重发: worker 多半还在后台写这批的答案 (前面的批不用管: 下一批会撞 409 等锁)。下一步 (D-116)
+          # 清馆员缓存, 清早了, 中间进来的借阅会把旧答案重新缓存进去, 之后答案写完也不会再清 (codex review on truth-vault#435)。
+          # 所以等 worker 的 /health (不要钥匙、不花钱) 不再报 annotate_feature_pass.py 在跑; 最多等 34 × 30s ≈ 17 分钟,
+          # 比 worker 单次 900s 的上限 (WORKER_RUN_TIMEOUT_S) 长。等不到就照常往下走, 提醒跑完后手动再清一次。
+          if [ "$last_edge" = "true" ]; then
+            WAIT_RUN_SEC=30; WAIT_RUN_MAX=34; waited=0; busy=unknown
+            while :; do
+              busy=$(curl -sS --max-time 20 "${WORKER_URL%/}/health" 2>/dev/null | jq -r 'if (.running | type) == "array" then (.running | index("annotate_feature_pass.py") != null) else "unknown" end' 2>/dev/null) || busy=unknown
+              [ "$busy" = "false" ] && break
+              [ "$waited" -lt "$WAIT_RUN_MAX" ] || break
+              waited=$((waited + 1)); echo "   ⏳ 最后一批还在 worker 后台跑 (/health running=${busy:-unknown}), 等 ${WAIT_RUN_SEC}s 再看 ($waited/$WAIT_RUN_MAX)"
+              sleep "$WAIT_RUN_SEC"
+            done
+            if [ "$busy" = "false" ]; then echo "✅ worker 后台那批跑完了, 下一步再清馆员缓存"
+            else echo "::warning::等了 $((WAIT_RUN_SEC * WAIT_RUN_MAX))s, worker 的 /health 还说 annotate_feature_pass.py 在跑 (或读不到) —— 下一步照常清馆员缓存; 那批写完后请手动再清一次 (scripts/prune_librarian_cache.py --delivery-only)。"; fi
+          fi
           echo "── 结束 · $total 篇 · 成功 $ok_chunks 批 · 失败 $bad_chunks 批 · 边缘超时待核 $edge_chunks 批 ──"
           if [ "$REANNOTATE" = "true" ]; then
             echo "带 reannotate 时 pass 不跳过已答过的篇: 别原样重触发整份名单 (成功的批会再付一遍), 只把没成的批里的篇单独点名再跑。"
