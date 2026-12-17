@@ -1,21 +1,7 @@
 import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
-import { Fraunces, Hanken_Grotesk } from "next/font/google";
 import "./globals.css";
-
-/** 编辑级显示衬线(Bone & Ink 世界的大标题 + 巨号数字)。 */
-const fraunces = Fraunces({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-fraunces",
-});
-/** 暖灰正文 grotesque(编辑级正文/UI)。 */
-const hanken = Hanken_Grotesk({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-hanken",
-});
 
 /**
  * 全站不让搜索引擎收录(含公开首页、对外看板和 Vercel 预览域名)：这里的 robots 落到每一条路由的
@@ -52,7 +38,7 @@ export default function RootLayout({
     <html
       lang="zh-CN"
       data-scroll-behavior="smooth"
-      className={`${GeistSans.variable} ${GeistMono.variable} ${fraunces.variable} ${hanken.variable}`}
+      className={`${GeistSans.variable} ${GeistMono.variable}`}
     >
       <body className="min-h-screen antialiased">{children}</body>
     </html>

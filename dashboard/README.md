@@ -17,7 +17,6 @@
 Next.js 16(App Router,构建默认 Turbopack)· React 19 · TypeScript · Tailwind 3 · `@supabase/supabase-js`(**服务端**查库)· 部署 Vercel。
 
 - Node 至少 20.9(Next 16 的要求)。`package.json` 没写 `engines`,用的是 Vercel 项目设置里的 Node 版本;本机核过的是 Node 22。
-- 构建时要从 Google Fonts 取两种字体(`app/layout.tsx` 的 Fraunces、Hanken Grotesk),连不上外网的机器上 `npm run build` 会失败;Vercel 上有网,不受影响。
 - 没有 lint:Next 16 去掉了 `next lint`,看板之前也从没配过 ESLint(那条命令只会弹出配置问答),所以 `lint` 脚本删了。类型检查用 `npm run typecheck`。
 
 ## 本地跑
