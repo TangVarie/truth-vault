@@ -94,7 +94,7 @@ function Pill({ children }: { children: ReactNode }) {
 }
 
 export function BoardHeroCard({ span }: { span: string }) {
-  const { fronts, totalImp, active, setActive, projects } = useScope();
+  const { fronts, totalImp, active, setActive, projects, oOk } = useScope();
   const current = fronts.find((f) => f.project_id === active) ?? null;
   const activeIndex = active === null ? 0 : Math.max(0, fronts.findIndex((f) => f.project_id === active) + 1);
   const legendRef = useRef<HTMLDivElement | null>(null);
@@ -123,20 +123,21 @@ export function BoardHeroCard({ span }: { span: string }) {
     };
   }, [activeIndex, fronts]);
 
+  // 取数失败 (oOk=false, 全 0) 时数字显示「—」, 不对外显示「0 曝光 · 0 条战线」
   const sub = current
     ? `${current.label} · 累计曝光（占全域 ${Math.round(current.pct)}% · ${comma(current.notes)} 资产 / ${comma(current.dBk)} 爆款）`
-    : `累计内容曝光 · 由 ${projects} 条战线共同构成`;
+    : oOk ? `累计内容曝光 · 由 ${projects} 条战线共同构成` : "公开战绩快照同步中 · 稍后刷新";
 
   return (
     <section className="s8 bb-card" style={{ background: SAGE, color: INKC, justifyContent: "space-between" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <Pill>公开战绩组合 · {projects} 条战线</Pill>
+        <Pill>{oOk ? `公开战绩组合 · ${projects} 条战线` : "公开战绩组合"}</Pill>
         <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.55 }}>{span}</span>
       </div>
       <div style={{ marginTop: 18 }}>
         <div className="bf-num-wrap" style={{ fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 0.84, fontSize: "clamp(50px,8vw,120px)" }}>
           <span key={active ?? "all"} className="bf-num-swap">
-            {current ? cnNum(current.dImp) : <CountUp value={totalImp} format="cn" duration={2200} />}
+            {current ? cnNum(current.dImp) : oOk ? <CountUp value={totalImp} format="cn" duration={2200} /> : "—"}
           </span>
         </div>
         <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.62, marginTop: 6 }}>{sub}</div>
@@ -279,7 +280,9 @@ export function BoardTopHitsCard() {
   const emptyFront = !!current && filtered.length === 0 && hits.length > 0;
   const emptyGlobal = hits.length === 0;
 
-  const summary = current
+  const summary = !oOk
+    ? "—"
+    : current
     ? `该战线命中样本 ${filtered.length} 条 · 共 ${comma(oBaokuan)} 条`
     : `共 ${comma(oBaokuan)} 条 · 单篇最高 ${comma(topInteractions)} 互动`;
 

@@ -26,6 +26,7 @@ function loadTs(relPath, mocks = {}, cache = new Map()) {
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2022,
       esModuleInterop: true,
+      jsx: ts.JsxEmit.ReactJSX,
     },
     fileName: absPath,
   }).outputText;
@@ -359,4 +360,32 @@ test("登录 next 参数: 制表符 / 换行 / 回车、// 和反斜杠都回 /c
   }
   // 跳转只带 pathname + search, 不带 hash
   assert.equal(sameOriginNext("/console#x", base).href, `${origin}/console`);
+});
+
+test("/board 取数失败 (o.ok=false) 不对外显示一屏 0: 数字都是「—」、不放实时监测条; 有数时照常", async () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const dash = loadTs("lib/dashboard-data.ts");
+  const render = async (getBoard) => {
+    const page = loadTs("app/board/page.tsx", {
+      "next/link": { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) },
+      "@/lib/dashboard-data": { ...dash, getBoardDashboardData: getBoard },
+    });
+    return renderToStaticMarkup(await page.default()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  };
+  for (const getBoard of [() => dash.getBoardDashboardData(null), () => dash.getBoardDashboardData(createFakeSb(makeFixtureViews(), "v_dash_projects"))]) {
+    const text = await render(getBoard);
+    assert.match(text, /快照同步暂缓/);
+    assert.match(text, /公开战绩快照同步中/);
+    for (const bad of ["0 条战线", "累计曝光 0", "命中率 0%", "LIVE · 更新于", "端口在线", "共 0 条", "收束 0 爆款"]) {
+      assert.ok(!text.includes(bad), `空数据时对外出现了「${bad}」`);
+    }
+    assert.ok(!/(内容资产|展示爆款|策略经验卡|结构化内核|受众维度|情绪杠杆|单篇最高互动) 0 /.test(text), "总量 / 峰值格里出现了 0");
+  }
+  // 有数时照常: LIVE、战线数、实时监测条都在 (守卫不是空转)
+  const live = await render(() => dash.getBoardDashboardData(createFakeSb(makeFixtureViews())));
+  assert.match(live, /LIVE · 更新于/);
+  assert.match(live, /公开战绩组合 · \d+ 条战线/);
+  assert.match(live, /端口在线/);
+  assert.ok(!live.includes("公开战绩快照同步中"));
 });

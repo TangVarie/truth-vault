@@ -85,6 +85,8 @@ const DOW = ["一", "二", "三", "四", "五", "六", "日"];
 
 export default async function BoardPage() {
   const { o, projects, projectTier, hits, monthly, activity, pulse } = applyPublicBoardAdjustments(await getBoardDashboardData());
+  // 取数失败 / 没配库 (o.ok=false, 全 0): 数字一律「—」、不放实时监测条, 不对外显示一屏 0 (同首页, D-228)
+  const syncing = !o.ok;
   const hitRate = o.notes ? Math.round((o.baokuanReal / o.notes) * 1000) / 10 : 0;
   // 每战线对外「爆款」= 该战线全部 爆+大爆(含数值推断)—— 让没有人工状态标注的早期表(如 TGV)
   // 也能露出它真实的高赞帖,而不是 0。注:严格「展示爆款」(o.baokuanReal,= tier_source 状态字段)
@@ -125,9 +127,9 @@ export default async function BoardPage() {
   const span = months.length ? `${months[0]?.replace("-", ".")} – ${months[months.length - 1]?.replace("-", ".")}` : "";
   const ymFmt = (ym: string) => ym.replace("-", ".");
   const records = [
-    { k: "单月最高曝光", v: cnNum(peakImp.impressions), s: ymFmt(peakImp.ym) },
-    { k: "单篇最高互动", v: comma(o.topInteractions), s: "全周期" },
-    { k: "峰值月爆款", v: String(peakHits.hits), s: ymFmt(peakHits.ym) },
+    { k: "单月最高曝光", v: syncing ? "—" : cnNum(peakImp.impressions), s: ymFmt(peakImp.ym) },
+    { k: "单篇最高互动", v: syncing ? "—" : comma(o.topInteractions), s: "全周期" },
+    { k: "峰值月爆款", v: syncing ? "—" : String(peakHits.hits), s: ymFmt(peakHits.ym) },
   ];
   const totals = [
     { k: "内容资产", v: o.notes, fmt: "comma" as const },
@@ -184,7 +186,7 @@ export default async function BoardPage() {
                   </circle>
                 ))}
               </svg>
-              <div style={{ position: "absolute", left: 0, bottom: 0 }}><div style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em" }}>{comma(o.notes)}</div><div style={{ fontSize: 11, color: MUTE, fontFamily: mono }}>内容资产 → 收束 {comma(dispBaokuan)} 爆款</div></div>
+              <div style={{ position: "absolute", left: 0, bottom: 0 }}><div style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em" }}>{syncing ? "—" : comma(o.notes)}</div><div style={{ fontSize: 11, color: MUTE, fontFamily: mono }}>内容资产 → 收束 {syncing ? "—" : comma(dispBaokuan)} 爆款</div></div>
             </div>
           </section>
 
@@ -192,9 +194,11 @@ export default async function BoardPage() {
           <BoardFrontCards />
 
           {/* ── 实时监测条(对外动效层:端口脉冲 + 事件流 + 跳动计数)── */}
-          <section className="s12 bb-tile" style={{ padding: "18px 22px" }}>
-            <LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={7} live={true} />
-          </section>
+          {!syncing && (
+            <section className="s12 bb-tile" style={{ padding: "18px 22px" }}>
+              <LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={7} live={true} />
+            </section>
+          )}
 
           {/* ── 系统解构:双引擎 · 一个 AI 管理员(视觉解构,实时运行)── */}
           <SystemDeconstruct />
@@ -232,7 +236,7 @@ export default async function BoardPage() {
           {totals.map((t) => (
             <div key={t.k} className="s2 bb-tile" style={{ padding: "14px 16px" }}>
               <div style={{ fontSize: 11, color: MUTE, fontFamily: mono, letterSpacing: "0.06em" }}>{t.k}</div>
-              <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.03em", marginTop: 6 }}><CountUp value={t.v} format={t.fmt} duration={1500} /></div>
+              <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.03em", marginTop: 6 }}>{syncing ? "—" : <CountUp value={t.v} format={t.fmt} duration={1500} />}</div>
             </div>
           ))}
 
@@ -252,7 +256,9 @@ export default async function BoardPage() {
           {/* ── 跑马灯(s12)── */}
           <section className="s12 bb-tile" style={{ padding: 0, overflow: "hidden" }}>
             <div style={{ display: "flex", width: "max-content", animation: "bb-marq 28s linear infinite", fontSize: 11.5, color: MUTE, fontFamily: mono, padding: "10px 0" }}>
-              {[0, 1].map((r) => <div key={r} style={{ display: "flex", gap: 26, paddingLeft: 26 }}><span style={{ color: LIME }}>● 公开展示口径</span><span>累计曝光 {cnNum(totalImp)}</span><span>命中率 {hitRate}%</span><span>{comma(o.baokuanReal)} 展示爆款</span><span>{comma(o.notes)} 内容资产</span><span>{o.projects} 条战线</span><span>单月峰值 {cnNum(peakImp.impressions)}</span></div>)}
+              {[0, 1].map((r) => syncing ? (
+                <div key={r} style={{ display: "flex", gap: 26, paddingLeft: 26 }}><span style={{ color: AMBER }}>● 公开战绩快照同步中 · 稍后刷新</span></div>
+              ) : <div key={r} style={{ display: "flex", gap: 26, paddingLeft: 26 }}><span style={{ color: LIME }}>● 公开展示口径</span><span>累计曝光 {cnNum(totalImp)}</span><span>命中率 {hitRate}%</span><span>{comma(o.baokuanReal)} 展示爆款</span><span>{comma(o.notes)} 内容资产</span><span>{o.projects} 条战线</span><span>单月峰值 {cnNum(peakImp.impressions)}</span></div>)}
             </div>
           </section>
           {/* ── 对外 CTA / 合作 ── */}
