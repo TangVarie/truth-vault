@@ -6,13 +6,13 @@
 
 ## 12-17 ROC1.0 审查修复（D-235，最新）
 
-- 扶摇ROC系统 v1.0 发版前的多代理审查。D-235 是扶摇ROC 1.0 的系统级条目（五个仓一条，系统入口是 [docs/roc-1.0-release.md](docs/roc-1.0-release.md)），这一节只写 TV 这一仓。本仓的修复在 draft PR 分支 `claude/sharp-davinci-a2hv3m`（基线 `446d032`；PR 号和合并 SHA 合并后补进 D-235）。**逐条理由、代价和回退写在 `DECISIONS.md` D-235 第 2 条**，这里只列 TV 改了已写进文档的五项：
+- 扶摇ROC系统 v1.0 发版前的多代理审查。D-235 是扶摇ROC 1.0 的系统级条目（五个仓一条，系统入口是 [docs/roc-1.0-release.md](docs/roc-1.0-release.md)），这一节只写 TV 这一仓。本仓的修复在分支 `claude/sharp-davinci-a2hv3m`（基线 `446d032`；还没推上去、PR 待开，开了把 PR 号补进 D-235，合并后补合并 SHA）。**逐条理由、代价和回退写在 `DECISIONS.md` D-235 第 2 条**，这里只列 TV 改了已写进文档的五项：
   - `FLYWHEEL_WARM_ON_CURATE` 默认关（推翻 D-232 的默认开）；要策展收尾预热设 `=1`。定时预热只走 daily-sync 那一步（D-233）。
   - `POST /librarian/warm` 撤了；手动预热用 `PYTHONPATH=.. python -m librarian.cli warm-active --days 30`。
-  - 预热碰到新卡还没答完、结果进不了缓存的项目回 `skipped_unanswered`，不调模型、不写缓存（新卡多的晚上大多会跳过，等卡答完的下一趟再预热）；daily-sync 预热那一步多打 `skipped` / `cached` / `statuses`。
+  - 预热碰到新卡还没答完、结果进不了缓存的项目回 `skipped_unanswered`，不调模型、不写缓存（新卡多的晚上大多会跳过，等卡答完的下一趟再预热；以前这种结果本来就进不了缓存，写手体验不变）；daily-sync 预热那一步多打 `skipped` / `cached` / `statuses`。
   - mapping 的 `sync_interval` 只认 `daily` / `on_demand`，别的值加载就红；不写照旧每晚跑。
   - 通道 1 推送脚本真跑要加 `--i-know-channel1-is-retired`，否则退出码 2、不连库；`--dry-run` 照旧。
-- 其余（夜跑 workflow 只读权限与 502 / 409 处理、公开日志回显过滤、同步引擎重试、看板修复与删死代码、CI 整目录编译与 dashboard job、守卫不再按行首核台账）见 D-235 第 3 条。0 数据库迁移、0 新依赖、0 新的必配环境变量；W-62 仍冻结至 2027-02-08。
+- 其余（backfill-features / backfill-essence / feature-discovery / gateway-probe / recurate-lessons 和 `ci.yml` 顶层只给 `contents: read`、backfill-features 的 502 / 409 处理、公开日志回显过滤、同步引擎重试、看板修复与删死代码、CI 整目录编译与 dashboard job、守卫不再按行首核台账）见 D-235 第 3 条。0 数据库迁移、0 新依赖、0 新的必配环境变量；W-62 仍冻结至 2027-02-08。
 - 合并后要看：下一趟合格夜跑 daily-sync 预热那一步的 `skipped` / `cached` 计数；essence / 策展失败时公开日志只剩认得的行和异常类名，逐篇原因本地重跑或查库。
 
 ## TV 线上跑着什么
