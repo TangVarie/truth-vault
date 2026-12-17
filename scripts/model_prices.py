@@ -10,13 +10,22 @@
 两个假设值没对过账单之前, 这里算出来的「元」一律带「按假设价估算」的标记 (ASSUMED = True); 中转站回报的 token 数
 才是实数。花费的硬上限因此按 token 算 (first_image_trial.py), 不按元。
 只用标准库, 不 import 别的脚本。
+
+别处还有几份价目表, 各管各的, 互不 import (D-235 复审记下, 只记来源, 不动数):
+  · autowriter/config.py 的 MODEL_PRICING / RELAY_PRICE_MULTIPLIER: 本文件倍数的出处。那边只给旧 Streamlit 链路
+    (telemetry.add_tokens) 用, 写作台 deskcore 生产不读; 1.0 之后随旧链路一起删, truth-vault 的估算以本文件为准。
+  · sanshengliubu context_card/settings.py 的 PRICE_PER_M: 背景卡自己的价表, 背景卡预算按它算。
+  · JevforCoentent config/external_corpus.yaml: 外部语料按次计价, 和 token 价不是一个口径。
+中转站倍数以中转站账单为准, 对账之后改这里并记日期 (只记日期和来源, 不记金额)。上次对账: 未对过 (中转站 2026-10-09
+换过一次, 之后没人对过)。
 """
 from __future__ import annotations
 
 # 官方标价 (美元 / 百万 token: 输入, 输出)。只用来估算; 中转站实价可能不同。
 PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00)}
 
-RELAY_PRICE_MULTIPLIER = 1.8      # 假设 · 2026-11-16 · 来源 autowriter/config.py RELAY_PRICE_MULTIPLIER (未对账)
+RELAY_PRICE_MULTIPLIER = 1.8      # 假设 · 2026-11-16 · 来源 autowriter/config.py RELAY_PRICE_MULTIPLIER (未对账;
+                                  # 那份只给旧 Streamlit 链路用, 生产不读; 对账以中转站账单为准, 上次对账: 未对过)
 CNY_PER_USD = 7.2                 # 假设 · 2026-11-16 · 哪个仓都没配过 (linkcheck 默认汇率同数)
 ASSUMED = True                    # 上面两个数对过一次中转站账单之后才改成 False
 ASSUMED_NOTE = "按假设价估算 (中转站倍数 1.8、汇率 7.2 都没对过账单)"

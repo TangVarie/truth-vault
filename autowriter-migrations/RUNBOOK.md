@@ -1,5 +1,12 @@
 # autowriter-migrations/ RUNBOOK
 
+> **已停用，新环境不要再跑（D-235 复审，2026-12-17）**：写作台（deskcore）的 schema 以 autowriter 仓的
+> `migrations/` 为准（`000_baseline.sql` 起按编号顺序跑；写本条时到 028）。本目录是 deskcore 之前把 autowriter
+> 搬进共享库的旧补丁包，后来 aw 那边加的表和列（比如 024 的 `project_context`、027 以后的写手分层和批量提交）这里都没有；
+> 场景 C 的 `007_fresh_install_autowriter_schema.sql` 不要再用来给新环境建库，建出来的 schema 缺 deskcore 依赖的表和列，
+> 写作台初始化会失败。目录先留着：TV 的 CI 拿 001–003 当历史夹具建库做测试，`check_sql_audit_regressions.py` 还读
+> 007–009 的文本，几个旧脚本的说明也还指着它；删不删 1.0 之后再定。下面的内容只当历史记录看。
+
 Truth Vault 通道 2 集成 patch 包. 把 autowriter 从独立 Supabase 实例迁到
 共享 Supabase 实例的 `autowriter` schema, 并加上 TV sync 所需的列.
 
