@@ -44,6 +44,8 @@ const BANNED = [
   "truth_vault", "truth-vault", "truthvault", "truth vault", "sanshengliubu", "三生六部", "deskcore", "jevforcoentent", "linkcheck", "librarian",
   // 库表 / 视图名
   "v_dash_", "reference_samples", "lesson_cards", "draft_snapshots", "metric_snapshots", "audit_log",
+  // 对外页的数字含合成展示战线 (config/showcase.ts、lib/public-board-adjustments.ts), 不许说成「真实」「可查证」(TV D-236 第 2 条)
+  "真实战绩", "可查证",
 ];
 /** 不许出现在任何浏览器脚本 (.next/static) 里的钥匙和取数身份 (工作台, docs/35 第 3.4 节)。区分大小写。 */
 const SECRET_MARKERS = ["WORKBENCH_DATABASE_URL", "WORKBENCH_PASSWORD", "tv_workbench_ro", "postgres://", "postgresql://", "sb_secret_"];
