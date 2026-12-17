@@ -727,6 +727,8 @@ _ECHO_OUT = "\n".join([
     _echo_log("WARNING", "annotate_essence", f"Failed after retry for {_NID}: ['json_parse_failed']"),
     _echo_log("WARNING", "annotate_essence", f"sub_direction classification failed for {_NID}: ['{CELL}'] (continuing with essence-only)"),
     _echo_log("WARNING", "curate_flywheel_lessons", f"curate API failed for {_NID} (try 2): APIError('Failing row contains ({CELL})')"),
+    _echo_log("WARNING", "relay_failover", "relay: primary failed (HTTP 503); failing over to backup"),
+    _echo_log("WARNING", "annotate_essence_pass", "call_claude attempt 1/3 failed (APIConnectionError); retrying after 2s"),
     _echo_log("INFO", "curate_flywheel_lessons", f"[1/2] {_NID} ok=1 failed=1"),
     _echo_log("INFO", "curate_flywheel_lessons", "跳过 1 张飞书里已删 (v_notes_vanished) 的卡"),
     _echo_log("INFO", "curate_flywheel_lessons", "Found 2 card(s) to curate (model=claude-x, recurate=True, stale_only=True, "
@@ -808,6 +810,12 @@ def check_annotate_echo() -> None:
                         assert "Done:" in r.stdout, (name, line, r.stdout)
                     if out and "ANTHROPIC_API_KEY" in line:
                         assert "ANTHROPIC_API_KEY must be set" in r.stdout, (name, line, r.stdout)
+                    if out and exc_only and (recur or "/tmp/cur.log" in line):
+                        # 策展 / 重策展全部失败时 API 异常都被 logger.warning 接住, traceback 末行可能一行都没有:
+                        # 失败分支要放出不带 id 的 relay 单行、call_claude 重试行, 和「curate API failed」只剩异常类名
+                        for want in ("relay: primary failed (HTTP 503)", "call_claude attempt 1/3 failed (APIConnectionError)",
+                                     "curate API failed: APIError"):
+                            assert want in r.stdout, (name, want, line, r.stdout)
                 n += 1
     # 夹具有效: 原样 tail (改动前的写法) 会把假 id 和假正文打出来
     raw = subprocess.run(["bash", "-c", "printf '%s' \"$0\" | tail -n 8", _ECHO_OUT + _ECHO_ERR], capture_output=True, text=True).stdout
