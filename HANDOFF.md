@@ -7,7 +7,7 @@
 ## 12-18 夜间预热修好（D-237，最新）
 
 - 馆员夜间预热（daily-sync 预热那一步，D-233）从加上起一晚都没跑成：`librarian/core.py` 的 `_warm_paged` 一律按 `id` 排，`autowriter.tv_project_map` 没有 `id` 列，库回 400，每晚打一串 0 加一行 warning。没花过钱，也没写进过一行缓存。owner 12-18 定「修好预热」：映射表改按主键 `(tv_project_id, project_id)` 排；`check_librarian_shortlist.py` §14 的假库按生产真实列认排序、整条预热接起来跑；预热那一步读库失败时多打 `error=<异常类名>`。
-- 修之前只读核过：修好后每晚约 9 次付费选卡，可写手借卡几乎都带 delta，过去 30 天能被预热行命中的借卡只有约 2 次（D-237 ④），所以量命中提前到 12-28，近于 0 就摘掉 daily-sync 那一步。
+- 修之前只读核过：修好后每晚最多约 9 次付费选卡，可写手借卡几乎都带 delta，过去 30 天能被预热行命中的借卡只有约 2 次（D-237 ④），所以量命中提前到 12-28，近于 0 就摘掉 daily-sync 那一步。
 - 还要看的：修好后的第一趟夜跑（预计 12-19）预热那一步 `active_projects` 不是 0、`attempted` = `active_projects`、没有 warning（ROC-01）；量命中从那晚起算（ROC-05，12-28）。
 
 ## 12-17 1.0 合并后（D-236）
