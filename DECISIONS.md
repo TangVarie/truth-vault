@@ -11850,6 +11850,7 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 - sanshengliubu：全量 455 通过，新增 `tests/test_knowledge_draft.py` 26 项（出处必须是搜到的、预算到了停、停机时把单子放回去、心跳、回收、月上限）。
 - linkcheck：全量 5802 通过，新增 `tests/test_knowledge_collect.py`。Node Playwright 在本地面板加假写作台、假 TikHub 上跑过：下单、采、交单，有单没跑完时表单收起。
 - 中转端口支不支持模型自带的网页搜索**没实测**（会话里不读 worker 的变量）。不支持时第一单会报 `no_web_search`，什么都不写；worker 里有一个只花约 $0.05 的探针 `python -m knowledge_draft.probe`，开之前先跑。
+  - **12-18 补：实测不支持**（10:01 UTC 探针：中转把网页搜索当成要我们自己执行的工具交回来，搜了 0 次）。起草改走自己的钥匙、默认官方 API，官方 API 上探针过了，见「执行」。
 **执行**（12-18，owner 当天说「合并并跑 030」，又说「记得艾特一下」Codex）：
 - 合并前在四个 PR 上 @codex 复审：linkcheck#194、TV#439 没发现大问题；aw#229 一条 P2（「全部最多 3 单」跨包不是原子的，并发时最坏 4 单；软上限，不改，线程里回了理由）；sanshengliubu#62 四条 P2，worker 开关开之前另开 PR 修（下面）。
 - 合并：aw#229 → `403c52b`（09:09 UTC），sanshengliubu#62 → `b159419`，linkcheck#194 → `0f3e593`（09:10 前后）。
@@ -11860,10 +11861,19 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
   - 起草的默认模型：owner 指出原来那一档「没有好价格又没有一线效果，都是要被淘汰的东西了」，该从他给的模型库里挑。改成写作台模型库（aw `config.py` 的 `CLAUDE_MODELS`）里最强的 Opus 档：起草知识要的是对、量又不大。价按写作台同一个算法（官方价 × 中转倍率 1.8）；这一档总是会思考，输出上限放宽；单子默认预算 $6 → $10（20 条一单按中转价约 $4～7），每月 $60 不变。想省钱可以换模型库里的 Sonnet 档。
   - TangVarie/sanshengliubu#63：修 #62 复审的四条（出处比对只去掉追踪参数、`?id=1` 和 `?id=2` 不再算同一页；暂停续写之前重新查单子预算；每次付费请求之前先把预留带认领令牌写进库；搜索出错不算搜到，搜索服务暂时不可用就重试、不当成「没找到」）＋ 上面的默认模型 ＋ 钉 `403c52b`。全量 465 通过，Codex 没发现大问题。owner 说「合并 ssl#63，linkcheck 好了也直接合」：09:35 UTC 合并 → `e1c08f8`，三省六部两个服务 09:35–09:36 从它部署成功；worker 开关没动，还是关的。
   - TangVarie/linkcheck#195：上面的换家。同一家连着 2 次请求没拿到能用的回答（「这篇没了」不算）就熔断，没通的那个请求换下一家再发；搜索没回答接着发到这一家熔断，免得一个词的单子碰上 TikHub 挂了永远轮不到备用；最后一家也熔断立刻停，挂死时两家约 3 分钟停。预留单价按可能用到的最贵那家（配了 SocialDataX = ¥0.10 / 次），结账按实际那家；一个词的单子最坏预留 ¥0.58 → ¥1.20。SocialDataX 的搜索页没标题没赞数，换过去之后摘要里只有热评。同一个 PR 修 #194 合并后 Codex 补的两条复审：这个面板正在给同一个包采小红书时，带不带搜索词的单子都回 409、不往写作台转；记账改成发之前就记上，只有确认没收钱或根本没发才退。全量 5819 通过，Codex 两次复审都没发现大问题。09:44 UTC 合并 → `c8fc0af`，运营面板两个服务 09:44 从它部署成功。采小红书只要面板服务上配了 SocialDataX 钥匙就会拿它当备用，不看巡查的备用通道开关；花费受每月上限约束。
+- **探针**（owner 说「跑探针」）：worker 上没有 shell，10:00 UTC 临时把 worker 的启动命令改成先跑 `python -m knowledge_draft.probe` 再起 worker，10:01 出结果：走背景卡的中转（`CONTEXT_LLM_BASE_URL`），请求成功，但 `stop_reason=tool_use`、`searches=0`：中转把网页搜索当成要我们自己执行的工具交回来，不跑模型自带的搜索。照这样开开关，每一单都会以 `no_web_search` 停下。花了约 $0.03。10:06 启动命令改回 `python -m worker`，部署成功；其间 worker 一直空闲。
+- **owner 定「起草用单独的钥匙」** → TangVarie/sanshengliubu#64：
+  - 新路由 `own`：配了 `KNOWLEDGE_DRAFT_API_KEY` 就走它，优先于背景卡的中转；`KNOWLEDGE_DRAFT_BASE_URL` 不填 = Anthropic 官方 API。钥匙从环境变量现读，不进设置对象、不进日志，日志只打端口主机名。
+  - 价按端口算：主机名是 `api.anthropic.com` 按官方价，别的端口默认中转倍率 1.8，`KNOWLEDGE_DRAFT_PRICE_MULTIPLIER` 可改。默认模型按官方价，20 条一单约 $2～4；单子 $10、每月 $60 不变。
+  - `KNOWLEDGE_DRAFT_PROBE_ON_START=1`：worker 启动时后台跑一次探针，JSON 打进日志；以后再探不用改启动命令。
+  - Codex：手动请求那轮没发现大问题；标 ready 后那轮提两条 P2（`KNOWLEDGE_DRAFT_BASE_URL` 明写官方地址时会按 1.8 记账；常驻进程里探针的 JSON 可能憋在 stdout 缓冲里不进日志），`a4cd4ed` 修了、各加一个测试，复审没发现大问题。全量 474 通过。
+  - owner 说「Merge ssl 64」：10:23 UTC 合并 → `f0b2aa7`，三省六部两个服务 10:23–10:24 从它部署成功。
+- **钥匙和探针**：owner 在会话里把官方 API 的钥匙交给工程代填（值不进仓；会话记录里留着，介意可以换一把，填进同一个变量）。10:29 UTC 在 worker 设 `KNOWLEDGE_DRAFT_API_KEY` 和 `KNOWLEDGE_DRAFT_PROBE_ON_START=1`，10:30 部署成功，探针读数：`route=own`、`host=api.anthropic.com`、`price_multiplier=1.0`、搜了 1 次成功 1 次、返回 10 条、能当出处的 10 条、`search_errors` 空、`stop_reason=end_turn`、结论「能用自带搜索」，约 $0.10。探完把 `KNOWLEDGE_DRAFT_PROBE_ON_START` 设成 `0`（没重新部署，下次部署起不再探）。
+- **开关打开**：owner 说「打开自动起草」。10:32 UTC 在 worker 设 `KNOWLEDGE_DRAFT_JOBS=1`，10:33 部署成功，日志：「知识起草线程启动 · table=ok · rows=0 · packs=ok · route=own · host=api.anthropic.com · price=x1.0 · job_usd=10.0 · monthly_usd=60.0」。从这时起，运营在面板里下的单 worker 会接。
 **等 owner 的**（W-77）：
 1. 合并三个 PR：先 aw#229，再 sanshengliubu#62 和 linkcheck#194。三个都是暗上线：worker 开关 `KNOWLEDGE_DRAFT_JOBS` 默认关；写作台还不是能起草的那一版时，面板那一块不显示。 **12-18 办完**（见「执行」）。
 2. 点头后由工程在生产库跑 `030`。 **12-18 办完**。
-3. 先合 sanshengliubu#63 和 linkcheck 换家那个 PR；工程在 worker 跑一次探针（新默认模型在中转端口上能不能用自带搜索），过了以后在三省六部 worker 设 `KNOWLEDGE_DRAFT_JOBS=1`。 **12-18 合并办完**（`e1c08f8`、`c8fc0af`）；探针和开关还没做。
+3. 先合 sanshengliubu#63 和 linkcheck 换家那个 PR；工程在 worker 跑一次探针（新默认模型在中转端口上能不能用自带搜索），过了以后在三省六部 worker 设 `KNOWLEDGE_DRAFT_JOBS=1`。 **12-18 全部办完**：合并（`e1c08f8`、`c8fc0af`）；中转上探针没过 → 起草改走自己的钥匙（sanshengliubu#64，`f0b2aa7`）；官方 API 上探针过了；10:33 UTC 开关打开（见「执行」）。
 4. 可选：调 `KNOWLEDGE_XHS_MONTHLY_CAP_YUAN`（面板服务，默认 ¥50）和 worker 的 `KNOWLEDGE_DRAFT_MONTHLY_USD`（默认 $60）。
 **不用 owner 做的**：下单、核、补充都由团队在面板里做，每次留名。
 **Rejected**：
