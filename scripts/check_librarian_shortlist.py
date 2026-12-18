@@ -111,6 +111,9 @@ select_ms (定超时用的, D-074); 计数分得清花没花钱; brief 和写作
   (158) build_warm_brief 的 consumer 改回 autowriter / (159) 多带一个写作台空 delta 不带的键 (draft_topic)                          → 红
   (160) active_mapped_projects 不排 ingest / (161) 只读第一页 / (162) 映射缺 TV 项目也算                                             → 红
   (163) 预热跳过的那次照给并上来的请求 / (164) warm_active_projects 真跑时不传 warm=True                                             → 红
+D-237 (12-18): 预热从加上那天起每晚 active_projects=0 —— 翻页一律 order("id"), 映射表没有 id 列, 库回 400; 假库以前照样认
+id、映射表的假行还编了个 id, 所以没抓到。现在假库按生产的真实列认 order、翻页必须按主键排, 并且整条预热接起来跑一遍。反证:
+  (165) _WARM_ORDER 去掉映射表那一行 (回到一律按 id) / (166) 映射表只按 project_id 排 (不是主键, 翻页排不死)               → 红
 
 跑法: cd scripts && python check_librarian_shortlist.py
 """
@@ -2628,6 +2631,19 @@ assert core.brief_digest(wb) == core.brief_digest(ab) and core.cache_key(wb, "v1
 assert core.cache_key(dict(ab, tactic="下班微醺"), "v1") != core.cache_key(wb, "v1"), "带了 delta 的借卡本来就不该命中空 delta 的那行"
 
 # ── ⑥ active_mapped_projects: 只要近 N 天有真实成稿批 (排除 ingest) 的已映射项目; 每张表都翻完 ──
+# D-237: 假库按生产表的真实列认 order —— 按表里没有的列排, PostgREST 回 400 (12-18 前每晚的预热就死在这:
+# tv_project_map 没有 id 列, 主键是 (tv_project_id, project_id))。翻页还要按主键排 (排不死, 页与页之间会串行)。
+# 列表照生产 information_schema 抄 (12-18 只读); batches / projects 只抄到这里碰得到的列。
+WARM_COLS = {("autowriter", "tv_project_map"): {"tv_project_id", "project_id", "ingest_target", "note", "created_at"},
+             ("autowriter", "batches"): {"id", "project_id", "created_at", "params"},
+             ("autowriter", "projects"): {"id", "name", "brand", "system_prompt", "system_prompt_tone",
+                                          "system_prompt_exec", "tactics", "calibration_notes"}}
+WARM_PK = {("autowriter", "tv_project_map"): ("tv_project_id", "project_id"),
+           ("autowriter", "batches"): ("id",), ("autowriter", "projects"): ("id",)}
+
+
+class PostgrestBadRequest(Exception):
+    """假库里模拟 PostgREST 的 400 (按不存在的列排)。"""
 
 
 class WarmSB:
@@ -2645,7 +2661,7 @@ class WarmSB:
 class WarmQ:
     def __init__(self, sb, schema, table):
         self.sb, self.where, self.rng, self.only = sb, (schema, table), None, None
-        self.since = None
+        self.since, self.orders = None, []
 
     def select(self, cols):
         return self
@@ -2659,7 +2675,9 @@ class WarmQ:
         return self
 
     def order(self, col):
-        assert col == "id", col
+        if col not in WARM_COLS[self.where]:
+            raise PostgrestBadRequest(f"{self.where} 没有 {col} 列")
+        self.orders.append(col)
         return self
 
     def range(self, a, b):
@@ -2667,7 +2685,12 @@ class WarmQ:
         return self
 
     def execute(self):
-        rows = sorted(self.sb.tables[self.where], key=lambda r: r["id"])
+        rows = list(self.sb.tables[self.where])
+        if self.rng:
+            assert set(WARM_PK[self.where]) <= set(self.orders), \
+                f"{self.where} 翻页要按主键 {WARM_PK[self.where]} 排 (现在按 {self.orders}), 不然页与页之间会串行"
+        for col in reversed(self.orders):
+            rows.sort(key=lambda r, c=col: (r.get(c) is None, str(r.get(c) or "")))
         if self.since:
             rows = [r for r in rows if r[self.since[0]] >= self.since[1]]
         if self.only:
@@ -2680,8 +2703,8 @@ class WarmQ:
 
 NEW, OLD = "2026-12-10T00:00:00+00:00", "2026-10-01T00:00:00+00:00"
 wsb = WarmSB({
-    ("autowriter", "tv_project_map"): [{"id": i, "project_id": p, "tv_project_id": tv} for i, (p, tv) in enumerate(
-        [("p-a", "T1"), ("p-b", "T2"), ("p-c", "T3"), ("p-d", None), ("p-e", "T5")])],
+    ("autowriter", "tv_project_map"): [{"project_id": p, "tv_project_id": tv} for p, tv in
+                                        [("p-e", "T5"), ("p-b", "T2"), ("p-a", "T1"), ("p-d", None), ("p-c", "T3")]],
     ("autowriter", "batches"): [{"id": i, "project_id": p, "created_at": at, "params": params} for i, (p, at, params) in enumerate([
         ("p-a", NEW, {"source": "desk"}), ("p-b", NEW, '{"source": "ingest"}'), ("p-c", OLD, None),
         ("p-d", NEW, None), ("p-x", NEW, None), ("p-e", NEW, "不是 JSON"), ("p-b", NEW, {"source": "ingest"})])],
@@ -2694,10 +2717,43 @@ assert [r["id"] for r in got] == ["p-a", "p-e"], \
     f"只留近 30 天有非 ingest 成稿批的已映射项目 (ingest 不管是 dict 还是 JSON 串都排; 没映射 / 映射缺 TV 项目 / 批太老的不要): {got}"
 assert wsb.reads.count(("autowriter", "tv_project_map")) == 3 and wsb.reads.count(("autowriter", "batches")) == 4, \
     f"每页 {core._WARM_PAGE} 行时两张表都要翻到最后一页 (p-e 的映射和批都在第 3 页; 末页满了再读一页空的): {wsb.reads}"
+assert not any("id" in r for r in wsb.tables[("autowriter", "tv_project_map")]), "假库的映射表不能有 id 列 (生产没有)"
+
+# ⑦ D-237: 整条预热从读库到计数接起来跑一遍 (只打桩选卡, active_mapped_projects 用真的) —— 12-18 前这一步一直是
+# 打桩的, 所以「读映射表就 400、每晚 active_projects=0」没被抓到。
+wsb.reads.clear()
+w_seen: list = []
+
+
+def w_fn2(brief, *, model=None, _status_out=None):
+    w_seen.append(brief["project_id"])
+    _status_out["status"] = core.STATUS_OK
+    return [{"note_id": "n1"}]
+
+
+saved_ap = core.active_mapped_projects
+core.active_mapped_projects = lambda sb, days=30: saved_ap(sb, days=days, now=_dt(2026, 12, 17, tzinfo=_tz.utc))
+res = core.warm_active_projects(wsb, select_fn=w_fn2)
+assert res["error"] is None and res["active_projects"] == 2 and res["attempted"] == 2 and res["succeeded"] == 2, \
+    f"假库上整条预热要真读到两个活跃项目, 不能读库报错就回 0: {res}"
+assert w_seen == ["p-a", "p-e"], w_seen
+saved_order = core._WARM_ORDER
+core._WARM_ORDER = {}  # 还原成 12-18 前的写法: 一律 order("id")
+try:
+    core.active_mapped_projects(wsb)
+    raise AssertionError("映射表按 id 排应当被假库当 400 打回")
+except PostgrestBadRequest:
+    pass
+logging.getLogger("flywheel_librarian").disabled = True
+res = core.warm_active_projects(wsb, select_fn=w_fn2)
+logging.getLogger("flywheel_librarian").disabled = False
+assert res["error"] == "PostgrestBadRequest" and res["active_projects"] == 0, res
+core._WARM_ORDER, core.active_mapped_projects = saved_order, saved_ap
 
 (core.get_cache, core.put_cache, core._with_hits, core._select_via_llm, core.active_mapped_projects,
  core.librarian_select, core._cached_or_select, core._land, core._WARM_PAGE) = saved_w
 print("✓ D-232 / D-233 预热 (D-235 补测): 新卡没答完不调模型、不写缓存 (status=skipped_unanswered, 真借阅照旧); 写缓存不带 "
       "last_hit_at / select_ms, 同一个键上真借阅的戳留着; 命中不刷戳、标 cache=hit; 跳过的那次不给并上来的请求; 计数 skipped / "
-      "cached 不算失败、老判据不误报、只回数和固定状态词; 预热 brief 和写作台空 delta 借卡一字不差; 活跃项目排 ingest、翻完每一页")
+      "cached 不算失败、老判据不误报、只回数和固定状态词; 预热 brief 和写作台空 delta 借卡一字不差; 活跃项目排 ingest、翻完每一页; "
+      "D-237 按每张表真有的主键排 (映射表没有 id 列), 整条预热在假库上读得到活跃项目")
 print("\ncheck_librarian_shortlist: all checks passed")

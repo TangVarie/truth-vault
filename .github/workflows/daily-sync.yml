@@ -475,6 +475,7 @@ jobs:
           set -o pipefail
           # D-235: succeeded 含 skipped (新卡还没答完、没调模型); cached = 命中已有缓存。真花了钱的 = succeeded - skipped - cached。
           # statuses 只有固定状态词 (ok / no_match / degraded / error / skipped_unanswered) 和整数。
+          # D-237: 读库那一步失败时再带上异常类名 (只认 ASCII 字母数字; 12-18 前每晚都死在这一步, 日志里却只看得到一串 0)。
           if ! PYTHONPATH=.. python -m librarian.cli warm-active --days 30 2>/dev/null | python -c '
           import json, sys
           try:
@@ -482,8 +483,10 @@ jobs:
               keys = ("active_projects", "attempted", "succeeded", "skipped", "cached", "failed")
               if not all(type(x[k]) is int and x[k] >= 0 for k in keys): sys.exit(1)
               st = x.get("statuses") or {}
+              err = x.get("error")
               print(" ".join(k+"="+str(x[k]) for k in keys), "statuses=" + ",".join(
-                  k+":"+str(v) for k, v in sorted(st.items()) if k.replace("_", "").isalpha() and type(v) is int))
+                  k+":"+str(v) for k, v in sorted(st.items()) if k.replace("_", "").isalpha() and type(v) is int),
+                  *(["error=" + err] if type(err) is str and err.isascii() and err.isalnum() else []))
               sys.exit(int(bool(x.get("error") or x["failed"] or x["active_projects"] != x["attempted"] or x["succeeded"] != x["attempted"])))
           except Exception:
               sys.exit(1)

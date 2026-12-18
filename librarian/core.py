@@ -1706,16 +1706,24 @@ def build_warm_brief(project: dict) -> dict:
     }
 
 
+# D-237: 翻页要按表里真有、且能把行排死的列排 (主键)。tv_project_map 没有 id 列, 主键是
+# (tv_project_id, project_id) —— 原先一律 order("id"), 库回 400, 预热从加上那天起每晚都是 active_projects=0。
+_WARM_ORDER = {("autowriter", "tv_project_map"): ("tv_project_id", "project_id")}
+
+
 def _warm_paged(sb, schema: str, table: str, cols: str, *, gte_col: Optional[str] = None,
                 gte_val: Optional[str] = None) -> list[dict]:
-    """只读翻页(schema.table.select, 按 id 排; 每页 WARM_PAGE)。"""
+    """只读翻页(schema.table.select, 按主键排 —— 默认 id, 见 _WARM_ORDER; 每页 WARM_PAGE)。"""
     out: list[dict] = []
     off = 0
+    order_cols = _WARM_ORDER.get((schema, table), ("id",))
     while True:
         q = sb.schema(schema).table(table).select(cols)
         if gte_col and gte_val:
             q = q.gte(gte_col, gte_val)
-        rows = (q.order("id").range(off, off + _WARM_PAGE - 1).execute()).data or []
+        for col in order_cols:  # postgrest-py 的 .order() 是追加 (见 scripts/_common.py fetch_all_pages)
+            q = q.order(col)
+        rows = (q.range(off, off + _WARM_PAGE - 1).execute()).data or []
         out.extend(r for r in rows if isinstance(r, dict))
         if len(rows) < _WARM_PAGE:
             break
