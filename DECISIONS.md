@@ -11843,17 +11843,26 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
      - 再每 4 题一批，用**模型自带的网页搜索**（Anthropic `web_search` 服务端工具）逐题查权威出处起草。
      - 每条至少一个出处，而且出处必须是这次搜索真查到的网址；小红书、知乎、微博这类内容站点不算出处。没出处的题不写。
      - 用哪个模型由 worker 的 `KNOWLEDGE_DRAFT_MODEL` 定，默认值写在 sanshengliubu `knowledge_draft/settings.py`。
-     - 钱：每单 $6、每月 $60（按 token 和每次搜索 $0.01 估，超了停，已经起草的留着）。
+     - 钱：每单 $6、每月 $60（按 token 和每次搜索 $0.01 估，超了停，已经起草的留着）。12-18 补：换了默认模型后每单默认 $10，见「执行」。
 **和 D-238 Rejected ② 不矛盾**：那条否的是「每次评论前让模型联网搜」（慢、花钱、搜到的没人核）。这里搜一次、起草成待核、团队核过才给写手，写手那边照旧只按别名查核过的条目，不联网。
 **验证**：
 - aw：知识相关 180 项通过；全量 7600 通过，另 5 条是已知的环境问题（D-238 记过）；本地 PostgreSQL 16 `sql_parity_check` 全过（030 两遍幂等，CHECK、一个包同时只能一单的部分唯一索引都钉住）；`doctor` 探 030。
 - sanshengliubu：全量 455 通过，新增 `tests/test_knowledge_draft.py` 26 项（出处必须是搜到的、预算到了停、停机时把单子放回去、心跳、回收、月上限）。
 - linkcheck：全量 5802 通过，新增 `tests/test_knowledge_collect.py`。Node Playwright 在本地面板加假写作台、假 TikHub 上跑过：下单、采、交单，有单没跑完时表单收起。
 - 中转端口支不支持模型自带的网页搜索**没实测**（会话里不读 worker 的变量）。不支持时第一单会报 `no_web_search`，什么都不写；worker 里有一个只花约 $0.05 的探针 `python -m knowledge_draft.probe`，开之前先跑。
+**执行**（12-18，owner 当天说「合并并跑 030」，又说「记得艾特一下」Codex）：
+- 合并前在四个 PR 上 @codex 复审：linkcheck#194、TV#439 没发现大问题；aw#229 一条 P2（「全部最多 3 单」跨包不是原子的，并发时最坏 4 单；软上限，不改，线程里回了理由）；sanshengliubu#62 四条 P2，worker 开关开之前另开 PR 修（下面）。
+- 合并：aw#229 → `403c52b`（09:09 UTC），sanshengliubu#62 → `b159419`，linkcheck#194 → `0f3e593`（09:10 前后）。
+- 生产库跑了 `030`（Supabase 迁移记录名 `aw_030_knowledge_drafts`）。读数：`autowriter.knowledge_draft_jobs` 开了 RLS、属主 postgres、没有 policy；service_role 有增删改查，anon / authenticated 没有授权；索引 `_pkey`、`_one_open`（一个包同时只能一单）、`_pack`、`_queue`；0 行。
+- Railway 六个服务都从合并的提交部署成功：写作台两个（`403c52b`，09:10–09:11），三省六部两个（`b159419`，09:11），运营面板两个（`0f3e593`，09:11 / 09:21）。worker 开关 `KNOWLEDGE_DRAFT_JOBS` 没动，还是关的。
+- **合并后 owner 又问了两句，跟着改**：
+  - 「面板用 linkcheck 的 TikHub 实时端口，如果端口挂了呢？」原来一个请求失败只少那一份，全失败也照样交单、只按网页搜索起草；但不会换家，TikHub 卡住时要一个个等完超时（最长十几分钟）。改成 TikHub 连着两次失败换 SocialDataX（linkcheck 别处本来就拿它当 TikHub 的备用），两家都不通立刻停、单子照样交，面板写清是哪家没通（linkcheck 新 PR）。
+  - 起草的默认模型：owner 指出原来那一档「没有好价格又没有一线效果，都是要被淘汰的东西了」，该从他给的模型库里挑。改成写作台模型库（aw `config.py` 的 `CLAUDE_MODELS`）里最强的 Opus 档：起草知识要的是对、量又不大。价按写作台同一个算法（官方价 × 中转倍率 1.8）；这一档总是会思考，输出上限放宽；单子默认预算 $6 → $10（20 条一单按中转价约 $4～7），每月 $60 不变。想省钱可以换模型库里的 Sonnet 档。
+  - TangVarie/sanshengliubu#63（草稿）：修 #62 复审的四条（出处比对只去掉追踪参数、`?id=1` 和 `?id=2` 不再算同一页；暂停续写之前重新查单子预算；每次付费请求之前先把预留带认领令牌写进库；搜索出错不算搜到，搜索服务暂时不可用就重试、不当成「没找到」）＋ 上面的默认模型 ＋ 钉 `403c52b`。全量 465 通过。
 **等 owner 的**（W-77）：
-1. 合并三个 PR：先 aw#229，再 sanshengliubu#62 和 linkcheck#194。三个都是暗上线：worker 开关 `KNOWLEDGE_DRAFT_JOBS` 默认关；写作台还不是能起草的那一版时，面板那一块不显示。
-2. 点头后由工程在生产库跑 `030`。
-3. 工程在 worker 跑一次探针，过了以后在三省六部 worker 设 `KNOWLEDGE_DRAFT_JOBS=1`。
+1. 合并三个 PR：先 aw#229，再 sanshengliubu#62 和 linkcheck#194。三个都是暗上线：worker 开关 `KNOWLEDGE_DRAFT_JOBS` 默认关；写作台还不是能起草的那一版时，面板那一块不显示。 **12-18 办完**（见「执行」）。
+2. 点头后由工程在生产库跑 `030`。 **12-18 办完**。
+3. 先合 sanshengliubu#63 和 linkcheck 换家那个 PR；工程在 worker 跑一次探针（新默认模型在中转端口上能不能用自带搜索），过了以后在三省六部 worker 设 `KNOWLEDGE_DRAFT_JOBS=1`。
 4. 可选：调 `KNOWLEDGE_XHS_MONTHLY_CAP_YUAN`（面板服务，默认 ¥50）和 worker 的 `KNOWLEDGE_DRAFT_MONTHLY_USD`（默认 $60）。
 **不用 owner 做的**：下单、核、补充都由团队在面板里做，每次留名。
 **Rejected**：
