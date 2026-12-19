@@ -7,14 +7,14 @@
 ## 12-18 夜间预热修好（D-237，最新）
 
 - 馆员夜间预热（daily-sync 预热那一步，D-233）从加上起一晚都没跑成：`librarian/core.py` 的 `_warm_paged` 一律按 `id` 排，`autowriter.tv_project_map` 没有 `id` 列，库回 400，每晚打一串 0 加一行 warning。没花过钱，也没写进过一行缓存。owner 12-18 定「修好预热」：映射表改按主键 `(tv_project_id, project_id)` 排；`check_librarian_shortlist.py` §14 的假库按生产真实列认排序、整条预热接起来跑；预热那一步读库失败时多打 `error=<异常类名>`。
-- 修之前只读核过：修好后每晚最多约 9 次付费选卡，可写手借卡几乎都带 delta，过去 30 天能被预热行命中的借卡只有约 2 次（D-237 ④），所以量命中提前到 12-28，近于 0 就摘掉 daily-sync 那一步。
-- 还要看的：修好后的第一趟夜跑（预计 12-19）预热那一步 `active_projects` 不是 0、`attempted` = `active_projects`、没有 warning（ROC-01）；量命中从那晚起算（ROC-05，12-28）。
+- 修之前只读核过：修好后每晚最多约 9 次付费选卡，可写手借卡几乎都带 delta，过去 30 天能被预热行命中的借卡只有约 2 次（D-237 ④），所以量命中提前到 12-28。工程建议现在就停，owner 12-18 回「跑到12-28再定」：预热照跑，12-28 量完报 owner 再定。
+- 12-19 核过（只读）：修好后第一趟夜跑预热那一步 `active_projects=9 attempted=9 succeeded=9 skipped=0 cached=0 failed=0`、没有 warning，缓存表当晚新写 9 行预热行，映射表那条请求回 200；ROC-01 关（D-237「12-19 补」）。量命中从这晚起算（ROC-05，12-28）；同一天预热行和真实借卡行的书架版本串逐字比对要等工作日的真实借卡，12-28 那次一起看。
 
 ## 12-17 1.0 合并后（D-236）
 
 - 五个 1.0 PR 12-17 10:52–11:00 UTC 合完，本仓是 TangVarie/truth-vault#435（`4b851aa`），合后 librarian、tv-worker、onboarder 部署 SUCCESS；各仓 SHA 和核对见 D-235 第 9a 条。tag `roc-v1.0.0` 没打成（GitHub 403），版本锚点用合并 SHA。
 - 版本说明 §6 的八件 owner 授权工程代定（D-236）。和 TV 有关的：对外看板 `/board` 和首页不再说「真实战绩」「可查证」，`dashboard/scripts/check-public-wording.mjs` 禁用这两个词（合成展示层的口径和逻辑没动，剩下的在 ROC-02）；三个 Railway 服务的 watchPatterns 加了 `!/TEAM-UPDATES.md`，抄本同步；夜间预热保留，约 2027-01-15 只读量一次命中（OPEN-ITEMS §0、ROC-05）。
-- 还要看的：合并后第一趟合格夜跑 daily-sync 预热那一步的 `skipped` / `cached`（ROC-01）。12-18 那趟读到 0，是预热本来就没跑成，见上一节 D-237。
+- 合并后第一趟合格夜跑 daily-sync 预热那一步的 `skipped` / `cached`（ROC-01）：12-18 那趟读到 0，是预热本来就没跑成（D-237）；修好后 12-19 那趟对上了，ROC-01 12-19 关。
 
 ## 12-17 ROC1.0 审查修复（D-235）
 
