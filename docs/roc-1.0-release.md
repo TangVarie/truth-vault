@@ -5,7 +5,7 @@
 
 ## 0. 一句话
 
-**扶摇ROC 系统**是芭梧（BYWOOD）内部的小红书种草营销系统，由五个公开仓库组成：truth-vault、autowriter、JevforCoentent、linkcheck 四个主库，加上只剩背景卡 worker 在跑的 sanshengliubu。上周起几个代理分别迭代了前端界面与交互、后端流程与成本、实际跑出来的效果。1.0 这一版在这些迭代之上做了一次全系统阶段审查，修掉能安全修的问题，把剩下的写清楚，然后定版。
+**扶摇ROC 系统**是芭梧（BYWOOD）内部的小红书种草营销系统，由五个公开仓库组成：truth-vault、autowriter、JevforCoentent、linkcheck 四个主库，加上只跑一个 worker 的 sanshengliubu（项目背景卡；12-18 起还有行业知识自动起草）。上周起几个代理分别迭代了前端界面与交互、后端流程与成本、实际跑出来的效果。1.0 这一版在这些迭代之上做了一次全系统阶段审查，修掉能安全修的问题，把剩下的写清楚，然后定版。
 
 版本号：**扶摇ROC 1.0.0**。五个仓 12-17 都合了，版本锚点是五个合并 SHA（D-235 第 9a 条）；tag `roc-v1.0.0` 这个会话建不了（GitHub 拒了），owner 想要可以在各仓的 Releases 页面照这五个 SHA 补。§6 原来等你拍板的八件，12-17 你授权工程代定了，结果见 §6 和 D-236。各仓内部原有的版本号（写作台协议 `00ff79b30fcc`、判定口径 `jev-1.14.0`、首图 `fi-v0.3` 等）照旧，系统版本只是把它们钉在一起的一个名字。
 
@@ -25,10 +25,10 @@ ROC 是芭梧对客户讲的执行框架（对外首页上那三张 R-O-C 卡）
 | 仓库 | 管什么 | 默认分支 | 跑在哪 | 怎么看活着 |
 |---|---|---|---|---|
 | truth-vault（TV） | 数据库房：飞书表夜跑入库、评论 / essence / 内容特征 / 首图标注、闸一二三（内容特征要过的三道检验：测得准、有区分度、对新帖也成立）、经验卡书架、工作台与策略版本表、看板；四库共用的待办、决定、合并闸门 | `main` | GitHub Actions 夜跑（daily-sync、features-sync、首图）；Railway：librarian、tv-worker、onboarder；Vercel：看板 | librarian `/health` |
-| autowriter（aw） | 写作台 deskcore（FastAPI + MCP）：发牌、借卡、存稿查重、拼交付稿、查规则、导出飞书、规定页、项目背景卡、多写手隔离 | `claude/xhs-content-workstation-BSEuH` | Railway：`uvicorn deskcore.app:app` + cron `python -m deskcore.cli tv-sync --all --write-tv` | `/health` 的 `build.commit`、`build.protocol_version` |
+| autowriter（aw） | 写作台 deskcore（FastAPI + MCP）：发牌、借卡、存稿查重、拼交付稿、查规则、导出飞书、规定页、项目背景卡、多写手隔离；12-18 起行业知识库（只给团队核过的条目，D-238 / D-239） | `claude/xhs-content-workstation-BSEuH` | Railway：`uvicorn deskcore.app:app` + cron `python -m deskcore.cli tv-sync --all --write-tv` | `/health` 的 `build.commit`、`build.protocol_version` |
 | JevforCoentent（Jev） | 判定服务：规则编译与查稿、评论题、外部语料 | `main` | Railway：`uvicorn judge.api:app`；GitHub Actions：外部语料 | `/health` |
-| linkcheck | 已发帖巡查与写回飞书；监控 / 策略 / 运营面板；搜索可见；流量看板、数据湖 | `main` | Railway：面板服务 + cron（巡查、每日搜索检查） | 面板 `/healthz`、cron 的 `run_end` |
-| sanshengliubu（ssll） | 只剩项目背景卡 worker（D-217 起老流水线停用） | `main` | Railway：`python -m worker` | worker 日志 |
+| linkcheck | 已发帖巡查与写回飞书；监控 / 策略 / 运营面板；搜索可见；流量看板、数据湖；12-18 起运营面板「行业知识」页（团队写、改、核条目，下单自动起草时采小红书摘要，D-238 / D-239） | `main` | Railway：面板服务 + cron（巡查、每日搜索检查） | 面板 `/healthz`、cron 的 `run_end` |
+| sanshengliubu（ssll） | 一个 worker、两条认领线程：项目背景卡；行业知识自动起草（12-18 起开着，模型自带网页搜索查出处，起草的一律待核，D-239 / D-240）。D-217 起老流水线停用 | `main` | Railway：`python -m worker` | worker 日志 |
 
 **主链**：飞书投放表 → TV 夜跑入库 → 经验卡书架 → 写作台借卡 → 写手写稿、查规则（Jev）→ 导出回飞书 → 发帖后 linkcheck 巡查、搜索可见、策略面板 → 数回到 TV。
 
@@ -36,10 +36,13 @@ ROC 是芭梧对客户讲的执行框架（对外首页上那三张 R-O-C 卡）
 
 - 同一个数据库（Supabase）。
 - 中转备援代码在 TV、写作台、Jev 三个仓各有一份（TV / aw 的 `relay_failover.py`、Jev 的 `judge/relay.py`），内容一字不差，要改得三边一起改；1.0 起三仓各有一个 sha256 自动检查。
-- 写作台契约副本：写作台和三省六部各一份（`context.py`），两边都钉死了。
+- 写作台契约副本：写作台和三省六部各一份（`context.py`），两边都钉死了。12-18 起又多一份行业知识契约 `knowledge.py`（写作台 `deskcore/knowledge.py` ↔ 三省六部 `context_card/desk_contract/knowledge.py`，sha 钉在三省六部同目录 `__init__.py` 的 `KNOWLEDGE_SHA256`）：写作台改了原样拷过去、改 sha，别手改。
+- 三省六部的知识起草线程用自己的官方 API 钥匙（`KNOWLEDGE_DRAFT_API_KEY`，直连 `api.anthropic.com`），不走背景卡用的那个中转：12-18 探过，那个中转不跑模型自带的网页搜索。花费一单 $10、一个月 $60 封顶（D-239「执行」）。
 - Jev 的题库副本是从 TV 拷的，只能用专门的脚本 `scripts/revendor_tv.py` 拷（`SHA256SUMS` 核对）。
 - TikHub 账户 Jev 和 linkcheck 共用，余额一起扣。
 - 合并闸门 `scripts/codex_gate.py` 放在 TV。
+
+**12-21 补**：12-18 下午上了行业知识库和自动起草（D-238～D-240，四个仓 16 个 PR），本节的表、§0 那句和上面「共用的东西」已跟上；当时 1.0 定版是 12-17，§3～§7 照旧是那天的结论。
 
 ## 3. 1.0 审查怎么做的、结论
 
