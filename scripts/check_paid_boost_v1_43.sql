@@ -3,6 +3,7 @@
 --   ① 多选「开投时间」里每个日子各算一次投流; 同一天写两次算一次、取最早的时刻; 不写年的照发布日推年份;
 --   ② 「开投时评论」: 带日子的按日子对, 不带日子的个数和日子一样多才按先后对, 对不上回 NULL 不写 0;
 --      单个数配单行投流只在「开投时间」一个都没写时用 (写过的, 窗口外 / 认不出也算, 不配);
+--      两个格子里有认不出的值 (「下周」「待填」), 按先后和单个数都不配;
 --   ③ 「投流结果」只有「没投上」才不算, 还选了别的照算;
 --   ④ 发布前、未来的日子不入事件, 但不打乱先后配对; 🍟 那天格子里没写开投时间的那一行开投时间是 NULL;
 --   ⑤ 两个新函数逐个格子元素的解析; anon / authenticated 无权限, service_role 可用。
@@ -31,7 +32,7 @@ INSERT INTO truth_vault.notes (note_id, project_id, raw_content, publish_time, r
    '{"开投时间": ["2026/10/16", "2026/10/19"], "开投时评论": ["25"]}'),
   -- 6. 同一天写了两次: 一行, 取早的那个时刻
   ('CI_V43_sameday', 'CI_V43', 'c', '2026-10-10 04:00',
-   '{"开投时间": ["2026/10/16 20:00", "2026/10/16 10:00"]}'),
+   '{"开投时间": ["2026/10/16 20:00", "2026/10/16 10:00"], "开投时评论": ["7"]}'),
   -- 7. 🍟 那天和开投时间不是同一天: 两行; 🍟 那一行开投时间、开投时评论都是 NULL
   ('CI_V43_marker', 'CI_V43', 'c', '2026-10-10 04:00',
    '{"维护情况": ["10/17🍟"], "开投时间": ["2026/10/15"], "开投时评论": [12]}'),
@@ -46,7 +47,13 @@ INSERT INTO truth_vault.notes (note_id, project_id, raw_content, publish_time, r
    '{"开投时间": ["2026/10/05", "2026/10/16"], "开投时评论": ["25"]}'),
   -- 11. 开投时间写了认不出的「下周」, 另有一个 🍟、一个数: 一样不配
   ('CI_V43_unread', 'CI_V43', 'c', '2026-10-10 04:00',
-   '{"维护情况": ["10/17🍟"], "开投时间": ["下周"], "开投时评论": "9"}');
+   '{"维护情况": ["10/17🍟"], "开投时间": ["下周"], "开投时评论": "9"}'),
+  -- 12. 开投时间里一个认不出、一个认得出, 一个数: 不按先后配
+  ('CI_V43_badstart', 'CI_V43', 'c', '2026-10-10 04:00',
+   '{"开投时间": ["下周", "2026/10/16"], "开投时评论": ["25"]}'),
+  -- 13. 开投时评论里有认不出的「待填」: 两个日子两个认得出的数也不按先后配 (会错位)
+  ('CI_V43_badcount', 'CI_V43', 'c', '2026-10-10 04:00',
+   '{"开投时间": ["2026/10/15", "2026/10/16"], "开投时评论": ["待填", "25", "30"]}');
 
 DO $$
 DECLARE
@@ -99,6 +106,8 @@ BEGIN
     IF r.n <> 1 OR r.t <> timestamp '2026-10-16 10:00:00' THEN
         RAISE EXCEPTION '① CI_V43_sameday: 同一天写两次应一行、取早的时刻 (得到 % 行, %)', r.n, r.t;
     END IF;
+    PERFORM 1 FROM truth_vault.v_paid_boost_events WHERE note_id = 'CI_V43_sameday' AND "开投时评论" = 7;
+    IF NOT FOUND THEN RAISE EXCEPTION '② CI_V43_sameday: 同一天写两次并成一行, 一个数照样按先后配上'; END IF;
 
     -- ④ 🍟 那天
     IF (SELECT count(*) FROM truth_vault.v_paid_boost_events WHERE note_id = 'CI_V43_marker') <> 2 THEN
@@ -136,6 +145,13 @@ BEGIN
      WHERE note_id = 'CI_V43_unread' AND boost_date = date '2026-10-17'
        AND "开投时间" IS NULL AND "开投时评论" IS NULL;
     IF NOT FOUND THEN RAISE EXCEPTION '③ CI_V43_unread: 开投时间写了认不出的值, 单个数不该配给 🍟 那一行'; END IF;
+    PERFORM 1 FROM truth_vault.v_paid_boost_events
+     WHERE note_id = 'CI_V43_badstart' AND boost_date = date '2026-10-16' AND "开投时评论" IS NULL;
+    IF NOT FOUND THEN RAISE EXCEPTION '② CI_V43_badstart: 开投时间里有认不出的值, 不该按先后配'; END IF;
+    IF (SELECT count(*) FROM truth_vault.v_paid_boost_events
+         WHERE note_id = 'CI_V43_badcount' AND "开投时评论" IS NULL) <> 2 THEN
+        RAISE EXCEPTION '② CI_V43_badcount: 开投时评论里有认不出的值, 两行都该是 NULL';
+    END IF;
 
     -- ⑤ 函数逐个元素
     IF (truth_vault.tv_parse_boost_start_elem('"2026年12月10日14:00"'::jsonb, date '2026-12-01', date '2026-12-21')).at_cn

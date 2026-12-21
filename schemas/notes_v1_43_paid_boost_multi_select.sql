@@ -22,6 +22,7 @@
 --            按各自在格子里的先后一一对上; ③ 只有一个不带日子的数、这一篇也只有一行投流,
 --            并且「开投时间」一个都没写 (只打了 🍟); 写过开投时间的 (日子在窗口外或认不出也算),
 --            这个数可能属于那一次, 不配。
+--            ② ③ 都要两个格子里没有认不出的值 (「下周」「待填」这种占着位置, 后面的会错位); 有就留 NULL。
 --        · boost_start_raw / comments_at_boost_start_raw 照旧是整个格子原样。
 --   3. v_paid_boost_evidence 定义照 v1_42 原样重建 (透传上面两列), 列不变。
 -- 隐私与 G5 边界: 只读「开投时间」「开投时评论」「投流结果」(顶层优先, 缺键回退 _undeclared);
@@ -199,6 +200,20 @@ g26_count AS MATERIALIZED (
     CROSS JOIN LATERAL truth_vault.tv_parse_boost_count_elem(e.elem, g.publish_cn_date, g.today_cn) AS p
     WHERE p.val IS NOT NULL
 ),
+g26_bad AS (
+    -- 两个格子里认不出的值各几个 (「下周」「待填」这种): 有一个, 不带日子的数就没法按先后对、也不能当唯一的数配
+    -- (认不出的那个占着一个位置, 后面的全错位; Codex 12-21 P2)。窗口外的日子认得出, 不算在这里, 照旧占位
+    SELECT g.note_id,
+           (SELECT count(*)
+              FROM truth_vault.tv_cell_elements(g.start_cell) AS e
+              CROSS JOIN LATERAL truth_vault.tv_parse_boost_start_elem(e.elem, g.publish_cn_date, g.today_cn) AS p
+             WHERE p.at_cn IS NULL) AS n_start_bad,
+           (SELECT count(*)
+              FROM truth_vault.tv_cell_elements(g.start_comments_cell) AS e
+              CROSS JOIN LATERAL truth_vault.tv_parse_boost_count_elem(e.elem, g.publish_cn_date, g.today_cn) AS p
+             WHERE p.val IS NULL) AS n_count_bad
+    FROM g26 g
+),
 g26_count_plain AS (
     SELECT c.note_id, c.val,
            row_number() OVER (PARTITION BY c.note_id ORDER BY c.ord) AS k,
@@ -259,11 +274,13 @@ x0 AS (
            CASE WHEN cardinality(ev.ops_effect_txt) = 1 THEN ev.ops_effect_txt[1]::numeric END AS ops_effect_value,
            g.start_cell, g.start_comments_cell,
            st.start_at_cn, st.k AS start_k, st.n_starts, g.n_start_elems,
+           coalesce(b.n_start_bad, 0) + coalesce(b.n_count_bad, 0) AS n_bad,
            count(*) OVER (PARTITION BY ev.note_id) AS n_events
     FROM ev
     JOIN truth_vault.notes n ON n.note_id = ev.note_id
     LEFT JOIN g26 g ON g.note_id = ev.note_id
     LEFT JOIN g26_start_k st ON st.note_id = ev.note_id AND st.start_date = ev.boost_date
+    LEFT JOIN g26_bad b ON b.note_id = ev.note_id
 ),
 x AS (
     SELECT x0.*,
@@ -272,12 +289,13 @@ x AS (
                  WHERE c.note_id = x0.note_id AND c.on_date = x0.boost_date
                  ORDER BY c.ord LIMIT 1),
                (SELECT cp.val FROM g26_count_plain cp
-                 WHERE cp.note_id = x0.note_id AND cp.k = x0.start_k AND cp.n_plain = x0.n_starts),
+                 WHERE cp.note_id = x0.note_id AND cp.k = x0.start_k AND cp.n_plain = x0.n_starts
+                   AND x0.n_bad = 0),
                -- ③ 只给「开投时间」一个都没写 (只有 🍟) 的篇: 写过开投时间、哪怕日子落在窗口外或认不出,
                --    这个数也可能是那一次的, 不能硬配给剩下的这一行 (Codex 12-21 P2)
                (SELECT cp.val FROM g26_count_plain cp
                  WHERE cp.note_id = x0.note_id AND cp.n_plain = 1 AND x0.n_events = 1
-                   AND coalesce(x0.n_start_elems, 0) = 0)
+                   AND coalesce(x0.n_start_elems, 0) = 0 AND x0.n_bad = 0)
            ) AS start_comments
     FROM x0
 )
