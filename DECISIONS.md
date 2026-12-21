@@ -12070,6 +12070,26 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 
 **以后照这样做**：面板要记「人处理过了」这种只给面板自己用的状态，存「面板设置」的一格，不往业务表加列；给只读的页面加写路径，在决定标题里写明「第一条写路径」，并写清 owner 不要时怎么撤。本条起，下一个新号从 **D-245** 起。
 
+## D-245 · 文档跟上 12-18 上线的行业知识库；写作台根目录 Streamlit 文件标退役、加 AGENTS.md（2026-12-21，工程；只改文档和注释，不改行为）
+
+**What**：12-18 下午四个仓合了 16 个 PR（D-238～D-240），各仓交接和入口文档没跟上：版本说明 §0 / §2 还写三省六部「只剩背景卡」；三省六部 HANDOFF 写知识起草线程「默认关」，线上 12-18 10:33 UTC 起就开着；aw HANDOFF 写 030「生产库还没跑」，D-239 记当天已跑；TEAM-UPDATES 没登记 12-18 的三件。另一件：12-15 D-228 在 aw 根目录早已不上线的 Streamlit `app.py` 上做了一轮 toast / 撤销条（`a4fed33`，+1,094 行），线上写作台一行没生效；仓里没有任何文件告诉新会话线上入口是 `deskcore/`，`app.py` 开头还写着「Main Streamlit Application」。
+
+**做了什么**：
+- TV：`docs/roc-1.0-release.md` §0 那句、§2 表里 aw / linkcheck / 三省六部三行、「几个仓共用的东西」（第 4 组契约副本 `knowledge.py`；三省六部起草线程用自己的官方 API 钥匙、一单 $10 / 一月 $60）跟上，§2 末尾加「12-21 补」；`TEAM-UPDATES.md` 补 12-18 三行（行业知识库、自动起草、用户视角条目），状态都是「待同步」。
+- 三省六部 `HANDOFF.md`：两条线程、线上已开（D-239「执行」的读数）、D-240 用户视角条目。
+- aw `HANDOFF.md`：030 改成 12-18 已执行；起草线程已开；D-240 起「用户视角」条目可以不带链接；「线上跑着什么」加一句根目录 Streamlit 文件不上线。
+- aw 新增 `AGENTS.md`（线上跑什么、别在退役文件上加功能、W-62 冻结、哪些合并会重启写作台）和 `CLAUDE.md`（只引用 `AGENTS.md`）；`app.py`、`auth.py`、`generation_service.py`、`worker.py` 文件头 docstring 开头加「已退役」一段，`ui_feedback.py` 加「只给 Streamlit 界面用、写作台进程会加载但不调用」一段。只改 docstring，不删代码、不改逻辑。
+
+**怎么核过的**：Railway 抄本 `docs/railway-service-settings.json` 里 aw 只有 `uvicorn deskcore.app:app` 和 tv-sync cron 两个服务；按 AST 算 deskcore 直接和间接 import 的根目录模块，不含 `app` / `auth` / `generation_service` / `worker`；`ui_feedback` 只经 `memory.py` 顶层 import 进来，deskcore 调到的 `memory` 函数（`build_layered_system_prompt` 等）一个都不碰它。
+
+**要知道的**：aw 那个 PR 改了根目录 `.py`、加了根目录文件，按 watchPatterns 合并会让写作台重新部署一次（写手正在写会被打断），最好写手下班后合。三省六部合到 main 自动部署 worker，最好在没有起草单在跑时合。TV 只动 `docs/`、`TEAM-UPDATES.md`、`DECISIONS.md`，不重新部署。
+
+**Rejected**：① 这次就删 aw 根目录 Streamlit 代码——版本说明 §7 第 4 条要一次一块、先记 D 号，删 `generation_service` / `worker` 还要连带测试；先标记，删放进 §7 的排期。② 只写 `HANDOFF.md`、不加根目录文件（不会重新部署）——D-228 那次的会话照样没读 HANDOFF；代理工具会自动读的是仓根的 `AGENTS.md` / `CLAUDE.md`。③ 先在 Railway 把 `AGENTS.md` / `CLAUDE.md` 加进 watchPatterns 排除项再合——要改线上服务设置，留给 owner 定；不排除的代价只是以后改这两个文件时多部署一次。
+
+**出处**：D-238～D-240 的「执行」；D-228；`docs/roc-1.0-release.md` §5、§7；aw `tests/test_railway_watch_patterns.py`。
+
+**以后照这样做**：一批上线改了某个仓「在跑什么」，同一批 PR 里把那个仓的 HANDOFF、TV 版本说明 §2 和 TEAM-UPDATES 一起改；在 aw 加功能前先看仓根 `AGENTS.md`。本条起，下一个新号从 **D-246** 起（TangVarie/truth-vault#446 也写的 D-244，和已合的 D-244 撞号，它合并前要改号）。
+
 ## D-246 · 「维护情况」认 linkcheck 新表模板的两个默认标签：关注（评论）= 50 条、重点关注（大爆）= 150 条；模板登记新公式列「评论增长数」（2026-12-21，owner 定 + 工程）
 
 **What**：运营要 linkcheck 新建表模板改几处（linkcheck 同日一单）：「维护情况」默认带「关注（评论）」「重点关注（大爆）」两个标签；去掉「维护时间」「维护效果」；加飞书公式列「评论增长数」；投流列改多选。真知库按取值认「维护情况」（`_CM_MV_TICKET`，只认「关注」=20、「重点关注⭐️」=50），新标签不认，带新标签的爆贴会被当成没铺评、流回爆款池。
