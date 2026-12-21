@@ -12056,7 +12056,7 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 
 **做了什么**：TangVarie/linkcheck#198（分支 `claude/inspiring-ptolemy-spsnpl`）。`strategy.py`（`super_hot`、`pin_lost_rows`）、`panel_view.py`（项目总表的格子、跳转单子、勾选脚本）、`rising.py` / `rising_view.py`（勾了的分开算、卡上的勾）、`panel.py`（`HighMarks`、`POST /api/strategy/high-done`）、`panel_settings.KEY_HIGH_DONE`。顺手修两个老毛病：D-231 起点项目总表的一行，项目详情里卡片不见了（复制过去的卡带着长页的隐藏类）；总表读格子里的数时「2」后面的小字「全表 5」被读成 25。
 
-**验证**：linkcheck 全量 5916 tests OK；装 Playwright 另跑 9 个浏览器模块 121 tests OK（总表格子、单子开合与 Esc、详情里勾一处两处一起变、总表当场重算、撤销、写失败退回）；真服务器路由测试钉着登录、CSRF、409、400、502、读不到、不碰业务表。没碰生产。
+**验证**：linkcheck 全量 5918 tests OK；装 Playwright 另跑 9 个浏览器模块 123 tests OK（总表格子、单子开合与 Esc、详情里勾一处两处一起变、总表当场重算、撤销、写失败退回、存的时候项目详情关了又开新的那一份也跟上——这一条是 Codex 第一趟提的，已改）；真服务器路由测试钉着登录、CSRF、409、400、502、读不到、不碰业务表。没碰生产。
 
 **等 owner 的**：合并 TangVarie/linkcheck#198（Codex 两趟没意见、闸门过了再合，避开 00 / 08 / 16 UTC）。合了以后跟运营说一声：勾的是「这篇处理过了」，不是改飞书。
 
