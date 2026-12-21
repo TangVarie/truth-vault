@@ -51,8 +51,13 @@ D-241 (2026-12-21) 贴主的标签认得更宽: 运营实际写的远不止 D-08
   · 不切: 行中间的标签没有动作字 (回 / 评 / 置顶, 「我觉得【贴主】说得对」); 标签前面那段既没标身份、去掉标签后
     又不超过 12 个字 (「大字报+【贴主评论】」「全live图【贴主评论】」, 生产里这样的都是注释)。
   · 【置顶】这种不带身份词的标签照旧原样留在正文里。
+D-242 (2026-12-21) 补两种 D-241 还漏的贴主写法 (生产 12-21 读出来 22 行):
+  · 只有标签、没有正文的一条 (「【贴主回复】」单独一行、正文写在下一行; 或者行尾剩下的一个标签) 管紧跟着的下一条:
+    那条自己没写身份时用它的身份。只管一条 (见 parse_comment_text)。
+  · 行首先是运营的一小段批注、再跟贴主标签 (「大字报+【贴主评论】」「全live图【贴主评论】」「有流量后评论【贴主评论】」):
+    批注和标签一起剥掉、算贴主。只认像批注的 (_is_lead_note); 「求链接【贴主回复】…」照 D-241 整行算素人。
 
-⚠️ D-085 / D-241 一次性清理 (改了切法 / 剥了前缀 / 换了角色之后, 【下一次同步】之后要 owner 做一次):
+⚠️ D-085 / D-241 / D-242 一次性清理 (改了切法 / 剥了前缀 / 换了角色之后, 【下一次同步】之后要 owner 做一次):
   切法变了, 已入库的「并成一条」的旧行、带【…】前缀的旧行和角色错了的旧行按 (role, content) 配不上新切出来的行 ——
   新行以新 id 插入, 旧行按本脚本「只报不删」的口径留在库里 (日志里记成「找不到了」)。不清的话
   同一篇的评论会有新旧两份, judge 回填评论时两份都判、按篇统计评论构成会重复。清法:
@@ -186,6 +191,12 @@ _NUM_PREFIX_RE = re.compile(r"^\(?\d+\)?[.、]\s*")              # 同 _parse_co
 _TAIL_NUM_RE = re.compile(r"\s\(?\d{1,2}\)?[.、]\s*$")          # 切点前面挂着的下一条编号 (「… 3. 【贴主回复】…」)
 _MIDLINE_ACT_RE = re.compile(r"回|评|置顶")                     # 行中间的标签还得带个动作字才切: 「我觉得【贴主】说得对」不切
 _GLUED_NOTE_MAX = 12   # 行中间标签前面那段没标身份、去掉标签只剩 ≤ 这么多字: 当注释 (「大字报+」「全live图」), 不切
+# D-242: 行首那段注释后面紧跟的是贴主 / 路人 / 运营标签时, 注释和标签一起剥掉、按标签定角色 (同【大字报】+【贴主评论】)。
+# 只认像运营批注的: ≤ _GLUED_NOTE_MAX 字、不以句末标点结尾、带下面这些字 (生产 12-21 这样的 5 行:「有流量后评论」
+# 「大字报+」×2「全live图」「live图*2」)。「求链接【贴主回复】…」「求图【贴主回复】…」这种可能是读者的短评论, 不认, 照 D-241 整行算素人。
+_LEAD_NOTE_RE = re.compile(r"[^【】]+(?=【)")
+_NOTE_WORD_RE = re.compile(r"大字报|live|流量|配图|截图|视频", re.IGNORECASE)
+_SENTENCE_END = "。.！!？?…~～"
 
 
 def _tag_role(inner: str) -> Optional[str]:
@@ -197,6 +208,13 @@ def _tag_role(inner: str) -> Optional[str]:
     return None
 
 
+def _is_lead_note(note: str) -> bool:
+    """行首、标签前面那一小段是不是运营的批注 (D-242, 见 _NOTE_WORD_RE 上面的说明)。"""
+    core = note.strip().rstrip("+＋➕*").strip()
+    return (0 < len(core) <= _GLUED_NOTE_MAX and core[-1] not in _SENTENCE_END
+            and bool(_NOTE_WORD_RE.search(core)))
+
+
 def _strip_role_tag(s: str) -> Optional[tuple[str, str]]:
     """行首 (已去掉编号) 的身份标签 → (角色, 正文); 不按标签定角色 → None (照原来的「名字: 内容」拆法走)。
 
@@ -206,22 +224,39 @@ def _strip_role_tag(s: str) -> Optional[tuple[str, str]]:
           剩下的只有标签 (【博主回复】【博主回复】) 当没有正文, 这一行跳过 (同 D-085 只有标签的行);
         - 是素人 (【素人回复贴主】【大字报】+【素人评论】【素人评论1】) → None: 角色本来就默认素人, 正文也照旧不动 ——
           这些行改了只换正文不换角色, 却要多清一批旧行、judge 多判一批, 不值 (D-241 Rejected)。
+    · D-242: 行首先是一小段运营批注 (「大字报+【贴主评论】…」「全live图【贴主评论】…」, _is_lead_note) 再跟身份标签:
+      照上面「前面挂着的标签」一样, 批注连同标签剥掉、按标签定角色; 只认带动作字 (回 / 评 / 置顶) 的贴主 / 路人 / 运营标签。
     """
     m = _BRACKET_ROLE_RE.match(s)
     if m:
         return _BRACKET_ROLES[m.group(1)], s[m.end():].strip()
+    note_end = 0
     run = _TAG_RUN_RE.match(s)
     if not run:
-        return None
-    for t in _TAG_RE.finditer(s, 0, run.end()):
+        note = _LEAD_NOTE_RE.match(s)
+        if not note or not _is_lead_note(note.group(0)):
+            return None
+        note_end = note.end()
+        run = _TAG_RUN_RE.match(s, note_end)
+        if not run:
+            return None
+    for t in _TAG_RE.finditer(s, note_end, run.end()):
         role = _tag_role(t.group(1))
         if role is None:
             continue
-        if role == "素人":
+        if role == "素人" or (note_end and not _MIDLINE_ACT_RE.search(t.group(1))):
             return None
         content = _JOINERS_RE.sub("", s[t.end():]).strip()
         return role, ("" if _TAGS_ONLY_RE.fullmatch(content) else content)
     return None
+
+
+def _lead_tag_role(s: str) -> Optional[str]:
+    """s (已去掉编号) 行首连着的标签里第一个身份词说的是谁 (素人也算); 没有 → None。D-242 拿它判「这一条自己写了身份」。"""
+    run = _TAG_RUN_RE.match(s)
+    if not run:
+        return None
+    return next((r for r in (_tag_role(t.group(1)) for t in _TAG_RE.finditer(s, 0, run.end())) if r), None)
 
 
 def _role_switch_at(s: str) -> Optional[int]:
@@ -376,16 +411,36 @@ def parse_comment_text(text: str, before_d241: bool = False) -> Iterator[tuple[s
     先按换行切, 每行再按 _split_inline_items 二次切 (D-085: 「 7. … 8. …」写在同一行), 再按换人说话的身份标签
     切 (D-241: 「【素人评论】… 【贴主回复】…」写在同一行, _split_role_switches)。
 
+    只有身份标签、没有正文的一条 (「【帖主回复】」, 正文写在下一行; 或者行尾剩下的一个标签) 管【紧跟着的下一条】:
+    那条自己没写身份、按默认算素人时, 用这个标签的身份 (D-242; 生产 12-21 贴主的这种写法 17 处, 全在 SPX / XIWU,
+    下一行就是正文)。只管一条: 带正文的标签行后面跟着的没标签的行, 有的是同一条评论的下一段、有的是别的读者 (LUMI),
+    分不清就不猜。
+
     before_d241=True: 照 D-241 之前的解析器原样解析 (不按换人切、只认 D-085 那几种标签)。D-241 之前写进库的行
-    就是它的输出; write_comments 拿它和现在的解析结果比, 分出哪些旧行是「切法变了」(parser_change)。"""
+    就是它的输出; write_comments 拿它和现在的解析结果比, 分出哪些旧行是「切法变了」(parser_change)。D-242 也算在
+    「现在的解析」里: 合并前库里的行都是 D-241 之前的解析器写的, 同一个比法照样分得出。"""
     if not text:
         return
+    pending: Optional[str] = None      # D-242: 上一条只有标签时, 它说的是谁
     for line in text.splitlines():
         for item in _split_inline_items(line):
             for piece in ([item] if before_d241 else _split_role_switches(item)):
                 parsed = _parse_comment_line(piece, before_d241)
-                if parsed is not None:
-                    yield parsed
+                if before_d241:
+                    if parsed is not None:
+                        yield parsed
+                    continue
+                s = _NUM_PREFIX_RE.sub("", piece.strip())
+                if parsed is None:
+                    tagged = _strip_role_tag(s) if s else None
+                    if tagged is not None:      # 解析不出、标签却认得出 = 只有标签没有正文
+                        pending = tagged[0]
+                    continue
+                role, content = parsed
+                if pending and role == "素人" and not _lead_tag_role(s):
+                    role = pending
+                pending = None
+                yield role, content
 
 
 # ════════════════════════════════════════════════════════════════════
