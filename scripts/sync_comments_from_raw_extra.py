@@ -1001,16 +1001,18 @@ def write_comments(
         if vanished_log is not None:
             # 同一段话这次解析成了别的角色 = 只是换了角色 (D-241: 老的「名字: 内容」拆法把「【作者带图回】：」当名字
             # 剥了, 库里的正文看不出标签, 光看正文判不出来)。比的是这次【完整的】解析结果, 不是待插入的行: owner 的清理
-            # 是夜跑把新行插完之后再 dry-run 出名单, 那时待插入的是空的 (Codex #443)。同一角色同一段话多出来的一份
-            # (运营删了重复的那条) 不算换角色。
+            # 是夜跑把新行插完之后再 dry-run 出名单, 那时待插入的是空的 (Codex #443)。这次解析里【还有】同一角色说这段话,
+            # 多出来的那条就是运营删了的重复, 不算换角色 —— 哪怕别的角色也说过同一段话 (Codex #443 第二轮)。
+            # 挡不住的: 同一篇里素人真说过「看图」、又有一条「【作者带图回】：看图」被旧拆法落成素人, 后者会记成
+            # source_removed; 宁可漏删也不错删。
             roles_of: dict[str, set[str]] = {}
             for p_role, p_content in parsed:
                 roles_of.setdefault((p_content or "").strip(), set()).add((p_role or "").strip())
             for r in vanished:
                 text = r.get("content") or ""
                 role = (r.get("comment_role") or "").strip()
-                changed = (_changed_by_parser(text, role)
-                           or bool(roles_of.get(text.strip(), set()) - {role}))
+                now_roles = roles_of.get(text.strip(), set())
+                changed = _changed_by_parser(text, role) or (bool(now_roles) and role not in now_roles)
                 vanished_log.append({
                     "note_id": note_id, "comment_id": r["comment_id"],
                     "comment_role": r.get("comment_role"), "content": r.get("content"),

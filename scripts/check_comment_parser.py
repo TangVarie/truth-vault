@@ -291,6 +291,14 @@ def check_migration_shape_d241() -> None:
            {"comment_id": "p_note3_c2", "content": "好用", "comment_role": "素人", "comment_order": 2}]
     assert M.write_comments(_FakeSB(dup), "p_note3", proj, [("素人", "好用")], dry_run=True, vanished_log=dup_log) == 0
     assert [v["kind"] for v in dup_log] == ["source_removed"], dup_log
+    # 同一段话素人、贴主都说过, 运营删了素人重复的那条: 这次解析里还有素人说这段话, 不是换角色 (Codex #443 第二轮)
+    dup_log = []
+    dup = [{"comment_id": "p_note4_c1", "content": "好的", "comment_role": "素人", "comment_order": 1},
+           {"comment_id": "p_note4_c2", "content": "好的", "comment_role": "素人", "comment_order": 2},
+           {"comment_id": "p_note4_c3", "content": "好的", "comment_role": "贴主", "comment_order": 3}]
+    assert M.write_comments(_FakeSB(dup), "p_note4", proj, [("素人", "好的"), ("贴主", "好的")],
+                            dry_run=True, vanished_log=dup_log) == 0
+    assert [(v["comment_id"], v["kind"]) for v in dup_log] == [("p_note4_c2", "source_removed")], dup_log
     # 「看图」那一行光看正文判不出 (没有标签留下来): 靠「同一段话这次解析成了别的角色」认出
     assert not M._changed_by_parser("看图", "素人")
     # 只看正文的判法 (整条 note 源被清空时只能这样): 说别人的标签在正文里 → parser_change; 说自己的不算
