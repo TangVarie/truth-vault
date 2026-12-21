@@ -60,7 +60,7 @@ D-241 (2026-12-21) 贴主的标签认得更宽: 运营实际写的远不止 D-08
          python sync_comments_from_raw_extra.py <项目> --dry-run --vanished-out vanished_<项目>.jsonl
        dry-run 只读不写; jsonl 每行一条「库里有、源里找不到」的评论, kind = parser_change 的是本次
        切法 / 前缀 / 角色改动造成的旧行 (它的内容按新规则会被切开、剥掉前缀, 正文里还留着说别人的身份标签, 或者同一段话
-       这次解析成了别的角色; 新行已经插进去之后再跑也一样), source_removed 是运营真删了的。parser_change 只看正文判, 宁可多报: 运营删掉的一条
+       这次解析成了别的角色, 或者旧拆法连冒号前的正文一起剥了; 新行已经插进去之后再跑也一样), source_removed 是运营真删了的。parser_change 只看正文判, 宁可多报: 运营删掉的一条
        正文里恰好带着【贴主】也会记成 parser_change —— 删之前人看一眼。
     2. 人看一遍 parser_change 那批, 按 comment_id 删掉 (DELETE FROM truth_vault.comments WHERE comment_id IN (…))。
        comments.parent_comment_id 是 ON DELETE SET NULL: 挂在旧行下面的楼层会断, 要楼层就重跑楼层重建。
@@ -308,6 +308,17 @@ def _changed_by_parser(content: str, role: str = "") -> bool:
     s = (content or "").strip()
     return (len(_split_inline_items(s)) > 1 or bool(_BRACKET_ROLE_RE.match(s))
             or _has_other_role_tag(s, role))
+
+
+def _legacy_name_split_tail(content: str) -> Optional[str]:
+    """D-241 之前, 认不出的标签后面跟着这段正文时, 旧的「名字 | 内容」/「名字: 内容」拆法会剩下哪段:
+    有竖线取第一个竖线后面, 否则取第一个冒号后面 (标签连冒号前的字被当成名字剥了)。没有可拆的 → None。
+    只给 write_comments 的 vanished 分类用 (「【帖主回复】规格：大号」旧行是素人「大号」)。"""
+    s = (content or "").strip()
+    if "|" in s:
+        return s.split("|", 1)[1].strip() or None
+    m = re.match(r"^[^:：]{0,20}[:：]\s*(.+)$", s)
+    return m.group(1).strip() if m else None
 
 
 def _parse_comment_line(line: str) -> Optional[tuple[str, str]]:
@@ -1005,14 +1016,23 @@ def write_comments(
             # 多出来的那条就是运营删了的重复, 不算换角色 —— 哪怕别的角色也说过同一段话 (Codex #443 第二轮)。
             # 挡不住的: 同一篇里素人真说过「看图」、又有一条「【作者带图回】：看图」被旧拆法落成素人, 后者会记成
             # source_removed; 宁可漏删也不错删。
+            # 旧拆法还会把冒号 / 竖线前面的正文连标签一起当名字剥掉 (「【帖主回复】规格：大号」旧行只剩「大号」,
+            # 新行是贴主「规格：大号」): 每条新解析也按旧拆法算一遍它会剩下的那段, 对得上也算 (Codex #443 第三轮)。
             roles_of: dict[str, set[str]] = {}
+            legacy_roles_of: dict[str, set[str]] = {}
             for p_role, p_content in parsed:
-                roles_of.setdefault((p_content or "").strip(), set()).add((p_role or "").strip())
+                p_role = (p_role or "").strip()
+                roles_of.setdefault((p_content or "").strip(), set()).add(p_role)
+                tail = _legacy_name_split_tail(p_content or "")
+                if tail:
+                    legacy_roles_of.setdefault(tail, set()).add(p_role)
             for r in vanished:
                 text = r.get("content") or ""
                 role = (r.get("comment_role") or "").strip()
                 now_roles = roles_of.get(text.strip(), set())
-                changed = _changed_by_parser(text, role) or (bool(now_roles) and role not in now_roles)
+                was_cut = legacy_roles_of.get(text.strip(), set()) - {role}
+                changed = (_changed_by_parser(text, role)
+                           or (role not in now_roles and (bool(now_roles) or bool(was_cut))))
                 vanished_log.append({
                     "note_id": note_id, "comment_id": r["comment_id"],
                     "comment_role": r.get("comment_role"), "content": r.get("content"),

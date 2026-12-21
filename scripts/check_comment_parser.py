@@ -299,6 +299,21 @@ def check_migration_shape_d241() -> None:
     assert M.write_comments(_FakeSB(dup), "p_note4", proj, [("素人", "好的"), ("贴主", "好的")],
                             dry_run=True, vanished_log=dup_log) == 0
     assert [(v["comment_id"], v["kind"]) for v in dup_log] == [("p_note4_c2", "source_removed")], dup_log
+    # 旧的「名字: 内容」/「名字 | 内容」拆法连标签带冒号 / 竖线前面的正文一起当名字剥了: 旧行只剩冒号后面那段,
+    # 和新正文对不上, 也得认成换角色 —— 第一次同步和插完之后再 dry-run 都一样 (Codex #443 第三轮)
+    src5 = "【帖主回复】规格：大号\n【帖主回复】颜色|白色\n【素人评论】好用"
+    parsed5 = list(parse_comment_text(src5))
+    assert parsed5 == [("贴主", "规格：大号"), ("贴主", "颜色|白色"), ("素人", "好用")], parsed5
+    old5 = [{"comment_id": "p_note5_c1", "content": "大号", "comment_role": "素人", "comment_order": 1},
+            {"comment_id": "p_note5_c2", "content": "白色", "comment_role": "素人", "comment_order": 2},
+            {"comment_id": "p_note5_c3", "content": "好用", "comment_role": "素人", "comment_order": 3},
+            {"comment_id": "p_note5_c4", "content": "号", "comment_role": "素人", "comment_order": 4}]   # 运营删的, 恰好是尾巴
+    sb5 = _FakeSB(old5)
+    for dry in (False, True):
+        log5: list[dict] = []
+        M.write_comments(sb5, "p_note5", proj, parsed5, dry_run=dry, vanished_log=log5)
+        assert {v["comment_id"]: v["kind"] for v in log5} == {
+            "p_note5_c1": "parser_change", "p_note5_c2": "parser_change", "p_note5_c4": "source_removed"}, (dry, log5)
     # 「看图」那一行光看正文判不出 (没有标签留下来): 靠「同一段话这次解析成了别的角色」认出
     assert not M._changed_by_parser("看图", "素人")
     # 只看正文的判法 (整条 note 源被清空时只能这样): 说别人的标签在正文里 → parser_change; 说自己的不算
