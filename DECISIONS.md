@@ -11989,7 +11989,7 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 
 **影响**（估计，以 owner 的 dry-run 名单为准）：在 D-241 的 284 行之外，再约 24 条旧行记 `parser_change`（只有标签那行的下一条 19、批注那行 5），新插约 24 条贴主行（SPX 约 8、XIWU_phase2 约 10、RIO 4、OKMAN 1、LUMI 1）。
 
-**做了什么**：TangVarie/truth-vault 本条的 PR（分支 `claude/inspiring-ptolemy-spsnpl`）。
+**做了什么**：TangVarie/truth-vault#445（分支 `claude/inspiring-ptolemy-spsnpl`）。
 - `scripts/sync_comments_from_raw_extra.py`：上面两条；模块头补 D-242 一段，清理那段改成「D-085 / D-241 / D-242」。
 - `scripts/check_comment_parser.py`：11 条 D-242 用例、9 条和 D-241 一样的反例、两条反证（一条一条单独解析，只有标签那行的身份传不到下一行；批注判法认得出读者短评论）；一节 D-242 迁移形状（假库里旧的 6 条一条不删，新的 3 条插入，只有标签那行的下一条、批注那行、标签那行本身记 `parser_change`，运营删的记 `source_removed`，不像批注的那行不动，插完之后再 dry-run 分类一样）。`CASES_D241_UNCHANGED` 里「大字报+【贴主评论】谢谢」「全live图【贴主评论】谢谢」两条挪进 D-242（结果改成贴主），原位换成「求链接【贴主回复】主页有」。
 
@@ -11997,7 +11997,7 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 - `check_comment_parser.py` 全过（6 + 10 + 29 + 7 + 13 + 11 + 9 条用例，三节迁移形状）。
 - 生产那 22 行（正文删短）用改后的解析器跑：19 条下一行和 5 行批注都成了贴主，LUMI 那 3 行切法和 main 一样。
 - 10 个代码变异咬住 9 个：去掉管下一条、一直管下去、下一条有素人标签也压过去、`before_d241` 也管下一条、去掉批注、批注不要词表、不要句末标点挡板、不要动作字、素人批注也剥。没咬住的「带正文的标签也设」是等价变异（解析不出时标签后面一定没有正文），把那个多余的判断删了。
-- 引了这个模块的 `check_reader_comments.py`、`check_public_log.py`、`check_comments_sync_cost.py`、`check_audit_hardening.py` 都过；本地重放 ci.yml 的结果在 PR 里。
+- 引了这个模块的 `check_reader_comments.py`、`check_public_log.py`、`check_comments_sync_cost.py`、`check_audit_hardening.py` 都过；本地重放 ci.yml（`scripts/ci_local.py`）：python job 131 / 131 绿，yaml job 4 / 4。
 - 生产只读，没写。
 
 **等 owner 的**：合并本 PR，最好赶在 D-241 合并后的第一次夜跑之前（daily-sync 下一次约 12-22 02:20 UTC）：这样 I-49 那次一次性清理把两条一起清掉。夜跑先跑了也没关系，清理照 I-49 做一次就行，名单里多出这约 24 条。
