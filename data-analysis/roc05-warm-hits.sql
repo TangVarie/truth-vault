@@ -11,19 +11,23 @@
 --   预热行  = consumer = 'deskcore'、select_ms 为空、created_at ≥ 起算点。librarian/core.py 写缓存只有 _cached_or_select 两处：
 --            真实冷选一定带 select_ms、写入就刷 last_hit_at；预热（warm=True）两样都不带。所以起算点之后 select_ms 为空的就是预热写的。
 --   被真实命中 = last_hit_at 有值、且不早于 created_at。get_cache 只有真实借阅（touch=True）刷 last_hit_at，预热命中不刷。
---            last_hit_at 只留最近一次：数的是「被命中过的预热行」，不是命中次数。一行预热最多省一次付费选卡
---            （没有它，第一次真实借卡冷选写一行，后面的本来就命中那一行），所以省下的付费选卡 = 被命中过的预热行数。
+--            一行预热最多省一次付费选卡（没有它，第一次真实借卡冷选写一行，后面的本来就命中那一行），
+--            所以省下的付费选卡 = 被命中过的预热行数，这个总数和组无关。
 --   W-62 组 = 写作台定组那一刻的北京日单双号（aw deskcore/core.py learned_group；预热只跑接了 TV 的项目，不会是 unmapped）：
 --            单号 give：卡交给写手，命中既省钱又让写手那一次不用等冷选；
 --            双号 withhold：选卡照常在后台跑、budget 0，交出去的是空的（D-188），命中只算省了一次付费选卡，不算帮写手提速。
---            组先按 last_hit_at 的北京日推（g_by_day），再拿写作台留痕（autowriter.batch_metrics，meta.mode = 'tool_call'）里
---            同一项目、同一时刻那次借卡记的 w62.g 对一遍（g_logged）。两个不一样、或者 g_logged 是 off，按 g_logged 算，并在报告里写明。
+--   省下的那一次算在【第一次】真实命中头上，可 last_hit_at 每命中一次就盖掉一次，只留最近一次（Codex on TangVarie/truth-vault#451）。
+--            第一次命中落在 [created_at, last_hit_at] 里。首次命中的组这样定（first_hit_g）：
+--              窗口里写作台留痕（autowriter.batch_metrics，meta.mode = 'tool_call'）记下的同项目借卡只有一个组 → 就是它；
+--              窗口里一次留痕都没有、但整个窗口在同一个北京日里 → 那天的组；
+--              其余（窗口里两组都有借卡，或者跨日又没留痕）→ unknown，报告里单列，不分给哪一组。
+--            off（开关关着）、unmapped 照留痕原样记，算进「别的组」。最近一次命中的组另外列在 ② 里，只作参考，不拿来分省下的那一次。
 --   起算点 = 修好后的第一晚 12-19 夜跑（预热那一步 02:34–02:36 UTC，D-237「12-19 补」）。12-17、12-18 两晚预热没跑成，不算。
 --   时间：缓存表两列是 naive UTC（librarian/clients.py iso_now），batch_metrics.created_at 带时区；北京日期 = UTC + 8 小时。
 --   缓存行 30 天才按 TTL 清（daily-sync prune_librarian_cache --ttl-days 30），12-19 起写的行 2027-01-18 前都还在。
 
 
--- ① 总数：几行预热、几晚、几个项目、被命中过几行，按命中那天的组拆开
+-- ① 总数：几行预热、几晚、几个项目、被命中过几行（= 省下几次付费选卡），按首次命中的组拆开
 WITH p AS (SELECT timestamp '2026-12-19 02:00' AS t0),
 w AS (
     SELECT c.project_id, c.created_at,
@@ -31,18 +35,43 @@ w AS (
            c.last_hit_at < c.created_at AS hit_before_write
     FROM truth_vault.flywheel_librarian_cache c, p
     WHERE c.consumer = 'deskcore' AND c.select_ms IS NULL AND c.created_at >= p.t0
+),
+calls AS (
+    SELECT m.project_id::text AS project_id, m.meta->'w62'->>'g' AS g,
+           to_timestamp(COALESCE((m.meta->>'w62_at')::bigint, (m.meta->>'called_at')::bigint)) AT TIME ZONE 'UTC' AS g_at
+    FROM autowriter.batch_metrics m, p
+    WHERE m.meta->>'mode' = 'tool_call' AND m.meta->>'tool' IN ('open_project', 'borrow_lessons')
+      AND m.created_at >= (p.t0 AT TIME ZONE 'UTC') AND m.meta->'w62'->>'g' IS NOT NULL
+),
+f AS (
+    SELECT h.*,
+           CASE WHEN cardinality(h.groups_in_window) = 1 THEN h.groups_in_window[1]
+                WHEN h.groups_in_window IS NULL
+                     AND (h.created_at + interval '8 hours')::date = (h.hit_at + interval '8 hours')::date
+                  THEN CASE WHEN extract(day FROM h.hit_at + interval '8 hours')::int % 2 = 1 THEN 'give' ELSE 'withhold' END
+                ELSE 'unknown' END AS first_hit_g
+    FROM (
+        SELECT w.*,
+               (SELECT array_agg(DISTINCT c.g ORDER BY c.g) FROM calls c
+                 WHERE c.project_id = w.project_id
+                   AND c.g_at BETWEEN w.created_at AND w.hit_at + interval '10 seconds') AS groups_in_window
+        FROM w WHERE w.hit_at IS NOT NULL
+    ) h
 )
-SELECT count(*)                                                    AS warm_rows,
-       count(DISTINCT (created_at + interval '8 hours')::date)     AS warm_nights,
-       count(DISTINCT project_id)                                  AS projects,
-       count(hit_at)                                               AS hit_rows,
-       count(hit_at) FILTER (WHERE extract(day FROM hit_at + interval '8 hours')::int % 2 = 1) AS hit_rows_give_day,
-       count(hit_at) FILTER (WHERE extract(day FROM hit_at + interval '8 hours')::int % 2 = 0) AS hit_rows_withhold_day,
-       count(*) FILTER (WHERE hit_before_write)                    AS hit_before_write   -- 应为 0；不是 0 见文件尾「怪行」
-FROM w;
+SELECT (SELECT count(*) FROM w)                                              AS warm_rows,
+       (SELECT count(DISTINCT (created_at + interval '8 hours')::date) FROM w) AS warm_nights,
+       (SELECT count(DISTINCT project_id) FROM w)                            AS projects,
+       count(*)                                                              AS hit_rows,
+       count(*) FILTER (WHERE first_hit_g = 'give')                          AS hit_first_give,
+       count(*) FILTER (WHERE first_hit_g = 'withhold')                      AS hit_first_withhold,
+       count(*) FILTER (WHERE first_hit_g NOT IN ('give', 'withhold', 'unknown')) AS hit_first_other,
+       count(*) FILTER (WHERE first_hit_g = 'unknown')                       AS hit_first_unknown,
+       (SELECT count(*) FROM w WHERE hit_before_write)                       AS hit_before_write   -- 应为 0；不是 0 见文件尾「怪行」
+FROM f;
 
 
--- ② 每一行被命中过的预热行：哪天预热、哪天几点命中、隔了几小时、按日子推的组、写作台留痕里记的组、是哪个工具、交出去的结局
+-- ② 每一行被命中过的预热行：哪天预热、首次命中窗口里留痕记的组、首次命中的组；
+--    最近一次命中的时刻、按日子推的组、对上的那次借卡（留痕记的组、工具、交出去的结局）—— 最近一次那几列只作参考
 WITH p AS (SELECT timestamp '2026-12-19 02:00' AS t0),
 w AS (
     SELECT c.project_id, c.created_at, c.last_hit_at AS hit_at
@@ -57,25 +86,38 @@ calls AS (
     FROM autowriter.batch_metrics m, p
     WHERE m.meta->>'mode' = 'tool_call' AND m.meta->>'tool' IN ('open_project', 'borrow_lessons')
       AND m.created_at >= (p.t0 AT TIME ZONE 'UTC')
+),
+h AS (
+    SELECT w.*,
+           (SELECT array_agg(DISTINCT c.g ORDER BY c.g) FROM calls c
+             WHERE c.project_id = w.project_id AND c.g IS NOT NULL
+               AND c.g_at BETWEEN w.created_at AND w.hit_at + interval '10 seconds') AS groups_in_window
+    FROM w
 )
-SELECT left(w.project_id, 8)                                          AS project8,
-       (w.created_at + interval '8 hours')::date                       AS warm_day_cn,
-       to_char(w.hit_at + interval '8 hours', 'YYYY-MM-DD HH24:MI')    AS hit_at_cn,
-       round((extract(epoch FROM w.hit_at - w.created_at) / 3600)::numeric, 1) AS hours_after_warm,
-       CASE WHEN extract(day FROM w.hit_at + interval '8 hours')::int % 2 = 1 THEN 'give' ELSE 'withhold' END AS g_by_day,
-       c.g AS g_logged, c.tool, c.st
-FROM w
+SELECT left(h.project_id, 8)                                          AS project8,
+       (h.created_at + interval '8 hours')::date                       AS warm_day_cn,
+       array_to_string(h.groups_in_window, '+')                        AS groups_in_window,
+       CASE WHEN cardinality(h.groups_in_window) = 1 THEN h.groups_in_window[1]
+            WHEN h.groups_in_window IS NULL
+                 AND (h.created_at + interval '8 hours')::date = (h.hit_at + interval '8 hours')::date
+              THEN CASE WHEN extract(day FROM h.hit_at + interval '8 hours')::int % 2 = 1 THEN 'give' ELSE 'withhold' END
+            ELSE 'unknown' END                                         AS first_hit_g,
+       to_char(h.hit_at + interval '8 hours', 'YYYY-MM-DD HH24:MI')    AS latest_hit_at_cn,
+       round((extract(epoch FROM h.hit_at - h.created_at) / 3600)::numeric, 1) AS latest_hours_after_warm,
+       CASE WHEN extract(day FROM h.hit_at + interval '8 hours')::int % 2 = 1 THEN 'give' ELSE 'withhold' END AS latest_g_by_day,
+       c.g AS latest_g_logged, c.tool AS latest_tool, c.st AS latest_st
+FROM h
 LEFT JOIN LATERAL (
     -- 定组在前、去 TV 选卡命中在后，隔不了几秒；往前最多找 2 分钟，先取命中之前最近的那次；
     -- 之前没有才取之后 10 秒内的（两台机器的时钟差）。不能只按「离得最近」取：12-21 拿真实冷选行试过，
     -- 紧跟着的下一次 borrow_lessons 会比真正发起的那次 open_project 离得更近
     SELECT * FROM calls c
-    WHERE c.project_id = w.project_id
-      AND c.g_at BETWEEN w.hit_at - interval '120 seconds' AND w.hit_at + interval '10 seconds'
-    ORDER BY c.g_at > w.hit_at, abs(extract(epoch FROM w.hit_at - c.g_at))
+    WHERE c.project_id = h.project_id
+      AND c.g_at BETWEEN h.hit_at - interval '120 seconds' AND h.hit_at + interval '10 seconds'
+    ORDER BY c.g_at > h.hit_at, abs(extract(epoch FROM h.hit_at - c.g_at))
     LIMIT 1
 ) c ON true
-ORDER BY w.hit_at;
+ORDER BY h.hit_at;
 
 
 -- ③ 分母：起算点以来写作台每个北京日、每组的真实借卡次数（open_project + borrow_lessons），以及其中有几次落在有预热的项目上
@@ -106,11 +148,16 @@ ORDER BY day_cn, g;
 
 
 -- ④ 没命中的为什么没命中：起算点以来写作台每一行真实冷选（select_ms 有值），拿同一项目在它之前最近的那一行预热比
---   同 brief 同版本  ：本该命中，要查（不该出现）；
---   同 brief 版本不同：写手空 delta 借了，但版本串对不上 —— 预热白跑的那一种。shelf / dl / ext / ct 哪一段不同另列；
---   探索臂          ：版本串带 :explore，和规律臂的预热行永远对不上（D-116）；
---   brief 不同      ：带了 delta（打法、选题、卖点等），预热本来就接不住；
---   之前没有预热行  ：那时这个项目还没被预热过。
+--   1  同 brief 同版本  ：本该命中，要查（不该出现）；
+--   3  探索臂          ：版本串带 :explore，和规律臂的预热行永远对不上（D-116）。brief_digest 不含 explore，
+--                        空 delta 的探索臂借卡 brief 和预热一样、只差版本串，所以先认探索臂、再认 2（Codex on TangVarie/truth-vault#451）；
+--   2  同 brief 版本不同：规律臂空 delta 借了，但版本串对不上 —— 预热白跑的那一种。shelf / dl / ext / ct 哪一段不同另列；
+--   4a brief 不同、项目设置没改：前后两晚的预热行 brief 一样。预热的 brief 只由项目那几栏拼成（build_warm_brief，delta 全空），
+--                        前后两晚一样 = 这段时间项目设置没改（改了又改回来的不算），那么 brief 不同只能是这一次带了 delta；
+--   4b brief 不同、分不开：还没有下一晚的预热行（下一晚命中自己没写新行、或者还没到），或者前后两晚 brief 不同（项目设置改过）。
+--                        brief_digest 含项目名、定位、语气、执行要求、战术、校准笔记（_BRIEF_DIGEST_KEYS），项目设置一改，
+--                        空 delta 借卡的 brief 也和预热对不上，所以这一类不能当成「带了 delta」（Codex on TangVarie/truth-vault#451）；
+--   5  之前没有预热行  ：那时这个项目还没被预热过。
 --   版本串的段（librarian/core.py library_version）：{卡数}:{最新策展时间}:{月份}:{卡摘要}[:{闸二轮次}][:dl..][:explore][:ext..][:ct..]
 --   shelf = 去掉 :dl / :explore / :ext / :ct 之后剩下的书架那几段。
 WITH p AS (SELECT timestamp '2026-12-19 02:00' AS t0),
@@ -128,6 +175,7 @@ pair AS (
     SELECT r.project_id, r.created_at AS r_at, pw.created_at AS w_at,
            r.library_version LIKE '%:explore%'                  AS r_explore,
            r.brief_digest = pw.brief_digest                     AS same_brief,
+           nw.brief_digest = pw.brief_digest                    AS project_unchanged,   -- 没有下一晚的预热行时是 NULL
            r.library_version = pw.library_version               AS same_version,
            regexp_replace(r.library_version, ':(dl|explore|ext|ct).*$', '')
              = regexp_replace(pw.library_version, ':(dl|explore|ext|ct).*$', '') AS same_shelf,
@@ -141,21 +189,33 @@ pair AS (
         ORDER BY w.created_at DESC
         LIMIT 1
     ) pw ON true
+    LEFT JOIN LATERAL (
+        SELECT * FROM w
+        WHERE w.project_id = r.project_id AND w.created_at > r.created_at
+        ORDER BY w.created_at
+        LIMIT 1
+    ) nw ON true
+),
+k AS (
+    SELECT pair.*,
+           CASE WHEN w_at IS NULL                  THEN '5 之前没有预热行'
+                WHEN same_brief AND same_version   THEN '1 同 brief 同版本（本该命中，要查）'
+                WHEN r_explore                     THEN '3 探索臂'
+                WHEN same_brief                    THEN '2 同 brief 版本不同（规律臂空 delta 借了，版本对不上）'
+                WHEN project_unchanged             THEN '4a brief 不同、前后两晚预热一样（带了 delta）'
+                ELSE                                    '4b brief 不同、分不开（带了 delta 或项目设置改过）' END AS kind
+    FROM pair
 )
-SELECT CASE WHEN w_at IS NULL                  THEN '5 之前没有预热行'
-            WHEN same_brief AND same_version   THEN '1 同 brief 同版本（本该命中，要查）'
-            WHEN same_brief                    THEN '2 同 brief 版本不同（空 delta 借了，版本对不上）'
-            WHEN r_explore                     THEN '3 探索臂'
-            ELSE                                    '4 brief 不同（带 delta）' END        AS kind,
+SELECT kind,
        CASE WHEN extract(day FROM r_at + interval '8 hours')::int % 2 = 1 THEN 'give' ELSE 'withhold' END AS g_by_day,
        count(*)                                                    AS real_cold_rows,
        count(DISTINCT project_id)                                  AS projects,
-       count(*) FILTER (WHERE same_brief AND NOT same_version AND NOT same_shelf) AS v_shelf_diff,
-       count(*) FILTER (WHERE same_brief AND NOT same_version AND NOT same_dl)    AS v_dl_diff,
-       count(*) FILTER (WHERE same_brief AND NOT same_version AND NOT same_ext)   AS v_ext_diff,
-       count(*) FILTER (WHERE same_brief AND NOT same_version AND NOT same_ct)    AS v_ct_diff,
+       count(*) FILTER (WHERE kind LIKE '2 %' AND NOT same_shelf)  AS v_shelf_diff,
+       count(*) FILTER (WHERE kind LIKE '2 %' AND NOT same_dl)     AS v_dl_diff,
+       count(*) FILTER (WHERE kind LIKE '2 %' AND NOT same_ext)    AS v_ext_diff,
+       count(*) FILTER (WHERE kind LIKE '2 %' AND NOT same_ct)     AS v_ct_diff,
        round(avg(extract(epoch FROM r_at - w_at) / 3600)::numeric, 1) AS avg_hours_after_warm
-FROM pair
+FROM k
 GROUP BY 1, 2
 ORDER BY 1, 2;
 
