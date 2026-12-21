@@ -38,14 +38,30 @@ follow-up. comment_role defaults to '素人' unless the operator prefixed
 comment_role (贴主… → '贴主', 素人… → '素人', 运营/客服… → '运营', 路人… → '路人').
 Unknown 【…】 tags are left in the text untouched.
 
-⚠️ D-085 一次性清理 (改了切法 / 剥了前缀之后, 【下一次同步】之后要 owner 做一次):
-  切法变了, 已入库的「并成一条」的旧行和带【…】前缀的旧行按 (role, content) 配不上新切出来的行 ——
+D-241 (2026-12-21) 贴主的标签认得更宽: 运营实际写的远不止 D-085 那几种 (生产只数标签: 【帖主回复】、【贴主评论+置顶】、
+【贴主回复素人2】、【发布后第二天贴主置顶】、【大字报】+【贴主评论】、【素人评论】… 【贴主回复】… 写在同一行), 以前
+都落成 '素人'、标签留在正文里 (WTG 132 处【贴主评论】只认出 68 处: 另 64 处前面先挂了【大字报】+)。现在:
+  · 标签里最先出现的身份词定是谁: 贴主 / 帖主 / 楼主 / 原帖作者 / 作者 / 博主 → '贴主'; 路人; 运营 / 客服 → '运营';
+    素人。「回复 / 回 / @ / 给」后面的身份词是被回的人, 不算。【素人回复贴主】是素人。
+  · 行首连着几个标签 (【大字报】+【贴主评论】) 时, 第一个带身份词的定角色; 是贴主 / 路人 / 运营就连同前面挂着的标签
+    一起剥掉。
+  · 同一行里换了人说话 (【素人评论】… 【贴主回复】…) 就在换人的标签前面切开。
+  · 只放宽到「会换角色」的地方为止: 第一个身份词是素人的写法 (【素人评论1】【大字报】+【素人评论】) 和同一个人的
+    两个标签 (【素人评论】a 【素人评论】b) 照旧不动 —— 改了只换正文不换角色, 却要多清一批旧行、judge 多判一批。
+  · 不切: 行中间的标签没有动作字 (回 / 评 / 置顶, 「我觉得【贴主】说得对」); 标签前面那段既没标身份、去掉标签后
+    又不超过 12 个字 (「大字报+【贴主评论】」「全live图【贴主评论】」, 生产里这样的都是注释)。
+  · 【置顶】这种不带身份词的标签照旧原样留在正文里。
+
+⚠️ D-085 / D-241 一次性清理 (改了切法 / 剥了前缀 / 换了角色之后, 【下一次同步】之后要 owner 做一次):
+  切法变了, 已入库的「并成一条」的旧行、带【…】前缀的旧行和角色错了的旧行按 (role, content) 配不上新切出来的行 ——
   新行以新 id 插入, 旧行按本脚本「只报不删」的口径留在库里 (日志里记成「找不到了」)。不清的话
   同一篇的评论会有新旧两份, judge 回填评论时两份都判、按篇统计评论构成会重复。清法:
     1. 同步跑过之后 (夜跑 daily-sync 或手动), 对每个有随贴评论的项目:
          python sync_comments_from_raw_extra.py <项目> --dry-run --vanished-out vanished_<项目>.jsonl
        dry-run 只读不写; jsonl 每行一条「库里有、源里找不到」的评论, kind = parser_change 的是本次
-       切法 / 前缀改动造成的旧行 (它的内容按新规则会被切开或剥掉前缀), source_removed 是运营真删了的。
+       切法 / 前缀 / 角色改动造成的旧行 (它的内容按新规则会被切开、剥掉前缀, 正文里还留着说别人的身份标签, 或者同一段话
+       这次以别的角色插进来了), source_removed 是运营真删了的。parser_change 只看正文判, 宁可多报: 运营删掉的一条
+       正文里恰好带着【贴主】也会记成 parser_change —— 删之前人看一眼。
     2. 人看一遍 parser_change 那批, 按 comment_id 删掉 (DELETE FROM truth_vault.comments WHERE comment_id IN (…))。
        comments.parent_comment_id 是 ON DELETE SET NULL: 挂在旧行下面的楼层会断, 要楼层就重跑楼层重建。
     3. judge 若已经给这些旧行判过分 (note_feature_answers.subject_type = 'comment'), 同一批 comment_id
@@ -54,10 +70,10 @@ Unknown 【…】 tags are left in the text untouched.
 
 What it does
   - For each note where notes.raw_extra._comment_text is present
-  - Skip if truth_vault.comments already has rows for that note (idempotent)
-  - Parse line-by-line, write comments rows
-  - comment_id is deterministic: f"{note_id}_c{ordinal}"
-    so reruns produce the same IDs (idempotent at the row level too)
+  - Parse line-by-line, pair each parsed (role, content) with the rows already stored for that note
+    (跨库审计 COR-013 起按内容配对, 不再「已有行就整篇跳过」; 见 write_comments)
+  - 配上的复用原 id (位置变了只改 comment_order); 配不上的以内容寻址的新 id 插入 ({note_id}_h…);
+    库里有、源里没了的只报不删 (vanished)。最早的行是 {note_id}_c{ordinal}, 不改名。
 
 ⚠️ Limitations
   - Doesn't reconstruct parent/child structure
@@ -144,10 +160,113 @@ ROLE_PREFIXES = {
 
 # 运营写在评论前面的【…】标签 (D-085): 【素人评论】【贴主回复】【素人回复】…
 # 标签是运营自己标的「这条是谁说的」, 比默认的 '素人' 准: 剥掉并拿它定 comment_role。
-# 只认这几种身份词 (+ 可选的 评论/回复); 别的【…】(【置顶】【图】之类) 不认、原样留在正文里。
+# D-085 只认这几种身份词 (+ 可选的 评论/回复); 别的【…】(【置顶】【图】之类) 不认、原样留在正文里。
+# D-241 起这条正则只管「行首、写法正好是这几种」(行为和 D-085 一字不差), 写法更宽的看下面 _tag_role。
 _BRACKET_ROLES = {"贴主": "贴主", "原帖作者": "贴主", "楼主": "贴主",
                   "素人": "素人", "路人": "路人", "运营": "运营", "客服": "运营"}
 _BRACKET_ROLE_RE = re.compile(r"^【(贴主|原帖作者|楼主|素人|路人|运营|客服)(?:评论|回复)?】\s*")
+
+# D-241: 运营实际写的标签比 D-085 那几种宽得多 (生产 12-21 只数标签): 帖 / 贴混写 (【帖主回复】)、身份词后面带
+# 别的字 (【贴主评论+置顶】【贴主回复素人2】【贴主自评】)、前面带时间 (【发布后第二天贴主置顶】)、前面先挂一个
+# 非身份的标签 (【大字报】+【贴主评论】)、和素人评论写在同一行 (【素人评论】… 【贴主回复】…)。
+# 认法: 标签里【最先出现】的身份词定是谁 (【素人回复贴主】是素人); 「回复 / 回 / @ / 给」后面的身份词是被回的人,
+# 不算 (【回复贴主】不是贴主说的)。身份词长的排前面: 「原帖作者」先于「作者」。
+_ROLE_WORDS = (("原帖作者", "贴主"), ("贴主", "贴主"), ("帖主", "贴主"), ("楼主", "贴主"),
+               ("博主", "贴主"), ("作者", "贴主"),
+               ("素人", "素人"), ("路人", "路人"), ("运营", "运营"), ("客服", "运营"))
+_ROLE_OF = dict(_ROLE_WORDS)
+_ROLE_WORD_RE = re.compile("|".join(w for w, _ in _ROLE_WORDS))
+_ADDRESSEE_RE = re.compile(r"(?:回复|回|@|＠|给)\s*$")
+_TAG_RE = re.compile(r"【([^【】]{1,24})】")
+_TAG_RUN_RE = re.compile(r"(?:【[^【】]{1,24}】[\s+＋➕]*)+")    # 连着的几个标签 (中间可以有 + / ➕ / 空白)
+_JOINERS_RE = re.compile(r"^[\s+＋➕:：]+")                      # 剥掉标签后正文开头的 + / ➕ / 冒号 (【作者带图回】：…)
+_TAGS_ONLY_RE = re.compile(r"(?:【[^【】]*】|[\s+＋➕:：])*")      # 剩下的只有标签: 不是评论 (【博主回复】【博主回复】)
+_NUM_PREFIX_RE = re.compile(r"^\(?\d+\)?[.、]\s*")              # 同 _parse_comment_line 去行首编号那一句
+_TAIL_NUM_RE = re.compile(r"\s\(?\d{1,2}\)?[.、]\s*$")          # 切点前面挂着的下一条编号 (「… 3. 【贴主回复】…」)
+_MIDLINE_ACT_RE = re.compile(r"回|评|置顶")                     # 行中间的标签还得带个动作字才切: 「我觉得【贴主】说得对」不切
+_GLUED_NOTE_MAX = 12   # 行中间标签前面那段没标身份、去掉标签只剩 ≤ 这么多字: 当注释 (「大字报+」「全live图」), 不切
+
+
+def _tag_role(inner: str) -> Optional[str]:
+    """一个【…】标签里面的字 → 它说的是谁 (贴主 / 素人 / 路人 / 运营); 不是身份标签 → None。最先出现的身份词说了算。"""
+    for m in _ROLE_WORD_RE.finditer(inner):
+        if _ADDRESSEE_RE.search(inner[:m.start()]):
+            continue                    # 【回复贴主】【素人A 回复 楼主】里被回的那个
+        return _ROLE_OF[m.group(0)]
+    return None
+
+
+def _strip_role_tag(s: str) -> Optional[tuple[str, str]]:
+    """行首 (已去掉编号) 的身份标签 → (角色, 正文); 不按标签定角色 → None (照原来的「名字: 内容」拆法走)。
+
+    · D-085 那几种写法 (【贴主回复】【素人评论】…) 原样: 剥掉这一个标签, 后面的照留 (【贴主回复】【置顶】x → 【置顶】x)。
+    · 其余 (D-241): 看行首连着的那几个标签, 第一个带身份词的定角色:
+        - 是贴主 / 路人 / 运营 → 定这个角色, 它和它前面挂着的标签 (【大字报】+) 一起剥掉, 后面的照留;
+          剩下的只有标签 (【博主回复】【博主回复】) 当没有正文, 这一行跳过 (同 D-085 只有标签的行);
+        - 是素人 (【素人回复贴主】【大字报】+【素人评论】【素人评论1】) → None: 角色本来就默认素人, 正文也照旧不动 ——
+          这些行改了只换正文不换角色, 却要多清一批旧行、judge 多判一批, 不值 (D-241 Rejected)。
+    """
+    m = _BRACKET_ROLE_RE.match(s)
+    if m:
+        return _BRACKET_ROLES[m.group(1)], s[m.end():].strip()
+    run = _TAG_RUN_RE.match(s)
+    if not run:
+        return None
+    for t in _TAG_RE.finditer(s, 0, run.end()):
+        role = _tag_role(t.group(1))
+        if role is None:
+            continue
+        if role == "素人":
+            return None
+        content = _JOINERS_RE.sub("", s[t.end():]).strip()
+        return role, ("" if _TAGS_ONLY_RE.fullmatch(content) else content)
+    return None
+
+
+def _role_switch_at(s: str) -> Optional[int]:
+    """这一条 (已切过编号) 里, 换了人说话的那个身份标签从哪儿开始; 没有 → None。
+
+    「【素人评论】这个好用吗 【贴主回复】好用的」→ 切在【贴主回复】前面。只在【换人】时切: 同一个人的两个标签
+    (【素人评论】a 【素人评论】b) 不切 —— 只换正文不换角色, 理由同 _strip_role_tag 的素人那条。
+    不切的还有两种: 行中间的标签没有动作字 (「我觉得【贴主】说得对」); 标签前面那段既没有身份标签、去掉标签后又
+    不超过 _GLUED_NOTE_MAX 个字 (「大字报+【贴主评论】」「全live图【贴主评论】」, 生产 12-21 数到的都是注释)。"""
+    num = _NUM_PREFIX_RE.match(s)
+    start = num.end() if num else 0
+    lead = _TAG_RUN_RE.match(s, start)
+    lead_end = lead.end() if lead else start
+    lead_has_role = bool(lead) and any(_tag_role(t.group(1)) for t in _TAG_RE.finditer(s, start, lead_end))
+    for run in _TAG_RUN_RE.finditer(s, lead_end):
+        role = None
+        for t in _TAG_RE.finditer(s, run.start(), run.end()):
+            role = _tag_role(t.group(1))
+            if role is not None:
+                act = _MIDLINE_ACT_RE.search(t.group(1))
+                break
+        if role is None or not act:
+            continue
+        before = s[:run.start()]
+        parsed = _parse_comment_line(before)
+        if parsed is None or parsed[0] == role:
+            continue
+        if not lead_has_role and len(_TAG_RUN_RE.sub("", before[start:]).strip()) <= _GLUED_NOTE_MAX:
+            continue
+        tail = _TAIL_NUM_RE.search(before)       # 「1. 【素人评论】a 3. 【贴主回复】b」: 「3.」跟着后一条走
+        return tail.start() if tail and tail.start() > start else run.start()
+    return None
+
+
+def _split_role_switches(item: str) -> list[str]:
+    """一条 → 按「换人说话的身份标签」切成一条或多条 (D-241; 先切编号 _split_inline_items, 再切这个)。"""
+    pieces: list[str] = []
+    rest = item.strip()
+    while True:
+        cut = _role_switch_at(rest)
+        if cut is None:
+            break
+        pieces.append(rest[:cut].strip())
+        rest = rest[cut:].strip()
+    pieces.append(rest)
+    return [p for p in pieces if p]
 
 # Pattern A 同一行写了好几条 (D-085): 在「非空白 + 空白 + 编号 + [.、]」处二次切。
 # (?!\d) 挡小数 ("只要 2.5 元")。切点只是候选, 由 _split_inline_items 按连号再判一次。
@@ -173,10 +292,22 @@ def _split_inline_items(line: str) -> list[str]:
     return [line[a:b].strip() for a, b in zip(bounds, bounds[1:]) if line[a:b].strip()]
 
 
-def _changed_by_d085(content: str) -> bool:
-    """这条已入库的评论, 按 D-085 的新规则会不会被切开或剥掉前缀 (清理时区分「切法变了」和「运营删了」)。"""
+def _has_other_role_tag(s: str, role: str) -> bool:
+    """正文里还留着一个说的是【别人】的身份标签 (D-241): 老规则没认出来的【帖主回复】【大字报】+【贴主评论】,
+    或者同一行里接着的【贴主回复】。新规则会剥掉它、换角色或在它前面切开, 这一行就配不上了。"""
+    own = role or "素人"
+    roles = (_tag_role(t.group(1)) for t in _TAG_RE.finditer(s))
+    return any(r is not None and r != own for r in roles)
+
+
+def _changed_by_parser(content: str, role: str = "") -> bool:
+    """这条已入库的评论, 按现在的切法会不会被切开、剥掉前缀或换角色 (清理时区分「切法变了」和「运营删了」)。
+
+    D-085: 同一行写了好几条 / 行首是 D-085 的标签。D-241: 正文里有说别人的身份标签 (_has_other_role_tag)。
+    只看正文和角色, 看不到原来那一行: 宁可多报 parser_change (见模块头「一次性清理」)。"""
     s = (content or "").strip()
-    return len(_split_inline_items(s)) > 1 or bool(_BRACKET_ROLE_RE.match(s))
+    return (len(_split_inline_items(s)) > 1 or bool(_BRACKET_ROLE_RE.match(s))
+            or _has_other_role_tag(s, role))
 
 
 def _parse_comment_line(line: str) -> Optional[tuple[str, str]]:
@@ -189,6 +320,7 @@ def _parse_comment_line(line: str) -> Optional[tuple[str, str]]:
         "用户A | hello"              → ('素人', 'hello')
         "hello"                      → ('素人', 'hello')
         "1. 【贴主回复】谢谢"          → ('贴主', '谢谢')           [D-085: 标签定角色, 不再拆名字]
+        "【大字报】+【帖主回复】谢谢"   → ('贴主', '谢谢')           [D-241: 写法宽的身份标签, _strip_role_tag]
     """
     s = line.strip()
     if not s:
@@ -199,12 +331,12 @@ def _parse_comment_line(line: str) -> Optional[tuple[str, str]]:
     # Strip leading "1. " / "1、" / "(1)"
     s = re.sub(r"^\(?\d+\)?[.、]\s*", "", s)
 
-    # 运营标签【贴主回复】等 (D-085): 标签说了是谁, 后面整段就是正文 —— 不再走下面的
-    # 「名字: 内容」拆法 (正文里的冒号会被当成名字切掉)。
-    m = _BRACKET_ROLE_RE.match(s)
-    if m:
-        content = s[m.end():].strip()
-        return (_BRACKET_ROLES[m.group(1)], content) if content else None
+    # 运营标签【贴主回复】等 (D-085; D-241 认得更宽, 见 _strip_role_tag): 标签说了是谁, 后面整段就是正文 ——
+    # 不再走下面的「名字: 内容」拆法 (正文里的冒号会被当成名字切掉)。
+    tagged = _strip_role_tag(s)
+    if tagged is not None:
+        role, content = tagged
+        return (role, content) if content else None
 
     # Pipe separator (Pattern B)
     if "|" in s:
@@ -234,14 +366,16 @@ def _parse_comment_line(line: str) -> Optional[tuple[str, str]]:
 def parse_comment_text(text: str) -> Iterator[tuple[str, str]]:
     """Yield (role, content) for each parseable comment in a comment block.
 
-    先按换行切, 每行再按 _split_inline_items 二次切 (D-085: 「 7. … 8. …」写在同一行)。"""
+    先按换行切, 每行再按 _split_inline_items 二次切 (D-085: 「 7. … 8. …」写在同一行), 再按换人说话的身份标签
+    切 (D-241: 「【素人评论】… 【贴主回复】…」写在同一行, _split_role_switches)。"""
     if not text:
         return
     for line in text.splitlines():
         for item in _split_inline_items(line):
-            parsed = _parse_comment_line(item)
-            if parsed is not None:
-                yield parsed
+            for piece in _split_role_switches(item):
+                parsed = _parse_comment_line(piece)
+                if parsed is not None:
+                    yield parsed
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -767,7 +901,7 @@ def write_comments(
     """Insert flat (no parent) comment rows. Returns count actually written.
 
     vanished_log (D-085): 给了就把本条 note「库里有、源里找不到」的行逐条追加进去 (含 kind:
-    parser_change = 按新切法会被切开 / 剥前缀的旧行, source_removed = 其余)。只收集, 不删。
+    parser_change = 按新切法会被切开 / 剥前缀 / 换角色的旧行 (D-241), source_removed = 其余)。只收集, 不删。
 
     existing (D-092): 这条 note 已入库的、运营贴的评论(fetch_project_comments_by_source 按项目读一次之后分给每篇的那一份)。
     不传就按 note 读一次 —— 老调用形状(ci COR-013 那步 / check_comment_parser)不变。
@@ -865,11 +999,16 @@ def write_comments(
                 [r["comment_id"] for r in vanished[:5]],
             )
         if vanished_log is not None:
+            # 同一段话这次以别的角色插进来了 = 只是换了角色 (D-241: 老的「名字: 内容」拆法把「【作者带图回】：」当名字
+            # 剥了, 库里的正文看不出标签, 光看正文判不出来)。
+            reinserted = {(t["content"] or "").strip() for t in to_insert}
             for r in vanished:
+                text = r.get("content") or ""
+                changed = _changed_by_parser(text, r.get("comment_role") or "") or text.strip() in reinserted
                 vanished_log.append({
                     "note_id": note_id, "comment_id": r["comment_id"],
                     "comment_role": r.get("comment_role"), "content": r.get("content"),
-                    "kind": "parser_change" if _changed_by_d085(r.get("content") or "") else "source_removed",
+                    "kind": "parser_change" if changed else "source_removed",
                 })
 
     if dry_run:
@@ -951,7 +1090,7 @@ def collect_cleared_vanished(sb, cleared: list, unparseable: set, vanished_log: 
             vanished_log.append({
                 "note_id": note_id, "comment_id": r["comment_id"],
                 "comment_role": r.get("comment_role"), "content": r.get("content"),
-                "kind": "parser_change" if _changed_by_d085(r.get("content") or "") else "source_removed",
+                "kind": "parser_change" if _changed_by_parser(r.get("content") or "", r.get("comment_role") or "") else "source_removed",
                 "note_cleared": why,
             })
 
@@ -1081,13 +1220,13 @@ def main() -> int:
         stats["reader_notes"] = sum(1 for p in plans if p["source"])
         stats["reader_rows_written"], stats["reader_rows_deleted"] = apply_linkcheck_plans(sb, plans, args.dry_run)
 
-    # D-085: 按来由分开数。parser_change 是改了切法 / 剥了【…】前缀之后配不上的旧行, 同步之后要 owner
-    # 清一次 (见模块头); source_removed 是运营在源里删了的。都只报不删。
+    # D-085 / D-241: 按来由分开数。parser_change 是改了切法 / 剥了【…】前缀 / 换了角色之后配不上的旧行, 同步之后要
+    # owner 清一次 (见模块头); source_removed 是运营在源里删了的。都只报不删。
     stats["vanished_parser_change"] = sum(1 for v in vanished_log if v["kind"] == "parser_change")
     stats["vanished_other"] = len(vanished_log) - stats["vanished_parser_change"]
     if stats["vanished_parser_change"]:
-        logger.warning("%d 条旧评论是 D-085 改切法 / 剥前缀之后配不上的 (未删除); 清理见模块头 "
-                       "「D-085 一次性清理」, 用 --dry-run --vanished-out 拿全名单",
+        logger.warning("%d 条旧评论是 D-085 / D-241 改切法 / 剥前缀 / 换角色之后配不上的 (未删除); 清理见模块头 "
+                       "「D-085 / D-241 一次性清理」, 用 --dry-run --vanished-out 拿全名单",
                        stats["vanished_parser_change"])
     if args.vanished_out:
         with open(args.vanished_out, "w", encoding="utf-8") as f:

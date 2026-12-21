@@ -1,5 +1,5 @@
 """
-check_comment_parser.py —— 随贴评论解析器的单测 (原 ci.yml 内联的 6 条 + D-085 的同行切分 / 【…】标签)。
+check_comment_parser.py —— 随贴评论解析器的单测 (原 ci.yml 内联的 6 条 + D-085 的同行切分 / 【…】标签 + D-241 贴主标签放宽)。
 
     cd scripts && python check_comment_parser.py
 
@@ -17,10 +17,19 @@ D-085 之前这 6 条内联在 ci.yml 的 heredoc 里; 要加用例, 而 ci.yml 
     kind = parser_change, 不删; 新切出的行以新 id 插入; 运营真删的那条是 source_removed。
   · 整条 note 源被清空 / 新切法下整条解析不出来 (collect_cleared_vanished): 它的每条已入库评论也进 vanished_log,
     带 note_cleared; --vanished-out 在对账之后才写, 名单里有它们。
+  · D-241 (生产 12-21 只数标签数到的写法, 正文是编的): 帖 / 贴混写、身份词后面带字 (【贴主评论+置顶】【贴主回复素人2】)、
+    前面带时间 (【发布后第二天贴主置顶】)、作者 / 博主、前面先挂一个非身份标签 (【大字报】+【贴主评论】) → 贴主;
+    同一行换人说话 (【素人评论】… 【贴主回复】…) → 切开。反例逐条和改之前一样: 先出现素人的 (【素人回复贴主】)、
+    被回的人 (【回复贴主】)、素人的宽写法 (【素人评论1】【大字报】+【素人评论】)、同一个人的两个标签、短注释在前
+    (「大字报+【贴主评论】」)、行中间不带动作字的【贴主】、【置顶】。反证: 只靠 D-085 的正则认不出这些写法、不按换人切
+    条数不够。迁移形状: 角色错了的旧行记 parser_change (正文里看不出标签的那种靠「同一段话以别的角色插进来了」认出)。
 挡不住什么:
   · 没有行首编号的一行里, 正文自带从 2 起的连号列举 (「有三点：1、便宜 2、好用 3、方便」) 仍会被切开。
   · 编号 ≥ 100 的行 (同行切分只认 1–2 位编号) 不切。
   · 标签写在编号前面 (【素人评论】7. …) 不认。
+  · D-241: 没标身份的短评论紧贴着贴主标签 (「好用【贴主回复】谢谢」, 前面 ≤ 12 字) 当注释不切, 整行照旧算素人;
+    「1. 【素人评论】a 3. 【贴主回复】b」里, 正文末尾真有个「3.」也会跟着后一条走。生产 12-21 这两种都是 0 行。
+  · 运营删掉的一条正文里恰好带着【贴主回复】这种说别人的标签, 清理名单里会记成 parser_change 而不是 source_removed。
 """
 
 from __future__ import annotations
@@ -81,10 +90,81 @@ CASES_D085 = [
     ("【置顶】欢迎来问\n【贴主回复】", [("素人", "【置顶】欢迎来问")]),
 ]
 
+# ── D-241: 贴主标签认得更宽 (生产 12-21 只数标签数到的写法; 正文是编的) ──
+CASES_D241_TAGS = [
+    # 帖 / 贴混写
+    ("【帖主回复】谢谢姐妹", [("贴主", "谢谢姐妹")]),
+    ("1. 【帖主评论】欢迎来问", [("贴主", "欢迎来问")]),
+    ("【帖主第二天回复】已经私信你啦", [("贴主", "已经私信你啦")]),
+    # 身份词后面带字 / 前面带时间
+    ("【贴主评论+置顶】链接在主页", [("贴主", "链接在主页")]),
+    ("【贴主置顶】有问题评论区问我", [("贴主", "有问题评论区问我")]),
+    ("【贴主回复素人】是的", [("贴主", "是的")]),
+    ("【贴主回复素人2】对的", [("贴主", "对的")]),
+    ("【贴主回复评论】嗯嗯", [("贴主", "嗯嗯")]),
+    ("【贴主自评】补充一下", [("贴主", "补充一下")]),
+    ("【贴主评论+配图】看图", [("贴主", "看图")]),
+    ("【贴主回复+配图】看图", [("贴主", "看图")]),
+    ("【贴主随评】顺便说一句", [("贴主", "顺便说一句")]),
+    ("【贴主控评】别吵啦", [("贴主", "别吵啦")]),
+    ("【贴主回复↩️】好的", [("贴主", "好的")]),
+    ("【发布后第二天贴主置顶】更新一下", [("贴主", "更新一下")]),
+    ("【1天后贴主评论】后续来了", [("贴主", "后续来了")]),
+    ("【跑1天流量后，贴主置顶评论】总结一下", [("贴主", "总结一下")]),
+    # 作者 / 博主; 楼主 / 原帖作者带别的字
+    ("【作者回复】可以的", [("贴主", "可以的")]),
+    ("【博主回复】可以的", [("贴主", "可以的")]),
+    ("【2天后博主回复置顶+付款截图】已发货", [("贴主", "已发货")]),
+    ("【楼主置顶】看这里", [("贴主", "看这里")]),
+    ("【原帖作者补充】还有一点", [("贴主", "还有一点")]),
+    ("【作者带图回】：看图", [("贴主", "看图")]),           # 以前「【作者带图回】」被当成名字剥掉, 落成素人
+    # 前面先挂一个不是身份的标签: 和它一起剥掉
+    ("【大字报】+【贴主评论】大家看这个", [("贴主", "大家看这个")]),
+    ("【大字报】【贴主评论】大家看这个", [("贴主", "大家看这个")]),
+    ("【图2live】【贴主评论】动图", [("贴主", "动图")]),
+    ("【大字报】+【贴主评论】+【配图】看图", [("贴主", "【配图】看图")]),   # 身份标签后面的照留 (同 D-085)
+    ("【大字报】+【路人评论】路过", [("路人", "路过")]),
+    # 剥完只剩标签 / 什么都不剩: 跳过 (同 D-085「只有标签没内容的行」)
+    ("【大字报】+【贴主评论】\n【博主回复】【博主回复】\n【博主回复】：", []),
+]
+# 同一行里换了人说话: 在换人的标签前面切开
+CASES_D241_SPLIT = [
+    ("【素人评论】这个好用吗 【贴主回复】好用的", [("素人", "这个好用吗"), ("贴主", "好用的")]),
+    ("【素人评论】这个好用吗【贴主回复】好用的", [("素人", "这个好用吗"), ("贴主", "好用的")]),
+    ("【素人评论】有副作用吗 【贴主回复】没有 【素人回复】那我也试试",
+     [("素人", "有副作用吗"), ("贴主", "没有"), ("素人", "那我也试试")]),
+    ("【楼主回复】谢谢 【素人评论】不客气", [("贴主", "谢谢"), ("素人", "不客气")]),
+    ("【大字报】+【素人评论】这个好用吗 【贴主回复】好用的",
+     [("素人", "【大字报】+【素人评论】这个好用吗"), ("贴主", "好用的")]),
+    ("这家机构的老师很负责，推荐给有需要的同学 【发布后第二天贴主置顶】感谢大家支持",
+     [("素人", "这家机构的老师很负责，推荐给有需要的同学"), ("贴主", "感谢大家支持")]),
+    # 编号断了 (同行切分不切), 按换人切; 「3.」跟着后一条走, 不留在前一条尾巴上
+    ("1. 【素人评论】好用 3. 【贴主回复】谢谢", [("素人", "好用"), ("贴主", "谢谢")]),
+]
+
+# 反例: 和改之前逐条一样 (本地拿改之前的解析器逐条对过)
+CASES_D241_UNCHANGED = [
+    ("【素人回复贴主】我也想知道", [("素人", "【素人回复贴主】我也想知道")]),   # 先出现的身份词是素人
+    ("【素人A 回复 楼主】：同问", [("素人", "同问")]),
+    ("【回复贴主】同问", [("素人", "【回复贴主】同问")]),                        # 「回复」后面的是被回的人
+    ("【置顶】欢迎来问", [("素人", "【置顶】欢迎来问")]),                        # 不是身份标签
+    ("【速人评论】错字不认", [("素人", "【速人评论】错字不认")]),
+    ("【大字报】+【素人评论】好用", [("素人", "【大字报】+【素人评论】好用")]), # 素人的写法不放宽 (只换正文不换角色)
+    ("【素人评论1】好用", [("素人", "【素人评论1】好用")]),
+    ("【素人评论】好用 【素人评论】回购了", [("素人", "好用 【素人评论】回购了")]),   # 同一个人: 不切
+    ("【贴主评论】第一句【贴主评论】第二句", [("贴主", "第一句【贴主评论】第二句")]),
+    ("【贴主回复】【置顶】谢谢", [("贴主", "【置顶】谢谢")]),                    # D-085 的写法原样
+    ("大字报+【贴主评论】谢谢", [("素人", "大字报+【贴主评论】谢谢")]),          # 前面一小段没标身份: 当注释, 不切
+    ("全live图【贴主评论】谢谢", [("素人", "全live图【贴主评论】谢谢")]),
+    ("我觉得【贴主】说得对", [("素人", "我觉得【贴主】说得对")]),
+    ("楼上说的我都试过了，确实是这样的，【贴主】讲得很清楚",                       # 行中间的标签没有动作字: 不切
+     [("素人", "楼上说的我都试过了，确实是这样的，【贴主】讲得很清楚")]),
+]
+
 
 def check_cases() -> None:
     failed = []
-    for i, (text, expected) in enumerate(CASES_BASE + CASES_D085, 1):
+    for i, (text, expected) in enumerate(CASES_BASE + CASES_D085 + CASES_D241_TAGS + CASES_D241_SPLIT + CASES_D241_UNCHANGED, 1):
         actual = list(parse_comment_text(text))
         if actual != expected:
             failed.append(i)
@@ -98,7 +178,15 @@ def check_cases() -> None:
     assert len([x for x in old if x]) == 1 and len(list(parse_comment_text(MERGED))) == 4
     # 反证: 标签不认的话贴主回复会落成素人、正文带着【贴主回复】
     assert M._BRACKET_ROLE_RE.match("【贴主回复】x") and not M._BRACKET_ROLE_RE.match("【置顶】x")
-    print(f"  ✓ {len(CASES_BASE)} 条原用例 + {len(CASES_D085)} 条 D-085 用例全过; 只按换行切会并成 1 条 (反证)")
+    # 反证 (D-241): 只靠 D-085 那条正则, 这些写法全都认不出 —— 用例靠的确实是放宽的认法和换人切分
+    for text, _ in CASES_D241_TAGS:
+        line = M._NUM_PREFIX_RE.sub("", text.splitlines()[0])
+        assert not M._BRACKET_ROLE_RE.match(line), f"D-085 的正则本来就认得 {text!r}, 这条用例没测到新东西"
+    for text, expected in CASES_D241_SPLIT:   # 不按换人切 (只切编号), 条数就少了
+        unsplit = [M._parse_comment_line(x) for x in M._split_inline_items(text)]
+        assert len([x for x in unsplit if x]) < len(expected), f"不切也有 {len(expected)} 条: {text!r}"
+    print(f"  ✓ {len(CASES_BASE)} 条原用例 + {len(CASES_D085)} 条 D-085 + {len(CASES_D241_TAGS)} + {len(CASES_D241_SPLIT)} 条 D-241 + "
+          f"{len(CASES_D241_UNCHANGED)} 条反例全过; 只按换行切会并成 1 条、只靠 D-085 的正则认不出新写法、不按换人切条数不够 (反证)")
 
 
 class _FakeSB:
@@ -165,6 +253,44 @@ def check_migration_shape() -> None:
     M.write_comments(sb, note, proj, parsed, dry_run=True, vanished_log=log2)
     assert {v["comment_id"] for v in log2} == set(kinds), log2
     print("  ✓ 迁移形状: 新切出的 5 条插入、旧的 4 条一条不删; 并行行 / 带标签的旧行记 parser_change, 运营删的记 source_removed; dry-run 同样收得到")
+
+
+def check_migration_shape_d241() -> None:
+    """D-241 之后第一次同步: 角色错了的旧行留着并被点名 parser_change, 新行插入, 没变的行不动, 运营删的是 source_removed。"""
+    note, proj = "p_note2", "p"
+    old = [  # D-085 的解析器写进库的样子
+        {"comment_id": "p_note2_c1", "content": "【帖主回复】谢谢姐妹", "comment_role": "素人", "comment_order": 1},
+        {"comment_id": "p_note2_c2", "content": "【大字报】+【贴主评论】大家看这个", "comment_role": "素人", "comment_order": 2},
+        {"comment_id": "p_note2_c3", "content": "这个好用吗 【贴主回复】好用的", "comment_role": "素人", "comment_order": 3},
+        {"comment_id": "p_note2_c4", "content": "看图", "comment_role": "素人", "comment_order": 4},  # 「【作者带图回】：」被当名字剥了
+        {"comment_id": "p_note2_c5", "content": "【素人回复贴主】我也想知道", "comment_role": "素人", "comment_order": 5},
+        {"comment_id": "p_note2_c6", "content": "运营后来删掉的一条", "comment_role": "素人", "comment_order": 6},
+    ]
+    src = ("【帖主回复】谢谢姐妹\n【大字报】+【贴主评论】大家看这个\n【素人评论】这个好用吗 【贴主回复】好用的\n"
+           "【作者带图回】：看图\n【素人回复贴主】我也想知道")
+    parsed = list(parse_comment_text(src))
+    assert parsed == [("贴主", "谢谢姐妹"), ("贴主", "大家看这个"), ("素人", "这个好用吗"), ("贴主", "好用的"),
+                      ("贴主", "看图"), ("素人", "【素人回复贴主】我也想知道")], parsed
+    sb = _FakeSB(old)
+    log: list[dict] = []
+    assert M.write_comments(sb, note, proj, parsed, dry_run=False, vanished_log=log) == 5
+    assert len(sb.rows) == 11, "旧行一条都不该删"
+    kinds = {v["comment_id"]: v["kind"] for v in log}
+    assert kinds == {"p_note2_c1": "parser_change", "p_note2_c2": "parser_change", "p_note2_c3": "parser_change",
+                     "p_note2_c4": "parser_change", "p_note2_c6": "source_removed"}, kinds
+    assert M.write_comments(sb, note, proj, parsed, dry_run=False) == 0, "重跑应是 no-op"
+    # 「看图」那一行光看正文判不出 (没有标签留下来): 靠「同一段话这次以别的角色插进来了」认出
+    assert not M._changed_by_parser("看图", "素人")
+    # 只看正文的判法 (整条 note 源被清空时只能这样): 说别人的标签在正文里 → parser_change; 说自己的不算
+    assert M._changed_by_parser("【帖主回复】谢谢姐妹", "素人") and M._changed_by_parser("谢谢 【素人评论】不客气", "贴主")
+    assert not M._changed_by_parser("【素人回复贴主】我也想知道", "素人")
+    assert not M._changed_by_parser("第一句【贴主评论】第二句", "贴主")
+    cleared: list[dict] = []
+    M.collect_cleared_vanished(None, ["p_note2"], unparseable=set(), vanished_log=cleared,
+                               existing_by_note={"p_note2": old[:2] + old[4:5]})
+    assert [v["kind"] for v in cleared] == ["parser_change", "parser_change", "source_removed"], cleared
+    print("  ✓ D-241 迁移形状: 新的 5 条插入、旧的 6 条一条不删; 角色错了的 4 条旧行记 parser_change (含正文里看不出标签的那条), "
+          "运营删的记 source_removed, 没变的一行不动; 整条清空时同样按正文判")
 
 
 class _FilterSB(_FakeSB):
@@ -249,9 +375,10 @@ def check_commenter_codes_not_comments() -> None:
 def main() -> int:
     check_cases()
     check_migration_shape()
+    check_migration_shape_d241()
     check_cleared_notes_in_vanished()
     check_commenter_codes_not_comments()
-    print("✓ 评论解析器 (原 6 条 + D-085): 全过")
+    print("✓ 评论解析器 (原 6 条 + D-085 + D-241): 全过")
     return 0
 
 
