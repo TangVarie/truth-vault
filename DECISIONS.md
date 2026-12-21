@@ -12171,4 +12171,6 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 
 **出处**：owner 12-21 对话两句；SocialDataX 公开 OpenAPI（`/socialdatax/api/v1/docs/openapi.json`，免鉴权）；本会话 12-21 两次实调（¥0.20）；linkcheck `docs/供应商对比.md`、`xhsearch/protocol.py`；D-214、D-242。
 
+**12-21 合了**：owner 加好 `SOCIALDATAX_API_KEY` 以后说「合并 Jev 64」，TangVarie/JevforCoentent#64 squash 合进 main（`4c876a0`）。周四 12-24 那趟起生效；读那趟见 OPEN-ITEMS §0。
+
 **以后照这样做**：一路数据跑得少（一周几趟）时，「通道整片报错就等对方恢复」的代价比天天跑的大，备用要不要开按这一路自己的频率问 owner，不直接套别的仓的口径。接一家新供应商前先花几毛钱真调一次搜索和详情，字段对过再写代码。本条起，下一个新号从 **D-249** 起。
