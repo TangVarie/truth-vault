@@ -1,6 +1,6 @@
 """
 check_comment_parser.py —— 随贴评论解析器的单测 (原 ci.yml 内联的 6 条 + D-085 的同行切分 / 【…】标签 + D-241 贴主标签放宽
-+ D-242 只有标签的一行 / 行首批注)。
++ D-243 只有标签的一行 / 行首批注)。
 
     cd scripts && python check_comment_parser.py
 
@@ -25,7 +25,7 @@ D-085 之前这 6 条内联在 ci.yml 的 heredoc 里; 要加用例, 而 ci.yml 
     (「大字报+【贴主评论】」)、行中间不带动作字的【贴主】、【置顶】。反证: 只靠 D-085 的正则认不出这些写法、不按换人切
     条数不够。迁移形状: 角色错了的旧行记 parser_change —— 同一份源文本按 D-241 之前的解析器解析得出、现在不再出的 (按条数计);
     第一次同步和新行插完之后再 dry-run 分类一样; 运营删的 (重复的、恰好是尾巴的、D-085 本来就认的标签) 照旧 source_removed。
-  · D-242 (生产 12-21 读出来的 22 行, 正文删短了): 只有标签的一行 (「【贴主回复】」, 正文在下一行; 或行尾剩下的一个标签)
+  · D-243 (生产 12-21 读出来的 22 行, 正文删短了): 只有标签的一行 (「【贴主回复】」, 正文在下一行; 或行尾剩下的一个标签)
     管紧跟着的下一条, 只管一条, 下一条自己写了身份 (素人标签也算) 就用它自己的; 行首运营批注 + 贴主标签
     (「大字报+【贴主评论】」「全live图【贴主评论】」「有流量后评论【贴主评论】」) 连批注一起剥掉、算贴主。反例: 不像批注的
     短评论 (「求链接【贴主回复】…」)、素人标签、没有动作字的标签、带正文的标签行后面那行, 都和 D-241 一样。迁移形状:
@@ -37,7 +37,7 @@ D-085 之前这 6 条内联在 ci.yml 的 heredoc 里; 要加用例, 而 ci.yml 
   · D-241: 没标身份的短评论紧贴着贴主标签 (「好用【贴主回复】谢谢」, 前面 ≤ 12 字) 当注释不切, 整行照旧算素人;
     「1. 【素人评论】a 3. 【贴主回复】b」里, 正文末尾真有个「3.」也会跟着后一条走。生产 12-21 这两种都是 0 行。
   · 运营删掉的一条正文里恰好带着【贴主回复】这种说别人的标签, 清理名单里会记成 parser_change 而不是 source_removed。
-  · D-242: 只有标签的一行后面, 一条评论分几行写 (「【贴主评论】\n第一段\n第二段」) 只有第一段算贴主。批注只认带
+  · D-243: 只有标签的一行后面, 一条评论分几行写 (「【贴主评论】\n第一段\n第二段」) 只有第一段算贴主。批注只认带
     大字报 / live / 流量 / 配图 / 截图 / 视频 的; 别的写法的批注照 D-241 整行算素人。
 """
 
@@ -165,13 +165,13 @@ CASES_D241_UNCHANGED = [
     ("【贴主评论】第一句【贴主评论】第二句", [("贴主", "第一句【贴主评论】第二句")]),
     ("【贴主回复】【置顶】谢谢", [("贴主", "【置顶】谢谢")]),                    # D-085 的写法原样
     ("求链接【贴主回复】主页有", [("素人", "求链接【贴主回复】主页有")]),          # 前面一小段没标身份: 当注释, 不切
-    # (D-241 这里原来还钉着「大字报+【贴主评论】」「全live图【贴主评论】」整行算素人; D-242 起算贴主, 挪到 CASES_D242)
+    # (D-241 这里原来还钉着「大字报+【贴主评论】」「全live图【贴主评论】」整行算素人; D-243 起算贴主, 挪到 CASES_D242)
     ("我觉得【贴主】说得对", [("素人", "我觉得【贴主】说得对")]),
     ("楼上说的我都试过了，确实是这样的，【贴主】讲得很清楚",                       # 行中间的标签没有动作字: 不切
      [("素人", "楼上说的我都试过了，确实是这样的，【贴主】讲得很清楚")]),
 ]
 
-# ── D-242: 只有标签的一行管下一条; 行首运营批注 + 贴主标签 (生产 12-21 读出来的写法, 正文删短了) ──
+# ── D-243: 只有标签的一行管下一条; 行首运营批注 + 贴主标签 (生产 12-21 读出来的写法, 正文删短了) ──
 CASES_D242 = [
     # 只有标签的一行, 正文在下一行 (SPX / XIWU 17 处)
     ("【贴主回复】\n会算账！我去研究一下蹲活动囤最划算。", [("贴主", "会算账！我去研究一下蹲活动囤最划算。")]),
@@ -228,16 +228,16 @@ def check_cases() -> None:
     for text, expected in CASES_D241_SPLIT:   # 不按换人切 (只切编号), 条数就少了
         unsplit = [M._parse_comment_line(x) for x in M._split_inline_items(text)]
         assert len([x for x in unsplit if x]) < len(expected), f"不切也有 {len(expected)} 条: {text!r}"
-    # 反证 (D-242): 一条一条单独解析 (不管上一条只有标签), 只有标签那行的身份传不到下一行
+    # 反证 (D-243): 一条一条单独解析 (不管上一条只有标签), 只有标签那行的身份传不到下一行
     for text, expected in CASES_D242[:6]:
         alone = [x for ln in text.splitlines() for it in M._split_inline_items(ln)
                  for pc in M._split_role_switches(it) if (x := M._parse_comment_line(pc))]
         assert alone != expected and len(alone) == len(expected), f"单独解析也对: {text!r}"
-    # 反证 (D-242): 批注的判法真的在起作用 —— 读者的短评论不算批注
+    # 反证 (D-243): 批注的判法真的在起作用 —— 读者的短评论不算批注
     assert M._is_lead_note("大字报+") and M._is_lead_note("全live图") and M._is_lead_note("有流量后评论")
     assert not M._is_lead_note("求链接") and not M._is_lead_note("求图") and not M._is_lead_note("大字报真好看！")
     print(f"  ✓ {len(CASES_BASE)} 条原用例 + {len(CASES_D085)} 条 D-085 + {len(CASES_D241_TAGS)} + {len(CASES_D241_SPLIT)} 条 D-241 + "
-          f"{len(CASES_D241_UNCHANGED)} 条反例 + {len(CASES_D242)} 条 D-242 + {len(CASES_D242_UNCHANGED)} 条反例全过; 只按换行切会并成 1 条、"
+          f"{len(CASES_D241_UNCHANGED)} 条反例 + {len(CASES_D242)} 条 D-243 + {len(CASES_D242_UNCHANGED)} 条反例全过; 只按换行切会并成 1 条、"
           "只靠 D-085 的正则认不出新写法、不按换人切条数不够、不管上一条只有标签身份传不过去 (反证)")
 
 
@@ -410,7 +410,7 @@ def check_migration_shape_d241() -> None:
 
 
 def check_migration_shape_d242() -> None:
-    """D-242: 只有标签那行的下一条、行首批注那行, 库里是 D-241 之前的解析器写的素人行 → 同一个比法记 parser_change。"""
+    """D-243: 只有标签那行的下一条、行首批注那行, 库里是 D-241 之前的解析器写的素人行 → 同一个比法记 parser_change。"""
     note, proj = "p_note10", "p"
     src = ("【贴主回复】\n会算账！\n大字报+【贴主评论】谢谢\n求链接【贴主回复】主页有\n【大字报➕贴主评论】\n等短信的时候")
     before = list(parse_comment_text(src, before_d241=True))
@@ -433,7 +433,7 @@ def check_migration_shape_d242() -> None:
     assert len(sb.rows) == 9, "旧行一条都不该删"
     # 反证: 只看正文 (不传 D-241 之前的解析), 正文里没留标签的「会算账！」「等短信的时候」判不出来
     assert not M._changed_by_parser("会算账！", "素人") and not M._changed_by_parser("等短信的时候", "素人")
-    print("  ✓ D-242 迁移形状: 新的 3 条插入、旧的 6 条一条不删; 只有标签那行的下一条、行首批注那行、标签那行本身记 parser_change,"
+    print("  ✓ D-243 迁移形状: 新的 3 条插入、旧的 6 条一条不删; 只有标签那行的下一条、行首批注那行、标签那行本身记 parser_change,"
           " 运营删的记 source_removed, 不像批注的那行不动; 插完之后再 dry-run 分类一样")
 
 
@@ -523,7 +523,7 @@ def main() -> int:
     check_migration_shape_d242()
     check_cleared_notes_in_vanished()
     check_commenter_codes_not_comments()
-    print("✓ 评论解析器 (原 6 条 + D-085 + D-241 + D-242): 全过")
+    print("✓ 评论解析器 (原 6 条 + D-085 + D-241 + D-243): 全过")
     return 0
 
 
