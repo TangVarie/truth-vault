@@ -22,7 +22,8 @@ D-085 之前这 6 条内联在 ci.yml 的 heredoc 里; 要加用例, 而 ci.yml 
     同一行换人说话 (【素人评论】… 【贴主回复】…) → 切开。反例逐条和改之前一样: 先出现素人的 (【素人回复贴主】)、
     被回的人 (【回复贴主】)、素人的宽写法 (【素人评论1】【大字报】+【素人评论】)、同一个人的两个标签、短注释在前
     (「大字报+【贴主评论】」)、行中间不带动作字的【贴主】、【置顶】。反证: 只靠 D-085 的正则认不出这些写法、不按换人切
-    条数不够。迁移形状: 角色错了的旧行记 parser_change (正文里看不出标签的那种靠「同一段话以别的角色插进来了」认出)。
+    条数不够。迁移形状: 角色错了的旧行记 parser_change (正文里看不出标签的那种靠「同一段话这次解析成了别的角色」认出,
+    新行插完之后再 dry-run 也一样; 同一角色多出来的一份照旧 source_removed)。
 挡不住什么:
   · 没有行首编号的一行里, 正文自带从 2 起的连号列举 (「有三点：1、便宜 2、好用 3、方便」) 仍会被切开。
   · 编号 ≥ 100 的行 (同行切分只认 1–2 位编号) 不切。
@@ -279,7 +280,18 @@ def check_migration_shape_d241() -> None:
     assert kinds == {"p_note2_c1": "parser_change", "p_note2_c2": "parser_change", "p_note2_c3": "parser_change",
                      "p_note2_c4": "parser_change", "p_note2_c6": "source_removed"}, kinds
     assert M.write_comments(sb, note, proj, parsed, dry_run=False) == 0, "重跑应是 no-op"
-    # 「看图」那一行光看正文判不出 (没有标签留下来): 靠「同一段话这次以别的角色插进来了」认出
+    # owner 的清理是夜跑把新行插完之后再 dry-run 出名单: 那时已经没有待插入的行, 分类必须和第一次同步时一样
+    # (Codex #443: 只看待插入的行, 「看图」那条这时会落成 source_removed, 清理名单里漏掉)
+    log2: list[dict] = []
+    assert M.write_comments(sb, note, proj, parsed, dry_run=True, vanished_log=log2) == 0
+    assert {v["comment_id"]: v["kind"] for v in log2} == kinds, log2
+    # 同一角色、同一段话库里多一份 (运营删了重复的那条): 不是换角色, 照旧 source_removed
+    dup_log: list[dict] = []
+    dup = [{"comment_id": "p_note3_c1", "content": "好用", "comment_role": "素人", "comment_order": 1},
+           {"comment_id": "p_note3_c2", "content": "好用", "comment_role": "素人", "comment_order": 2}]
+    assert M.write_comments(_FakeSB(dup), "p_note3", proj, [("素人", "好用")], dry_run=True, vanished_log=dup_log) == 0
+    assert [v["kind"] for v in dup_log] == ["source_removed"], dup_log
+    # 「看图」那一行光看正文判不出 (没有标签留下来): 靠「同一段话这次解析成了别的角色」认出
     assert not M._changed_by_parser("看图", "素人")
     # 只看正文的判法 (整条 note 源被清空时只能这样): 说别人的标签在正文里 → parser_change; 说自己的不算
     assert M._changed_by_parser("【帖主回复】谢谢姐妹", "素人") and M._changed_by_parser("谢谢 【素人评论】不客气", "贴主")

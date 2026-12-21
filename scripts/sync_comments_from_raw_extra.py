@@ -60,7 +60,7 @@ D-241 (2026-12-21) 贴主的标签认得更宽: 运营实际写的远不止 D-08
          python sync_comments_from_raw_extra.py <项目> --dry-run --vanished-out vanished_<项目>.jsonl
        dry-run 只读不写; jsonl 每行一条「库里有、源里找不到」的评论, kind = parser_change 的是本次
        切法 / 前缀 / 角色改动造成的旧行 (它的内容按新规则会被切开、剥掉前缀, 正文里还留着说别人的身份标签, 或者同一段话
-       这次以别的角色插进来了), source_removed 是运营真删了的。parser_change 只看正文判, 宁可多报: 运营删掉的一条
+       这次解析成了别的角色; 新行已经插进去之后再跑也一样), source_removed 是运营真删了的。parser_change 只看正文判, 宁可多报: 运营删掉的一条
        正文里恰好带着【贴主】也会记成 parser_change —— 删之前人看一眼。
     2. 人看一遍 parser_change 那批, 按 comment_id 删掉 (DELETE FROM truth_vault.comments WHERE comment_id IN (…))。
        comments.parent_comment_id 是 ON DELETE SET NULL: 挂在旧行下面的楼层会断, 要楼层就重跑楼层重建。
@@ -999,12 +999,18 @@ def write_comments(
                 [r["comment_id"] for r in vanished[:5]],
             )
         if vanished_log is not None:
-            # 同一段话这次以别的角色插进来了 = 只是换了角色 (D-241: 老的「名字: 内容」拆法把「【作者带图回】：」当名字
-            # 剥了, 库里的正文看不出标签, 光看正文判不出来)。
-            reinserted = {(t["content"] or "").strip() for t in to_insert}
+            # 同一段话这次解析成了别的角色 = 只是换了角色 (D-241: 老的「名字: 内容」拆法把「【作者带图回】：」当名字
+            # 剥了, 库里的正文看不出标签, 光看正文判不出来)。比的是这次【完整的】解析结果, 不是待插入的行: owner 的清理
+            # 是夜跑把新行插完之后再 dry-run 出名单, 那时待插入的是空的 (Codex #443)。同一角色同一段话多出来的一份
+            # (运营删了重复的那条) 不算换角色。
+            roles_of: dict[str, set[str]] = {}
+            for p_role, p_content in parsed:
+                roles_of.setdefault((p_content or "").strip(), set()).add((p_role or "").strip())
             for r in vanished:
                 text = r.get("content") or ""
-                changed = _changed_by_parser(text, r.get("comment_role") or "") or text.strip() in reinserted
+                role = (r.get("comment_role") or "").strip()
+                changed = (_changed_by_parser(text, role)
+                           or bool(roles_of.get(text.strip(), set()) - {role}))
                 vanished_log.append({
                     "note_id": note_id, "comment_id": r["comment_id"],
                     "comment_role": r.get("comment_role"), "content": r.get("content"),
