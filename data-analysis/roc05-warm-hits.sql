@@ -22,17 +22,27 @@
 --              窗口里一次留痕都没有、但整个窗口在同一个北京日里 → 那天的组；
 --              其余（窗口里两组都有借卡，或者跨日又没留痕）→ unknown，报告里单列，不分给哪一组。
 --            off（开关关着）、unmapped 照留痕原样记，算进「别的组」。最近一次命中的组另外列在 ② 里，只作参考，不拿来分省下的那一次。
+--   作废过的行不算确认命中（Codex on TangVarie/truth-vault#451）：backfill-features 手动带 reannotate 重抽 primary 答案后，
+--            prune_delivery 把版本串带 :dl 的行 selected 清成空、行和 last_hit_at 留着（D-116、D-126）。之后真实借阅 get_cache
+--            照样刷 last_hit_at，拿到的却是空（等于没命中）；重选要是降级、没写回，这一行就一直是 select_ms 空 + last_hit_at 有值。
+--            所以 selected 为空的行不算进 hit_rows，① 单列 hit_cleared，② 标 selected_cleared。清空那一刻库里没记：
+--            只有清空之前的那次借阅是真命中 —— latest_hit_at 早于那次 backfill-features「清掉带规律命中的馆员缓存」那一步完成的时间，
+--            这一行才补算成省下一次（组照 ② 的 first_hit_g）；晚于它的不算。那一步的时间（只读；步骤没跑是 skipped）：
+--              for id in $(gh api "repos/TangVarie/truth-vault/actions/workflows/backfill-features.yml/runs?per_page=30&created=%3E%3D2026-12-19" --jq '.workflow_runs[].id'); do
+--                gh api repos/TangVarie/truth-vault/actions/runs/$id/jobs --jq '.jobs[].steps[] | select(.name | test("清掉带规律命中")) | "\(.conclusion) \(.completed_at)"' | sed "s/^/run $id: /"; done
+--            backfill-features 只能手动触发，起算以来到 12-21 没跑过（最近一次 12-05），这一类到那天为止是 0。
 --   起算点 = 修好后的第一晚 12-19 夜跑（预热那一步 02:34–02:36 UTC，D-237「12-19 补」）。12-17、12-18 两晚预热没跑成，不算。
 --   时间：缓存表两列是 naive UTC（librarian/clients.py iso_now），batch_metrics.created_at 带时区；北京日期 = UTC + 8 小时。
 --   缓存行 30 天才按 TTL 清（daily-sync prune_librarian_cache --ttl-days 30），12-19 起写的行 2027-01-18 前都还在。
 
 
--- ① 总数：几行预热、几晚、几个项目、被命中过几行（= 省下几次付费选卡），按首次命中的组拆开
+-- ① 总数：几行预热、几晚、几个项目、被命中过几行（= 省下几次付费选卡），按首次命中的组拆开；作废过的另列，不算进 hit_rows
 WITH p AS (SELECT timestamp '2026-12-19 02:00' AS t0),
 w AS (
     SELECT c.project_id, c.created_at,
            CASE WHEN c.last_hit_at >= c.created_at THEN c.last_hit_at END AS hit_at,
-           c.last_hit_at < c.created_at AS hit_before_write
+           c.last_hit_at < c.created_at AS hit_before_write,
+           c.selected IS NULL AS cleared               -- 被 prune_delivery 作废过（见文件头）
     FROM truth_vault.flywheel_librarian_cache c, p
     WHERE c.consumer = 'deskcore' AND c.select_ms IS NULL AND c.created_at >= p.t0
 ),
@@ -55,7 +65,7 @@ f AS (
                (SELECT array_agg(DISTINCT c.g ORDER BY c.g) FROM calls c
                  WHERE c.project_id = w.project_id
                    AND c.g_at BETWEEN w.created_at AND w.hit_at + interval '10 seconds') AS groups_in_window
-        FROM w WHERE w.hit_at IS NOT NULL
+        FROM w WHERE w.hit_at IS NOT NULL AND NOT w.cleared
     ) h
 )
 SELECT (SELECT count(*) FROM w)                                              AS warm_rows,
@@ -66,15 +76,19 @@ SELECT (SELECT count(*) FROM w)                                              AS 
        count(*) FILTER (WHERE first_hit_g = 'withhold')                      AS hit_first_withhold,
        count(*) FILTER (WHERE first_hit_g NOT IN ('give', 'withhold', 'unknown')) AS hit_first_other,
        count(*) FILTER (WHERE first_hit_g = 'unknown')                       AS hit_first_unknown,
+       (SELECT count(*) FROM w WHERE cleared)                                AS cleared_rows,      -- 作废过的预热行
+       (SELECT count(*) FROM w WHERE cleared AND hit_at IS NOT NULL)          AS hit_cleared,       -- 其中有借阅时间的：按文件头和 ② 一行行核，补算的只算清空之前那次
        (SELECT count(*) FROM w WHERE hit_before_write)                       AS hit_before_write   -- 应为 0；不是 0 见文件尾「怪行」
 FROM f;
 
 
 -- ② 每一行被命中过的预热行：哪天预热、首次命中窗口里留痕记的组、首次命中的组；
---    最近一次命中的时刻、按日子推的组、对上的那次借卡（留痕记的组、工具、交出去的结局）—— 最近一次那几列只作参考
+--    最近一次命中的时刻、按日子推的组、对上的那次借卡（留痕记的组、工具、交出去的结局）—— 最近一次那几列只作参考。
+--    selected_cleared = true 的是作废过的行（① 的 hit_cleared），不算确认命中；按文件头的办法拿 latest_hit_at 和清空时间比，
+--    早于清空的才补算，那时 latest_st 应是交了卡（ok / no_match），不是 timeout、degraded 这类没拿到的结局
 WITH p AS (SELECT timestamp '2026-12-19 02:00' AS t0),
 w AS (
-    SELECT c.project_id, c.created_at, c.last_hit_at AS hit_at
+    SELECT c.project_id, c.created_at, c.last_hit_at AS hit_at, c.selected IS NULL AS selected_cleared
     FROM truth_vault.flywheel_librarian_cache c, p
     WHERE c.consumer = 'deskcore' AND c.select_ms IS NULL AND c.created_at >= p.t0
       AND c.last_hit_at >= c.created_at
@@ -95,6 +109,7 @@ h AS (
     FROM w
 )
 SELECT left(h.project_id, 8)                                          AS project8,
+       h.selected_cleared,
        (h.created_at + interval '8 hours')::date                       AS warm_day_cn,
        array_to_string(h.groups_in_window, '+')                        AS groups_in_window,
        CASE WHEN cardinality(h.groups_in_window) = 1 THEN h.groups_in_window[1]
@@ -219,6 +234,6 @@ FROM k
 GROUP BY 1, 2
 ORDER BY 1, 2;
 
--- 怪行：① 的 hit_before_write 不是 0，多半是同一个键被预热重写过（prune --delivery-only 把 selected 清成空、行留着，
--- 预热再选一次按 cache_key 覆盖：created_at 换成预热那一刻，last_hit_at、select_ms 留着原来的）。这种行 select_ms 多半有值，
--- 进不了「预热行」；要是进了，读数时单独列出、不算命中。
+-- 怪行：① 的 hit_before_write 不是 0，是同一个键被预热重写过：作废过的行（见文件头）下一晚预热拿到空、重选一次按 cache_key 覆盖，
+-- created_at 换成预热那一刻，last_hit_at 留着原来的（put_cache 的 touch=False 不带它，D-235）。原来那次借阅可能是清空之前的真命中，
+-- 也可能是清空之后落空的那次，和 hit_cleared 一样拿 last_hit_at 和清空时间比：早于清空的补算，晚于的不算。没核之前一律不算命中。
