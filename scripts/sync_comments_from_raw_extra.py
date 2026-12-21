@@ -59,9 +59,10 @@ D-241 (2026-12-21) 贴主的标签认得更宽: 运营实际写的远不止 D-08
     1. 同步跑过之后 (夜跑 daily-sync 或手动), 对每个有随贴评论的项目:
          python sync_comments_from_raw_extra.py <项目> --dry-run --vanished-out vanished_<项目>.jsonl
        dry-run 只读不写; jsonl 每行一条「库里有、源里找不到」的评论, kind = parser_change 的是本次
-       切法 / 前缀 / 角色改动造成的旧行 (它的内容按新规则会被切开、剥掉前缀, 正文里还留着说别人的身份标签, 或者同一段话
-       这次解析成了别的角色, 或者旧拆法连冒号前的正文一起剥了; 新行已经插进去之后再跑也一样), source_removed 是运营真删了的。parser_change 只看正文判, 宁可多报: 运营删掉的一条
-       正文里恰好带着【贴主】也会记成 parser_change —— 删之前人看一眼。
+       切法 / 前缀 / 角色改动造成的旧行, source_removed 是运营真删了的。D-241 的判法: 同一份源文本按 D-241 之前的
+       解析器解析得出、现在的解析不再出的 (按条数计), 和库里现在有什么无关, 新行插完之后再跑也一样。更早的切法留下的
+       旧行只能看正文判 (被切开 / 剥前缀 / 正文里留着说别人的身份标签), 宁可多报: 运营删掉的一条正文里恰好带着【贴主】
+       也会记成 parser_change —— 删之前人看一眼。
     2. 人看一遍 parser_change 那批, 按 comment_id 删掉 (DELETE FROM truth_vault.comments WHERE comment_id IN (…))。
        comments.parent_comment_id 是 ON DELETE SET NULL: 挂在旧行下面的楼层会断, 要楼层就重跑楼层重建。
     3. judge 若已经给这些旧行判过分 (note_feature_answers.subject_type = 'comment'), 同一批 comment_id
@@ -310,18 +311,7 @@ def _changed_by_parser(content: str, role: str = "") -> bool:
             or _has_other_role_tag(s, role))
 
 
-def _legacy_name_split_tail(content: str) -> Optional[str]:
-    """D-241 之前, 认不出的标签后面跟着这段正文时, 旧的「名字 | 内容」/「名字: 内容」拆法会剩下哪段:
-    有竖线取第一个竖线后面, 否则取第一个冒号后面 (标签连冒号前的字被当成名字剥了)。没有可拆的 → None。
-    只给 write_comments 的 vanished 分类用 (「【帖主回复】规格：大号」旧行是素人「大号」)。"""
-    s = (content or "").strip()
-    if "|" in s:
-        return s.split("|", 1)[1].strip() or None
-    m = re.match(r"^[^:：]{0,20}[:：]\s*(.+)$", s)
-    return m.group(1).strip() if m else None
-
-
-def _parse_comment_line(line: str) -> Optional[tuple[str, str]]:
+def _parse_comment_line(line: str, before_d241: bool = False) -> Optional[tuple[str, str]]:
     """Extract (role, content) from a single comment line.
 
     Returns None if the line is blank / pure whitespace / pure number.
@@ -332,6 +322,8 @@ def _parse_comment_line(line: str) -> Optional[tuple[str, str]]:
         "hello"                      → ('素人', 'hello')
         "1. 【贴主回复】谢谢"          → ('贴主', '谢谢')           [D-085: 标签定角色, 不再拆名字]
         "【大字报】+【帖主回复】谢谢"   → ('贴主', '谢谢')           [D-241: 写法宽的身份标签, _strip_role_tag]
+
+    before_d241=True: 按 D-241 之前的规矩解析 (只认 D-085 那几种标签), 只给 write_comments 分 parser_change 用。
     """
     s = line.strip()
     if not s:
@@ -344,7 +336,11 @@ def _parse_comment_line(line: str) -> Optional[tuple[str, str]]:
 
     # 运营标签【贴主回复】等 (D-085; D-241 认得更宽, 见 _strip_role_tag): 标签说了是谁, 后面整段就是正文 ——
     # 不再走下面的「名字: 内容」拆法 (正文里的冒号会被当成名字切掉)。
-    tagged = _strip_role_tag(s)
+    if before_d241:
+        m = _BRACKET_ROLE_RE.match(s)
+        tagged = (_BRACKET_ROLES[m.group(1)], s[m.end():].strip()) if m else None
+    else:
+        tagged = _strip_role_tag(s)
     if tagged is not None:
         role, content = tagged
         return (role, content) if content else None
@@ -374,17 +370,20 @@ def _parse_comment_line(line: str) -> Optional[tuple[str, str]]:
     return "素人", s
 
 
-def parse_comment_text(text: str) -> Iterator[tuple[str, str]]:
+def parse_comment_text(text: str, before_d241: bool = False) -> Iterator[tuple[str, str]]:
     """Yield (role, content) for each parseable comment in a comment block.
 
     先按换行切, 每行再按 _split_inline_items 二次切 (D-085: 「 7. … 8. …」写在同一行), 再按换人说话的身份标签
-    切 (D-241: 「【素人评论】… 【贴主回复】…」写在同一行, _split_role_switches)。"""
+    切 (D-241: 「【素人评论】… 【贴主回复】…」写在同一行, _split_role_switches)。
+
+    before_d241=True: 照 D-241 之前的解析器原样解析 (不按换人切、只认 D-085 那几种标签)。D-241 之前写进库的行
+    就是它的输出; write_comments 拿它和现在的解析结果比, 分出哪些旧行是「切法变了」(parser_change)。"""
     if not text:
         return
     for line in text.splitlines():
         for item in _split_inline_items(line):
-            for piece in _split_role_switches(item):
-                parsed = _parse_comment_line(piece)
+            for piece in ([item] if before_d241 else _split_role_switches(item)):
+                parsed = _parse_comment_line(piece, before_d241)
                 if parsed is not None:
                     yield parsed
 
@@ -804,10 +803,10 @@ def has_operator_comment_text(raw: dict) -> bool:
     return bool(raw.get("_comment_text"))
 
 
-def parse_operator_comments(raw: dict) -> list[tuple[str, str]]:
+def parse_operator_comments(raw: dict, before_d241: bool = False) -> list[tuple[str, str]]:
     """一篇的 raw_extra → 运营贴的随贴评论 (role, content)。只解析 _comment_text (列体检 2026-11-25:
-    _comment_text_persona 是素人编号, 以前拼进来解析, 带字母的编号成了假评论)。"""
-    return list(parse_comment_text((raw.get("_comment_text") or "").strip()))
+    _comment_text_persona 是素人编号, 以前拼进来解析, 带字母的编号成了假评论)。before_d241 见 parse_comment_text。"""
+    return list(parse_comment_text((raw.get("_comment_text") or "").strip(), before_d241))
 
 
 def fetch_notes_with_comments_text(sb, project_id: str) -> list[dict]:
@@ -908,11 +907,16 @@ def write_comments(
     dry_run: bool,
     vanished_log: Optional[list[dict]] = None,
     existing: Optional[list[dict]] = None,
+    parsed_before_d241: Optional[list[tuple[str, str]]] = None,
 ) -> int:
     """Insert flat (no parent) comment rows. Returns count actually written.
 
     vanished_log (D-085): 给了就把本条 note「库里有、源里找不到」的行逐条追加进去 (含 kind:
     parser_change = 按新切法会被切开 / 剥前缀 / 换角色的旧行 (D-241), source_removed = 其余)。只收集, 不删。
+
+    parsed_before_d241 (D-241): 同一份源文本按 D-241 之前的解析器解析的结果 (parse_comment_text(..., before_d241=True))。
+    旧解析器解析得出、现在的解析不再出的 (按条数计), 就是这次改切法留下的旧行 → parser_change。不传 (老调用形状) 就只
+    按正文判 (_changed_by_parser)。
 
     existing (D-092): 这条 note 已入库的、运营贴的评论(fetch_project_comments_by_source 按项目读一次之后分给每篇的那一份)。
     不传就按 note 读一次 —— 老调用形状(ci COR-013 那步 / check_comment_parser)不变。
@@ -1010,29 +1014,21 @@ def write_comments(
                 [r["comment_id"] for r in vanished[:5]],
             )
         if vanished_log is not None:
-            # 同一段话这次解析成了别的角色 = 只是换了角色 (D-241: 老的「名字: 内容」拆法把「【作者带图回】：」当名字
-            # 剥了, 库里的正文看不出标签, 光看正文判不出来)。比的是这次【完整的】解析结果, 不是待插入的行: owner 的清理
-            # 是夜跑把新行插完之后再 dry-run 出名单, 那时待插入的是空的 (Codex #443)。这次解析里【还有】同一角色说这段话,
-            # 多出来的那条就是运营删了的重复, 不算换角色 —— 哪怕别的角色也说过同一段话 (Codex #443 第二轮)。
-            # 挡不住的: 同一篇里素人真说过「看图」、又有一条「【作者带图回】：看图」被旧拆法落成素人, 后者会记成
-            # source_removed; 宁可漏删也不错删。
-            # 旧拆法还会把冒号 / 竖线前面的正文连标签一起当名字剥掉 (「【帖主回复】规格：大号」旧行只剩「大号」,
-            # 新行是贴主「规格：大号」): 每条新解析也按旧拆法算一遍它会剩下的那段, 对得上也算 (Codex #443 第三轮)。
-            roles_of: dict[str, set[str]] = {}
-            legacy_roles_of: dict[str, set[str]] = {}
-            for p_role, p_content in parsed:
-                p_role = (p_role or "").strip()
-                roles_of.setdefault((p_content or "").strip(), set()).add(p_role)
-                tail = _legacy_name_split_tail(p_content or "")
-                if tail:
-                    legacy_roles_of.setdefault(tail, set()).add(p_role)
+            # D-241: 同一份源文本, D-241 之前的解析器解析得出、现在的解析不再出的 (按条数计) = 这次改切法留下的旧行。
+            # 比的是源文本两种解析的差, 和库里现在有什么无关: 夜跑把新行插完之后再 dry-run 出名单也一样 (Codex #443)。
+            # 没变的行 (D-085 本来就认的【贴主回复】规格：大号) 两边一样, 运营删掉的「大号」照旧 source_removed;
+            # 同一段话素人、贴主都说过时删掉的重复素人行也一样 (Codex #443 第二到第四轮)。
+            cut = Counter(_content_key(pr, pc) for pr, pc in (parsed_before_d241 or [])) \
+                - Counter(_content_key(pr, pc) for pr, pc in parsed)
             for r in vanished:
                 text = r.get("content") or ""
                 role = (r.get("comment_role") or "").strip()
-                now_roles = roles_of.get(text.strip(), set())
-                was_cut = legacy_roles_of.get(text.strip(), set()) - {role}
-                changed = (_changed_by_parser(text, role)
-                           or (role not in now_roles and (bool(now_roles) or bool(was_cut))))
+                key = _content_key(role, text)
+                if cut[key] > 0:
+                    cut[key] -= 1
+                    changed = True
+                else:
+                    changed = _changed_by_parser(text, role)   # 更早的切法留下的 (正文里带标签 / 并行); 宁可多报
                 vanished_log.append({
                     "note_id": note_id, "comment_id": r["comment_id"],
                     "comment_role": r.get("comment_role"), "content": r.get("content"),
@@ -1173,6 +1169,7 @@ def main() -> int:
         written = write_comments(
             sb, note["note_id"], note["project_id"], parsed, args.dry_run,
             vanished_log=vanished_log, existing=by_note.get(note["note_id"], []),
+            parsed_before_d241=parse_operator_comments(raw, before_d241=True),
         )
         stats["notes_processed"] += 1
         stats["comments_written"] += written

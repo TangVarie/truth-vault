@@ -22,8 +22,8 @@ D-085 之前这 6 条内联在 ci.yml 的 heredoc 里; 要加用例, 而 ci.yml 
     同一行换人说话 (【素人评论】… 【贴主回复】…) → 切开。反例逐条和改之前一样: 先出现素人的 (【素人回复贴主】)、
     被回的人 (【回复贴主】)、素人的宽写法 (【素人评论1】【大字报】+【素人评论】)、同一个人的两个标签、短注释在前
     (「大字报+【贴主评论】」)、行中间不带动作字的【贴主】、【置顶】。反证: 只靠 D-085 的正则认不出这些写法、不按换人切
-    条数不够。迁移形状: 角色错了的旧行记 parser_change (正文里看不出标签的那种靠「同一段话这次解析成了别的角色」认出,
-    新行插完之后再 dry-run 也一样; 同一角色多出来的一份照旧 source_removed)。
+    条数不够。迁移形状: 角色错了的旧行记 parser_change —— 同一份源文本按 D-241 之前的解析器解析得出、现在不再出的 (按条数计);
+    第一次同步和新行插完之后再 dry-run 分类一样; 运营删的 (重复的、恰好是尾巴的、D-085 本来就认的标签) 照旧 source_removed。
 挡不住什么:
   · 没有行首编号的一行里, 正文自带从 2 起的连号列举 (「有三点：1、便宜 2、好用 3、方便」) 仍会被切开。
   · 编号 ≥ 100 的行 (同行切分只认 1–2 位编号) 不切。
@@ -35,6 +35,7 @@ D-085 之前这 6 条内联在 ci.yml 的 heredoc 里; 要加用例, 而 ci.yml 
 
 from __future__ import annotations
 
+import inspect
 import sys
 
 import sync_comments_from_raw_extra as M
@@ -272,49 +273,79 @@ def check_migration_shape_d241() -> None:
     parsed = list(parse_comment_text(src))
     assert parsed == [("贴主", "谢谢姐妹"), ("贴主", "大家看这个"), ("素人", "这个好用吗"), ("贴主", "好用的"),
                       ("贴主", "看图"), ("素人", "【素人回复贴主】我也想知道")], parsed
+
+    def sync(sb, note_id, text, dry, log=None):
+        """照 main 的调用形状: 同一份源文本的现在的解析 + D-241 之前的解析一起给 write_comments。"""
+        return M.write_comments(sb, note_id, proj, list(parse_comment_text(text)), dry_run=dry, vanished_log=log,
+                                parsed_before_d241=list(parse_comment_text(text, before_d241=True)))
+
     sb = _FakeSB(old)
     log: list[dict] = []
-    assert M.write_comments(sb, note, proj, parsed, dry_run=False, vanished_log=log) == 5
+    assert sync(sb, note, src, False, log) == 5
     assert len(sb.rows) == 11, "旧行一条都不该删"
     kinds = {v["comment_id"]: v["kind"] for v in log}
     assert kinds == {"p_note2_c1": "parser_change", "p_note2_c2": "parser_change", "p_note2_c3": "parser_change",
                      "p_note2_c4": "parser_change", "p_note2_c6": "source_removed"}, kinds
-    assert M.write_comments(sb, note, proj, parsed, dry_run=False) == 0, "重跑应是 no-op"
+    assert sync(sb, note, src, False) == 0, "重跑应是 no-op"
     # owner 的清理是夜跑把新行插完之后再 dry-run 出名单: 那时已经没有待插入的行, 分类必须和第一次同步时一样
     # (Codex #443: 只看待插入的行, 「看图」那条这时会落成 source_removed, 清理名单里漏掉)
     log2: list[dict] = []
-    assert M.write_comments(sb, note, proj, parsed, dry_run=True, vanished_log=log2) == 0
+    assert sync(sb, note, src, True, log2) == 0
     assert {v["comment_id"]: v["kind"] for v in log2} == kinds, log2
+
+    def kinds_of(rows, note_id, text):
+        """同一份源文本跑「第一次同步」和「插完之后再 dry-run」, 两遍的分类必须一样; 返回分类。"""
+        sb_ = _FakeSB([dict(r) for r in rows])
+        out = []
+        for dry in (False, True):
+            lg: list[dict] = []
+            sync(sb_, note_id, text, dry, lg)
+            out.append({v["comment_id"]: v["kind"] for v in lg})
+        assert out[0] == out[1], out
+        return out[0]
+
+    def row(note_id, i, role, content):
+        return {"comment_id": f"{note_id}_c{i}", "content": content, "comment_role": role, "comment_order": i}
+
     # 同一角色、同一段话库里多一份 (运营删了重复的那条): 不是换角色, 照旧 source_removed
-    dup_log: list[dict] = []
-    dup = [{"comment_id": "p_note3_c1", "content": "好用", "comment_role": "素人", "comment_order": 1},
-           {"comment_id": "p_note3_c2", "content": "好用", "comment_role": "素人", "comment_order": 2}]
-    assert M.write_comments(_FakeSB(dup), "p_note3", proj, [("素人", "好用")], dry_run=True, vanished_log=dup_log) == 0
-    assert [v["kind"] for v in dup_log] == ["source_removed"], dup_log
-    # 同一段话素人、贴主都说过, 运营删了素人重复的那条: 这次解析里还有素人说这段话, 不是换角色 (Codex #443 第二轮)
-    dup_log = []
-    dup = [{"comment_id": "p_note4_c1", "content": "好的", "comment_role": "素人", "comment_order": 1},
-           {"comment_id": "p_note4_c2", "content": "好的", "comment_role": "素人", "comment_order": 2},
-           {"comment_id": "p_note4_c3", "content": "好的", "comment_role": "贴主", "comment_order": 3}]
-    assert M.write_comments(_FakeSB(dup), "p_note4", proj, [("素人", "好的"), ("贴主", "好的")],
-                            dry_run=True, vanished_log=dup_log) == 0
-    assert [(v["comment_id"], v["kind"]) for v in dup_log] == [("p_note4_c2", "source_removed")], dup_log
+    assert kinds_of([row("p_note3", 1, "素人", "好用"), row("p_note3", 2, "素人", "好用")], "p_note3", "好用") \
+        == {"p_note3_c2": "source_removed"}
+    # 同一段话素人、贴主都说过, 运营删了素人重复的那条 (Codex #443 第二轮)
+    assert kinds_of([row("p_note4", 1, "素人", "好的"), row("p_note4", 2, "素人", "好的"), row("p_note4", 3, "贴主", "好的")],
+                    "p_note4", "好的\n【贴主回复】好的") == {"p_note4_c2": "source_removed"}
     # 旧的「名字: 内容」/「名字 | 内容」拆法连标签带冒号 / 竖线前面的正文一起当名字剥了: 旧行只剩冒号后面那段,
-    # 和新正文对不上, 也得认成换角色 —— 第一次同步和插完之后再 dry-run 都一样 (Codex #443 第三轮)
-    src5 = "【帖主回复】规格：大号\n【帖主回复】颜色|白色\n【素人评论】好用"
-    parsed5 = list(parse_comment_text(src5))
-    assert parsed5 == [("贴主", "规格：大号"), ("贴主", "颜色|白色"), ("素人", "好用")], parsed5
-    old5 = [{"comment_id": "p_note5_c1", "content": "大号", "comment_role": "素人", "comment_order": 1},
-            {"comment_id": "p_note5_c2", "content": "白色", "comment_role": "素人", "comment_order": 2},
-            {"comment_id": "p_note5_c3", "content": "好用", "comment_role": "素人", "comment_order": 3},
-            {"comment_id": "p_note5_c4", "content": "号", "comment_role": "素人", "comment_order": 4}]   # 运营删的, 恰好是尾巴
-    sb5 = _FakeSB(old5)
-    for dry in (False, True):
-        log5: list[dict] = []
-        M.write_comments(sb5, "p_note5", proj, parsed5, dry_run=dry, vanished_log=log5)
-        assert {v["comment_id"]: v["kind"] for v in log5} == {
-            "p_note5_c1": "parser_change", "p_note5_c2": "parser_change", "p_note5_c4": "source_removed"}, (dry, log5)
-    # 「看图」那一行光看正文判不出 (没有标签留下来): 靠「同一段话这次解析成了别的角色」认出
+    # 和新正文对不上, 也得认成换角色 (Codex #443 第三轮); 运营删的那条恰好是尾巴的一部分, 照旧 source_removed
+    assert kinds_of([row("p_note5", 1, "素人", "大号"), row("p_note5", 2, "素人", "白色"), row("p_note5", 3, "素人", "好用"),
+                     row("p_note5", 4, "素人", "号")],
+                    "p_note5", "【帖主回复】规格：大号\n【帖主回复】颜色|白色\n【素人评论】好用") \
+        == {"p_note5_c1": "parser_change", "p_note5_c2": "parser_change", "p_note5_c4": "source_removed"}
+    # D-085 本来就认的标签 (【贴主回复】规格：大号) 两种解析一样: 运营删掉的素人「大号」不是切法变了 (Codex #443 第四轮)
+    assert kinds_of([row("p_note6", 1, "贴主", "规格：大号"), row("p_note6", 2, "素人", "大号")],
+                    "p_note6", "【贴主回复】规格：大号") == {"p_note6_c2": "source_removed"}
+    # 同一篇里素人真说过「看图」、又有一条「【作者带图回】：看图」被旧拆法落成素人: 按条数, 多出来的那条是切法变了
+    assert kinds_of([row("p_note7", 1, "素人", "看图"), row("p_note7", 2, "素人", "看图")],
+                    "p_note7", "看图\n【作者带图回】：看图") == {"p_note7_c2": "parser_change"}
+    # 按条数: 旧解析只出一条素人「大号」, 库里却有两条 → 一条是切法变了, 另一条是运营删的
+    assert kinds_of([row("p_note9", 1, "素人", "大号"), row("p_note9", 2, "素人", "大号")],
+                    "p_note9", "【帖主回复】规格：大号") == {"p_note9_c1": "parser_change", "p_note9_c2": "source_removed"}
+    # 不传 D-241 之前的解析 (老调用形状): 只按正文判, 「看图」判不出来
+    lg0: list[dict] = []
+    M.write_comments(_FakeSB([row("p_note8", 1, "素人", "看图")]), "p_note8", proj, [("贴主", "看图")],
+                     dry_run=True, vanished_log=lg0)
+    assert [v["kind"] for v in lg0] == ["source_removed"], lg0
+    # main 真的把 D-241 之前的解析传进去了 (不传, 上面这些在生产里一条都不起作用)
+    assert "parsed_before_d241=parse_operator_comments(raw, before_d241=True)" in inspect.getsource(M.main)
+    # D-241 之前的解析 = D-085 的解析器: 原 6 条 + D-085 用例照旧逐字对得上
+    for text, expected in CASES_BASE + CASES_D085:
+        assert list(parse_comment_text(text, before_d241=True)) == expected, (text, expected)
+    # D-241 的写法在 D-241 之前长什么样 (就是库里现在那些旧行): 不按换人切、认不出的标签留在正文里或被当名字剥掉
+    for text, expected in (("【素人评论】这个好用吗 【贴主回复】好用的", [("素人", "这个好用吗 【贴主回复】好用的")]),
+                           ("【帖主回复】谢谢姐妹", [("素人", "【帖主回复】谢谢姐妹")]),
+                           ("【作者带图回】：看图", [("素人", "看图")]),
+                           ("【帖主回复】规格：大号", [("素人", "大号")]),
+                           ("【帖主回复】颜色|白色", [("素人", "白色")])):
+        assert list(parse_comment_text(text, before_d241=True)) == expected, (text, expected)
+    # 「看图」那一行光看正文判不出 (没有标签留下来): 靠 D-241 之前的解析认出 (上面 p_note2_c4)
     assert not M._changed_by_parser("看图", "素人")
     # 只看正文的判法 (整条 note 源被清空时只能这样): 说别人的标签在正文里 → parser_change; 说自己的不算
     assert M._changed_by_parser("【帖主回复】谢谢姐妹", "素人") and M._changed_by_parser("谢谢 【素人评论】不客气", "贴主")
