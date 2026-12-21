@@ -6650,7 +6650,7 @@ jobs:
         run: G="ALTER DEFAULT PRIVILEGES IN SCHEMA truth_vault"; psql -v ON_ERROR_STOP=1 -q -c "$G GRANT SELECT, INSERT ON TABLES TO anon, authenticated" -f schemas/notes_v1_41_feishu_sources.sql -f schemas/notes_v1_41_feishu_sources.sql -c "$G REVOKE SELECT, INSERT ON TABLES FROM anon, authenticated"
       - name: "v1.42 投流视图补 G-26 开投时间与开投时评论 (G-26; 跑两遍幂等 + 夹具 check_paid_boost_v1_42.sql)"
         run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_42_paid_boost_g26_columns.sql -f schemas/notes_v1_42_paid_boost_g26_columns.sql -f scripts/check_paid_boost_v1_42.sql
-      - name: "v1.43 投流视图读多选投流列, 每次都算 (D-245; 跑两遍幂等 + 夹具 check_paid_boost_v1_43.sql, 内含 v1_22 / v1_32 / v1_42 旧夹具)"
+      - name: "v1.43 投流视图读多选投流列, 每次都算 (D-246; 跑两遍幂等 + 夹具 check_paid_boost_v1_43.sql, 内含 v1_22 / v1_32 / v1_42 旧夹具)"
         run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_43_paid_boost_multi_select.sql -f schemas/notes_v1_43_paid_boost_multi_select.sql -f scripts/check_paid_boost_v1_43.sql
       - name: Verify rows + AU-F02b owner SQL on PG (batch 1)
         run: python3 scripts/check_verify_rows_pg.py
