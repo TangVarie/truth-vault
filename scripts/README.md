@@ -171,7 +171,7 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #         文件末尾自己核。不是同步的前置 (没跑时 coords: db 的项目打一行、按没接入跳过)。可重跑。坐标由 owner 用本地 SQL 填, 不进仓库。
 #   - schemas/notes_v1_42_paid_boost_g26_columns.sql → 投流视图补入 G-26「开投时间」「开投时评论」(D-223): 原有列顺序和类型不变,
 #         末尾追加两列并把填了有效开投时间 (排除投流结果=没投上) 的新单纳入事件; 金额两列不进视图。不是同步的前置; 在 v1_22 / v1_32 之后跑, 可重跑 (夹具 check_paid_boost_v1_42.sql)。
-#   - schemas/notes_v1_43_paid_boost_multi_select.sql → 投流视图读多选的投流列, 一篇投几次算几次 (D-246): 「开投时间」每个日子一次,
+#   - schemas/notes_v1_43_paid_boost_multi_select.sql → 投流视图读多选的投流列, 一篇投几次算几次 (D-247): 「开投时间」每个日子一次,
 #         「开投时评论」按日子 / 先后配对、配不上就 NULL, 「投流结果」只有「没投上」才不算; 两张视图列不变, 金额两列不进。
 #         在 v1_22 / v1_32 / v1_42 之后跑, 取代 v1_42 的视图定义 (之后别单独重跑 v1_42); 可重跑 (夹具 check_paid_boost_v1_43.sql)。
 #   - autowriter-migrations/001_create_autowriter_schema.sql → 把 autowriter 表从 public 迁到 autowriter schema
