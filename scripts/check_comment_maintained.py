@@ -138,6 +138,8 @@ assert "comment_maintained" not in f(n10b), f"置顶列为空不该算干预: {f
 M11 = dict(BASE, project_specific_fields_to_raw_extra=[
     *BASE["project_specific_fields_to_raw_extra"], "维护情况"])
 for v, want, n_seed in (("关注", TICKET, 20), ("重点关注⭐️", TICKET, 50),
+              # owner 12-21: 新模板的两个默认标签, 按意思对上老标签 (关注（评论）= 重点关注⭐️ = 50)
+              ("关注（评论）", TICKET, 50), ("重点关注（大爆）", TICKET, 150),
               ("控评&置顶✅", POSTHOC, 0), ("已评待置顶", POSTHOC, 0)):
     n, _, _ = s.transform_row(M11, "r11", {"文案": "c", "状态": "爆贴", "维护情况": [v]})
     assert rt(n) == [want], f"维护情况「{v}」该走 {want}: {rt(n)}"
