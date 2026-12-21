@@ -11944,7 +11944,7 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 - 分项目（变的行 / 新贴主行）：SPX 82 / 79、WTG 75 / 75、RIO 26 / 25、BJS_phase2 22 / 22、TXQ 22 / 21、HATHERINE 17 / 17、TUGE 13 / 13、LUMI 11 / 10、XIWU_phase2 6 / 8、BJS_phase1 5 / 5、OKMAN 4 / 4、ANSHEN 1 / 1。WTG 的贴主行 69 → 约 144。
 - judge：评论判分只在 10-16 跑过一次（8,923 条评论、81,198 行账本），之后进来的评论都没判过。要删的旧行里大约 250 条判过分，账本约 2,200 行：按「素人行、正文带非素人身份词标签」数的上限是 318 条，其中 247 条有账本，共 2,223 行。新插的 399 条和 10-16 之后进来的评论一样没判；补不补判和其余没判的评论一起由 owner 定，不在这次清理里。
 - 楼层：这批旧行下面挂着的楼层 0 条，它们自己也不挂在别的评论下面（全表有父评论的 1,936 行），删了不断楼层。
-**做了什么**：TangVarie/truth-vault 本 PR（分支 `claude/nifty-bardeen-ocffyd`）。
+**做了什么**：TangVarie/truth-vault#443（分支 `claude/nifty-bardeen-ocffyd`）。
 - `scripts/sync_comments_from_raw_extra.py`：上面的规矩。模块头补 D-241 一段，清理那段改成「D-085 / D-241」，说明 `parser_change` 宁可多报；修了「已有行就整篇跳过」那句旧说明。
 - `scripts/check_comment_parser.py`：新加 29 条认标签用例、7 条换人切开用例、14 条不该变的反例；加一节 D-241 迁移形状：假库里旧的 6 条一条不删，新的 5 条插入，角色错了的 4 条旧行记 `parser_change`（含正文里看不出标签的那条），运营删的记 `source_removed`，没变的不动，重跑不再插。
 **验证**：
