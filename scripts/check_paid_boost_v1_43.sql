@@ -2,6 +2,7 @@
 -- 先重跑 v1_22 / v1_32 既有夹具和 v1_42 的四个用例, 确认单选的老表行为不变, 再测:
 --   ① 多选「开投时间」里每个日子各算一次投流; 同一天写两次算一次、取最早的时刻; 不写年的照发布日推年份;
 --   ② 「开投时评论」: 带日子的按日子对, 不带日子的个数和日子一样多才按先后对, 对不上回 NULL 不写 0;
+--      单个数配单行投流只在「开投时间」一个都没写时用 (写过的, 窗口外 / 认不出也算, 不配);
 --   ③ 「投流结果」只有「没投上」才不算, 还选了别的照算;
 --   ④ 发布前、未来的日子不入事件, 但不打乱先后配对; 🍟 那天格子里没写开投时间的那一行开投时间是 NULL;
 --   ⑤ 两个新函数逐个格子元素的解析; anon / authenticated 无权限, service_role 可用。
@@ -39,7 +40,13 @@ INSERT INTO truth_vault.notes (note_id, project_id, raw_content, publish_time, r
    '{"维护情况": ["10/17🍟"], "开投时评论": "9"}'),
   -- 9. 发布前、未来的日子不入事件, 但先后照数: 第 2 个日子配第 2 个数
   ('CI_V43_window', 'CI_V43', 'c', '2026-10-10 04:00',
-   '{"开投时间": ["2026/10/05", "2026/10/16", "2099/01/01"], "开投时评论": ["1", "2", "3"]}');
+   '{"开投时间": ["2026/10/05", "2026/10/16", "2099/01/01"], "开投时评论": ["1", "2", "3"]}'),
+  -- 10. 两个日子一个在发布前被排除, 只剩一行投流, 一个数: 这个数可能是被排除那次的, 不配 (③ 不适用)
+  ('CI_V43_exclone', 'CI_V43', 'c', '2026-10-10 04:00',
+   '{"开投时间": ["2026/10/05", "2026/10/16"], "开投时评论": ["25"]}'),
+  -- 11. 开投时间写了认不出的「下周」, 另有一个 🍟、一个数: 一样不配
+  ('CI_V43_unread', 'CI_V43', 'c', '2026-10-10 04:00',
+   '{"维护情况": ["10/17🍟"], "开投时间": ["下周"], "开投时评论": "9"}');
 
 DO $$
 DECLARE
@@ -117,6 +124,18 @@ BEGIN
     PERFORM 1 FROM truth_vault.v_paid_boost_events
      WHERE note_id = 'CI_V43_window' AND boost_date = date '2026-10-16' AND "开投时评论" = 2;
     IF NOT FOUND THEN RAISE EXCEPTION '④ CI_V43_window: 第 2 个日子该配第 2 个数'; END IF;
+
+    -- ② ③ 写过开投时间 (窗口外 / 认不出) 的篇, 单个数不硬配给剩下的一行
+    PERFORM 1 FROM truth_vault.v_paid_boost_events
+     WHERE note_id = 'CI_V43_exclone' AND boost_date = date '2026-10-16'
+       AND "开投时间" = timestamp '2026-10-16 00:00:00' AND "开投时评论" IS NULL;
+    IF NOT FOUND OR (SELECT count(*) FROM truth_vault.v_paid_boost_events WHERE note_id = 'CI_V43_exclone') <> 1 THEN
+        RAISE EXCEPTION '③ CI_V43_exclone: 一个日子被排除、只剩一行, 单个数不该配给它';
+    END IF;
+    PERFORM 1 FROM truth_vault.v_paid_boost_events
+     WHERE note_id = 'CI_V43_unread' AND boost_date = date '2026-10-17'
+       AND "开投时间" IS NULL AND "开投时评论" IS NULL;
+    IF NOT FOUND THEN RAISE EXCEPTION '③ CI_V43_unread: 开投时间写了认不出的值, 单个数不该配给 🍟 那一行'; END IF;
 
     -- ⑤ 函数逐个元素
     IF (truth_vault.tv_parse_boost_start_elem('"2026年12月10日14:00"'::jsonb, date '2026-12-01', date '2026-12-21')).at_cn

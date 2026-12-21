@@ -19,7 +19,9 @@
 --          v1_42 是整篇同一个值, 贴到这一篇的每一行上)。
 --        · 每行的「开投时评论」按这个顺序找, 找不到就 NULL、从不写 0:
 --            ① 带日子的数, 日子对上这一行; ② 不带日子的数和「开投时间」里的日子个数一样多,
---            按各自在格子里的先后一一对上; ③ 只有一个不带日子的数、这一篇也只有一行投流。
+--            按各自在格子里的先后一一对上; ③ 只有一个不带日子的数、这一篇也只有一行投流,
+--            并且「开投时间」一个都没写 (只打了 🍟); 写过开投时间的 (日子在窗口外或认不出也算),
+--            这个数可能属于那一次, 不配。
 --        · boost_start_raw / comments_at_boost_start_raw 照旧是整个格子原样。
 --   3. v_paid_boost_evidence 定义照 v1_42 原样重建 (透传上面两列), 列不变。
 -- 隐私与 G5 边界: 只读「开投时间」「开投时评论」「投流结果」(顶层优先, 缺键回退 _undeclared);
@@ -160,6 +162,8 @@ g26 AS MATERIALIZED (
            (now() AT TIME ZONE 'Asia/Shanghai')::date AS today_cn,
            truth_vault.tv_raw_cell(n.raw_extra, '开投时间') AS start_cell,
            truth_vault.tv_raw_cell(n.raw_extra, '开投时评论') AS start_comments_cell,
+           (SELECT count(*) FROM truth_vault.tv_cell_elements(truth_vault.tv_raw_cell(n.raw_extra, '开投时间')) AS e
+             WHERE btrim(coalesce(e.txt, '')) <> '') AS n_start_elems,
            coalesce((SELECT bool_and(e.txt = '没投上')
                      FROM truth_vault.tv_cell_elements(truth_vault.tv_raw_cell(n.raw_extra, '投流结果')) AS e),
                     false) AS only_not_run
@@ -254,7 +258,7 @@ x0 AS (
            (now() AT TIME ZONE 'Asia/Shanghai')::date AS today_cn,
            CASE WHEN cardinality(ev.ops_effect_txt) = 1 THEN ev.ops_effect_txt[1]::numeric END AS ops_effect_value,
            g.start_cell, g.start_comments_cell,
-           st.start_at_cn, st.k AS start_k, st.n_starts,
+           st.start_at_cn, st.k AS start_k, st.n_starts, g.n_start_elems,
            count(*) OVER (PARTITION BY ev.note_id) AS n_events
     FROM ev
     JOIN truth_vault.notes n ON n.note_id = ev.note_id
@@ -269,8 +273,11 @@ x AS (
                  ORDER BY c.ord LIMIT 1),
                (SELECT cp.val FROM g26_count_plain cp
                  WHERE cp.note_id = x0.note_id AND cp.k = x0.start_k AND cp.n_plain = x0.n_starts),
+               -- ③ 只给「开投时间」一个都没写 (只有 🍟) 的篇: 写过开投时间、哪怕日子落在窗口外或认不出,
+               --    这个数也可能是那一次的, 不能硬配给剩下的这一行 (Codex 12-21 P2)
                (SELECT cp.val FROM g26_count_plain cp
-                 WHERE cp.note_id = x0.note_id AND cp.n_plain = 1 AND x0.n_events = 1)
+                 WHERE cp.note_id = x0.note_id AND cp.n_plain = 1 AND x0.n_events = 1
+                   AND coalesce(x0.n_start_elems, 0) = 0)
            ) AS start_comments
     FROM x0
 )
