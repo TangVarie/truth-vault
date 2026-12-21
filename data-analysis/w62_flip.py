@@ -19,7 +19,8 @@
   · 项目进不进：窗口里单号、双号各至少 3 个有数的日子；② 看有 pairs 的日子，③ 看有帖的日子（posts > 0）。同一个问题的次要指标
     用同一批项目；敏感性分析也用主分析定下的这批项目（第 7 条是把它们切两半）。
   · 检验：把一周里所有项目的对比一起取反，2^周数 种全列；p = 翻转后 |Δ| ≥ 观测 |Δ| 的比例（含观测本身）。区间反解：每个对比减去
-    候选值 d 再翻转，p ≥ 0.05 的 d；从估计值往两边找第一次被拒绝的地方（§4）。
+    候选值 d 再翻转，p ≥ 0.05 的 d 都算进去，从最小写到最大（§4）；p 只在有限几个断点上跳，逐段精确算。
+    不拒绝的 d 中间夹着被拒绝的段时另外列出来（预登记「补」2(c)）。
   · 交到手（§5）：② 是 rb_x / rb_n（带了卡或规律的批次占比），③ 是 cf_given / cf_total（那天没有 comments_for 就是 0），
     只在主指标有数的那些项目 × 天上算，同一套对比和权重得 Δ_r。θ = Δ / Δ_r 只算 ②、Δ_r ≥ 0.10 才算；区间对每个项目 × 周算
     「结果对比 − θ × 交到手对比」再翻转。③ 只报 Δ_r。
@@ -200,49 +201,64 @@ def _signs(n: int):
     return itertools.product((1, -1), repeat=n)
 
 
+def _sign_sums(cs: list[float], ds: list[float]) -> tuple[list[float], list[float]]:
+    """全部 2^J 种符号各自的 Σ s_j C_j、Σ s_j D_j；第 0 个是全 +1（观测本身）。"""
+    signs = list(_signs(len(cs)))
+    return ([sum(s * c for s, c in zip(v, cs)) for v in signs],
+            [sum(s * dd for s, dd in zip(v, ds)) for v in signs])
+
+
+def _p_sums(sc: list[float], sd: list[float], x: float, total_w: float) -> float:
+    obs = abs(sc[0] - x * sd[0]) / total_w
+    tol = 1e-12 * max(1.0, obs)
+    return sum(1 for a, b in zip(sc, sd) if abs(a - x * b) / total_w >= obs - tol) / len(sc)
+
+
 def flip_p(cs: list[float], ds: list[float], x: float, total_w: float) -> float:
     """每周 A_j = C_j − x·D_j；统计量 |Σ s_j A_j| / Σw，全部 2^J 种符号列举；p 含观测本身（全 +1）。"""
-    a = [c - x * dd for c, dd in zip(cs, ds)]
-    obs = abs(sum(a)) / total_w
-    tol = 1e-12 * max(1.0, obs)
-    hits = sum(1 for s in _signs(len(a)) if abs(sum(si * ai for si, ai in zip(s, a))) / total_w >= obs - tol)
-    return hits / 2 ** len(a)
+    return _p_sums(*_sign_sums(cs, ds), x, total_w)
 
 
 def flip_distribution(cs: list[float], total_w: float) -> list[float]:
     return [sum(si * ci for si, ci in zip(s, cs)) / total_w for s in _signs(len(cs))]
 
 
-def invert(cs, ds, total_w, x0, *, alpha=ALPHA) -> tuple[float | None, float | None]:
-    """反解检验：从 x0（p = 1 的那一点）往两边找第一次 p < alpha 的地方。一边找不到（一直不拒绝）回 None（开着的）。"""
-    scale = max([abs(c / dd - x0) for c, dd in zip(cs, ds) if dd] + [abs(x0), 1e-6])
+def invert(cs, ds, total_w, *, alpha=ALPHA) -> tuple[float | None, float | None, list[list[float]]]:
+    """反解检验（§4：不拒绝的那些值组成区间），逐段精确算，不靠往外试步长。
 
-    def bound(direction: int) -> float | None:
-        step, prev = scale / 64, x0
-        for _ in range(80):
-            x = x0 + direction * step
-            if flip_p(cs, ds, x, total_w) < alpha:
-                break
-            prev, step = x, step * 2
-        else:
-            return None
-        # 在 prev（不拒绝）和 x（拒绝）之间细扫一遍，找第一次拒绝，再二分
-        grid = [prev + (x - prev) * i / 200 for i in range(201)]
-        lo, hi = grid[0], x
-        for g in grid[1:]:
-            if flip_p(cs, ds, g, total_w) < alpha:
-                hi = g
-                break
-            lo = g
-        for _ in range(60):
-            mid = (lo + hi) / 2
-            if flip_p(cs, ds, mid, total_w) < alpha:
-                hi = mid
-            else:
-                lo = mid
-        return lo
-
-    return bound(-1), bound(+1)
+    p(x) 只在有限个断点上变：某种符号的 |Σ s(C − xD)| 正好等于观测的 |Σ(C − xD)|，也就是某几周的
+    Σ(C − xD) = 0、x = ΣC / ΣD 的地方。断点之间 p 不变，所以把断点排好，每个断点、每两个断点之间各算一次 p，
+    哪些 x 不拒绝就全知道了，中间夹着的拒绝段、不拒绝段都漏不掉。
+    回 (lo, hi, gaps)：lo / hi 是不拒绝的 x 里最小、最大的，一头一直不拒绝回 None（开着）；
+    D 有正有负（θ 那种）时不拒绝的 x 可能不连成一段，区间照最小～最大写，中间被拒绝的段放进 gaps。"""
+    sc, sd = _sign_sums(cs, ds)
+    eps = 1e-9 * max(1.0, sum(abs(dd) for dd in ds))
+    bps = sorted({num / den for a, b in zip(sc, sd)
+                  for num, den in ((a - sc[0], b - sd[0]), (a + sc[0], b + sd[0])) if abs(den) > eps})
+    if not bps:
+        return None, None, []
+    span = bps[-1] - bps[0] + abs(bps[0]) + abs(bps[-1]) + 1.0
+    pieces = [(-math.inf, bps[0], bps[0] - span)]          # (左端, 右端, 拿来算 p 的那一点)
+    for i, b in enumerate(bps):
+        right = bps[i + 1] if i + 1 < len(bps) else math.inf
+        pieces += [(b, b, b), (b, right, (b + right) / 2 if right < math.inf else b + span)]
+    ok = [_p_sums(sc, sd, x, total_w) >= alpha for _, _, x in pieces]
+    acc = [k for k, flag in enumerate(ok) if flag]
+    if not acc:
+        return None, None, []
+    first, last = acc[0], acc[-1]
+    gaps, k = [], first
+    while k <= last:
+        if ok[k]:
+            k += 1
+            continue
+        j = k
+        while not ok[j + 1]:
+            j += 1
+        gaps.append([pieces[k][0], pieces[j][1]])
+        k = j + 1
+    lo, hi = pieces[first][0], pieces[last][1]
+    return (None if lo == -math.inf else lo), (None if hi == math.inf else hi), gaps
 
 
 def analyse(items, *, early=False, alpha=ALPHA) -> dict:
@@ -262,8 +278,10 @@ def analyse(items, *, early=False, alpha=ALPHA) -> dict:
     out["min_p"] = 2 / 2 ** len(cs)
     if out["min_p"] >= alpha:
         out["note"] = f"只有 {len(cs)} 周凑得出周内对比，翻转 {out['flips']} 种，最小 p {out['min_p']:.3f}：过不了 {alpha} 这条线，区间两头开着"
-    lo, hi = invert(cs, ws, total_w, delta, alpha=alpha)
+    lo, hi, gaps = invert(cs, ws, total_w, alpha=alpha)
     out["ci"] = [lo, hi]
+    if gaps:
+        out["ci_gaps"] = gaps
     return out
 
 
@@ -280,8 +298,10 @@ def wald(items, *, alpha=ALPHA) -> dict:
     rs = [wr[k][0] for k in wc]
     total_w = sum(wc[k][1] for k in wc)
     theta = d / dr
-    lo, hi = invert(cs, rs, total_w, theta, alpha=alpha)
+    lo, hi, gaps = invert(cs, rs, total_w, alpha=alpha)
     out.update(theta=theta, ci=[lo, hi])
+    if gaps:
+        out["ci_gaps"] = gaps
     return out
 
 
@@ -456,15 +476,19 @@ def sensitivity(rows, main, *, deploy, frozen, volume) -> dict:
 
 
 def carryover(rows, projects, flt: DayFilter) -> dict:
-    """第 6 条（只看，不判）：双号日的 ② 主指标，按同一项目前一天（单号）有没有写稿分开报。"""
+    """第 6 条（只看，不判）：双号日的 ② 主指标，按同一项目前一天（单号）有没有写稿分开报。
+    前一天在窗口开始之前（12-14 的前一天 12-13），取数里没有那天，写没写不知道，单独数，不放进两边。"""
     _, num, den, _ = METRICS["d_changed"]
-    split = {"prev_odd_wrote": [], "prev_odd_none": []}
+    split = {"prev_odd_wrote": [], "prev_odd_none": [], "prev_unknown": []}
     pset = set(projects)
     for (p, d), row in rows.items():
         if p not in pset or not flt.keep(d) or group_of(d) != "withhold":
             continue
         y = day_value(row, num, den)
         if y is None:
+            continue
+        if d - timedelta(days=1) < flt.since:
+            split["prev_unknown"].append(y)
             continue
         prev = rows.get((p, d - timedelta(days=1))) or {}
         split["prev_odd_wrote" if (prev.get("nb") or 0) > 0 else "prev_odd_none"].append(y)
@@ -480,6 +504,20 @@ def _f(x, nd=3):
 def _u(x, nd=3):
     """不带正负号（p、标准差）。"""
     return "—" if x is None else f"{x:.{nd}f}" if isinstance(x, float) else str(x)
+
+
+def _ci(r: dict) -> str:
+    ci = r.get("ci")
+    if not ci:
+        return ""
+    txt = f"  95% 区间 [{_f(ci[0])}, {_f(ci[1])}]"
+    if r.get("ci_gaps"):
+        txt += "，中间不含 " + "、".join(f"({_f(a)}, {_f(b)})" for a, b in r["ci_gaps"])
+    return txt
+
+
+def _est(r: dict) -> str:
+    return f"Δ {_f(r.get('delta'))}  p {_u(r.get('p'))}" + _ci(r)
 
 
 def render(out: dict) -> str:
@@ -509,7 +547,7 @@ def render(out: dict) -> str:
             ci = r.get("ci")
             lines.append(f"  {r['label']}：Δ {_f(r.get('delta'))}"
                          + (f"  p {_u(r.get('p'))}（{r.get('flips')} 种翻转）" if ci and r.get("primary") else "")   # 次要指标只报估计和区间（§4）
-                         + (f"  95% 区间 [{_f(ci[0])}, {_f(ci[1])}]" if ci else "")
+                         + _ci(r)
                          + f"  （{r.get('n_cells', 0)} 个项目 × 周）")
             if r.get("note") and r.get("primary"):
                 lines.append("    " + r["note"])
@@ -517,7 +555,7 @@ def render(out: dict) -> str:
                 lines.append(f"    交到手 Δ_r {_f(r['delta_r'])}")
             if r.get("wald"):
                 wd = r["wald"]
-                lines.append(f"    θ {_f(wd['theta'])}" + (f"  区间 [{_f(wd['ci'][0])}, {_f(wd['ci'][1])}]" if wd.get('ci') else "")
+                lines.append(f"    θ {_f(wd['theta'])}" + _ci(wd)
                              + (f"  {wd['note']}" if wd.get("note") else ""))
             if out["mode"] == "early" or m in PRIMARY.values():
                 for wk, v in r.get("weeks", {}).items():
@@ -526,19 +564,25 @@ def render(out: dict) -> str:
         lines.append(f"\n[敏感性 · {q}]")
         for name, r in cell.items():
             if "beta" in r:
-                lines.append(f"  {name}：β {_f(r['beta'])}  p {_u(r.get('p'))}  （{r['n']} 个项目 × 天）")
+                lines.append(f"  {name}：β {_f(r['beta'])}  p {_u(r.get('p'))}  （{r['n']} 个项目 × 天）"
+                             + (f"  {r['note']}" if r.get("note") else ""))
             elif "prev_odd_wrote" in r:
                 lines.append(f"  {name}：前一天写了 {r['prev_odd_wrote']['days']} 天、均值 {_f(r['prev_odd_wrote']['mean'])}；"
-                             f"没写 {r['prev_odd_none']['days']} 天、均值 {_f(r['prev_odd_none']['mean'])}")
+                             f"没写 {r['prev_odd_none']['days']} 天、均值 {_f(r['prev_odd_none']['mean'])}"
+                             + (f"；前一天不在取数里 {r['prev_unknown']['days']} 天（不放进两边）"
+                                if r.get("prev_unknown", {}).get("days") else ""))
             elif "high" in r:
                 for half in ("high", "low"):
                     h = r[half]
-                    lines.append(f"  {name}·{half}：Δ {_f(h.get('delta'))}  p {_u(h.get('p'))}  （{len(h['projects'])} 个项目）")
-            elif "note" in r:
-                lines.append(f"  {name}：{r['note']}")
+                    lines.append(f"  {name}·{half}：" + _est(h) + f"  （{len(h['projects'])} 个项目）")
+                    if h.get("note"):
+                        lines.append("    " + h["note"])
+            elif "delta" in r:          # 算出来了就把数报出来，周数少的提示跟在后面（§6、§8 要和主结果比方向）
+                lines.append(f"  {name}：" + _est(r))
+                if r.get("note"):
+                    lines.append("    " + r["note"])
             else:
-                ci = r.get("ci") or [None, None]
-                lines.append(f"  {name}：Δ {_f(r.get('delta'))}  p {_u(r.get('p'))}  区间 [{_f(ci[0])}, {_f(ci[1])}]")
+                lines.append(f"  {name}：{r.get('note', '—')}")
     return "\n".join(lines)
 
 
@@ -637,6 +681,33 @@ def selftest() -> int:
     check("③ 交到手比例", abs(qb["metrics"]["c_len"]["delta_r"] - 1.0) < 1e-9 and "wald" not in qb["metrics"]["c_len"])
     check("早看不报交到手", "delta_r" not in question_block(cm, "comments", DayFilter(*EARLY), early=True)["metrics"]["c_len"])
     check("③ 分母是 0 的次要指标没有数", qb["metrics"]["c_pass"]["delta"] is None)
+    # θ 那种 D 有正有负时，不拒绝的值可以不连成一段（TangVarie/truth-vault#454 审稿举的例子）
+    lo, hi, gaps = invert([.44, .45, .3, .3, -.34, .5, .12, -.15], [-.5, .1, .5, -.2, .1, -.5, .5, 1], 8.0)
+    check("不拒绝的值不连成一段：区间照最小～最大，夹着的拒绝段单列",
+          lo is None and hi is None and len(gaps) == 1
+          and abs(gaps[0][0] + 2 / 3) < 1e-3 and abs(gaps[0][1] + 0.2111) < 1e-3)
+    bad = 0
+    for seed in range(20):
+        rr = random.Random(100 + seed)
+        n_w = rr.choice([4, 5, 6])
+        cs_ = [rr.uniform(-1, 1) for _ in range(n_w)]
+        ds_ = [rr.uniform(-1, 1) if seed % 2 else float(rr.choice([1, 2, 3])) for _ in range(n_w)]
+        lo, hi, gaps = invert(cs_, ds_, float(n_w))
+        sc_, sd_ = _sign_sums(cs_, ds_)
+        for i in range(2001):
+            x = -20 + 40 * i / 2000 + 1e-7
+            inside = (lo is None or x >= lo) and (hi is None or x <= hi) and not any(a < x < b for a, b in gaps)
+            bad += (_p_sums(sc_, sd_, x, float(n_w)) >= ALPHA) != inside
+    check("反解区间和细网格逐点算的对得上（D 全正、有正有负各 10 组）", bad == 0)
+    a8 = "aaaaaaaa"
+    co = carryover({(a8, date(2026, 12, 14)): {"pairs": 10, "changed": 5, "nb": 1},
+                    (a8, date(2026, 12, 15)): {"pairs": 10, "changed": 5, "nb": 2},
+                    (a8, date(2026, 12, 16)): {"pairs": 10, "changed": 5, "nb": 1}}, [a8], flt)
+    check("跨天渗漏：12-14 的前一天不在取数里，单独数",
+          co["prev_unknown"]["days"] == 1 and co["prev_odd_wrote"]["days"] == 1 and co["prev_odd_none"]["days"] == 0)
+    txt = render({"mode": "window", "window": ["2026-12-14", "2027-02-07"], "sensitivity": {"drafts": {
+        "4_tue_thu": {"delta": 0.1, "p": 0.25, "ci": [None, None], "note": "只有 4 周凑得出周内对比"}}}})
+    check("敏感性周数少：数和提示都报", "Δ +0.100" in txt and "只有 4 周" in txt)
     if fails:
         print("自检没过：" + "；".join(fails))
         return 1
