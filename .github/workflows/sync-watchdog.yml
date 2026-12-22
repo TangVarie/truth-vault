@@ -16,6 +16,10 @@
 # 2026-12-04 (S-26, D-198): daily-sync / features-sync (12-22 起加上首图) 多了一种起法 —— tv-worker 按点派的 nightly 那一趟
 #   (标题以「 (nightly)」结尾)。这三个看「定时那一趟」和「nightly 那一趟」两种, 哪种跑成了都算; 闸说不跑的那一趟 (整趟绿、入库
 #   那一步没跑) 不算, 当它没有。没有 nightly 的时候和以前一样。
+#
+# 2026-12-22 (D-待定): 这三个改成按「格」看 (一格 = 一晚, cron 时刻起的 24 小时, 和闸同一个算法): 哪一晚跑完了却没有一趟跑成,
+#   就点名那一晚。以前是「26 小时里有一趟成功就算好」: 12-22 02:20 的夜跑红了, 04:10 看门狗起来, 前一晚 02:20 那趟成功的
+#   还在 26 小时里, 就报了正常。
 name: Sync watchdog (昨天的定时任务成了没有 · D-073)
 
 on:
@@ -90,7 +94,36 @@ jobs:
               with urllib.request.urlopen(req, timeout=30) as r:
                   return json.load(r)
 
+          def ts(raw):
+              return dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+
+          def prev_check():
+              """上一趟定时的看门狗几点起的。它自己起跑也会漂 (02 点到 17 点都见过), 两趟之间能隔一天半, 只往回看
+              26 小时会漏掉中间红的那一晚。查不到 → None, 照旧只看 26 小时。"""
+              try:
+                  return max(ts(r["run_started_at"])
+                             for r in api("actions/workflows/sync-watchdog.yml/runs?event=schedule&per_page=5")["workflow_runs"]
+                             if r["conclusion"] in ("success", "failure"))      # 这一趟自己还没结论, 不会数进来
+              except Exception:
+                  return None
+
+          def red_slots(wf, runs, since):
+              """since 以后跑完了、却没有一趟跑成的那几格 → [(格子起点, 最近红的那一趟)]。看跑完的时刻, 不看起跑的时刻:
+              上一趟看门狗起来时还在跑的, 这一趟接着看。这一格还有一趟没跑完 (被挤掉之后又派了) → 等它, 下一轮再看。"""
+              slots = {}
+              for r in runs:
+                  slots.setdefault(ng.slot_start(wf, ts(r["created_at"])), []).append(r)
+              out = []
+              for start, rs in sorted(slots.items()):
+                  if any(r["conclusion"] is None for r in rs):
+                      continue
+                  bad = [r for r in rs if r["conclusion"] != "success" and ts(r.get("updated_at") or r["run_started_at"]) >= since]
+                  if bad and not any(r["conclusion"] == "success" and ng.ingest_ran(api, wf, r["id"]) for r in rs):
+                      out.append((start, bad[0]))
+              return out
+
           problems, notes, verified = [], [], 0
+          prev = prev_check()
           for entry in WATCHED:
               wf, human = entry[0], entry[1]
               window_h = entry[2] if len(entry) > 2 else WINDOW_H
@@ -101,9 +134,10 @@ jobs:
                       runs = sorted(runs + [r for r in api(f"actions/workflows/{wf}/runs?event=workflow_dispatch&per_page=20")
                                             ["workflow_runs"] if ng.is_nightly(r)],
                                     key=lambda r: r["created_at"], reverse=True)
-                  recent = [r for r in runs
-                            if dt.datetime.fromisoformat(r["run_started_at"].replace("Z", "+00:00")) >= since]
+                  recent = [r for r in runs if ts(r["run_started_at"]) >= since]
+                  red = []
                   if wf in WITH_NIGHTLY:
+                      red = red_slots(wf, runs, min(since, prev or since))
                       recent = [r for r in recent
                                 if not (r["conclusion"] == "success" and not ng.ingest_ran(api, wf, r["id"]))]
               except Exception as e:
@@ -125,6 +159,15 @@ jobs:
                       continue
                   # 从来没跑过: 刚合并进来的新 workflow 就是这样, 还不能当故障
                   notes.append(f"· {human} ({wf}): 还没有过任何 schedule 跑(刚上线?), 本轮跳过")
+                  continue
+              if red:
+                  # 哪一晚红了就点名哪一晚: 别的晚上跑成了、后来那趟闸说不跑的绿, 都不能把它盖过去
+                  for start, r in red:
+                      problems.append(
+                          f"· {human} ({wf}): {start:%m-%d %H:%M} UTC 那一晚跑完了, **没有一趟成功** ({r['conclusion']})\n"
+                          f"    {r['html_url']}\n"
+                          f"    (之后手动补跑的不算在这里: 补过了、数据齐了, 就不用管这一条)")
+                  verified += 1
                   continue
               if not recent:
                   if wf in MAY_BE_OFF:

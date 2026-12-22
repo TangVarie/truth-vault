@@ -244,7 +244,53 @@ assert code == 0 and f"({FI_WF}): OK" in out, f"⑮j 首图只有 nightly 也算
 code, out = run_with({**both_ok, FI_WF: [mkrun(3, "success", jobs=NO_OP), mkrun(40, "success", event="nightly")]})
 assert code == 1 and "一趟 schedule 都没有" in out, f"⑮k 首图窗口里只有闸说不跑的那一趟 = 没跑: {code} {out}"
 
+# ⑯ 12-22 (D-待定): 数 nightly 的那三个按「格」看, 哪一晚跑完了没有一趟跑成就点名哪一晚。钟和时刻都写死, 不靠真钟。
+#    12-22 真出过: 02:20 的夜跑红了, 04:10 看门狗起来, 前一晚 02:20 那趟成功的还在 26 小时里, 报了正常 (⑯a 就是它)。
+def at(day, hh, mm=0):
+    return dt.datetime(2026, 12, day, hh, mm, tzinfo=dt.timezone.utc)
+def run_at(start, mins, conclusion, now_at, **kw):
+    """start 起、跑了 mins 分钟的一趟; now_at 时还没跑完的 conclusion 是空的。"""
+    end = start + dt.timedelta(minutes=mins)
+    r = mkrun(0, conclusion if end <= now_at else None, status="completed" if end <= now_at else "in_progress", **kw)
+    f = "%Y-%m-%dT%H:%M:%SZ"
+    return {**r, "created_at": start.strftime(f), "run_started_at": start.strftime(f), "updated_at": min(end, now_at).strftime(f)}
+def watch(now_at, daily, **others):
+    clock = f"dt.datetime({now_at.year}, {now_at.month}, {now_at.day}, {now_at.hour}, {now_at.minute}, tzinfo=dt.timezone.utc)"
+    frozen = src.replace("dt.datetime.now(dt.timezone.utc)", clock)
+    assert frozen != src and "datetime.now(" not in frozen, "看门狗换了取现在时刻的写法 —— 同步改这条守卫"
+    feat = [run_at(at(d, 12, 50), 60, "success", now_at, event="nightly") for d in (20, 21, 22) if at(d, 12, 50) <= now_at]
+    return run_with({DS: [run_at(s, m, c, now_at, **{"event": "nightly", **kw}) for s, m, c, kw in daily],
+                     "features-sync.yml": feat, **{k.replace("_", "-") + ".yml": v for k, v in others.items()}}, code_src=frozen)
+ok21, red22 = (at(21, 2, 20), 80, "success", {}), (at(22, 2, 20), 71, "failure", {})
+code, out = watch(at(22, 4, 10), [ok21, red22])
+assert code == 1 and f"({DS}): 12-22 02:17 UTC 那一晚跑完了, **没有一趟成功** (failure)" in out, \
+    f"⑯a 昨晚成功的还在窗口里, 今晚红了照样要报: {code} {out}"
+assert "12-21 02:17" not in out and "1 趟有问题" in out, f"⑯a 只点名红的那一晚: {out}"
+code, out = watch(at(22, 4, 10), [ok21, (at(22, 2, 20), 71, "success", {})])
+assert code == 0 and f"({DS}): OK" in out, f"⑯b 两晚都跑成 → 绿: {code} {out}"
+gone22 = (at(22, 2, 20), 2, "cancelled", {"jobs": NEVER_RAN})
+code, out = watch(at(22, 4, 10), [ok21, gone22, (at(22, 2, 45), 60, "success", {})])
+assert code == 0, f"⑯c 被挤掉了又派一趟、跑成了 → 这一晚算好: {code} {out}"
+code, out = watch(at(22, 4, 10), [ok21, gone22, (at(22, 3, 30), 60, "failure", {})])
+assert code == 0, f"⑯d 又派的那一趟还在跑 → 等它, 下一轮再看: {code} {out}"
+code, out = watch(at(22, 4, 10), [ok21, red22, (at(22, 3, 40), 20, "success", {"event": "workflow_dispatch"})])
+assert code == 1 and "那一晚跑完了" in out, f"⑯e 手动补跑成了也要报 (补没补齐看门狗不知道): {code} {out}"
+code, out = watch(at(22, 4, 10), [(at(21, 2, 20), 71, "failure", {}), (at(22, 0, 10), 1, "success", {"event": "schedule", "jobs": NO_OP}),
+                                  (at(22, 2, 20), 80, "success", {})])
+assert code == 1 and "12-21 02:17 UTC 那一晚跑完了" in out, f"⑯f 晚到的定时闸说不跑, 那个绿盖不住红的那一晚: {code} {out}"
+#    看门狗自己起跑也会漂: 上一趟 12-21 02:30 起 (那晚的夜跑还在跑), 这一趟 12-22 17:00 才起, 中间隔 38 小时, 只看 26 小时会漏
+late = [(at(21, 2, 20), 71, "failure", {}), (at(22, 2, 20), 80, "success", {})]
+prev = lambda *a: [run_at(at(22, 17), 1, "success", at(22, 17), title="Sync watchdog"),      # 这一趟自己, 还在跑  # noqa: E731
+                   run_at(at(*a), 1, "success", at(22, 17), title="Sync watchdog")]
+code, out = watch(at(22, 17), late, sync_watchdog=prev(21, 2, 30))
+assert code == 1 and "12-21 02:17 UTC 那一晚跑完了" in out, f"⑯g 上一趟看门狗之后才跑完的红, 隔了一天半也要报: {code} {out}"
+code, out = watch(at(22, 17), late, sync_watchdog=prev(21, 5, 0))
+assert code == 0, f"⑯h 上一趟看门狗已经报过的 (在 26 小时以外), 不再报一遍: {code} {out}"
+code, out = watch(at(22, 4, 10), [ok21, (at(22, 2, 20), 80, "success", {})],
+                  workbench_snapshot=[run_at(at(21, 5), 2, "failure", at(22, 4, 10)), run_at(at(21, 13), 2, "success", at(22, 4, 10))])
+assert code == 0 and "(workbench-snapshot.yml): OK" in out, f"⑯i 别的定时照旧: 窗口里有一趟成功就行: {code} {out}"
+
 print("  ✓ 看门狗自检: 都成功→绿 / 全失败或取消→红 / cron 没触发→红 / 新上线→放行 /"
       " API 查不动→红 / 还在跑→放行 / 一个都没验成→红 / 在跑+失败→照报失败 /"
       " pending→当没跑完 / 单个 403 不被别人验成掩盖 / 在跑的不算验过 / 季度过了日子没跑→红 / 首图、工作台快照手动停用→放行 /"
-      " nightly 算、闸说不跑的不算 (D-198)")
+      " nightly 算、闸说不跑的不算 (D-198) / 夜跑按格看, 哪一晚红了点名哪一晚 (12-22)")

@@ -12,6 +12,10 @@ nightly 那一趟和定时那一趟跑的一模一样。GitHub 自己的定时�
   配了: 启动时读一次, 立刻从进程环境里删掉 (_run 起的脚本不继承它, _run 自己也再删一遍); 日志和 /health 只有状态词,
   不出令牌、不出请求头、不出报错正文。删不掉的一份: 进程启动时的原始环境块 (/proc/<pid>/environ) 里还有它,
   同一个用户的进程 (_run 起的脚本也是) 去读 /proc/<worker 的 pid>/environ 还读得到。这是留着的风险 (RISKS R-032)。
+/health 的状态词 (每个 workflow 一个; 只说最近一格): dispatched 派出去了 / running 在跑 / done 跑成了 (整趟绿) /
+  failed 跑完了但是红的 (12-22 加: 以前跑红也写 done, 12-22 02:20 那趟 5 个项目没入库, 这里照样是 done) / waiting 等着 /
+  gave_up 这一格不再派了 / error、token_rejected 派不出去。failed 之后不自动重派 (入库那一步已经跑过了), 要人看那一趟的日志、
+  手动补跑; 补跑成了它也不改口, 到下一格才变。
 每一格怎么判 (只在格子里, 每 5 分钟一次; 格子和闸同一个口径, scripts/nightly_gate.py 的 SLOT / slot_start):
   · 读这个 workflow 最近 30 趟。这一格里 (创建在这一格的起点之后) 有一趟定时或 nightly 还没跑完, 或者跑完了、
     入库那一步跑了 → 不派。和 nightly 那一趟自己的闸同一个口径: 不会派出去一趟、被闸挡掉、再派一趟地转圈。
@@ -90,7 +94,7 @@ class NightlyTimer:
         self._http = http
         self._ng = gate or _gate_module()
         self._now = now or (lambda: datetime.now(timezone.utc))
-        self._done: set = set()               # (workflow, 格子起点): 看到入库了, 这一格不用再读
+        self._done: dict = {}                 # (workflow, 格子起点) → done / failed: 看到入库了, 这一格不用再读
         self._posted: dict = {}               # (workflow, 格子起点) → 这个进程派成的时刻
         self._rejected_until: Optional[datetime] = None
         self._last: dict = {}
@@ -101,7 +105,7 @@ class NightlyTimer:
 
     def tick(self) -> None:
         now = self._now()
-        self._done = {k for k in self._done if now - k[1] < timedelta(days=2)}
+        self._done = {k: v for k, v in self._done.items() if now - k[1] < timedelta(days=2)}
         words = []
         for wf, (hh, mm) in self._ng.SLOT.items():           # 时刻在闸那边 (守卫核过和 cron 一致)
             start = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
@@ -118,16 +122,16 @@ class NightlyTimer:
     def _slot(self, wf: str, start: datetime, now: datetime) -> str:
         ng, key = self._ng, (wf, start)
         if key in self._done:
-            return "done"
+            return self._done[key]
         if self._rejected_until is not None and now < self._rejected_until:
             return "token_rejected"
         try:
             runs = ng.list_runs(self._api, wf)
             since = start - ng.SLOT_MARGIN                   # 这一格: 和闸的 slot_start 同一个起点
-            hit = ng.cover(self._api, wf, runs, since=since, kinds=("schedule", "nightly"))
-            if hit == "ingested":
-                self._done.add(key)
-                return "done"
+            hit, run = ng.cover_run(self._api, wf, runs, since=since, kinds=("schedule", "nightly"))
+            if hit == "ingested":                            # 入库那一步跑过了, 不再派; 整趟是绿是红分开说
+                self._done[key] = "done" if run.get("conclusion") == "success" else "failed"
+                return self._done[key]
             if hit == "active":
                 return "running"
             mine = [c for c in (ng.parse_ts(r.get("created_at")) for r in runs if ng.is_nightly(r))

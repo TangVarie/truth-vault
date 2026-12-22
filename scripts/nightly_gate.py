@@ -88,8 +88,15 @@ def list_runs(api: Callable[[str], Any], wf: str) -> list:
 
 def cover(api: Callable[[str], Any], wf: str, runs: list, *, since: datetime, kinds: tuple,
           exclude_id: Any = None, active_before: Any = None) -> str:
-    """runs 里有没有一趟盖住了这一格。只看 kinds 里的那几种 ("schedule" / "nightly")、创建在 since 之后的、不是 exclude_id 的。
-    → "active": 还没跑完 (active_before 给了就只认 id 比它小、也就是比它早起的); "ingested": 跑完了、入库那一步跑了; "": 没有。
+    """runs 里有没有一趟盖住了这一格 → "active" / "ingested" / "" (见 cover_run)。"""
+    return cover_run(api, wf, runs, since=since, kinds=kinds, exclude_id=exclude_id, active_before=active_before)[0]
+
+
+def cover_run(api: Callable[[str], Any], wf: str, runs: list, *, since: datetime, kinds: tuple,
+              exclude_id: Any = None, active_before: Any = None) -> tuple[str, Optional[dict]]:
+    """盖住这一格的是哪一趟。只看 kinds 里的那几种 ("schedule" / "nightly")、创建在 since 之后的、不是 exclude_id 的。
+    → ("active", 那一趟): 还没跑完 (active_before 给了就只认 id 比它小、也就是比它早起的);
+      ("ingested", 那一趟): 跑完了、入库那一步跑了 —— 整趟是绿是红都算, 要分的看它的 conclusion; ("", None): 没有。
     先看还没跑完的 (不用读 job), 再一趟一趟读跑完了的那几趟的 job。"""
     done = []
     for run in runs:
@@ -101,13 +108,13 @@ def cover(api: Callable[[str], Any], wf: str, runs: list, *, since: datetime, ki
             continue
         if run.get("status") != "completed":        # queued / in_progress / waiting / pending 都算还没跑完
             if active_before is None or int(run["id"]) < int(active_before):
-                return "active"
+                return "active", run
             continue
         done.append(run)
     for run in done:
         if ingest_ran(api, wf, run["id"]):
-            return "ingested"
-    return ""
+            return "ingested", run
+    return "", None
 
 
 def slot_start(wf: str, when: datetime) -> datetime:
