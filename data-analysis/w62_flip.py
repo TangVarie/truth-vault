@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""W-62 ②③ 读数：按周比、按周翻转（data-analysis/w62-prereg-2026-12-21.md，D-249）。
+"""W-62 ②③ 读数：② 扣走势比、③ 按周比，都按周翻转（data-analysis/w62-prereg-2026-12-21.md，D-249；② 的比法 D-250 改）。
 
 只读本地 JSON（data-analysis/w62-export.sql 每段回的那一个数组，原样存成文件），不连库，只用标准库。同一份 JSON、同一组参数，
 谁跑都是同一个数：翻转是全部列举，不抽样，没有随机数（自检里造数用固定种子）。
@@ -14,7 +14,11 @@
   · 单号日 = give，双号日 = withhold；单号接单号的那天（01-01、02-01、11-01 这种，前一天也是单号）主分析不用（§2）。
   · 一个项目一天一个数：② 主 = changed / pairs（有 pairs 的日子）；③ 主 = lm_sum / lm_n，即每篇帖第一次判评论的字数中位取平均（§3）。
     次要指标同样一天一个比值，分母是 0 的日子没有数。
-  · 周 = 从窗口第一天（周一）起每 7 天。每个项目每周：单号日的平均 − 双号日的平均，两边至少各有一天才算；
+  · 周 = 从窗口第一天（周一）起每 7 天。
+  · ②（D-250，trend_fit）：项目 × 北京日的数，对「给不给」、每个项目自己的水平、每个项目自己的直线走势做回归，「给不给」那一项就是 Δ。
+    只碰上单号或只碰上双号的周也用得上。检验把某一周所有项目的给 / 不给互换、整个重算，2^周数 种全列；区间、θ 同样反解。
+    原来的按周比照算，放在敏感性第 8 条。
+  · ③（D-249 没改，contrasts）：每个项目每周：单号日的平均 − 双号日的平均，两边至少各有一天才算；
     权重 min(单号天数, 双号天数)；所有项目 × 周加权平均得 Δ（§4）。
   · 项目进不进：窗口里单号、双号各至少 3 个有数的日子；② 看有 pairs 的日子，③ 看有帖的日子（posts > 0）。同一个问题的次要指标
     用同一批项目；敏感性分析也用主分析定下的这批项目（第 7 条是把它们切两半）。
@@ -22,8 +26,8 @@
     候选值 d 再翻转，p ≥ 0.05 的 d 都算进去，从最小写到最大（§4）；p 只在有限几个断点上跳，逐段精确算。
     不拒绝的 d 中间夹着被拒绝的段时另外列出来（预登记「补」2(c)）。
   · 交到手（§5）：② 是 rb_x / rb_n（带了卡或规律的批次占比），③ 是 cf_given / cf_total（那天没有 comments_for 就是 0），
-    只在主指标有数的那些项目 × 天上算，同一套对比和权重得 Δ_r。θ = Δ / Δ_r 只算 ②、Δ_r ≥ 0.10 才算；区间对每个项目 × 周算
-    「结果对比 − θ × 交到手对比」再翻转。③ 只报 Δ_r。
+    只在主指标有数的那些项目 × 天上算，用和 Δ 同一套算法得 Δ_r。θ = Δ / Δ_r 只算 ②、Δ_r ≥ 0.10 才算；区间把每天的数换成
+    「结果 − θ × 交到手」再翻转。③ 只报 Δ_r。
   · 噪声底（§7）：上线前那段同样算，报 Δ_pre、翻转 p、翻转分布的标准差 SD_pre、能看出的差约 2.8 × SD_pre。
 """
 from __future__ import annotations
@@ -208,10 +212,11 @@ def _sign_sums(cs: list[float], ds: list[float]) -> tuple[list[float], list[floa
             [sum(s * dd for s, dd in zip(v, ds)) for v in signs])
 
 
-def _p_sums(sc: list[float], sd: list[float], x: float, total_w: float) -> float:
+def _p_sums(sc: list[float], sd: list[float], x: float, total_w: float, extra: int = 0) -> float:
+    """extra：算不出数的翻转有几种（trend_fit），一律当作「不比观测小」，只会让 p 偏大。"""
     obs = abs(sc[0] - x * sd[0]) / total_w
     tol = 1e-12 * max(1.0, obs)
-    return sum(1 for a, b in zip(sc, sd) if abs(a - x * b) / total_w >= obs - tol) / len(sc)
+    return (sum(1 for a, b in zip(sc, sd) if abs(a - x * b) / total_w >= obs - tol) + extra) / (len(sc) + extra)
 
 
 def flip_p(cs: list[float], ds: list[float], x: float, total_w: float) -> float:
@@ -231,8 +236,12 @@ def invert(cs, ds, total_w, *, alpha=ALPHA) -> tuple[float | None, float | None,
     哪些 x 不拒绝就全知道了，中间夹着的拒绝段、不拒绝段都漏不掉。
     回 (lo, hi, gaps)：lo / hi 是不拒绝的 x 里最小、最大的，一头一直不拒绝回 None（开着）；
     D 有正有负（θ 那种）时不拒绝的 x 可能不连成一段，区间照最小～最大写，中间被拒绝的段放进 gaps。"""
-    sc, sd = _sign_sums(cs, ds)
-    eps = 1e-9 * max(1.0, sum(abs(dd) for dd in ds))
+    return invert_sums(*_sign_sums(cs, ds), total_w, alpha=alpha)
+
+
+def invert_sums(sc, sd, total_w, *, alpha=ALPHA, extra=0) -> tuple[float | None, float | None, list[list[float]]]:
+    """invert 的本体：吃每种翻转现成的 (结果, 被减的那一样)，第 0 个是观测本身。"""
+    eps = 1e-9 * max(1.0, max(abs(b) for b in sd))
     bps = sorted({num / den for a, b in zip(sc, sd)
                   for num, den in ((a - sc[0], b - sd[0]), (a + sc[0], b + sd[0])) if abs(den) > eps})
     if not bps:
@@ -242,7 +251,7 @@ def invert(cs, ds, total_w, *, alpha=ALPHA) -> tuple[float | None, float | None,
     for i, b in enumerate(bps):
         right = bps[i + 1] if i + 1 < len(bps) else math.inf
         pieces += [(b, b, b), (b, right, (b + right) / 2 if right < math.inf else b + span)]
-    ok = [_p_sums(sc, sd, x, total_w) >= alpha for _, _, x in pieces]
+    ok = [_p_sums(sc, sd, x, total_w, extra) >= alpha for _, _, x in pieces]
     acc = [k for k, flag in enumerate(ok) if flag]
     if not acc:
         return None, None, []
@@ -376,6 +385,97 @@ def regression(rows, metric, projects, flt: DayFilter) -> dict:
     return {"beta": b_obs, "p": hits / len(bs), "n": len(obs), "flips": len(bs)}
 
 
+# ── ② 的主分析（D-250）：扣掉每个项目自己的水平和直线走势，按周翻转 ─────────────────────────────────────────────────────
+
+def trend_fit(rows, metric, projects, flt: DayFilter) -> dict | None:
+    """项目 × 北京日的数 = 每个项目自己的水平 + 每个项目自己的直线走势 + Δ × 给不给。
+
+    回每种翻转下「给不给」那一项的系数：y（结果）、g（给不给这一列本身，反解区间用）、r（交到手，θ 用），第 0 个是观测。
+    翻转 = 把某一周所有项目的给 / 不给互换。给不给写成 +1 / −1，互换就是那一周取反；系数乘 2 换回「给 − 不给」。
+    和 regression() 的差别：这里不放周和星期几，所以只碰上一种日子的周也算得进来（它和前后几周比，慢走势由直线项扣掉）。"""
+    question, num, den, _ = METRICS[metric]
+    pset = set(projects)
+    obs = []
+    for (p, d), row in sorted(rows.items()):
+        if p in pset and flt.keep(d):
+            y = day_value(row, num, den)
+            if y is not None:
+                obs.append((p, d, y, receipt_value(row, question)))
+    if not obs:
+        return None
+    plist = sorted({o[0] for o in obs})
+    span = max(1, (flt.until - flt.since).days)
+    cols = [[1.0 if o[0] == q else 0.0 for o in obs] for q in plist]
+    cols += [[(o[1] - flt.since).days / span if o[0] == q else 0.0 for o in obs] for q in plist]
+    basis = _orthobasis(cols)
+    yv, rv = _resid([o[2] for o in obs], basis), _resid([o[3] for o in obs], basis)
+    z = [1.0 if group_of(o[1]) == "give" else -1.0 for o in obs]
+    weeks, tw = [], []
+    for wk in sorted({flt.week(o[1]) for o in obs}):
+        t = _resid([zi if flt.week(o[1]) == wk else 0.0 for zi, o in zip(z, obs)], basis)
+        if _dot(t, t) > 1e-9:          # 整周被水平和走势吸收了：翻不翻都一样，不算一周
+            weeks.append(wk)
+            tw.append(t)
+    counts = {wk.isoformat(): {"give": 0, "withhold": 0} for wk in sorted({flt.week(o[1]) for o in obs})}
+    for o in obs:
+        counts[flt.week(o[1]).isoformat()][group_of(o[1])] += 1
+    out = {"n_days": len(obs), "n_projects": len(plist), "week_days": counts, "J": len(weeks), "extra": 0,
+           "y": [], "g": [], "r": []}
+    gram = [[_dot(a, b) for b in tw] for a in tw]
+    uy, ur = [_dot(t, yv) for t in tw], [_dot(t, rv) for t in tw]
+    row_sum = [sum(g) for g in gram]
+    for k, s in enumerate(_signs(len(tw))):
+        tt = sum(si * sj * gram[i][j] for i, si in enumerate(s) for j, sj in enumerate(s))
+        if tt <= 1e-9 * len(obs):      # 这种翻转下给不给和走势分不开，算不出系数
+            if k == 0:
+                return out             # 观测本身就分不开：y 空着，调用的地方报「没有数」
+            out["extra"] += 1
+            continue
+        out["y"].append(2 * _dot(s, uy) / tt)
+        out["r"].append(2 * _dot(s, ur) / tt)
+        out["g"].append(_dot(s, row_sum) / tt)
+    return out
+
+
+def trend_analyse(rows, metric, projects, flt: DayFilter, *, with_receipt=False, alpha=ALPHA) -> dict:
+    """trend_fit → 和 analyse 一样的一份结果；with_receipt 时另有 Δ_r 和 θ。"""
+    fit = trend_fit(rows, metric, projects, flt)
+    if fit is None or not fit["y"]:
+        return {"delta": None, "n_days": fit["n_days"] if fit else 0, "method": "trend"}
+    total = 2 ** fit["J"]
+    out = {"method": "trend", "delta": fit["y"][0], "n_days": fit["n_days"], "n_projects": fit["n_projects"],
+           "week_days": fit["week_days"], "p": _p_sums(fit["y"], fit["g"], 0.0, 1.0, fit["extra"]),
+           "flips": total, "min_p": 2 / total,
+           "sd_flip": math.sqrt(sum(b * b for b in fit["y"]) / len(fit["y"]))}
+    if out["min_p"] >= alpha:
+        out["note"] = f"只有 {fit['J']} 周有数，翻转 {total} 种，最小 p {out['min_p']:.3f}：过不了 {alpha} 这条线，区间两头开着"
+    lo, hi, gaps = invert_sums(fit["y"], fit["g"], 1.0, alpha=alpha, extra=fit["extra"])
+    out["ci"] = [lo, hi]
+    if gaps:
+        out["ci_gaps"] = gaps
+    if with_receipt:
+        dr = fit["r"][0]
+        out["delta_r"] = dr
+        wd = {"delta_r": dr, "theta": None, "ci": None}
+        if dr < MIN_RECEIPT:
+            wd["note"] = "交到手太少，折不出来"
+        else:
+            lo, hi, gaps = invert_sums(fit["y"], fit["r"], 1.0, alpha=alpha, extra=fit["extra"])
+            wd.update(theta=fit["y"][0] / dr, ci=[lo, hi])
+            if gaps:
+                wd["ci_gaps"] = gaps
+        out["wald"] = wd
+    return out
+
+
+def primary_analysis(rows, question, projects, flt: DayFilter) -> dict:
+    """主指标照这一问登记的算法算一次（敏感性分析用）：② 扣走势（D-250），③ 按周比（D-249）。"""
+    m = PRIMARY[question]
+    if question == "drafts":
+        return trend_analyse(rows, m, projects, flt)
+    return analyse(contrasts(rows, m, projects, flt))
+
+
 # ── 各个命令 ───────────────────────────────────────────────────────────────────────────────────────────────
 
 def question_block(rows, question, flt, *, early=False) -> dict:
@@ -384,14 +484,15 @@ def question_block(rows, question, flt, *, early=False) -> dict:
     for m, (q, _, _, label) in METRICS.items():
         if q != question or (early and m != PRIMARY[question]):
             continue
-        items = contrasts(rows, m, inc, flt, with_receipt=(m == PRIMARY[question]))
-        res = analyse(items, early=early)
+        if question == "drafts":          # D-250：② 的主指标和次要指标都扣走势比
+            res = trend_analyse(rows, m, inc, flt, with_receipt=(m == PRIMARY[question]))
+        else:
+            items = contrasts(rows, m, inc, flt, with_receipt=(m == PRIMARY[question]))
+            res = analyse(items, early=early)
+            if m == PRIMARY[question] and not early:
+                res["delta_r"] = estimate(items, "r")
         res["label"] = label
         res["primary"] = m == PRIMARY[question]
-        if m == PRIMARY[question] and not early:
-            res["delta_r"] = estimate(items, "r")
-            if question == "drafts" and not early:
-                res["wald"] = wald(items)
         out["metrics"][m] = res
     return out
 
@@ -409,22 +510,26 @@ def cmd_noise(args) -> dict:
     flt = DayFilter(*PRE)
     inc, counts = included_projects(rows, "drafts", flt)
     items = contrasts(rows, "d_changed", inc, flt)
-    res = analyse(items)
-    if res.get("delta") is not None:
+    old = analyse(items)
+    if old.get("delta") is not None:
         wk = by_week(items)
         total_w = sum(v[1] for v in wk.values())
         dist = flip_distribution([v[0] for v in wk.values()], total_w)
         sd = math.sqrt(sum(x * x for x in dist) / len(dist) - (sum(dist) / len(dist)) ** 2)
-        res.update(sd_pre=sd, mde=MDE_FACTOR * sd)
+        old.update(sd_pre=sd, mde=MDE_FACTOR * sd)
+    res = trend_analyse(rows, "d_changed", inc, flt)
+    if res.get("delta") is not None:
+        res.update(sd_pre=res["sd_flip"], mde=MDE_FACTOR * res["sd_flip"])
     return {"mode": "noise", "window": [PRE[0].isoformat(), PRE[1].isoformat()], "projects": inc,
-            "excluded": {p: c for p, c in counts.items() if p not in inc}, "d_changed": res}
+            "excluded": {p: c for p, c in counts.items() if p not in inc}, "d_changed": res, "d_changed_weekly": old}
 
 
 def cmd_window(args) -> dict:
     rows = load_rows(args.drafts, args.rules, args.comments)
     flt = DayFilter(*WINDOW)
     out = {"mode": "window", "window": [WINDOW[0].isoformat(), WINDOW[1].isoformat()],
-           "assumption": "不给卡的情况下，同一周里单号那几天和双号那几天互换，结果的分布不变（预登记 §4）",
+           "assumption": "不给卡的情况下，把任意一周的单双号互换，结果的分布不变。② 先扣掉每个项目自己的水平和直线走势再比（D-250），"
+                         "③ 只在同一周里比（预登记 §4）",
            "drafts": question_block(rows, "drafts", flt), "comments": question_block(rows, "comments", flt)}
     deploy = [date.fromisoformat(x) for x in (args.deploy_days or "").split(",") if x.strip()]
     frozen = date.fromisoformat(args.frozen_from) if args.frozen_from else None
@@ -440,7 +545,7 @@ def cmd_window(args) -> dict:
 
 
 def sensitivity(rows, main, *, deploy, frozen, volume) -> dict:
-    """§6 七条，各算一次主指标；项目沿用主分析那一批。"""
+    """§6 七条，各算一次主指标；项目沿用主分析那一批。② 另有第 8 条：D-249 原来的按周比（D-250 起不是主分析）。"""
     res = {}
     variants = {
         "1a_drop_boundary_weeks": DayFilter(*WINDOW, drop_weeks=BOUNDARY_WEEKS),
@@ -456,7 +561,7 @@ def sensitivity(rows, main, *, deploy, frozen, volume) -> dict:
             if flt is None:
                 cell[name] = {"note": "冻结没破过，不用算"}
                 continue
-            cell[name] = analyse(contrasts(rows, m, inc, flt))
+            cell[name] = primary_analysis(rows, q, inc, flt)
         cell["5_project_trends"] = regression(rows, m, inc, DayFilter(*WINDOW))
         if q == "drafts":
             cell["6_carryover"] = carryover(rows, inc, DayFilter(*WINDOW))
@@ -467,10 +572,12 @@ def sensitivity(rows, main, *, deploy, frozen, volume) -> dict:
                 hi = [p for p in inc if volume.get(p, 0) > med]
                 lo = [p for p in inc if volume.get(p, 0) <= med]
                 cell["7_volume_split"] = {"median": med,
-                                          "high": analyse(contrasts(rows, m, hi, DayFilter(*WINDOW))) | {"projects": hi},
-                                          "low": analyse(contrasts(rows, m, lo, DayFilter(*WINDOW))) | {"projects": lo}}
+                                          "high": primary_analysis(rows, q, hi, DayFilter(*WINDOW)) | {"projects": hi},
+                                          "low": primary_analysis(rows, q, lo, DayFilter(*WINDOW)) | {"projects": lo}}
         else:
             cell["7_volume_split"] = {"note": "没给 --volume（w62-export.sql ⑤）"}
+        if q == "drafts":
+            cell["8_weekly_contrast"] = analyse(contrasts(rows, m, inc, DayFilter(*WINDOW)))
         res[q] = cell
     return res
 
@@ -520,6 +627,12 @@ def _est(r: dict) -> str:
     return f"Δ {_f(r.get('delta'))}  p {_u(r.get('p'))}" + _ci(r)
 
 
+def _week_lines(r: dict, pad: str) -> list[str]:
+    if r.get("method") == "trend":          # 扣走势比没有「每周各自的对比」，报每周两种日子各几天
+        return [f"{pad}{wk} 那周 单号 {c['give']} 天、双号 {c['withhold']} 天" for wk, c in (r.get("week_days") or {}).items()]
+    return [f"{pad}{wk} 那周 {_f(v['contrast'])}（权重 {v['w']:g}）" for wk, v in (r.get("weeks") or {}).items()]
+
+
 def render(out: dict) -> str:
     lines = [f"W-62 {out['mode']}  窗口 {out['window'][0]} ～ {out['window'][1]}"]
     if out.get("note"):
@@ -529,10 +642,13 @@ def render(out: dict) -> str:
         lines.append(f"进比较的项目 {len(out['projects'])} 个；不够天数的 {len(out['excluded'])} 个")
         lines.append(f"Δ_pre {_f(r.get('delta'))}  p {_u(r.get('p'))}（{r.get('flips')} 种翻转，最小 {_u(r.get('min_p'))}）  "
                      f"SD_pre {_u(r.get('sd_pre'))}  能看出的差约 {_u(r.get('mde'))}")
-        for wk, v in (r.get("weeks") or {}).items():
-            lines.append(f"  {wk} 那周 {_f(v['contrast'])}（权重 {v['w']:g}）")
+        lines += _week_lines(r, "  ")
         if r.get("note"):
             lines.append("  " + r["note"])
+        r = out["d_changed_weekly"]
+        lines.append(f"原来的按周比（D-249）：Δ_pre {_f(r.get('delta'))}  p {_u(r.get('p'))}（{r.get('flips')} 种翻转）  "
+                     f"SD_pre {_u(r.get('sd_pre'))}  能看出的差约 {_u(r.get('mde'))}")
+        lines += _week_lines(r, "  ")
         return "\n".join(lines)
     if out.get("assumption"):
         lines.append("假设：" + out["assumption"])
@@ -548,7 +664,8 @@ def render(out: dict) -> str:
             lines.append(f"  {r['label']}：Δ {_f(r.get('delta'))}"
                          + (f"  p {_u(r.get('p'))}（{r.get('flips')} 种翻转）" if ci and r.get("primary") else "")   # 次要指标只报估计和区间（§4）
                          + _ci(r)
-                         + f"  （{r.get('n_cells', 0)} 个项目 × 周）")
+                         + (f"  （{r['n_days']} 个项目 × 天）" if r.get("method") == "trend"
+                            else f"  （{r.get('n_cells', 0)} 个项目 × 周）"))
             if r.get("note") and r.get("primary"):
                 lines.append("    " + r["note"])
             if "delta_r" in r:
@@ -558,8 +675,7 @@ def render(out: dict) -> str:
                 lines.append(f"    θ {_f(wd['theta'])}" + _ci(wd)
                              + (f"  {wd['note']}" if wd.get("note") else ""))
             if out["mode"] == "early" or m in PRIMARY.values():
-                for wk, v in r.get("weeks", {}).items():
-                    lines.append(f"    {wk} 那周 {_f(v['contrast'])}（权重 {v['w']:g}）")
+                lines += _week_lines(r, "    ")
     for q, cell in (out.get("sensitivity") or {}).items():
         lines.append(f"\n[敏感性 · {q}]")
         for name, r in cell.items():
@@ -708,6 +824,67 @@ def selftest() -> int:
     txt = render({"mode": "window", "window": ["2026-12-14", "2027-02-07"], "sensitivity": {"drafts": {
         "4_tue_thu": {"delta": 0.1, "p": 0.25, "ci": [None, None], "note": "只有 4 周凑得出周内对比"}}}})
     check("敏感性周数少：数和提示都报", "Δ +0.100" in txt and "只有 4 周" in txt)
+    # ② 扣走势比（D-250）
+    tr = make(effect=0.1, slope=0.004, density=0.4, seed=21)
+    inc_t = included_projects(tr, "drafts", flt)[0]
+    ta = trend_analyse(tr, "d_changed", inc_t, flt)
+    check("扣走势：稀日子 + 走势，效应原样估出来", abs(ta["delta"] - 0.1) < 1e-9 and ta["p"] == 2 / 256)
+    check("扣走势：纯走势没效应", abs(trend_analyse(make(slope=0.01, density=0.4, seed=22), "d_changed", inc_t, flt)["delta"]) < 1e-9)
+    # 每周只碰上一种日子（周二、周四写稿，单双号一周换一次）：按周比一个对比都凑不出，扣走势照样估得出
+    alt = {k: v for k, v in make(effect=0.1, slope=0.002, projects=2).items() if k[1].weekday() in (1, 3)}
+    alt = {k: v for k, v in alt.items() if flt.keep(k[1])}
+    one_kind = {(p, d): v for (p, d), v in alt.items()
+                if group_of(d) == group_of(flt.week(d) + timedelta(days=1)) or d.weekday() == 1}
+    inc_a = included_projects(one_kind, "drafts", flt)[0]
+    pure = {(p, d): v for (p, d), v in one_kind.items()
+            if len({group_of(x) for q, x in one_kind if q == p and flt.week(x) == flt.week(d)}) == 1}
+    check("每周只有一种日子：按周比没有数、扣走势估得出",
+          inc_a and not contrasts(pure, "d_changed", inc_a, flt)
+          and abs(trend_analyse(pure, "d_changed", inc_a, flt)["delta"] - 0.1) < 1e-9)
+    # 拿另一条路重算：真把那几周的给 / 不给换过来，整个回归从头做一遍
+    nz = make(effect=0.05, slope=0.003, noise=0.08, projects=3, density=0.35, seed=31)
+    inc_n = included_projects(nz, "drafts", flt)[0]
+    fit = trend_fit(nz, "d_changed", inc_n, flt)
+    ob = [(p, d, day_value(r, "changed", "pairs")) for (p, d), r in sorted(nz.items()) if p in inc_n and flt.keep(d)]
+    wks = sorted({flt.week(d) for _, d, _ in ob})
+
+    def direct(flip, shift=0.0):
+        g = [float((group_of(d) == "give") != (flt.week(d) in flip)) for _, d, _ in ob]
+        cols = [[1.0 if p == q else 0.0 for p, _, _ in ob] for q in inc_n]
+        cols += [[float((d - flt.since).days) if p == q else 0.0 for p, d, _ in ob] for q in inc_n]
+        bas = _orthobasis(cols)
+        gr = _resid(g, bas)
+        yy = _resid([v - shift * (group_of(d) == "give") for _, d, v in ob], bas)
+        return _dot(gr, yy) / _dot(gr, gr)
+
+    all_flips = [{w for w, si in zip(wks, s) if si < 0} for s in _signs(len(wks))]
+    check("扣走势：每种翻转的系数和从头回归一样", len(fit["y"]) == len(all_flips) and fit["extra"] == 0
+          and all(abs(a - direct(f)) < 1e-9 for a, f in zip(fit["y"], all_flips)))
+    tn = trend_analyse(nz, "d_changed", inc_n, flt)
+
+    def direct_p(shift):
+        bs = [abs(direct(f, shift)) for f in all_flips]
+        return sum(b >= bs[0] - 1e-12 for b in bs) / len(bs)
+
+    lo, hi = tn["ci"]
+    check("扣走势：区间两端内外的 p 和从头算的对得上", lo is not None and hi is not None and lo < tn["delta"] < hi
+          and direct_p(lo - 1e-6) < ALPHA <= direct_p(lo + 1e-6) and direct_p(hi + 1e-6) < ALPHA <= direct_p(hi - 1e-6))
+    rw2 = make(effect=0.2, receipt=0.5, seed=5, density=0.5, slope=0.002)
+    wt = trend_analyse(rw2, "d_changed", included_projects(rw2, "drafts", flt)[0], flt, with_receipt=True)["wald"]
+    check("扣走势：θ 折回真效应", wt["theta"] is not None and abs(wt["theta"] - 0.2) < 1e-9)
+    gone = {(a8, WINDOW[0] + timedelta(days=i)): {"pairs": 1, "changed": 1} for i in (0, 1)}
+    check("扣走势：天数太少、给不给和走势分不开，不出数",
+          trend_analyse(gone, "d_changed", [a8], flt)["delta"] is None and trend_analyse({}, "d_changed", [a8], flt)["delta"] is None)
+    few_t = trend_analyse(make(effect=0.1), "d_changed", ["p0000000"], DayFilter(*WINDOW, drop_weeks=[
+        WINDOW[0] + timedelta(days=7 * k) for k in range(4)]))
+    check("扣走势：周数太少标出过不了线", few_t["flips"] == 16 and "note" in few_t and few_t["ci"] == [None, None])
+    qd = question_block(nz, "drafts", flt)
+    sv = sensitivity(nz | cm, {"drafts": qd, "comments": qb}, deploy=[], frozen=None, volume=None)
+    check("② 用扣走势、③ 用按周比，② 原来的按周比在敏感性第 8 条",
+          qd["metrics"]["d_changed"]["method"] == "trend" and "method" not in qb["metrics"]["c_len"]
+          and sv["drafts"]["4_tue_thu"]["method"] == "trend" and "method" not in sv["comments"]["4_tue_thu"]
+          and sv["drafts"]["8_weekly_contrast"]["delta"] == analyse(contrasts(nz, "d_changed", inc_n, flt))["delta"]
+          and "8_weekly_contrast" not in sv["comments"])
     if fails:
         print("自检没过：" + "；".join(fails))
         return 1
