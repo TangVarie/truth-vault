@@ -372,6 +372,11 @@ async def annotate_features(
     for flag in ("dry_run", "reannotate", "single", "code_only"):
         if body.get(flag):
             args.append("--" + flag.replace("_", "-"))
+    if not body.get("code_only"):
+        # 模型接口全挂时少打白打的请求: 一篇里有一组问到底 (重试 / 换备用站之后) 还是 api_error, 就不再问这一篇其余的组。
+        # 结果和不带它一样 —— 有一组 api_error 的篇本来就整篇不落行、不带完成标记、不吃重试次数 (_is_systemic), 下一趟照常重抽。
+        # 单篇的内容问题 (敏感词拦截 D-125、回复解析不出、答案不合格) 不算系统性故障, 照旧把每一组都问完。
+        args.append("--early-stop-systemic")
     run_tag = body.get("run_tag")
     if run_tag is not None:
         if not isinstance(run_tag, str) or not _RUN_TAG_RE.match(run_tag):
