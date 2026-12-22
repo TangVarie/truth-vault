@@ -174,6 +174,9 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #   - schemas/notes_v1_43_paid_boost_multi_select.sql → 投流视图读多选的投流列, 一篇投几次算几次 (D-247): 「开投时间」每个日子一次,
 #         「开投时评论」按日子 / 先后配对、配不上就 NULL, 「投流结果」只有「没投上」才不算; 两张视图列不变, 金额两列不进。
 #         在 v1_22 / v1_32 / v1_42 之后跑, 取代 v1_42 的视图定义 (之后别单独重跑 v1_42); 可重跑 (夹具 check_paid_boost_v1_43.sql)。
+#   - schemas/notes_v1_44_paid_boost_date_span.sql → 「开投时间」里的一段日子 (「12/10-12/12」) 算一次投流, 日子 = 开投那天 (D-252):
+#         只换 tv_parse_boost_start_elem 的函数体、加一个辅助函数, 两张视图的定义不动, 规则和 linkcheck 的 boosts.date_span 一样。
+#         在 v1_43 之后跑 (之后别单独重跑 v1_43); 可重跑 (夹具 check_paid_boost_v1_44.sql)。
 #   - autowriter-migrations/001_create_autowriter_schema.sql → 把 autowriter 表从 public 迁到 autowriter schema
 #   - autowriter-migrations/002_add_external_source.sql     → items 加 (external_source, external_source_id) 列
 #         + per-user partial UNIQUE (user_id, external_source, external_source_id) WHERE external_source IS NOT NULL.
