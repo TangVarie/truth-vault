@@ -14,6 +14,7 @@ setup_logger 用的是普通 Formatter, supabase-py 异常里的 bearer / URL �
   §6 print() 不直接打异常文本 (2026-11-25 S-09, D-095 补): 扫 scripts/ onboarder/ worker/ librarian/,
      `except … as X:` 里的 print(...) 用到 X 时必须包在 mask_secrets(...) 里; 只用 type(X) / X.name 不算。
      反证: 去掉一处包装 → 红。
+     只放过 PRINT_OK 里点名的两份: 从 ci.yml 逐字搬来的内联块 (ROC-11), 在 ci.yml 里时本来就不在扫描范围。
 
 §6 挡不住的:
   · 先把异常存进别的变量再打 (msg = str(exc); print(msg))、或在 except 外面打。
@@ -48,6 +49,8 @@ def _logger_with_buffer(name: str):
 
 ROOT = Path(__file__).resolve().parent.parent
 PRINT_SCAN_DIRS = ("scripts", "onboarder", "worker", "librarian")
+# 只在 CI 里跑、那几步没有真钥匙: 一处打 mapping 的 YAML 解析错误, 一处打 HTTP 状态码。改成不再命中了就从这里删掉。
+PRINT_OK = {"scripts/ci/mapping_required_keys.py", "scripts/ci/worker_script_lock.py"}
 SAFE_ATTRS = {"name", "__class__"}   # ImportError.name 是模块名; 类名不带文本
 
 
@@ -95,12 +98,17 @@ def unmasked_exception_prints(src: str) -> list[tuple[int, str]]:
 def check_prints() -> list[str]:
     fails: list[str] = []
     n_files = 0
+    ok_hit: set[str] = set()
     for d in PRINT_SCAN_DIRS:
         for p in sorted((ROOT / d).rglob("*.py")):
             n_files += 1
             for line, name in unmasked_exception_prints(p.read_text(encoding="utf-8")):
+                if p.relative_to(ROOT).as_posix() in PRINT_OK:
+                    ok_hit.add(p.relative_to(ROOT).as_posix())
+                    continue
                 fails.append(f"§6 {p.relative_to(ROOT)}:{line} print 直接用了异常 {name}; "
                              f"改成 mask_secrets(str({name})) (secret_mask.py)")
+    fails += [f"§6 PRINT_OK 里的 {f} 已经没有命中了 (或者文件没了), 把它从 PRINT_OK 删掉" for f in sorted(PRINT_OK - ok_hit)]
     # 反证: 去掉一处包装必须红
     probe = ROOT / "scripts" / "backfill_content_layer.py"
     src = probe.read_text(encoding="utf-8")

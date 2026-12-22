@@ -1,0 +1,165 @@
+import os, threading, time
+os.environ.pop("WORKER_API_KEY", None)
+from fastapi.testclient import TestClient
+import worker.app as w
+
+c = TestClient(w.app)
+
+# ── 没配 key = **锁死**, 不是"谁都能调" (跨库审计 SUP-001) ──
+#
+# ⚠️ 这几条断言以前是反的, 而反的那一版是错的。原文是:
+#        assert h["auth"]["required"] is False
+#        assert "dev" in h["auth"]["mode"]
+#    也就是把"secret 漏配 → 端点对全世界敞开"当成了正确行为, 理由是
+#    "/health 会把它说出来"。那个自曝是对的、保留了, 但它不是防线 ——
+#    没有人会在事故之前去读 /health。
+#
+#    这个 worker 拿 service-role 凭据 subprocess 跑仓库里的脚本。默认
+#    敞开不可接受。现在: 没配 key 且没显式开匿名 → 业务请求一律 401。
+h = c.get("/health").json()
+assert h["ok"] is True, "healthcheck 不能因为没配 key 就红(Railway 靠它起容器)"
+assert h["auth"]["ok"] is False, h["auth"]
+assert h["auth"]["required"] is False, h["auth"]
+assert h["auth"]["anonymous_allowed"] is False, h["auth"]
+assert "locked" in h["auth"]["mode"], h["auth"]["mode"]
+# 而且真的要拒 —— 光在 /health 里说"锁了"不算
+r = c.post("/annotate-essence", json={"project_id": "p"})
+assert r.status_code == 401, f"没配 key 却放行了: {r.status_code}"
+print("  ✓ 未配 key: 业务请求 401(不是静默放行)")
+
+# 显式开匿名才放行 —— 本地开发的逃生口, 必须是**写出来**的意图
+os.environ["WORKER_ALLOW_ANONYMOUS"] = "1"
+h = c.get("/health").json()
+assert h["auth"]["anonymous_allowed"] is True and h["auth"]["ok"] is False, h["auth"]
+assert "anonymous" in h["auth"]["mode"], h["auth"]["mode"]
+# 半开的值不算开: 只有 1/true/yes/on
+for half in ("0", "false", "no", ""):
+    os.environ["WORKER_ALLOW_ANONYMOUS"] = half
+    assert c.get("/health").json()["auth"]["anonymous_allowed"] is False, half
+os.environ.pop("WORKER_ALLOW_ANONYMOUS", None)
+print("  ✓ 匿名必须显式开, 且 0/false/no/空 都不算开")
+
+assert h["config"]["run_timeout_s"] == w._RUN_TIMEOUT_S
+# config 只报"有没有配"的布尔, 不报值(base_url/model 除外, 那俩不是密钥)
+for k in ("supabase_service_role_key", "anthropic_api_key", "supabase_url"):
+    assert isinstance(h["config"][k], bool), f"{k} 回显了值而不是布尔: {h['config'][k]!r}"
+print(f"  ✓ 未配 key: ok=True 但 auth.ok=False · mode={h['auth']['mode']!r}")
+
+os.environ["WORKER_API_KEY"] = "s3cret"
+h = c.get("/health").json()
+assert h["auth"]["ok"] is True and h["auth"]["required"] is True, h["auth"]
+assert "s3cret" not in str(h), "key 泄进了 /health 响应体"
+assert c.post("/annotate-essence", json={"project_id": "p"},
+              headers={"X-Worker-Key": "wrong"}).status_code == 401, "错 key 放行了"
+print("  ✓ 配了 key: auth.ok=True · key 不回显 · 错 key 401")
+del os.environ["WORKER_API_KEY"]
+
+# /health 无鉴权, 所以 ANTHROPIC_BASE_URL 只能回显 scheme://host ——
+# 中转站 URL 可能带租户路径 / query 凭据 / user:pass@ (codex PR#104 review)。
+os.environ["ANTHROPIC_BASE_URL"] = "https://u:p@gw.example.com:8443/tenant-42/v1?key=SEKRIT"
+h = c.get("/health").json()
+origin = h["config"]["anthropic_base_url_origin"]
+assert origin == "https://gw.example.com:8443", origin
+for leak in ("SEKRIT", "tenant-42", "u:p", "?key="):
+    assert leak not in str(h), f"{leak!r} 从 /health 漏出去了: {h['config']}"
+print(f"  ✓ base_url 只回显 origin={origin!r}, 凭据/租户路径都没漏")
+# 解析不了就明说, 绝不 fallback 回原值(那样等于没削)
+os.environ["ANTHROPIC_BASE_URL"] = "::not a url::"
+assert c.get("/health").json()["config"]["anthropic_base_url_origin"] == "(unparseable)"
+del os.environ["ANTHROPIC_BASE_URL"]
+print("  ✓ 无法解析 → (unparseable), 不回落原值")
+
+# IPv6: urlsplit().hostname 剥掉方括号, 直接拼端口会得到
+# https://2001:db8::1:8443 —— 不合法且分不清端口 (codex PR#104 review)
+for src, want in [
+    ("https://[2001:db8::1]:8443/v1", "https://[2001:db8::1]:8443"),
+    ("https://[2001:db8::1]/v1",      "https://[2001:db8::1]"),
+    ("https://api.anthropic.com",     "https://api.anthropic.com"),
+]:
+    assert w._safe_origin(src) == want, f"{src!r} → {w._safe_origin(src)!r}, 期望 {want!r}"
+print("  ✓ IPv6 字面量保留方括号, 端口不粘连")
+
+# ── 互斥锁: 同一脚本第二个并发请求必须 409, 不能一起跑 ──
+# 换掉 subprocess.run, 让"跑脚本"变成一个可控的慢操作。
+started = threading.Event()
+release = threading.Event()
+class _P:  returncode = 0; stdout = "ok"; stderr = ""
+def fake_run(cmd, **kw):
+    # 只有 essence 那次挂住(用来占住锁); 别的脚本立刻返回 ——
+    # 否则它也会在 release 上阻塞, 把 essence 的锁窗口耗光, 后面
+    # 对 /health.running 的断言就成了假阴性。
+    if "annotate_essence_pass.py" in " ".join(map(str, cmd)):
+        started.set()
+        assert release.wait(30), "release 超时 —— 测试自身卡住了"
+    return _P()
+w.subprocess.run = fake_run
+w._SCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+
+out = {}
+def first():
+    out["a"] = w._run("annotate_essence_pass.py", ["X", "--limit", "1"])
+t = threading.Thread(target=first); t.start()
+assert started.wait(5), "第一个请求没进到 subprocess"
+
+from fastapi import HTTPException
+try:
+    w._run("annotate_essence_pass.py", ["X", "--limit", "1"])
+    raise AssertionError("并发第二个请求没被挡 —— 会重复烧 LLM 并互相覆盖 essence")
+except HTTPException as e:
+    assert e.status_code == 409, e.status_code
+    print(f"  ✓ 同脚本并发第二个 → {e.status_code}")
+
+# 不同脚本互不阻塞(锁是 per-script, 不是全局)
+w._run("curate_flywheel_lessons.py", ["--limit", "1"])
+print("  ✓ 不同脚本各自一把锁, 不互相阻塞")
+
+# essence 还占着锁时, /health 必须看得见它在跑
+running = c.get("/health").json()["running"]
+assert "annotate_essence_pass.py" in running, running
+assert "curate_flywheel_lessons.py" not in running, running
+print(f"  ✓ /health.running 暴露在跑的脚本: {running}")
+
+
+release.set(); t.join(5)
+assert out["a"]["ok"] is True, out["a"]
+# 锁必须释放, 否则下一轮 cron 永远 409
+w._run("annotate_essence_pass.py", ["X", "--limit", "1"])
+print("  ✓ 跑完锁已释放(下一轮不会被自己挡住)")
+# 边插锁边枚举: _script_lock() 的 setdefault 是【插入】, 边插边遍历同一个
+# dict, CPython 抛 RuntimeError → /health 500 → Railway 重启容器
+# (codex PR#104 review)。
+# 预填一个大锁表把竞态窗口拉宽 —— 小表时每次枚举太快, 8 轮都撞不上,
+# 撞不上不等于安全。本机实测: 裸遍历在 4 万项时稳定复现
+# RuntimeError('dictionary changed size during iteration')。
+saved = dict(w._SCRIPT_LOCKS)
+def _race(fn, preload=40000, rounds=150):
+    w._SCRIPT_LOCKS.clear()
+    for i in range(preload):
+        w._SCRIPT_LOCKS[f"pre{i}.py"] = threading.Lock()
+    err = {}; done = threading.Event()
+    def writer():
+        i = 0
+        while not done.is_set() and i < 200000:
+            with w._LOCKS_GUARD:
+                w._SCRIPT_LOCKS.setdefault(f"new{i}.py", threading.Lock())
+            i += 1
+    def reader():
+        try:
+            for _ in range(rounds): fn()
+        except Exception as e: err["e"] = repr(e)
+        finally: done.set()
+    tw = threading.Thread(target=writer, daemon=True)
+    tr = threading.Thread(target=reader)
+    tw.start(); tr.start(); tr.join(60); done.set(); tw.join(3)
+    return err.get("e")
+
+# 反证: 裸遍历必须炸 —— 否则这条断言测了个寂寞
+bare = lambda: sorted(n for n, lk in w._SCRIPT_LOCKS.items() if lk.locked())
+assert "changed size" in (_race(bare) or ""), (
+    "裸遍历没复现 dict 竞态 —— 本用例失去意义, 别让它假绿"
+)
+print("  ✓ 反证: 裸遍历确实抛 dictionary changed size during iteration")
+assert _race(w._running_scripts) is None, "_running_scripts() 仍然会炸"
+print("  ✓ _running_scripts() 在同样竞态下零异常")
+w._SCRIPT_LOCKS.clear(); w._SCRIPT_LOCKS.update(saved)
+print("\nworker 互斥锁 + health: 全部通过")

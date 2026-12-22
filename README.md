@@ -153,7 +153,7 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 
 ## CI 与守卫
 
-`.github/workflows/ci.yml` 里有 **52 个纯 Python 守卫块**，多数直接驱动真的 `main()` 循环。
+`.github/workflows/ci.yml` 里只写「跑哪个文件」，守卫本身在 `scripts/check_*.py` 和 `scripts/ci/`（跑法见那里的 README），多数直接驱动真的 `main()` 循环。
 
 本仓的守卫纪律（来自 D-051 的教训）：
 
