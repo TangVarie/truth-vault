@@ -74,6 +74,7 @@ attribute 'encode'`**。显式 `.schema("truth_vault")` 也盖不住。
 | `Invalid authentication credentials` (401) | key 是别的项目的 / 已失效 | key 换成本项目 service_role |
 | `Host not in allowlist` (403) | 项目 Data API 开了 IP 白名单, 当前 IP 被挡 | 加 GitHub Actions IP 段, 或关掉网络限制 |
 | `... env vars must be set` | secret 为空 | 填上 |
+| 飞书同步那步 `code=1254041` | 这张表在飞书里已经不在了 | 每晚该读的项目：判红，去 mapping（或 `truth_vault.feishu_sources`）改成新表的坐标。按需项目（`sync_interval: on_demand`，夜跑不读）：全部项目一起补跑时只打一句「这几张表已经不在了」，不判红（D-待定，12-22 起，之前每补跑一次就红一次）；只点名跑这一个项目时照旧判红，刚接的表看到它多半是 table_id 填错了 |
 
 ## 5. 验证修好了
 

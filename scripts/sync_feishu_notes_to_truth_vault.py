@@ -132,6 +132,11 @@ _FEISHU_NEVER_RETRY_CODES = frozenset({
     1254003, 1254004, 1254005, 1254011, 1254016, 1254018, 1254024, 1254030, 1254040, 1254041, 1254042,
     1254045, 1254301, 1254302, 1254303, 91402, 99991401, 99991661, 99991672, 99992402,
 })
+# 1254041 = 这张表在飞书里已经不在了。按需项目 (sync_interval: on_demand, 夜跑不读) 只因为这个没读成时退出码是 3, 不是 1:
+# 12-22 手动全量补跑, 5 个停更项目的表都已经删了, 每补一次整趟就红一次。daily-sync.yml 全部项目一起跑时见到 3 只说一声、
+# 不计失败; 只点名跑这一个项目时照旧判红 (新接的表填错 table_id 也是这个样子)。每晚该读的项目永远不给 3 (D-待定)。
+_FEISHU_TABLE_GONE_CODE = 1254041
+RC_TABLES_GONE = 3
 _RETRY_WAIT_CAP_S = 10
 _HTTP400_MIN_WAIT_S = 3
 _FEISHU_MSG_MAX = 200
@@ -3192,6 +3197,8 @@ def main() -> int:
              "missing_capabilities_exempt": [], "stale_capability_exemptions": [],
              "metrics_written": 0, "metrics_failed": 0,
              "metrics_skipped_fk": 0, "accounts_failed": 0,
+             # 按需项目的飞书表已经不在了的张数 (D-待定)。errors 照样各算一次, 只有退出码另给 (见 RC_TABLES_GONE)
+             "tables_gone": 0,
              # v1.25 (D-153): 这一轮有没有在整轮账本里提交成一次完整扫描。Done 行里【永远有】这个键 ——
              # 0 = 没提交 (不是完整扫描 / 没写全 / 账本还没建 / 提交失败), 1 = 提交了。
              "scan_completed": 0}
@@ -3255,6 +3262,9 @@ def main() -> int:
                              scrub_feishu_coords(detail, configured))
                 fetch_failed.append(feishu_tail(_sp["table_id"]))
                 stats["errors"] += 1
+                if (sync_config.get("sync_interval") == "on_demand" and isinstance(exc, FeishuAPIError)
+                        and exc.code == _FEISHU_TABLE_GONE_CODE):
+                    stats["tables_gone"] += 1
 
     # ── 「已知待办」名单(D-053, owner 2026-09-04)────────────────────────
     # 隔离表里人已经认领过的行(status=reviewed/rejected)。命中的隔离不计进 errors,
@@ -4121,6 +4131,11 @@ def main() -> int:
               f"要么补数据, 要么把 status 改成 reviewed/rejected 让它进已知待办。本轮新隔离 {stats['quarantine_new']} 条。",
               flush=True)
     logger.info("Done: %s", json.dumps(stats, ensure_ascii=False))
+    if stats["tables_gone"] and stats["errors"] == stats["tables_gone"]:
+        logger.warning("project %s: %d 张飞书表已经不在了 (按需项目, 夜跑不读它; 库里的旧数据没动), 别的都没出错 → 退出码 %d。"
+                       "真不要了就不用管; 刚接的表看到这句, 多半是 table_id 填错了",
+                       args.project_id, stats["tables_gone"], RC_TABLES_GONE)
+        return RC_TABLES_GONE
     return 0 if stats["errors"] == 0 else 1
 
 

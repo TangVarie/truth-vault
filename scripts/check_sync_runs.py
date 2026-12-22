@@ -119,18 +119,26 @@ LAST_LOG = ['']
 
 
 def run(db, ids, *args, fetch_fail=False, fail_records=(), metrics=(0, []), accounts=(), feishu=None,
-        app_token='synthetic', ack=lambda *a: set()):
+        app_token='synthetic', ack=lambda *a: set(), interval=None, tables=1):
     """feishu / app_token (11-26 补): 传真的 sync.FeishuClient 和一个假 app_token, 看报错进日志时带不带它。
-    ack (12-08 补): 换掉 fetch_acknowledged_quarantine 的那个; 传真的进去, 它就读 db。"""
+    ack (12-08 补): 换掉 fetch_acknowledged_quarantine 的那个; 传真的进去, 它就读 db。
+    interval / tables (12-22 补): mapping 的 sync_interval; tables > 1 = 一个项目几张表。fetch_fail 传一个异常就抛它。"""
     class Feishu:
         def __init__(self, *a): pass
         def list_records(self, *a):
             for note_id in ids:
                 yield dict(record_id=note_id, fields={'body': 'synthetic'})
+            if isinstance(fetch_fail, Exception):
+                raise fetch_fail
             if fetch_fail:
                 raise RuntimeError('injected later-page failure')
     mapping = dict(project_id='AUDIT', platform='xiaohongshu', field_mapping={'body': 'raw_content'},
                    sync_config={'feishu_app_token': app_token, 'feishu_table_id': 'synthetic'})
+    if tables > 1:
+        mapping['sync_config'] = {'tables': [{'feishu_app_token': app_token, 'feishu_table_id': f'synthetic{i}'}
+                                             for i in range(tables)]}
+    if interval:
+        mapping['sync_config']['sync_interval'] = interval
     def transform(_, record_id, fields):
         if record_id in fail_records:
             raise ValueError('synthetic malformed observed row')
@@ -783,6 +791,73 @@ def check_onboarder_feishu_client():
           f'{n} 条报错路径假标识全扫过 (O12) · 没有 secret_mask.py 就 import 失败 (O13) ✓')
 
 
+def check_tables_gone():
+    """12-22: 手动全量补跑, 5 个停更 (按需) 项目的表在飞书里已经删了 (1254041), 每补一次整趟就红一次 (D-待定)。
+    G1 脚本: 只有按需项目、只因为 1254041 才回 3; 每晚该读的项目、别的错、混着别的错一律照旧回 1。
+    G2 daily-sync 那一步原样放进 bash 跑: 全部项目一起跑见到 3 只说一声; 点名跑一个项目时、别的退出码, 照旧红。"""
+    gone = sync.FeishuAPIError('list_records', status=200, code=1254041, msg='TableIdNotFound', page=1)
+    denied = sync.FeishuAPIError('list_records', status=403, code=1254302, msg='no permission', page=1)
+    for interval, exc, want in (('on_demand', gone, (sync.RC_TABLES_GONE, 1, 1)), ('daily', gone, (1, 1, 0)), (None, gone, (1, 1, 0)),
+                                ('on_demand', denied, (1, 1, 0)), ('on_demand', RuntimeError('1254041'), (1, 1, 0))):
+        db = Database()
+        rc, stats = run(db, [], fetch_fail=exc, interval=interval)
+        got = (rc, stats['errors'], stats['tables_gone'])
+        assert got == want, f'G1 {interval} {exc}: {got} != {want}'
+        assert stats['scan_completed'] == 0 and db.completed() == 0, 'G1 没读到表的一轮不许算扫完 (不然那个项目的旧帖全成了「消失」)'
+        assert ('已经不在了' in LAST_LOG[0]) == (rc == 3), LAST_LOG[0]
+
+    class TwoTables:
+        broken = {}
+        def __init__(self, *a): pass
+        def list_records(self, app, table, view):
+            if table in self.broken:
+                raise self.broken[table]
+            yield dict(record_id='a', fields={'body': 'synthetic'})
+    for broken, want in (({'synthetic1': gone}, 3), ({'synthetic0': gone, 'synthetic1': denied}, 1),
+                         ({'synthetic0': gone, 'synthetic1': gone}, 3)):
+        TwoTables.broken, db = broken, Database()
+        rc, stats = run(db, [], feishu=TwoTables, interval='on_demand', tables=2)
+        assert rc == want and len(broken) == stats['errors'], f'G1 两张表 {sorted(broken)}: {rc} {stats}'
+        assert ('AUDIT_a' in db.notes) == (len(broken) == 1), 'G1 还在的那张表照样入库'
+    db = Database()
+    TwoTables.broken = {'synthetic1': gone}
+    assert run(db, [], feishu=TwoTables, interval='on_demand', tables=2, metrics=(0, ['AUDIT_a']))[0] == 1, \
+        'G1 表不在了又有指标没写成: 照旧红'
+
+    import yaml
+    wf = yaml.safe_load((pathlib.Path(__file__).resolve().parents[1] / '.github' / 'workflows' / 'daily-sync.yml')
+                        .read_text(encoding='utf-8'))
+    body = next(st['run'] for job in wf['jobs'].values() for st in job['steps'] if st.get('id') == 'feishu_sync')
+    for expr in ('dry_run', 'allow_mass_tier_flip'):
+        body = body.replace('${{ github.event.inputs.%s }}' % expr, '')
+    assert '${{' not in body, body
+    fake = 'python() { local n="rc_$2"; echo "ran $2"; return "${!n:-0}"; }\n'
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        (root / 'scripts').mkdir()
+        (root / 'mappings').mkdir()
+        for name in ('A_ok', 'B_gone', 'C_gone', 'D_last', '_template'):
+            (root / 'mappings' / f'{name}.yaml').write_text('x: 1\n', encoding='utf-8')
+        def step(only='', **rcs):
+            env = dict(os.environ, PROJECT_FILTER=only, **{f'rc_{k}': str(v) for k, v in rcs.items()})
+            p = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', fake + body], cwd=root / 'scripts', env=env,
+                               capture_output=True, text=True, timeout=30)
+            return p.returncode, p.stdout
+        rc, out = step(B_gone=3, C_gone=3)
+        assert rc == 0 and out.count('ran ') == 4 and '::error' not in out, f'G2 只有按需项目的表不在了: 不红、后面的项目照跑\n{out}'
+        assert [ln.split('):')[-1].split() for ln in out.splitlines() if '这几张表已经不在了' in ln] == [['B_gone', 'C_gone']], out
+        rc, out = step(B_gone=3, D_last=1)
+        assert rc == 1 and '::error::feishu sync failed for D_last' in out and 'failed for 1 project(s)' in out \
+            and '这几张表已经不在了' in out, f'G2 混着真失败: 照旧红, 只数真的那个\n{out}'
+        rc, out = step(only='B_gone', B_gone=3)
+        assert rc == 1 and out.count('ran ') == 1 and '::error::feishu sync failed for B_gone' in out, \
+            f'G2 点名跑这一个: 表不在了照旧红 (新接的表填错 table_id 也是这样)\n{out}'
+        for bad in (1, 2):
+            assert step(A_ok=bad)[0] == 1, f'G2 退出码 {bad} 照旧红'
+        rc, out = step()
+        assert rc == 0 and '::' not in out, f'G2 都好: 一句注解都没有\n{out}'
+
+
 def check_source_guards():
     """The parts of the removed COR-011 CI block that the behavioural test above cannot see."""
     src = inspect.getsource(sync.main)
@@ -918,11 +993,13 @@ def main():
     check_feishu_client()
     check_onboarder_feishu_client()
     check_source_guards()
+    check_tables_gone()
     print('completed scan main: empty / partial / limit / later page / dry-run / rollback / recovery / '
           'missing migration = old path + one warning / transient begin error / acknowledged-quarantine read failure / '
           'metric failure / '
           'Feishu client (400 once / 429 / 5xx / 401 / never-retry codes / no URL or app_token in errors / '
           'malformed code-0 page is an error, F0-F14) / '
+          'on-demand tables gone from Feishu: rc 3, only the all-projects run stays green (G1-G2) / '
           'COR-011 source guards passed')
     return 0
 
