@@ -256,6 +256,57 @@ def check_essence_write_back_failure_not_called_retried():
     print("[PASS] essence closing line: write-back failures are not called retried")
 
 
+def check_railway_requirements_pinned():
+    """worker / onboarder / librarian requirements are exact pins, one version per package across the three.
+
+    Each Railway build installs the repo-root file (which points at librarian's) and then its own file into the same venv,
+    so two versions of one package would make the second install undo the first. Transitive packages are not pinned."""
+    import re
+
+    def pins(rel):
+        out = {}
+        for raw in (ROOT / rel).read_text(encoding="utf-8").splitlines():
+            line = raw.split("#")[0].strip()
+            if not line or line.startswith("-r "):
+                continue
+            m = re.fullmatch(r"([A-Za-z0-9_.-]+)(?:\[[a-z,]+\])?==([0-9][0-9A-Za-z.]*)", line)
+            assert m, f"{rel}: {line!r} is not an exact pin (name==version)"
+            out[m.group(1).lower().replace("_", "-")] = m.group(2)
+        return out
+
+    files = {rel: pins(rel) for rel in
+             ("worker/requirements.txt", "onboarder/requirements.txt", "librarian/requirements.txt")}
+    seen = {}
+    for rel, got in files.items():
+        assert got, f"{rel}: no pins found"
+        for name, ver in got.items():
+            first = seen.setdefault(name, (rel, ver))
+            assert first[1] == ver, f"{name}: {first[0]} has {first[1]}, {rel} has {ver}"
+    # worker also pulls in scripts/requirements.txt, which only has lower bounds: each of its packages needs a pin here.
+    base = {re.split(r"[<>=!~\[; ]", ln.split("#")[0].strip())[0].lower().replace("_", "-")
+            for ln in (ROOT / "scripts" / "requirements.txt").read_text(encoding="utf-8").splitlines()
+            if ln.split("#")[0].strip()}
+    missing = sorted(base - set(files["worker/requirements.txt"]))
+    assert not missing, f"worker/requirements.txt does not pin {missing} from scripts/requirements.txt"
+    print(f"[PASS] Railway requirements pinned: {len(seen)} packages, same version in all three files")
+
+
+def check_every_workflow_job_has_timeout():
+    """A job without timeout-minutes gets GitHub's default of 360: one stuck step holds a runner for 6 hours."""
+    import yaml
+
+    n, bad = 0, []
+    for f in sorted((ROOT / ".github" / "workflows").glob("*.y*ml")):
+        for name, job in (yaml.safe_load(f.read_text(encoding="utf-8")).get("jobs") or {}).items():
+            n += 1
+            t = job.get("timeout-minutes")
+            if type(t) is not int or not 0 < t < 360:
+                bad.append(f"{f.name}: {name} (timeout-minutes={t!r})")
+    assert n, "no workflow jobs found"
+    assert not bad, "jobs without a timeout-minutes below 360: " + "; ".join(bad)
+    print(f"[PASS] all {n} workflow jobs set timeout-minutes")
+
+
 if __name__ == "__main__":
     check_librarian_gate_bounded_and_recently_curated()
     check_worker_project_validation()
@@ -263,4 +314,6 @@ if __name__ == "__main__":
     check_linkcheck_comment_chunking_keeps_parent_before_reply()
     check_static_sql_and_redaction_guards()
     check_essence_write_back_failure_not_called_retried()
+    check_railway_requirements_pinned()
+    check_every_workflow_job_has_timeout()
     print("ALL truth-vault audit hardening checks PASSED")

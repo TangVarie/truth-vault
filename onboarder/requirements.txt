@@ -1,9 +1,11 @@
 # 接表助手依赖(CLI 本地跑 + Railway 服务端点共用)。
-anthropic>=0.40
-requests>=2.28
-PyYAML>=6
+# 版本照 2026-12-22 04:23 UTC onboarder 那次成功构建实际装的钉死(Python 3.12)。
+# 要升级:三份一起改(worker / onboarder / librarian,同一个包写同一个版本,scripts/check_audit_hardening.py 会查)。
+anthropic==0.125.0
+requests==2.34.2
+PyYAML==6.0.5
 # Railway 服务端点(onboarder/app.py)用:
-fastapi>=0.110
-uvicorn>=0.29
+fastapi==0.168.4
+uvicorn==0.58.0
 # 可选(仅当接 DB dry-run / agent_runs 记录时):
 # supabase>=2,<3
