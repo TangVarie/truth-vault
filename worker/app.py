@@ -206,35 +206,17 @@ def _running_scripts() -> list[str]:
     return sorted(name for name, lk in snapshot if lk.locked())
 
 
-def _safe_origin(url: str | None) -> str | None:
-    """把 URL 削成 scheme://host[:port], 丢掉 userinfo / path / query。
+def _model_line() -> str:
+    """模型调用现在先打哪条: 主线路 / 备用。只有这两个词 (加一个 unknown), 不出地址 (D-待定)。
 
-    为什么: /health **没有鉴权**(它得让 Railway 探活), 而 ANTHROPIC_BASE_URL
-    指向中转站, 可能带租户路径、query 里的凭据、甚至 user:pass@ 形式的
-    URI userinfo。原样回显等于把它们发给任何一个匿名调用方 —— 这和本端点
-    自己承诺的"只报有没有配、不报值"直接矛盾 (codex PR#104 review)。
-    保留 host 是因为诊断价值全在这: 一眼看出指的是中转站还是 api.anthropic.com。
-    解析失败不猜, 返回 "(unparseable)" —— 绝不 fallback 回原值。
-    """
-    if not url:
-        return None
+    /health 没有鉴权 (它得让 Railway 探活), 谁都能看。2026-12-22 之前这里回显的是中转站的 scheme://host, 等于把我们用哪家
+    中转站挂在公网上。要看具体地址去 Railway 的变量里看。"""
     try:
-        from urllib.parse import urlsplit
-        parts = urlsplit(url)
-        if not parts.hostname:
-            return "(unparseable)"
-        host = parts.hostname
-        # urlsplit().hostname 会把 IPv6 字面量的方括号剥掉, 直接拼端口就成了
-        # https://2001:db8::1:8443 —— 既不合法也分不清哪段是端口。补回括号。
-        # (codex PR#104 review)
-        if ":" in host:
-            host = f"[{host}]"
-        origin = f"{parts.scheme}://{host}" if parts.scheme else host
-        if parts.port:
-            origin = f"{origin}:{parts.port}"
-        return origin
-    except Exception:
-        return "(unparseable)"
+        if relay_failover.mode() == relay_failover.MODE_BACKUP_ONLY or relay_failover.breaker_state() == "open":
+            return "备用"
+        return "主线路"
+    except Exception:  # noqa: BLE001 — 不让 /health 500
+        return "unknown"
 
 
 def _relay_health(include_counts: bool) -> dict:
@@ -271,8 +253,9 @@ def health() -> dict:
             "supabase_url": bool(os.environ.get("SUPABASE_URL")),
             "supabase_service_role_key": bool(os.environ.get("SUPABASE_SERVICE_ROLE_KEY")),
             "anthropic_api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
-            # 只回显 scheme://host[:port] —— 见 _safe_origin()。
-            "anthropic_base_url_origin": _safe_origin(os.environ.get("ANTHROPIC_BASE_URL")),
+            # 只说配没配、现在走哪条, 不出中转站的域名 —— 见 _model_line()。没配 = 直接打官方
+            "anthropic_base_url": bool(os.environ.get("ANTHROPIC_BASE_URL")),
+            "model_line": _model_line(),
             "essence_model": os.environ.get("ESSENCE_MODEL") or "claude-sonnet-5-5 (default)",
             # 特征层 (docs/28, D-070): 没设就跟 essence 同一个模型。
             "feature_model": (os.environ.get("FEATURE_MODEL") or os.environ.get("ESSENCE_MODEL")

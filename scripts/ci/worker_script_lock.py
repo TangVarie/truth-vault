@@ -46,7 +46,7 @@ assert _posts == ["/annotate-features"], f"tv-worker 的业务端点应只有 /a
 print("  ✓ 业务端点只有 /annotate-features")
 
 assert h["config"]["run_timeout_s"] == w._RUN_TIMEOUT_S
-# config 只报"有没有配"的布尔, 不报值(base_url/model 除外, 那俩不是密钥)
+# config 只报"有没有配"的布尔, 不报值(model 除外, 那个不是密钥)
 for k in ("supabase_service_role_key", "anthropic_api_key", "supabase_url"):
     assert isinstance(h["config"][k], bool), f"{k} 回显了值而不是布尔: {h['config'][k]!r}"
 print(f"  ✓ 未配 key: ok=True 但 auth.ok=False · mode={h['auth']['mode']!r}")
@@ -60,30 +60,24 @@ assert c.post("/annotate-features", json={"project_id": "p"},
 print("  ✓ 配了 key: auth.ok=True · key 不回显 · 错 key 401")
 del os.environ["WORKER_API_KEY"]
 
-# /health 无鉴权, 所以 ANTHROPIC_BASE_URL 只能回显 scheme://host ——
-# 中转站 URL 可能带租户路径 / query 凭据 / user:pass@ (codex PR#104 review)。
-os.environ["ANTHROPIC_BASE_URL"] = "https://u:p@gw.example.com:8443/tenant-42/v1?key=SEKRIT"
+# /health 无鉴权, 中转站的地址一个字都不出 (D-待定): 域名、端口、租户路径、query 凭据、user:pass@ 都不行, 解析不了的原值也不行。
+# 只说配没配、现在走哪条。
+for k in ("ANTHROPIC_BASE_URL", "ANTHROPIC_BASE_URL_BACKUP", "ANTHROPIC_API_KEY_BACKUP", "RELAY_FORCE"):
+    os.environ.pop(k, None)                    # 跑这份的机器自己可能配着
 h = c.get("/health").json()
-origin = h["config"]["anthropic_base_url_origin"]
-assert origin == "https://gw.example.com:8443", origin
-for leak in ("SEKRIT", "tenant-42", "u:p", "?key="):
-    assert leak not in str(h), f"{leak!r} 从 /health 漏出去了: {h['config']}"
-print(f"  ✓ base_url 只回显 origin={origin!r}, 凭据/租户路径都没漏")
-# 解析不了就明说, 绝不 fallback 回原值(那样等于没削)
-os.environ["ANTHROPIC_BASE_URL"] = "::not a url::"
-assert c.get("/health").json()["config"]["anthropic_base_url_origin"] == "(unparseable)"
-del os.environ["ANTHROPIC_BASE_URL"]
-print("  ✓ 无法解析 → (unparseable), 不回落原值")
-
-# IPv6: urlsplit().hostname 剥掉方括号, 直接拼端口会得到
-# https://2001:db8::1:8443 —— 不合法且分不清端口 (codex PR#104 review)
-for src, want in [
-    ("https://[2001:db8::1]:8443/v1", "https://[2001:db8::1]:8443"),
-    ("https://[2001:db8::1]/v1",      "https://[2001:db8::1]"),
-    ("https://api.anthropic.com",     "https://api.anthropic.com"),
-]:
-    assert w._safe_origin(src) == want, f"{src!r} → {w._safe_origin(src)!r}, 期望 {want!r}"
-print("  ✓ IPv6 字面量保留方括号, 端口不粘连")
+assert h["config"]["anthropic_base_url"] is False and h["config"]["model_line"] == "主线路", h["config"]
+for url in ("https://u:p@gw.example.com:8443/tenant-42/v1?key=SEKRIT", "https://[2001:db8::1]:8443/v1", "::not a url::"):
+    os.environ["ANTHROPIC_BASE_URL"] = url
+    h = c.get("/health").json()
+    assert h["config"]["anthropic_base_url"] is True and h["config"]["model_line"] == "主线路", h["config"]
+    for leak in ("gw.example", "8443", "SEKRIT", "tenant-42", "u:p", "?key=", "2001:db8", "not a url", "://"):
+        assert leak not in str(h), f"{leak!r} 从 /health 漏出去了: {h['config']}"
+os.environ.update(ANTHROPIC_BASE_URL_BACKUP="https://bk.example.net", ANTHROPIC_API_KEY_BACKUP="k", RELAY_FORCE="backup")
+h = c.get("/health").json()
+assert h["config"]["model_line"] == "备用" and "bk.example" not in str(h), h["config"]
+for k in ("ANTHROPIC_BASE_URL", "ANTHROPIC_BASE_URL_BACKUP", "ANTHROPIC_API_KEY_BACKUP", "RELAY_FORCE"):
+    del os.environ[k]
+print("  ✓ 中转站的地址不出现在 /health: 只说配没配、现在走主线路还是备用")
 
 # ── 互斥锁: 同一脚本第二个并发请求必须 409, 不能一起跑 ──
 # 换掉 subprocess.run, 让"跑脚本"变成一个可控的慢操作。
