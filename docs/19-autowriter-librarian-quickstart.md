@@ -16,7 +16,7 @@
 
 | 要的东西 | 说明 |
 |---|---|
-| `LIBRARIAN_URL` | Railway 上 librarian 服务的公网地址(如 `https://tv-librarian-production.up.railway.app`)。**不是** worker、不是 onboarder |
+| `LIBRARIAN_URL` | Railway 上 librarian 服务的公网地址:`https://truth-vault-production.up.railway.app`(12-22 核过,`/health` 回 `flywheel-librarian`;以前这里写的 `tv-librarian-…` 不存在,404)。**不是** worker、不是 onboarder |
 | `LIBRARIAN_API_KEY` | 调馆员的口令(对应 librarian 服务的 `LIBRARIAN_API_KEY` env)。请求带 header `X-Librarian-Key` |
 
 > 馆员**只收 brief、只回 selected**;Supabase service_role 等机密都在服务端,**绝不下发给 aw**。aw 不需要任何 DB 凭证。

@@ -213,16 +213,26 @@ jobs:
           ALLOWFLIP=""
           [ "${{ github.event.inputs.allow_mass_tier_flip }}" = "true" ] && ALLOWFLIP="--allow-mass-tier-flip"
           fail_count=0
+          gone=""
           for f in ../mappings/*.yaml; do
             p=$(basename "$f" .yaml)
             [ "$p" = "_template" ] && continue
             [ -n "$PROJECT_FILTER" ] && [ "$p" != "$PROJECT_FILTER" ] && continue
             echo "─── feishu → TV · project=$p ───"
             python sync_feishu_notes_to_truth_vault.py "$p" $DRYRUN $ALLOWFLIP || {
+              rc=$?
+              # 退出码 3 = 按需项目的飞书表已经不在了 (D-269)。全部项目一起补跑时只说一声; 只点名跑这一个时照旧判红。
+              if [ "$rc" = "3" ] && [ -z "$PROJECT_FILTER" ]; then
+                gone="$gone $p"
+                continue
+              fi
               echo "::error::feishu sync failed for $p"
               fail_count=$((fail_count + 1))
             }
           done
+          if [ -n "$gone" ]; then
+            echo "::warning title=这几张表已经不在了::按需项目的飞书表已经不在了, 没有新东西可读, 不算失败 (夜跑本来就不读它们, 库里的旧数据没动):$gone"
+          fi
           if [ $fail_count -gt 0 ]; then
             echo "::error::feishu sync failed for $fail_count project(s)"
             exit 1

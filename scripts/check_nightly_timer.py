@@ -11,7 +11,8 @@
      首图 (12-22 加) 的输入缺省值不是空的 (mode / dry_run / max_images): GitHub 原样填上的不算「带了别的输入」, 改了的算
   §2 定时器 (worker/nightly_timer.py): 没配令牌不起线程、env 不动、/health 是 off; 配了读一次就从 env 删掉,
      child_env 也去掉它, 日志只有状态词; 格子外一个请求都不发; 格子里没有就派一趟 (ref main、只带 nightly=true);
-     这一格有一趟在跑或入了库就不派 (和闸同一个口径, 不转圈), 上一格晚到的定时不算; 有一趟排着 (手动点的也算) 就等,
+     这一格有一趟在跑或入了库就不派 (和闸同一个口径, 不转圈); 入了库的分两样说: 整趟绿 = done, 红 = failed;
+     上一格晚到的定时不算; 有一趟排着 (手动点的也算) 就等,
      不把它挤掉; 刚派过 30 分钟内等; 被挤掉 / 入库之前红了再派, 一格最多 3 趟 (重启之后按运行记录数);
      别的错下一个 5 分钟再试; 401 / 403 一小时内不再试; 请求头里是令牌、报错里没有;
      定时器 + 闸 + GitHub 的定时连着走 6 天: 定时晚 22 / 25 小时, 每一格都是 nightly 跑、晚到的定时不跑 (不会锁成
@@ -33,7 +34,7 @@
      nightly 带别的输入照跑 / 读不到 GitHub 就不跑 / 不重试 / 首图的缺省输入当成「带了别的输入」  → §1
   ② 定时器: 没令牌也起 / 不删 env / 格子外也读 / 派的不是 main 或多带了输入 / 在跑的也派 / 看不到这一格入库的定时 /
      上一格晚到的定时也当这一格的 / 有一趟排着也派 / 不封顶 / 401 照样每 5 分钟试 / 日志打令牌 /
-     首图不派 / 两格重叠时后一个的状态盖掉前一个                                              → §2
+     首图不派 / 两格重叠时后一个的状态盖掉前一个 / 整趟红了也写 done                        → §2
   ③ workflow: 去掉 gate 或 needs / 哪一处只认 schedule 不认 TV_SCHEDULED_RUN / run-name 改了后缀 / 入库那一步改名 /
      定时器和 cron 时刻对不上 / 开跑时刻不是第一步                                          → §3
   ④ /health 少了 nightly_timer / _run 不去掉令牌 / lifespan 不调 start / start 挪到 yield 后面 /
@@ -316,7 +317,7 @@ def check_timer() -> None:
     for line in logs.lines:
         assert TOKEN not in line and "Bearer" not in line, line
         assert re.fullmatch(r"nightly timer: (on|could not start|[\w-]+\.yml \w+)", line), f"日志只有状态词: {line}"
-    print("  §2 定时器: 没令牌不起; 令牌读一次就删; 格子外不发请求; 没有就派 (main、只带 nightly); 在跑 / 入库不派;"
+    print("  §2 定时器: 没令牌不起; 令牌读一次就删; 格子外不发请求; 没有就派 (main、只带 nightly); 在跑 / 入库不派 (跑成 done、跑红 failed);"
           " 被挤掉再派、一格最多 3 趟; 401 一小时不试; 日志只有状态词 ✓")
 
 
@@ -398,6 +399,23 @@ def _check_timer(logs) -> None:
     t2.tick()
     assert t2.status == f"{DS} done" and len(gh.calls) == n, "入了库这一格不再读"
 
+    # 12-22: 入库那一步跑了、整趟是红的 → failed, 不是 done; 照旧不再派, 这一格也不再读; 下一格从头判
+    for concl in ("failure", "cancelled", "timed_out"):
+        gh, clock = FakeGH(), [at(4, 10)]
+        gh.runs[DS].append(mk(DS, at(2, 21), conclusion=concl, jobs=ingested(DS)))
+        t = timer(gh, clock)
+        t.tick()
+        assert t.status == f"{DS} failed" and gh.posts() == [], (concl, t.status)
+        assert logs.lines[-1] == f"nightly timer: {DS} failed", logs.lines[-1]
+        n = len(gh.calls)
+        clock[0] = at(4, 15)
+        t.tick()
+        assert t.status == f"{DS} failed" and len(gh.calls) == n, "跑红的那一格也不再读"
+        gh.runs[DS].append(mk(DS, at(2, 18) + timedelta(days=1)))
+        clock[0] = at(2, 30) + timedelta(days=1)
+        t.tick()
+        assert t.status == f"{DS} done", ("第二天跑成了", t.status)
+
     # 和闸同一个口径 (同一格): 这一格里有定时入了库 / 还在跑 → 不派; 上一格晚到的定时、闸说不跑的、手动点的、
     # 昨天那一格的 nightly 不算; 有一趟排着 (什么触发的都算) → 等, 这时派会把它挤掉
     for what, runs, want in (
@@ -406,6 +424,8 @@ def _check_timer(logs) -> None:
              "dispatched"),
             ("这一格晚到的定时 (02:17 之后起) 入了库", [mk(DS, at(2, 18), kind="schedule")], "done"),
             ("这一格的定时早 1 分钟起 (钟差)", [mk(DS, at(2, 16), kind="schedule")], "done"),
+            ("这一格晚到的定时入了库、整趟红", [mk(DS, at(2, 18), kind="schedule", conclusion="failure")], "failed"),
+            ("昨天那一格红了, 不算今天的", [mk(DS, at(2, 18) - timedelta(days=1), conclusion="failure")], "dispatched"),
             ("这一格的定时还在跑", [mk(DS, at(2, 18), kind="schedule", status="in_progress")], "running"),
             ("定时闸说不跑", [mk(DS, at(2, 18), kind="schedule", jobs=NO_OP)], "dispatched"),
             ("手动点的在跑, 没有排着的", [mk(DS, at(2), kind="manual", status="in_progress")], "dispatched"),

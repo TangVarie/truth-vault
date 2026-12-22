@@ -1129,11 +1129,21 @@ def sec9_health() -> None:
                 isinstance(v, int) and not isinstance(v, bool) for v in rel["relay_counts"].values())
         check(r.status_code == 200 and set(rel) == want and typed, f"{name}: relay 的键与类型 ({rel})")
         dump = json.dumps(body, ensure_ascii=False)
-        leaked = [x for x in ("backup-host.invalid", K, BK) if x in dump]
-        if name != "worker":                     # worker 的 anthropic_base_url_origin 是早就有的 (ci.yml 钉着)
-            leaked += [x for x in ("primary-host.invalid",) if x in dump]
+        leaked = [x for x in ("primary-host.invalid", "backup-host.invalid", K, BK) if x in dump]
         check(not leaked, f"{name}: /health 不漏地址 / key" + (f" (漏了 {len(leaked)} 项)" if leaked else ""))
-        EXTRA_TEXT.append(dump if name != "worker" else dump.replace(P, ""))
+        EXTRA_TEXT.append(dump)
+    # worker 另说一句现在走哪条 (D-269, 换掉了以前回显的主站域名): 只有「主线路 / 备用」两个词; 主站熔断了就是备用
+    line = lambda: TestClient(W.app).get("/health").json()["config"]["model_line"]  # noqa: E731
+    fresh(**BASE, **BOTH)
+    got = [line()]
+    for _ in range(2):
+        R._record(R.state_path(P), "fail", False, "timeout")
+    got.append(line())
+    fresh(**BASE, **BOTH, RELAY_FORCE="backup")
+    got.append(line())
+    fresh(**BASE)
+    got.append(line())
+    check(got == ["主线路", "备用", "备用", "主线路"], f"worker: 现在走哪条 —— 平时 / 主站熔断 / 只走备用 / 没配备用 ({got})")
     fresh(**BASE)
     rel = TestClient(LA.app).get("/health").json().get("relay")
     check(rel and rel["relay_mode"] == PO and rel["relay_breaker"] == "off" and rel["relay_backup_configured"] is False,
