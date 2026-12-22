@@ -18,7 +18,7 @@ export const SAGE = "#DDE6D6";
 export const INKC = "#0E0E0E";
 export const AMBER = "#E8A83C";
 export const mono = "var(--font-geist-mono)";
-export const sans = "var(--font-geist-sans)";
+export const sans = "var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif";
 
 export const css = `
 .wb{max-width:1280px;margin:0 auto;padding:0 20px 64px}
@@ -75,7 +75,7 @@ export const css = `
 .wb-cells{flex:1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 20px}
 .wb-cells span{display:block;font-size:14px;color:${MUTE}}
 .wb-cells b{display:block;font-size:24px;font-weight:800;letter-spacing:-.02em;line-height:1.2;color:#fff;font-variant-numeric:tabular-nums}
-.wb-cells b.zero{color:#5b606b}
+.wb-cells b.zero{color:#6f7480}
 .wb-cells b.bad{color:${CORAL}}
 .wb-blk{border-top:1px solid ${BORD};margin-top:18px}
 .wb-blk>summary{font-size:17px;font-weight:800;min-height:52px}

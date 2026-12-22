@@ -19,7 +19,7 @@
       工作台的文件里没有 "use client"、不引对外合成层 / AMPLIFY / getDashboardData / components/;
       页面 force-dynamic、noindex、先验团队会话再验 owner 会话再取数、没配 WORKBENCH_PASSWORD 就 notFound();
       owner cookie 签名带 wb: 前缀、钥匙里有 WORKBENCH_PASSWORD、httpOnly + secure; 登出也清它; /console 首页只在 owner 会话有效时给入口;
-      整个看板没有 NEXT_PUBLIC_; postgres 依赖钉死版本; 页头写着「爆」是一条评论数线、里面有铺评
+      整个看板没有 NEXT_PUBLIC_; postgres 依赖钉死版本; 页面上写着「爆」是一条评论数线、里面有铺评
       建 postgres 客户端包在 try 里 (连接串解析失败时错误对象带着整条连接串, 不许往上抛进日志)
   §5  不能说的话: 工作台页面和组件的字里, 和 SQL 里会显示到页面上的中文字串 (状态词、写法、W-64 原话、影子核对的「看什么」;
       注释和 COMMENT ON 不算) 里, 没有 docs/35 第 2 节「不能说」的那些话 (固定的几句否定说法除外), 也没有 AUC、OR、value 这种词
@@ -274,7 +274,7 @@ def check_dashboard(sql: str) -> None:
     if "notFound()" not in body:
         fail("§4 没配 WORKBENCH_PASSWORD 时页面要 notFound()")
     if HIT_LINE not in page or "铺的评论" not in page:
-        fail(f"§4 页头要写「{HIT_LINE}」, 并说里面有我们铺的评论")
+        fail(f"§4 页面上要写「{HIT_LINE}」, 并说里面有我们铺的评论")
     if '"wb:" + exp' not in auth or "WORKBENCH_PASSWORD" not in auth:
         fail("§4 owner cookie 签的消息要带 wb: 前缀, 钥匙里要有 WORKBENCH_PASSWORD")
     if not all(k in unlock for k in ("httpOnly: true", "secure: true", "verifySessionToken(", "isWorkbenchConfigured()")):

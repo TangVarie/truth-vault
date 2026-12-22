@@ -298,7 +298,7 @@ function PostStatus({ st, d, nm }: { st: StatusRow; d: WorkbenchData; nm: Names 
       )}
       <Facts items={[
         ["巡查", nv(b, "patrolled"), "keep"], ["爆贴", q(nv(b, "hot"))], ["大爆", q(nv(b, "super_hot"))],
-        ...(nv(b, "hot_rows") ? [["爆贴和大爆里置顶成功", q(nv(b, "hot_pin_ok")), "keep"], ["掉了", q(nv(b, "hot_pin_lost"))], ["没记", nv(b, "hot_pin_unknown") ?? 0]] as [string, number | string, "keep"?][] : []),
+        ...(nv(b, "hot_rows") ? [["其中置顶成功", q(nv(b, "hot_pin_ok")), "keep"], ["其中置顶掉了", q(nv(b, "hot_pin_lost"))], ["其中没记置顶", nv(b, "hot_pin_unknown") ?? 0]] as [string, number | string, "keep"?][] : []),
         ["没列出来的", Math.max(0, more)],
       ]} />
     </>
