@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 const BG = "#0A0A0B", PANEL = "#141416", BORD = "rgba(255,255,255,0.08)";
 const SAGE = "#DDE6D6", OLIVE = "#B0A41C", LAV = "#BFB9E6", CORAL = "#F2542D", LIME = "#C6F24E", INKC = "#0E0E0E", MUTE = "#8A8F98", AMBER = "#E8A83C";
-const sans = "var(--font-geist-sans)";
+const sans = "var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif";
 const VAL: Record<string, string> = { negative: "负向", positive: "正向", neutral: "中性", mixed: "复合" };
 const INT: Record<string, string> = { high: "强", medium: "中", mid: "中", low: "弱" };
 
@@ -40,7 +40,7 @@ const css = `
 .cbar{position:sticky;top:0;z-index:40;background:rgba(10,10,11,.88);backdrop-filter:blur(8px);border-bottom:1px solid ${BORD};margin-bottom:16px}
 .cbar>div{max-width:1280px;margin:0 auto;padding:8px 20px;display:flex;align-items:center;justify-content:space-between;gap:0 16px;flex-wrap:wrap}
 .cbar .g{display:flex;align-items:center;gap:4px 18px;flex-wrap:wrap}
-.cnav{display:inline-flex;align-items:center;gap:7px;min-height:44px;border:0;background:none;padding:0;color:#cfd3da;font:600 14px var(--font-geist-sans);text-decoration:none;white-space:nowrap;cursor:pointer}
+.cnav{display:inline-flex;align-items:center;gap:7px;min-height:44px;border:0;background:none;padding:0;color:#cfd3da;font:600 14px ${sans};text-decoration:none;white-space:nowrap;cursor:pointer}
 .cnav:hover{color:#fff}
 .cv{display:flex;flex-wrap:wrap;align-items:flex-end;gap:22px clamp(28px,5vw,72px);margin:0}
 .cv>div{display:flex;flex-direction:column-reverse}
@@ -81,7 +81,7 @@ const css = `
 .cguess{border:1px solid ${CORAL};background:repeating-linear-gradient(135deg,rgba(242,84,45,.55) 0 3px,transparent 3px 7px)}
 .ckey{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin:0 6px 0 16px}
 .cend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;margin-top:14px;font-size:14px;color:${MUTE}}
-.ccal{min-height:44px;padding:0 20px;border:1px solid rgba(255,255,255,.24);border-radius:999px;background:none;color:#fff;font:600 15px var(--font-geist-sans);cursor:pointer}
+.ccal{min-height:44px;padding:0 20px;border:1px solid rgba(255,255,255,.24);border-radius:999px;background:none;color:#fff;font:600 15px ${sans};cursor:pointer}
 .cdraw{position:fixed;inset:0 0 0 auto;width:min(460px,100vw);height:100dvh;max-height:none;margin:0;padding:20px 28px 40px;overflow:auto;border:0;border-left:1px solid ${BORD};background:#17171A;color:#e5e7eb;font-size:15px;line-height:1.65}
 .cdraw::backdrop{background:rgba(0,0,0,.6)}
 .cdraw h2{margin:0;font-size:22px;font-weight:800}
@@ -91,11 +91,13 @@ const css = `
 @media print{.cprint{display:block;position:fixed;top:0;right:0;font-size:12px;color:#000}.cbar{position:static}}
 @media(max-width:1100px){.clists{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:920px){.s8,.s6,.s4{grid-column:span 12}}
-@media(max-width:560px){.cg{gap:12px}.ct{padding:18px}.cc{padding:22px}.clists{grid-template-columns:minmax(0,1fr)}.cv>div:first-child{flex-basis:100%}.cf td:first-child span{display:block;margin:0}.cf tr{grid-template-columns:minmax(0,1fr) 52px 48px 62px;grid-template-areas:"n r c e" "b b b b";gap:6px 8px;padding:10px 0}}
+@media(max-width:560px){.cbar{top:-52px}.cbar .g{display:contents}.cbar .cn-seg{order:1}.cbar .g:last-child>:not(:first-child){order:2}.cbar>div{gap:0 10px}.cbar .cn-sec{padding:0 9px}.canchor{scroll-margin-top:68px}.cg{gap:12px}.ct{padding:18px}.cc{padding:22px}.clists{grid-template-columns:minmax(0,1fr)}.cv>div:first-child{flex-basis:100%}.cv>div:not(:first-child){flex:1 1 40%}.cf td:first-child span{display:block;margin:0}.cf tr{grid-template-columns:minmax(0,1fr) 52px 48px 62px;grid-template-areas:"n r c e" "b b b b";gap:6px 8px;padding:10px 0}}
+@media(max-width:380px){.cbar>div{gap:0 7px;padding:8px 14px}.cbar .cn-seg{gap:2px}.cbar .cn-sec{padding:0 7px}}
 .cn-seg{position:relative;display:flex;gap:6px;align-items:center}
 .cn-pill{position:absolute;left:0;top:0;border-radius:999px;background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.16);box-sizing:border-box;pointer-events:none;transition:transform 260ms var(--ease-out-strong),opacity 120ms var(--ease-out);will-change:transform}
 .cn-sec{position:relative;z-index:1;display:inline-flex;align-items:center;min-height:40px;font-size:14px;font-weight:600;color:${MUTE};text-decoration:none;padding:0 14px;white-space:nowrap;transition:color 160ms var(--ease-out)}
 .cn-sec.on{color:#fff}
+.cwide:focus-visible{outline:2px solid rgba(255,255,255,.6);outline-offset:4px;border-radius:8px}
 .cn-sec:focus-visible{outline:2px solid rgba(255,255,255,0.6);outline-offset:2px;border-radius:999px}
 @keyframes cn-busy-pulse{0%,100%{opacity:.72}50%{opacity:.45}}
 .cn-busy{animation:cn-busy-pulse 1s var(--ease-in-out) infinite;pointer-events:none}
@@ -103,7 +105,7 @@ const css = `
 .mgrid{display:grid;gap:4px;margin-top:12px;font-size:14px;font-variant-numeric:tabular-nums}
 .mrow{display:contents}
 .mcol{color:${MUTE};text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color 140ms var(--ease-out)}
-.mrow-l{color:#cfd3da;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;transition:color 140ms var(--ease-out)}
+.mrow-l{position:sticky;left:0;z-index:1;background:${PANEL};color:#cfd3da;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;transition:color 140ms var(--ease-out)}
 .mcell{display:flex;align-items:center;justify-content:center;min-height:42px;border-radius:8px;font-weight:700}
 .mcell:hover{outline:1px solid rgba(255,255,255,0.55);outline-offset:-1px}
 ${MATRIX_HOVER_CSS}
@@ -133,7 +135,7 @@ function HitList({ title, kinds, items, color }: { title: string; kinds?: number
   const max = Math.max(...items.map((i) => i.rate), 1);
   return (
     <div>
-      <h3>{title}{kinds ? <span>{kinds}</span> : null}</h3>
+      <h3>{title}{kinds ? <span>{kinds} 种</span> : null}</h3>
       {items.length === 0 ? <QuietEmpty /> : (
         <div style={{ marginTop: 8 }}>
           {items.slice(0, 7).map((it, i) => (
@@ -223,6 +225,8 @@ export default async function ConsolePage() {
   ];
   // 没在线的心跳 (掉线、陈旧、无信号) 在监测条里放大排最前; heartbeat 和 v7Ports 的前三个一一对应
   const alerts = v7Ports.filter((_, i) => i < heartbeat.length && heartbeat[i] !== "online").map((p) => p.name);
+  // 端口那份没读到时不画旧灯: 那几个计数会写成 0、灯还是绿的
+  const trouble = !pulse || alerts.length > 0;
   // 顶栏的读数时刻 = 库里最近一次更新; 今天的只写几点, 超过 48 小时变琥珀色
   const lastRead = bjShort(pulse?.last_update), nowBj = bjShort(pulse?.server_now ?? new Date().toISOString());
   const readAge = ageHours(pulse?.last_update, pulse?.server_now);
@@ -230,7 +234,16 @@ export default async function ConsolePage() {
   // 前后两半各自不断行 (窄屏除外)。「挖掘」这个锚点跟着它走, 没有这句就落在下一块上
   const say = byUse && byEff && byUse.lever !== byEff.lever
     ? [`最常用的「${byUse.lever}」用了 ${comma(byUse.n)} 篇,命中 ${byUse.hit_rate}%;`, `而「${byEff.lever}」命中 ${byEff.hit_rate}%。`] : null;
+  // 人工确认那份 (v_dash_projects) 没读到: 不当成 0、把爆款全算成推断, 只画总数
+  const split = projects.length > 0;
   const intentMax = Math.max(...intent.map((x) => x.hit_rate), 1);
+  const totals = (
+    <section id={trouble ? undefined : "态势"} className="s12 cc canchor" style={{ background: SAGE, color: INKC }}>
+      <dl className="cv">
+        {vitals.map((v) => <div key={v.k}><dt>{v.k}</dt><dd>{v.v}</dd></div>)}
+      </dl>
+    </section>
+  );
   const frontMax = Math.max(...projectPerf.map((p) => Math.max(p.hits, verifiedOf.get(p.project_id) ?? 0)), 1);
 
   return (
@@ -264,13 +277,10 @@ export default async function ConsolePage() {
             </section>
           ) : (
             <>
-              {/* ── 态势: 先看心跳有没有停, 再看总量 ── */}
-              <section id="态势" className="s12 ct canchor" aria-label="端口在不在线"><LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={portsTotal} live={false} labels={MONITOR_LABELS} alerts={alerts} /></section>
-              <section className="s12 cc" style={{ background: SAGE, color: INKC }}>
-                <dl className="cv">
-                  {vitals.map((v) => <div key={v.k}><dt>{v.k}</dt><dd>{v.v}</dd></div>)}
-                </dl>
-              </section>
+              {/* ── 态势: 有心跳停了 (或者没读到) 先看它; 都在跑就先看总量, 端口那条放后面 ── */}
+              {!trouble && totals}
+              <section id={trouble ? "态势" : undefined} className="s12 ct canchor" aria-label="端口在不在线">{!pulse ? <p className="cw-empty" role="status" style={{ margin: 0, color: AMBER, fontWeight: 600 }}>端口在不在线没读到</p> : <LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={portsTotal} live={false} labels={MONITOR_LABELS} alerts={alerts} />}</section>
+              {trouble && totals}
 
               {/* ── 挖掘 ── */}
               {say && (
@@ -290,10 +300,10 @@ export default async function ConsolePage() {
               <section className="s8 ct">
                 <h2>策略 × 受众的篇数</h2>
                 {levOrder.length === 0 || audOrder.length === 0 ? <QuietEmpty /> : (
-                  <div style={{ overflowX: "auto" }}>
+                  <div className="cwide" style={{ overflowX: "auto" }} tabIndex={0} role="group" aria-label="策略 × 受众的篇数,可以左右滑">
                     <div className="mgrid" style={{ minWidth: 520, gridTemplateColumns: `80px repeat(${audOrder.length},1fr)` }}>
                       <div className="mrow">
-                        <span />
+                        <span className="mrow-l" />
                         {audOrder.map((a, j) => <span key={a} className="mcol" data-col={j} title={a}>{a}</span>)}
                       </div>
                       {levOrder.map((lev, i) => (
@@ -316,20 +326,20 @@ export default async function ConsolePage() {
                     </div>
                   )}
                 </section>
-                {reach && (
-                  <section className="ct">
-                    <h2>触达集中在谁身上</h2>
+                <section className="ct">
+                  <h2>触达集中在谁身上</h2>
+                  {!reach ? <QuietEmpty /> : (
                     <div style={{ marginTop: 8 }}>
                       {[{ l: "前 1% 内容", v: reach.top1_share }, { l: "前 5% 内容", v: reach.top5_share }, { l: `${reach.hit_note_pct}% 爆款`, v: reach.hit_reach_share }].map((r) => (
                         <div key={r.l} className="crow"><span>{r.l}</span><span className="ctrack"><i style={{ width: `${Math.min(100, r.v)}%`, background: CORAL }} /></span><b>{r.v}%</b></div>
                       ))}
                     </div>
-                  </section>
-                )}
+                  )}
+                </section>
               </div>
-              {intent.length > 0 && (
-                <section className="s6 ct">
-                  <h2>意图</h2>
+              <section className="s6 ct">
+                <h2>意图</h2>
+                {intent.length === 0 ? <QuietEmpty /> : (
                   <table className="ctab">
                     <thead><tr><th scope="col"><span className="sr-only">意图</span></th><th scope="col" style={{ width: "50%", textAlign: "left" }}>命中率</th><th scope="col">篇数</th></tr></thead>
                     <tbody>
@@ -342,26 +352,26 @@ export default async function ConsolePage() {
                       ))}
                     </tbody>
                   </table>
-                </section>
-              )}
-              {funnel.length > 0 && (
-                <section className="s6 ct">
-                  <h2>爆款分档</h2>
+                )}
+              </section>
+              <section className="s6 ct">
+                <h2>爆款分档</h2>
+                {funnel.length === 0 ? <QuietEmpty /> : (
                   <table className="ctab">
                     <thead><tr><th scope="col"><span className="sr-only">档</span></th><th scope="col">篇均曝光</th><th scope="col">读完率</th><th scope="col">互动率</th></tr></thead>
                     <tbody>
                       {funnel.map((f) => <tr key={f.tier}><td>{f.tier}</td><td style={{ fontWeight: 700 }}>{cnNum(f.avg_imp)}</td><td>{f.read_rate}%</td><td>{f.inter_rate}%</td></tr>)}
                     </tbody>
                   </table>
-                </section>
-              )}
+                )}
+              </section>
 
               {/* ── 战线: 实心 = 人工确认, 斜纹 = 数值推断 ── */}
               <section id="战线" className="s12 ct canchor">
                 <h2 className="sr-only">战线</h2>
                 {projectPerf.length === 0 ? <QuietEmpty /> : (
                   <table className="cf">
-                    <thead><tr><th scope="col" style={{ color: "#fff", fontSize: 22, fontWeight: 800 }}>战线</th><th scope="col">爆款<span className="ckey csure" />人工确认<span className="ckey cguess" />数值推断</th><th scope="col">命中率</th><th scope="col">内容</th><th scope="col">曝光</th></tr></thead>
+                    <thead><tr><th scope="col" style={{ color: "#fff", fontSize: 22, fontWeight: 800 }}>战线</th><th scope="col">爆款{split ? <><span className="ckey csure" />人工确认<span className="ckey cguess" />数值推断</> : <span style={{ marginLeft: 16, color: AMBER }}>没读到哪些是人工确认</span>}</th><th scope="col">命中率</th><th scope="col">内容</th><th scope="col">曝光</th></tr></thead>
                     <tbody>
                       {projectPerf.map((p) => {
                         const verified = verifiedOf.get(p.project_id) ?? 0;
@@ -370,9 +380,10 @@ export default async function ConsolePage() {
                           <tr key={p.project_id}>
                             <td>{flabel(p.project_id)}{p.category && <span>{p.category}</span>}</td>
                             <td><div className="cfb">
+                              {!split && <><i style={{ "--r": (p.hits / frontMax).toFixed(4), background: MUTE } as React.CSSProperties} /><b>{comma(p.hits)}</b></>}
                               {verified > 0 && <i className="csure" style={{ "--r": (verified / frontMax).toFixed(4) } as React.CSSProperties} />}
-                              {inferred > 0 && <i className="cguess" style={{ "--r": (inferred / frontMax).toFixed(4) } as React.CSSProperties} />}
-                              <b>{comma(verified)}{inferred > 0 && <span title="数值推断,没经人工确认"> +{comma(inferred)}</span>}</b>
+                              {split && inferred > 0 && <i className="cguess" style={{ "--r": (inferred / frontMax).toFixed(4) } as React.CSSProperties} />}
+                              {split && <b>{comma(verified)}{inferred > 0 && <span title="数值推断,没经人工确认"> +{comma(inferred)}</span>}</b>}
                             </div></td>
                             <td>{p.hit_rate}%</td>
                             <td>{comma(p.notes)}</td>
@@ -421,7 +432,7 @@ function Cells({ lev, idx, audOrder, mIdx, mMax }: { lev: string; idx: number; a
       {audOrder.map((a, j) => {
         const n = mIdx.get(`${lev}|${a}`) ?? 0;
         const r = n / mMax;
-        return <span key={a} className="mcell" data-row={idx} data-col={j} title={`${lev} × ${a}: ${n}`} style={{ background: n === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, color: r > 0.7 ? "#0E0E0E" : "#e5e7eb" }}>{n || ""}</span>;
+        return <span key={a} className="mcell" data-row={idx} data-col={j} title={`${lev} × ${a}: ${n}`} style={{ background: n === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, color: r > 0.9 ? INKC : "#fff" }}>{n || ""}</span>;
       })}
     </div>
   );
@@ -434,7 +445,7 @@ function Fragmentish({ va, intOrder, vIdx, vMax }: { va: string; intOrder: strin
         const cell = vIdx.get(`${va}|${it}`);
         const rate = cell?.hit_rate ?? 0;
         const r = rate / vMax;
-        return <span key={it} title={`${VAL[va] ?? va} · ${INT[it] ?? it}: ${rate}%`} className="mcell" style={{ background: rate === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, color: r > 0.7 ? "#0E0E0E" : "#e5e7eb" }}>{rate ? rate + "%" : ""}</span>;
+        return <span key={it} title={`${VAL[va] ?? va} · ${INT[it] ?? it}: ${rate}%`} className="mcell" style={{ background: rate === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, color: r > 0.9 ? INKC : "#fff" }}>{rate ? rate + "%" : ""}</span>;
       })}
     </>
   );

@@ -1252,14 +1252,14 @@ test("/console: 停了的心跳放大排最前; 口径全在一个抽屉里、�
   const React = require("react");
   const { renderToStaticMarkup } = require("react-dom/server");
   const dash = loadTs("lib/dashboard-data.ts");
-  const render = async (views, errorView) => {
+  const render = async (views, failView, errorViews) => {
     const page = loadTs("app/console/page.tsx", {
       "next/link": { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) },
       "next/headers": { cookies: async () => ({ get: () => ({ value: "x" }) }) },
       "next/navigation": { redirect: () => { throw new Error("redirect"); } },
       "@/lib/auth": { SESSION_COOKIE: "s", verifySessionToken: async () => true },
       "@/lib/workbench-auth": { WB_COOKIE: "w", isWorkbenchConfigured: () => false, verifyWorkbenchToken: async () => false },
-      "@/lib/dashboard-data": { ...dash, getConsoleDashboardData: () => dash.getConsoleDashboardData(createFakeSb(views, errorView)) },
+      "@/lib/dashboard-data": { ...dash, getConsoleDashboardData: () => dash.getConsoleDashboardData(createFakeSb(views, failView, errorViews)) },
     });
     return renderToStaticMarkup(await page.default());
   };
@@ -1270,6 +1270,22 @@ test("/console: 停了的心跳放大排最前; 口径全在一个抽屉里、�
   const big = [...(bad.match(/<ul class="lm-bad">([\s\S]*?)<\/ul>/)?.[1] ?? "").matchAll(/<b>(.*?)<\/b>/g)].map((m) => m[1]);
   assert.deepEqual(big, ["写作台"]);
   assert.ok(bad.indexOf("lm-bad\"") < bad.indexOf("累计内容曝光"), "有事的要在总量前面");
+  // 三个心跳都在: 先看总量, 端口那条在后面; 「态势」这个锚点跟着排在前面的那块走, 只有一个
+  const good = await render({ ...views, v_dash_system_pulse: [{ ...v7, desk_state: "online" }] });
+  assert.ok(!good.includes('class="lm-bad"') && good.indexOf("累计内容曝光") < good.indexOf("端口在线"), "没事的时候总量在前面");
+  for (const html of [bad, good]) assert.equal((html.match(/id="态势"/g) ?? []).length, 1);
+
+  // 只有一份没读到: 那一块还在、说没读到, 不是整块不见, 也不写成 0
+  const partOf = async (view) => plain(await render(views, null, [view])).split("口径 读库身份")[0];
+  assert.match(await partOf("v_dash_intent_perf"), /意图 没读到,或样本不够/);
+  assert.match(await partOf("v_dash_tier_funnel"), /爆款分档 没读到,或样本不够/);
+  assert.match(await partOf("v_dash_reach_concentration"), /触达集中在谁身上 没读到,或样本不够/);
+  const noPulse = await partOf("v_dash_system_pulse");
+  assert.match(noPulse, /端口在不在线没读到/);
+  assert.ok(!/端口在线|已回流 0|0 快照/.test(noPulse), noPulse);
+  const noFronts = await partOf("v_dash_projects");
+  assert.match(noFronts, /没读到哪些是人工确认/);
+  assert.ok(!/ 0 \+\d/.test(noFronts), "人工确认没读到, 写成了 0");
 
   // 口径只有一个入口; 原来散在各块小标题里的几条都还在
   assert.equal((bad.match(/popover="auto"/g) ?? []).length, 1);
