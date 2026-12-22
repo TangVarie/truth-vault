@@ -923,7 +923,7 @@ test("公开页不带真实项目代号: / 和 /board 的 HTML、组件属性里
     ["正常", base, [], showcase],
     ["爆款的项目不在战线表", { ...base, v_dash_top_hits: [...base.v_dash_top_hits, ghost] }, [], showcase],
     ["缺 seq 和品类", { ...base, v_dash_projects: base.v_dash_projects.map((p) => ({ ...p, seq: null, category: null })) }, [], showcase],
-    ["v_dash_projects 报错", base, ["v_dash_projects"], []],   // 没有战线可参照, 合成层不叠 (原来就这样)
+    ["v_dash_projects 报错", base, ["v_dash_projects"], []],   // 没有战线可参照, 展示层算不出来: 整页按同步中, 一条战线都不给
   ];
   const codes = [...base.v_dash_projects.map((p) => p.project_id), ghost.project_id];
   const link = { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) };
@@ -972,6 +972,58 @@ test("公开页不带真实项目代号: / 和 /board 的 HTML、组件属性里
   } finally {
     console.error = origError;
   }
+});
+
+test("战线那份单独读不到: 首页和 /board 的总量写「—」「同步中」, 不掉成只剩真实那部分, 网页源码里也没有; /console 照旧是真实口径", async () => {
+  const { cnNum, comma } = loadTs("config/showcase.ts");
+  const dash = loadTs("lib/dashboard-data.ts");
+  const pub = loadTs("lib/public-board-adjustments.ts");
+  const views = makeFixtureViews();
+  const { impressions, notes, baokuan_real: baokuan } = views.v_dash_overview;
+  const dds = (html) => [...html.matchAll(/<dd>(.*?)<\/dd>/g)].map((m) => m[1]);
+  // 真实那部分的数, 页面上怎么写、属性里怎么带都算
+  const real = [cnNum(impressions), comma(notes), impressions, notes, baokuan, views.v_dash_overview.essence_done, `${Math.round((baokuan / notes) * 1000) / 10}%`].map(String);
+  const logged = [];
+  const origError = console.error;
+  console.error = (...args) => { logged.push(args); };
+  try {
+    const whole = {};   // 总览读不到 = 整页没读到时的样子, 拿它当样板
+    for (const file of ["app/page.tsx", "app/board/page.tsx"]) whole[file] = (await renderPublic(file, views, ["v_dash_overview"])).html;
+    logged.length = 0;
+    const noImp = views.v_dash_projects.map((p) => ({ ...p, impressions: 0 }));
+    const cases = [
+      ["报错", views, ["v_dash_projects"]],
+      ["不报错但一行都没有", { ...views, v_dash_projects: [] }, []],
+      ["有行, 但没有一条能当参照", { ...views, v_dash_projects: noImp }, []],
+    ];
+    for (const [name, v, errorViews] of cases) {
+      const home = await renderPublic("app/page.tsx", v, errorViews);
+      const board = await renderPublic("app/board/page.tsx", v, errorViews);
+      assert.deepEqual(dds(home.html), ["—", "—", "—", "—"], `${name}: 首页四个数`);
+      assert.match(home.text, /公开战绩快照同步中/, name);
+      assert.match(board.text, /公开展示口径 — 公开战绩快照同步中/, name);
+      assert.equal(home.html, whole["app/page.tsx"], `${name}: 首页和整页没读到时不一样`);
+      assert.equal(board.html, whole["app/board/page.tsx"], `${name}: /board 和整页没读到时不一样`);
+      // 传给客户端组件的属性会进网页源码: 那里也不许有。单篇的爆款榜本来就公开, 不算
+      const { hits: _hits, ...scope } = propsWith(board.tree, "fronts");
+      assert.deepEqual([scope.fronts, scope.totalImp, scope.oBaokuan, scope.oNotes, scope.oOk], [[], 0, 0, 0, false], name);
+      const seen = [...collectProps(home.tree), ...collectProps({ ...scope })];
+      for (const n of real) assert.ok(!seen.includes(n), `${name}: 源码里带着真实那部分 ${n}`);
+      // 叠过才对外的几份一起不给, 以后页面多用一块也不会漏出真实的
+      const { o, hits, ...rest } = pub.applyPublicBoardAdjustments(await dash.getBoardDashboardData(createFakeSb(v, null, errorViews)));
+      assert.deepEqual([rest, o.impressions, hits.length], [{ projects: [], projectTier: [], monthly: [], activity: [], pulse: null }, 0, 1], name);
+    }
+    assert.deepEqual(logged, Array(3).fill(["[dash] view failed", "v_dash_projects", "42501"]), "哪一份没读到, 日志里要有");
+
+    const inner = await dash.getConsoleDashboardData(createFakeSb(views, null, ["v_dash_projects"]));
+    assert.deepEqual([inner.o.ok, inner.o.impressions, inner.o.notes, inner.o.baokuanReal], [true, impressions, notes, baokuan]);
+  } finally {
+    console.error = origError;
+  }
+  // 都读到时照常出数 (上面不是空转)
+  const ok = await renderPublic("app/page.tsx", views);
+  assert.equal(dds(ok.html).length, 4);
+  assert.ok(!dds(ok.html).includes("—") && !ok.text.includes("同步中"), ok.text);
 });
 
 test("/board 收尾按钮: 填了联系方式就写「预约策略咨询」并指过去; 没填或填错写「返回首页」指回首页", async () => {

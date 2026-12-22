@@ -150,7 +150,8 @@ export const ALL_DASHBOARD_VIEWS = [
   "v_dash_pub_activity",
 ] as const;
 
-const EMPTY: Overview = {
+/** 一个数都没有的总览 (ok=false): 页面见了它就写「—」「同步中」。 */
+export const EMPTY: Overview = {
   projects: 0, notes: 0, baokuanReal: 0, cards: 0, librarian: 0, essence: 0,
   impressions: 0, reads: 0, interactions: 0, topInteractions: 0, levers: 0, audiences: 0, platforms: PLATFORMS_FALLBACK, ok: false,
 };

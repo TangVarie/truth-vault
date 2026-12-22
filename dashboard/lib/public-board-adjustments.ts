@@ -1,12 +1,13 @@
 import { AMPLIFY, type Overview } from "@/config/showcase";
-import type {
-  Activity,
-  BoardDashboardData,
-  HomeDashboardData,
-  Monthly,
-  Project,
-  ProjectTier,
-  PublicSystemPulse,
+import {
+  EMPTY,
+  type Activity,
+  type BoardDashboardData,
+  type HomeDashboardData,
+  type Monthly,
+  type Project,
+  type ProjectTier,
+  type PublicSystemPulse,
 } from "@/lib/dashboard-data";
 
 /**
@@ -236,18 +237,25 @@ function computePublicAdjustmentPlan(data: HomeDashboardData): PublicAdjustmentP
 }
 
 /**
+ * 展示层算不出来 (战线那份没读到、是空的, 或者没有一条战线能当参照) 时对外给的总览: 和整页没读到一样, 页面写「—」「同步中」。
+ * 这时手里只有真实那部分, 当总量写出去等于换了口径, 还露出两部分的比例; 光把 ok 改掉也不行, 数会跟着组件属性进网页源码。
+ */
+const withheldOverview = (o: Overview): Overview => ({ ...EMPTY, platforms: o.platforms });
+
+/**
  * 公开首页 `/` 独立汇总投影: 仅依赖 `o` + `projects` + `projectTier` (3 组查询),
  * 与 `applyPublicBoardAdjustments(data).o` 保持 100% 数值等价。
  */
 export function applyPublicOverviewAdjustments(data: HomeDashboardData): Overview {
   const plan = computePublicAdjustmentPlan(data);
-  return plan ? plan.o : data.o;
+  return plan ? plan.o : withheldOverview(data.o);
 }
 
 /** 公开看板 `/board` 展示投影: 依赖 7 组公开查询 (兼容全量 18 组输入)。爆款榜 (hits) 原样返回: 单篇的数只放真实帖, 不编。 */
 export function applyPublicBoardAdjustments<T extends BoardDashboardData>(data: T): T {
   const plan = computePublicAdjustmentPlan(data);
-  if (!plan) return data;
+  // 战线、按月、按天、脉搏也是叠过才对外的, 叠不了就一起不给
+  if (!plan) return { ...data, o: withheldOverview(data.o), projects: [], projectTier: [], monthly: [], activity: [], pulse: null };
   const adjustedMonthly = addMonthly(data.monthly, plan.addedDisplayImpressions, plan.addedNotes, plan.addedHits);
   return {
     ...data,
