@@ -251,7 +251,7 @@ SELECT '52', 'F · 数据状态',
     COALESCE(pg_temp.safe_count(
         $q$SELECT COUNT(*) FROM truth_vault.notes WHERE synced_to_ssll_at IS NOT NULL$q$
     )::TEXT, 'N/A'),
-    '任意 (只是个数)', '不用修: 通道 1 停推 (D-217)、推送脚本已删 (D-253); 这个数不再涨是对的'
+    '任意 (只是个数)', '不用修: 通道 1 停推 (D-217)、推送脚本已删 (D-276); 这个数不再涨是对的'
 UNION ALL
 SELECT '53', 'F · 数据状态',
     'TV notes 已 sync 到 autowriter (synced_to_aw_at NOT NULL)',
@@ -535,7 +535,7 @@ SELECT '93', 'I · 数据一致性',
     'v_notes_vanished 行数: 盖过 last_seen 戳、但本项目最近一次完整同步没见到的篇 (飞书里删了; 审计 B-21 / D-103)',
     COALESCE(pg_temp.safe_count($q$SELECT COUNT(*) FROM truth_vault.v_notes_vanished$q$)::TEXT, 'N/A'),
     '0',
-    '> 0 = 飞书里删了但 TV 还留着 (10-09 实查 HATHERINE 6 · TUGE 4, 全已标 essence、0 在 ssll、0 有经验卡). 新策展 / 闸二取数 10-09 起自动排除; 11-15 起 (D-154 第 8 条) 缺席满 36 小时的, 馆员不再借它的经验卡; 已推去 ssll 的样本不再自动撤 (通道 1 脚本已删, D-253); note 本身不删, 删不删还是 owner 定.'
+    '> 0 = 飞书里删了但 TV 还留着 (10-09 实查 HATHERINE 6 · TUGE 4, 全已标 essence、0 在 ssll、0 有经验卡). 新策展 / 闸二取数 10-09 起自动排除; 11-15 起 (D-154 第 8 条) 缺席满 36 小时的, 馆员不再借它的经验卡; 已推去 ssll 的样本不再自动撤 (通道 1 脚本已删, D-276); note 本身不删, 删不删还是 owner 定.'
 
 UNION ALL
 SELECT '94', 'H · 跨 schema 孤儿',
@@ -558,7 +558,7 @@ SELECT '95', 'H · 跨 schema 孤儿',
         WHERE r.source_truth_vault_note_id IS NOT NULL AND n.note_id IS NULL$q$
     )::TEXT, 'N/A'),
     '0',
-    '> 0 = 删 TV 笔记之前没撤它推去三省六部的样本. 没有脚本会自动撤它们 (通道 1 已删, D-253), 会一直留在参考池里. '
+    '> 0 = 删 TV 笔记之前没撤它推去三省六部的样本. 没有脚本会自动撤它们 (通道 1 已删, D-276), 会一直留在参考池里. '
     '修法同 D-129: 先备份这些样本行 (存 truth_vault, 别存 public), 再按 id 删; 没有 TV 来源的原生样本 (列为空) 不算.'
 
 UNION ALL
@@ -819,7 +819,7 @@ SELECT '110', 'H · 跨 schema 孤儿',
     )::TEXT, 'N/A'),
     '0',
     '11-25 生产 29 (全在 OKMAN_phase1)。会动外部下游, 要 owner 先看: scripts/withdraw_repointed_stale_ssll_samples_au_f02b.sql '
-    '(先清标记、再删样本; 能重跑。通道 1 已停, 撤了不会再重推, D-217 / D-253)。它要求 #109 先清到 0; '
+    '(先清标记、再删样本; 能重跑。通道 1 已停, 撤了不会再重推, D-217 / D-276)。它要求 #109 先清到 0; '
     'owner 定了不删旧帖评论或不撤的话, 把期望改成当时的读数。'
 
 -- ── 2026-11-25 batch 3 (G-06 / W-64 ①) 追加的行 ─────────────────────────────

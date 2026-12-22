@@ -804,7 +804,7 @@ workspace_id 注入放 helper 内部, 不要让所有 caller 自己加.
 
 ##### B3.3 TV 通道 1 sync 不需要改
 
-> 通道 1 已停推、推送脚本已删（D-217 / D-253），这一小节只当历史看。
+> 通道 1 已停推、推送脚本已删（D-217 / D-276），这一小节只当历史看。
 
 truth-vault `scripts/sync_truth_vault_baokuan_to_sanshengliubu.py` 用
 service_role, 绕 RLS. 但它 INSERT 时仍需要在 reference_samples 行里写一个

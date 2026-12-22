@@ -179,7 +179,7 @@ autowriter 异常都可以 `Settings → Pause project 切回` 临时恢复. 2 �
 # 1. 同步飞书原始 notes 到 truth_vault
 python scripts/sync_feishu_notes_to_truth_vault.py --project NUC_phase1
 
-# 2. (没有这一步了) 同步爆款到 sansheng (通道 1): D-217 停推, D-253 删了脚本。
+# 2. (没有这一步了) 同步爆款到 sansheng (通道 1): D-217 停推, D-276 删了脚本。
 
 # 3. (已退役 D-038, 不要跑) 同步爆款到 autowriter (通道 2 push)。通道 2 现在是馆员 pull (docs/15), 夜跑里没有这一步;
 #    脚本留着备查, 不带 --dry-run 的真跑默认被拒绝 (D-154)。只看候选:

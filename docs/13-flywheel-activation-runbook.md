@@ -32,7 +32,7 @@
 理解这些，就知道为什么某条笔记进 / 不进飞轮。
 
 ### 通道 1 · TV → `public.reference_samples`（ssll 参照库）· 已退役（D-217，12-14 起停推，表里已有的不删）
-脚本已删（D-253），下面的 filter 只当历史看：
+脚本已删（D-276），下面的 filter 只当历史看：
 - `tier ∈ ('爆','大爆','参考')`
 - `tier_source != '数值推断'`（只认人工确认的 tier）
 - `data_quality_flags.synthetic`（伪爆贴分级）：`爆/大爆` 排除，`参考` 放行（纯人工判断，与指标真假无关）
@@ -124,7 +124,7 @@ WHERE project_id = 'WTG_phase1';
 > `ensure_project_exists` 故意不覆盖这两个映射列（手工维护），所以重跑 feishu sync 不会清掉。
 
 ### 通道 1（ssll）可选
-（通道 1 已停推、脚本已删，D-217 / D-253，这一步可以跳过。）推送脚本当时不读 `mapping_to_sanshengliubu_project_id`，
+（通道 1 已停推、脚本已删，D-217 / D-276，这一步可以跳过。）推送脚本当时不读 `mapping_to_sanshengliubu_project_id`，
 只按 category/platform 写。配它仅为溯源好看：
 
 ```sql
@@ -144,7 +144,7 @@ cd scripts
 # 注入候选预览（不写库）
 python preview_injection_candidates.py --project WTG_phase1
 
-# 通道 1：TV → ssll reference_samples —— 没有这一步了: D-217 停推, D-253 删了脚本。
+# 通道 1：TV → ssll reference_samples —— 没有这一步了: D-217 停推, D-276 删了脚本。
 
 # 通道 2：TV → autowriter items —— 这条 push 已退役 (D-038), 不要真跑: 写作台的经验卡走馆员 (docs/15)。
 #   不带 --dry-run 会往写作台的正例池里写行, 脚本现在默认拒绝 (D-154); 只看候选可以跑 dry-run:

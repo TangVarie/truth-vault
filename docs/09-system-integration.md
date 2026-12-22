@@ -149,7 +149,7 @@ Truth Vault 与现存系统形成四层架构。**任何对系统行为的描述
 
 ## 通道 1 · Truth Vault → sanshengliubu.reference_samples
 
-> **已退役，这一节只当历史看**：D-217（2026-12-14）停推，D-253（2026-12-22）删了推送脚本 `sync_truth_vault_baokuan_to_sanshengliubu.py` 和 CI 里的 shape 自检。`public.reference_samples` 里已有的行留着，写作台不读它。下面说的脚本、函数和 CI step 都已经不在仓里，要看翻 git 历史。
+> **已退役，这一节只当历史看**：D-217（2026-12-14）停推，D-276（2026-12-22）删了推送脚本 `sync_truth_vault_baokuan_to_sanshengliubu.py` 和 CI 里的 shape 自检。`public.reference_samples` 里已有的行留着，写作台不读它。下面说的脚本、函数和 CI step 都已经不在仓里，要看翻 git 历史。
 
 ### 数据映射
 

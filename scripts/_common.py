@@ -170,7 +170,7 @@ _REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "audience_inferred_at",   # 批 4 ⑩c: write_essence_back 和人群画像一起写 (notes_v1_2 就有这一列, 一直没人写)
         "source_autowriter_item_id", "source_autowriter_version_id",
         "synced_autowriter_item_id", "synced_to_aw_at",
-        # ssll 那对孪生列 —— 通道 1 的推送脚本以前写, D-217 停推、D-253 删了脚本; 列和里面的旧值都留着,
+        # ssll 那对孪生列 —— 通道 1 的推送脚本以前写, D-217 停推、D-276 删了脚本; 列和里面的旧值都留着,
         # v_notes_vanished / v_flywheel_sync_status 和撤样本的一次性 SQL 还读它们。
         "synced_to_ssll_at", "synced_ssll_reference_sample_id",
     ),

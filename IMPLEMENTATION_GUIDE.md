@@ -440,7 +440,7 @@ SELECT id, name FROM autowriter.projects WHERE name LIKE '%NUC%';
 |---|---|---|
 | 部署前 | 确认 ssll 自身的 `db/migrations/005_reference_samples_v2.sql` 跑过 | Step 3 的 SQL 查询应该返回 5 行 |
 | 部署前 | 在共享 Supabase 实例上跑 `sanshengliubu-patches/001_add_source_tv_note_id.sql` | Step 3 验证 |
-| 长期 | 不用通知 TV 了: 通道 1 停推、推送脚本已删 (D-217 / D-253), ssll 改 reference_samples schema 碰不到 TV 的夜跑 | — |
+| 长期 | 不用通知 TV 了: 通道 1 停推、推送脚本已删 (D-217 / D-276), ssll 改 reference_samples schema 碰不到 TV 的夜跑 | — |
 
 ### 4.2 给 autowriter 维护者的指令
 

@@ -34,7 +34,7 @@ scripts/
                                       (example_label='positive')
 
 [1] sync_feishu_notes_to_truth_vault.py          每日 cron
-[2] 通道 1 (往三生六部推爆帖) 已退役: D-217 停推, D-253 删了脚本; 图上 [2] 这条线现在是空的, 表里已有的不删
+[2] 通道 1 (往三生六部推爆帖) 已退役: D-217 停推, D-276 删了脚本; 图上 [2] 这条线现在是空的, 表里已有的不删
 [3] sync_truth_vault_baokuan_to_autowriter_items.py 已退役 (D-038): 通道 2 改成馆员 pull (docs/14 / docs/15), 夜跑里没有这一步;
     图上 [3] 这条线现在是空的。脚本留着备查, 不带 --dry-run 直接跑会被拒绝 (D-154)
 [5] sync_comments_from_raw_extra.py               [1] 跑完后跑 (落 comments 表)
@@ -254,7 +254,7 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 python sync_feishu_notes_to_truth_vault.py NUC_phase1 --dry-run    # 先 dry-run 看是否报错
 python sync_feishu_notes_to_truth_vault.py NUC_phase1              # 实跑
 
-# Step 4: (没有这一步了) 以前是把 TV 爆款喂给 sanshengliubu (通道 1): D-217 停推, D-253 删了脚本。
+# Step 4: (没有这一步了) 以前是把 TV 爆款喂给 sanshengliubu (通道 1): D-217 停推, D-276 删了脚本。
 
 # Step 5: (已退役 D-038, 不要跑) 把 TV 爆款喂给 autowriter —— 通道 2 现在是馆员 pull, 写作台自己来借卡 (docs/15)。
 #   真跑会往写作台的正例池里写行, 脚本现在默认拒绝 (退出码 2); 只看候选可以跑 dry-run, 一行不写:
@@ -302,7 +302,7 @@ for project in NUC_phase1 NRT_phase2 NRT_phase3; do
     python annotate_feature_pass.py "$project" --limit 30
 done
 
-# Step 4: (没有这一步了) 通道 1 停推、脚本已删 (D-217 / D-253); 通道 2 的 push 也已退役 (D-038, sync_truth_vault_baokuan_to_autowriter_items.py 不在循环里)
+# Step 4: (没有这一步了) 通道 1 停推、脚本已删 (D-217 / D-276); 通道 2 的 push 也已退役 (D-038, sync_truth_vault_baokuan_to_autowriter_items.py 不在循环里)
 ```
 
 ## 幂等性保证

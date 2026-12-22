@@ -119,7 +119,7 @@ POST /librarian   header: X-Librarian-Key: <key>   body: <brief JSON>
 - **品牌保底**（和回流闸同一条）：一个品牌的卡全在名单里 → 这个品牌的卡全留，`/health` 里记一笔。36 小时挡不住「连着几晚没扫成、接着一次扫坏了」，那时一个项目的帖会一起进名单，保底让这个品牌照样有卡可借。
 - **先于回流闸**：两个筛子各自保底，先拿删了的、再过闸。
 - **`/health` 的 `select.vanished`**（只有布尔、整数和 `null`）：`on` 开没开、`read_ok` / `read_errors` 上次读视图成没成 / 累计读失败和没等到的次数、`view` 视图在不在、`long_gone` / `in_grace` 视图里满 36 小时 / 还在宽限里的篇数、`dropped` 最近一次筛书架拿掉几张卡、`brands_kept` 保底留了几个品牌、`read_age_s` 上次读视图是多少秒前。
-- 已经推去三省六部的样本不归这里管：通道 1 停推、推送脚本已删（D-217 / D-253），那张表里已有的样本不再自动撤。note 本身不删。
+- 已经推去三省六部的样本不归这里管：通道 1 停推、推送脚本已删（D-217 / D-276），那张表里已有的样本不再自动撤。note 本身不删。
 - 守卫：`scripts/check_librarian_shortlist.py` §12、`scripts/check_vanished_notes.py` §2b。
 
 ## 版本串摘要卡面（D-154，评审 D2）

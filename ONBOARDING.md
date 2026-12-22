@@ -141,7 +141,7 @@ PR #10..#14 都已合并). 但飞轮**还没真正闭环** — sanshengliubu 的
 5. 跑本地烟测验证应用通过
 
 **最容易踩的坑**：改了 `truth_vault.notes` 字段名忘了同步读它的脚本和视图。
-（以前通道 1 的推送脚本有 `preflight_check()` 会拦，D-253 已经删了；autowriter 侧本来就没有。）
+（以前通道 1 的推送脚本有 `preflight_check()` 会拦，D-276 已经删了；autowriter 侧本来就没有。）
 
 ### Q: 我能改词表 (controlled-vocab) 吗？
 

@@ -84,7 +84,7 @@ assert "deferred" in cbody and "留到下轮" in cbody, "预算用完要点名�
 assert "fail_count" in cbody and "exit 1" in cbody, "curate 失败要计数并在收尾判红"
 print("  ✓ curate 步骤: 已接闸 / 按项目循环 / 预算共享递减 / 截断不静默 / 逐项目隔离")
 
-# 通道 1 (往三生六部推爆帖) D-217 停推、D-253 删了脚本: 夜跑里不许再有这一步, 手动入口也不许再有。
+# 通道 1 (往三生六部推爆帖) D-217 停推、D-276 删了脚本: 夜跑里不许再有这一步, 手动入口也不许再有。
 assert not any("baokuan_to_sanshengliubu" in s["run"] or "steps.ssll_sync." in s["run"] for s in steps)
 assert all(s.get("id") != "ssll_sync" for s in wf["jobs"]["sync"]["steps"])
 assert "allow_bulk_ssll_push" not in (wf.get("on") or wf.get(True))["workflow_dispatch"]["inputs"]

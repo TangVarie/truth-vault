@@ -26,7 +26,7 @@ Truth Vault 是帆谷的私有数据基础设施 —— 把每一次小红书种
 
 具体来说，Truth Vault 把真实爆款回流到两个现存系统的飞轮注入点 —— 通道 1 直接 INSERT（push，D-024；**D-217 起已停推**），通道 2 改为写稿时 pull（D-038）；都不是 HTTP RPC：
 
-1. **sanshengliubu（三省六部）** —— **已退役（D-217，12-14 起停推）**：夜跑不再推，那张参考表只有三省六部停着的老提示词工具读，写作台不读；表里已有的不删，推送脚本已删（D-253）。〔原来是：〕Truth Vault 写入 `public.reference_samples`（v2 "证据包" 列：`post_title` / `post_body` / `top_comments` / `ai_analysis` / `quality_score`），sanshengliubu 的 `vibe_rewriter` 按 `platform + category` 检索并注入到 prompt 高权重位
+1. **sanshengliubu（三省六部）** —— **已退役（D-217，12-14 起停推）**：夜跑不再推，那张参考表只有三省六部停着的老提示词工具读，写作台不读；表里已有的不删，推送脚本已删（D-276）。〔原来是：〕Truth Vault 写入 `public.reference_samples`（v2 "证据包" 列：`post_title` / `post_body` / `top_comments` / `ai_analysis` / `quality_score`），sanshengliubu 的 `vibe_rewriter` 按 `platform + category` 检索并注入到 prompt 高权重位
 2. **autowriter（内容工作台）** —— **通道 2 已由 push 改为 pull（D-038）**：TV 不再写 `autowriter.items`，而是把合格爆款策展成"经验卡"放进图书馆视图 `truth_vault.v_flywheel_lesson_cards`；autowriter 写稿时带 brief 调 **LLM 馆员服务**（`librarian/`，Railway）按相关性借阅，注入 system prompt 的 P2 会话层。〔历史 push 路径（写 `autowriter.items`，`example_label='positive'`）已退役，脚本保留备查〕
 3. **去中心化写手网络（未来阶段）** —— 写手网络 codebase 尚未启动；规划是写手提交时由 TV 提供"这条相比历史爆款的差异点"诊断（具体集成模式待设计）
 
