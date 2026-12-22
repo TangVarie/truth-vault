@@ -125,29 +125,8 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 | 已推三生六部 | 306（D-086 清掉 285 条误标后） |
 | 有真实受众数据 | 1,104 |
 
-### 按项目
-
-| 项目 | 品牌 | 品类 | 笔记 | 爆款 | 夜间 cron |
-|---|---|---|---|---|---|
-| RIO_phase1 | RIO | 酒类 | 802 | 32 | ✅ |
-| WTG_phase1 | WTG | 个护 | 724 | 3 | ✅ |
-| NUC_phase1 | NUC | 保健品 | 657 | 85 | on_demand（已停更） |
-| NRT_phase3 | NRT | OTC药 | 598 | 44 | on_demand（已停更） |
-| NRT_phase2 | NRT | OTC药 | 499 | 42 | on_demand（已停更） |
-| SPX_phase1 | SPX | 保健品 | 488 | 29 | ✅ |
-| LNKT_phase1 | LNKT | OTC药 | 374 | 1 | ✅（唯一抖音表） |
-| OKMAN_phase1 | OKMAN | 处方药 | 346 | 37 | ✅ |
-| XIWU_phase1 | XIWU | 家居家电 | 301 | 11 | ✅ |
-| HXZ_QD | HXZ | 美妆 | 202 | 6 | on_demand |
-| ANSHEN_phase1 | ANSHEN | 个护 | 199 | 2 | ✅ |
-| HXZ_FB | HXZ | 美妆 | 192 | 15 | on_demand |
-| BJS_phase1 | BJS | 保健品 | 182 | 4 | ✅ |
-| TGV_phase1 | TGV | 保健品 | 144 | 14 | on_demand（已停更） |
-| TXQ_phase1 | TXQ | 食品饮料 | 127 | 9 | on_demand |
-| TUGE_phase1 | TUGE | 教育 | 114 | 39 | ✅ |
-
 > `on_demand` = 夜间 cron 跳过（D-047），要手动 `workflow_dispatch` 才跑。
-> "已停更" = 源表最后一条笔记超过 3 个月，不再指望有新数据。
+> 分项目数字在内部看板（`/console`，要登录）看。
 
 ## 入库闸 —— 读代码前先读这一段
 
