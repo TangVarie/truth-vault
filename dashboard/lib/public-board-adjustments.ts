@@ -168,6 +168,8 @@ type PublicAdjustmentPlan = {
 
 function computePublicAdjustmentPlan(data: HomeDashboardData): PublicAdjustmentPlan | null {
   if (!data.o.ok || !data.projects.length || data.o.notes <= 0) return null;
+  // 总览里有爆款、分档却一行都没有 = 分档那份没读到: 照算的话爆款会少掉一大半, 还当正常数写
+  if (!data.projectTier.length && data.o.baokuanReal > 0) return null;
 
   const currentDisplayImpressions = displayedProjectImpressions(data.projects, data.projectTier);
   // 下限补足(令总展示恒 > FLOOR) + 随真实体量成比例的展示叠加(不锚定固定数字, 随真实增长而增长)。
@@ -237,7 +239,7 @@ function computePublicAdjustmentPlan(data: HomeDashboardData): PublicAdjustmentP
 }
 
 /**
- * 展示层算不出来 (战线那份没读到、是空的, 或者没有一条战线能当参照) 时对外给的总览: 和整页没读到一样, 页面写「—」「同步中」。
+ * 展示层算不出来 (战线或分档那份没读到、是空的, 或者没有一条战线能当参照) 时对外给的总览: 和整页没读到一样, 页面写「—」「同步中」。
  * 这时手里只有真实那部分, 当总量写出去等于换了口径, 还露出两部分的比例; 光把 ok 改掉也不行, 数会跟着组件属性进网页源码。
  */
 const withheldOverview = (o: Overview): Overview => ({ ...EMPTY, platforms: o.platforms });

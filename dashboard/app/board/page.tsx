@@ -107,7 +107,7 @@ const DOW = ["一", "二", "三", "四", "五", "六", "日"];
 
 export default async function BoardPage() {
   const { o, projects, hits, monthly, activity, pulse } = applyPublicBoardAdjustments(await getBoardDashboardData());
-  // 取数失败 / 没配库 / 战线那份没读到、展示层算不出总量 (都是 o.ok=false, 全 0): 数字一律「—」、不放实时监测条,
+  // 取数失败 / 没配库 / 战线或分档那份没读到、展示层算不出总量 (都是 o.ok=false, 全 0): 数字一律「—」、不放实时监测条,
   // 不对外显示一屏 0 (同首页, D-228)
   const syncing = !o.ok;
   const contact = contactLink();   // 收尾按钮指到哪; null = 没填

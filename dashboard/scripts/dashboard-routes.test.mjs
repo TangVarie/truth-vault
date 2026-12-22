@@ -974,7 +974,7 @@ test("公开页不带真实项目代号: / 和 /board 的 HTML、组件属性里
   }
 });
 
-test("战线那份单独读不到: 首页和 /board 的总量写「—」「同步中」, 不掉成只剩真实那部分, 网页源码里也没有; /console 照旧是真实口径", async () => {
+test("战线或分档那份单独读不到: 首页和 /board 的总量写「—」「同步中」, 不掉成只剩真实那部分, 网页源码里也没有; /console 照旧是真实口径", async () => {
   const { cnNum, comma } = loadTs("config/showcase.ts");
   const dash = loadTs("lib/dashboard-data.ts");
   const pub = loadTs("lib/public-board-adjustments.ts");
@@ -995,6 +995,8 @@ test("战线那份单独读不到: 首页和 /board 的总量写「—」「同�
       ["报错", views, ["v_dash_projects"]],
       ["不报错但一行都没有", { ...views, v_dash_projects: [] }, []],
       ["有行, 但没有一条能当参照", { ...views, v_dash_projects: noImp }, []],
+      ["分档那份报错", views, ["v_dash_project_tier"]],
+      ["分档那份一行都没有", { ...views, v_dash_project_tier: [] }, []],
     ];
     for (const [name, v, errorViews] of cases) {
       const home = await renderPublic("app/page.tsx", v, errorViews);
@@ -1013,13 +1015,16 @@ test("战线那份单独读不到: 首页和 /board 的总量写「—」「同�
       const { o, hits, ...rest } = pub.applyPublicBoardAdjustments(await dash.getBoardDashboardData(createFakeSb(v, null, errorViews)));
       assert.deepEqual([rest, o.impressions, hits.length], [{ projects: [], projectTier: [], monthly: [], activity: [], pulse: null }, 0, 1], name);
     }
-    assert.deepEqual(logged, Array(3).fill(["[dash] view failed", "v_dash_projects", "42501"]), "哪一份没读到, 日志里要有");
+    assert.deepEqual(logged, ["v_dash_projects", "v_dash_project_tier"].flatMap((v) => Array(3).fill(["[dash] view failed", v, "42501"])), "哪一份没读到, 日志里要有");
 
     const inner = await dash.getConsoleDashboardData(createFakeSb(views, null, ["v_dash_projects"]));
     assert.deepEqual([inner.o.ok, inner.o.impressions, inner.o.notes, inner.o.baokuanReal], [true, impressions, notes, baokuan]);
   } finally {
     console.error = origError;
   }
+  // 真的一篇爆款都没有时, 分档本来就是空的: 不算没读到
+  const none = { ...views, v_dash_overview: { ...views.v_dash_overview, baokuan_real: 0 }, v_dash_project_tier: [] };
+  assert.ok(!(await renderPublic("app/page.tsx", none)).text.includes("同步中"), "没有爆款不等于没读到");
   // 都读到时照常出数 (上面不是空转)
   const ok = await renderPublic("app/page.tsx", views);
   assert.equal(dds(ok.html).length, 4);
