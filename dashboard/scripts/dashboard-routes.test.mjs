@@ -657,6 +657,26 @@ test("/console 挖掘区: 副标题不写死结论; 最常用和最有效是同�
   }
 });
 
+test("爆款榜只放真实帖, 单篇最高互动 = 榜首; 榜是空的就写「—」", async () => {
+  const { comma } = loadTs("config/showcase.ts");
+  const views = makeFixtureViews();
+  views.v_dash_top_hits = [
+    { rank: 1, project_id: "P01_phase1", lever: "x", tier: "大爆", interactions: 5200, reads: 9000, impressions: 60000 },
+    { rank: 2, project_id: "P02_phase1", lever: "x", tier: "爆", interactions: 4100, reads: 8000, impressions: 50000 },
+  ];
+  views.v_dash_overview.top_interactions = 14_800;   // 全库最高的那篇不是爆款: 不能拿它当「榜上最高」
+  const board = await renderPublic("app/board/page.tsx", views);
+  const { hits } = propsWith(board.tree, "fronts");
+  assert.deepEqual(hits.map((h) => [h.rank, h.interactions]), [[1, 5200], [2, 4100]], "榜上有真实帖以外的东西");
+  assert.ok(board.text.includes(`单篇最高互动 ${comma(5200)}`) || board.text.includes(`${comma(5200)} 单篇最高互动`), "峰值格");
+  assert.ok(board.text.includes(`单篇最高 ${comma(5200)} 互动`), "榜单标题");
+  assert.ok(!board.text.includes("14,800"));
+
+  const empty = await renderPublic("app/board/page.tsx", { ...views, v_dash_top_hits: [] });
+  assert.match(empty.text, /单篇最高 — 互动/);
+  assert.ok(!/单篇最高互动 0 |单篇最高 0 互动/.test(empty.text));
+});
+
 test("看板 / 座舱的时间按北京显示: 带 +00:00、不带时区 (按 UTC)、带小数秒都对, 和服务器本地时区无关; /board 超过 48 小时不写 LIVE", async () => {
   const prevTz = process.env.TZ;
   process.env.TZ = "America/Los_Angeles";      // 不带时区的串若按服务器本地时区解析, 下面就会差出 16 小时

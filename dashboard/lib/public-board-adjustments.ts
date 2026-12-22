@@ -7,7 +7,6 @@ import type {
   Project,
   ProjectTier,
   PublicSystemPulse,
-  TopHit,
 } from "@/lib/dashboard-data";
 
 /**
@@ -156,37 +155,10 @@ function addPulse<P extends PublicSystemPulse>(pulse: P | null, notes: number, e
   };
 }
 
-function addHits(hits: TopHit[], syntheticProjects: Project[], syntheticHitTotal: number, impressionsByProject: number[], interactionRate: number): TopHit[] {
-  const syntheticHits = syntheticProjects.flatMap((p, i) => {
-    const n = Math.max(1, Math.round(syntheticHitTotal * (impressionsByProject[i] / Math.max(1, sum(impressionsByProject, (x) => x)))));
-    const visibleRows = Math.min(2, n);
-    return Array.from({ length: visibleRows }, (_, k): TopHit => {
-      const impressions = Math.round((impressionsByProject[i] * (0.18 - k * 0.045)) / visibleRows);
-      const interactions = Math.max(1, Math.round(impressions * interactionRate * (1.15 - k * 0.12)));
-      return {
-        rank: 0,
-        project_id: p.project_id,
-        lever: k === 0 ? "认同感建立" : "焦虑撬动",
-        tier: k === 0 ? "大爆" : "爆",
-        interactions,
-        reads: Math.round(impressions * 0.42),
-        impressions,
-      };
-    });
-  });
-
-  return [...hits, ...syntheticHits]
-    .sort((a, b) => b.interactions - a.interactions)
-    .slice(0, 8)
-    .map((h, i) => ({ ...h, rank: i + 1 }));
-}
-
 type PublicAdjustmentPlan = {
   o: Overview;
   syntheticProjects: Project[];
   syntheticTier: ProjectTier[];
-  impressionsByProject: number[];
-  interactionsPerImpression: number;
   addedDisplayImpressions: number;
   addedNotes: number;
   addedHits: number;
@@ -253,15 +225,9 @@ function computePublicAdjustmentPlan(data: HomeDashboardData): PublicAdjustmentP
       impressions: data.o.impressions + addedDisplayImpressions,
       reads: data.o.reads + addedReads,
       interactions: data.o.interactions + addedInteractions,
-      topInteractions: Math.max(
-        data.o.topInteractions,
-        round((addedDisplayImpressions / Math.max(1, addedHits)) * interactionsPerImpression * 1.35),
-      ),
     },
     syntheticProjects,
     syntheticTier,
-    impressionsByProject,
-    interactionsPerImpression,
     addedDisplayImpressions,
     addedNotes,
     addedHits,
@@ -278,7 +244,7 @@ export function applyPublicOverviewAdjustments(data: HomeDashboardData): Overvie
   return plan ? plan.o : data.o;
 }
 
-/** 公开看板 `/board` 展示投影: 依赖 7 组公开查询 (兼容全量 18 组输入)。 */
+/** 公开看板 `/board` 展示投影: 依赖 7 组公开查询 (兼容全量 18 组输入)。爆款榜 (hits) 原样返回: 单篇的数只放真实帖, 不编。 */
 export function applyPublicBoardAdjustments<T extends BoardDashboardData>(data: T): T {
   const plan = computePublicAdjustmentPlan(data);
   if (!plan) return data;
@@ -288,7 +254,6 @@ export function applyPublicBoardAdjustments<T extends BoardDashboardData>(data: 
     o: plan.o,
     projects: [...data.projects, ...plan.syntheticProjects],
     projectTier: [...data.projectTier, ...plan.syntheticTier],
-    hits: addHits(data.hits, plan.syntheticProjects, plan.addedHits, plan.impressionsByProject, plan.interactionsPerImpression),
     monthly: adjustedMonthly,
     activity: addActivity({ activity: data.activity, monthly: adjustedMonthly }, plan.addedNotes),
     pulse: addPulse(data.pulse, plan.addedNotes, plan.addedEssence, plan.addedHits, plan.syntheticProjects.length),

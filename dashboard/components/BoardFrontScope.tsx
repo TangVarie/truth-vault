@@ -288,7 +288,7 @@ export function BoardTopHitsCard() {
     ? "—"
     : current
     ? `该战线命中样本 ${filtered.length} 条 · 共 ${comma(oBaokuan)} 条`
-    : `共 ${comma(oBaokuan)} 条 · 单篇最高 ${comma(topInteractions)} 互动`;
+    : `共 ${comma(oBaokuan)} 条 · 单篇最高 ${topInteractions > 0 ? comma(topInteractions) : "—"} 互动`;
 
   return (
     <section className="s12 bb-tile">

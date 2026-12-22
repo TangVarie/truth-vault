@@ -124,10 +124,12 @@ export default async function BoardPage() {
   const streams = streamPaths(72, 440, 360);
   const months = monthly.map((m) => m.ym);
   const span = months.length ? `${months[0]?.replace("-", ".")} – ${months[months.length - 1]?.replace("-", ".")}` : "";
+  // 单篇最高互动 = 下面爆款榜的第一名 (榜上都是真实帖); 榜是空的就写「—」
+  const topInter = Math.max(0, ...hits.map((h) => h.interactions));
   const ymFmt = (ym: string) => ym.replace("-", ".");
   const records = [
     { k: "单月最高曝光", v: syncing ? "—" : cnNum(peakImp.impressions), s: ymFmt(peakImp.ym) },
-    { k: "单篇最高互动", v: syncing ? "—" : comma(o.topInteractions), s: "全周期" },
+    { k: "单篇最高互动", v: syncing || !topInter ? "—" : comma(topInter), s: "全周期" },
     { k: "峰值月爆款", v: syncing ? "—" : String(peakHits.hits), s: ymFmt(peakHits.ym) },
   ];
   const totals = [
@@ -172,7 +174,7 @@ export default async function BoardPage() {
           <div style={{ display: "flex", gap: 8 }}><span style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600 }}>数据看板</span><Link href="/console" data-pub-navlink="" style={{ border: "1.5px solid rgba(255,255,255,0.22)", borderRadius: 999, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, color: "#fff", textDecoration: "none" }}>团队登录</Link></div>
         </div>
 
-        <BoardFrontScope fronts={frontProps} totalImp={totalImp} hits={hitProps} oOk={o.ok} oBaokuan={o.baokuanReal} topInteractions={o.topInteractions} projects={o.projects}>
+        <BoardFrontScope fronts={frontProps} totalImp={totalImp} hits={hitProps} oOk={o.ok} oBaokuan={o.baokuanReal} topInteractions={topInter} projects={o.projects}>
           {/* ── hero(s8):巨号 + 战线构成堆叠条 ── + 汇聚流(s4) ── */}
           <BoardHeroCard span={span} />
           <section className="s4 bb-card" style={{ background: "#0E0F12", border: `1px solid ${BORD}`, padding: "20px 22px", overflow: "hidden" }}>
