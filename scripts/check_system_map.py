@@ -50,7 +50,7 @@ FEATURES_WF = ROOT / ".github" / "workflows" / "features-sync.yml"
 # ⚠️ 这个数【只许往下调】。要加新守卫就写成 scripts/ 里的脚本, ci.yml 里只留调用
 #    —— 那样不增加 heredoc 块数, 这条闸不会挡你。
 # 2026-09-24 (D-085): 78 → 76, 评论解析单测与特征层编排自检两块挪进 scripts/check_*.py。
-CI_HEREDOC_CAP = 66   # 2026-12-01 给 G6 腾地方 (D-075): TV-01 / D-056 两块逐字挪进 scripts/check_eval_provenance.py、check_core_fields_absent.py: 68 → 66; 2026-11-25 S-09: README Step 0 清单检查挪进 scripts/check_schema_deploy_list.py: 69 → 68; 2026-11-14 audit: SQL text invariants extracted;  2026-10-08 D-090 退饱和灯: 75 → 74; 2026-10-19 看门狗自检挪进 scripts/check_sync_watchdog.py: 74 → 72; 2026-10-29 D-132 发帖对账灯自检全进 --selftest: 72 → 71
+CI_HEREDOC_CAP = 65   # 2026-12-22 D-253 通道 1 的脚本删了, 它那块 shape 自检一起撤: 66 → 65; 2026-12-01 给 G6 腾地方 (D-075): TV-01 / D-056 两块逐字挪进 scripts/check_eval_provenance.py、check_core_fields_absent.py: 68 → 66; 2026-11-25 S-09: README Step 0 清单检查挪进 scripts/check_schema_deploy_list.py: 69 → 68; 2026-11-14 audit: SQL text invariants extracted;  2026-10-08 D-090 退饱和灯: 75 → 74; 2026-10-19 看门狗自检挪进 scripts/check_sync_watchdog.py: 74 → 72; 2026-10-29 D-132 发帖对账灯自检全进 --selftest: 72 → 71
 HEREDOC = "<<'PY'"
 
 

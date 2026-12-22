@@ -233,10 +233,16 @@ n13f = _cm("r13f", {"维护评论50条": _CELL60, "评论数": 100}); assert rt(
 n13g = _cm("r13g", {"维护评论50条": _CELL60, "评论数": 99});  assert rt(n13g) == [TICKET], f"99−50=49 不够: {rt(n13g)}"
 n13h = _cm("r13h", {"维护情况": ["关注", "控评&置顶✅"], "评论数": 205})
 assert set(rt(n13h)) == {SEEDED_OK, POSTHOC}, f"真赢家 + 起量后干预 两路都在: {rt(n13h)}"
-# 下游只认「铺评工单」: 通道 1 的共用判据对 铺评未跨线 放行、对 铺评工单 仍挡 (书架 v1.14 / L2 v1.15 的 SQL 同样只 ? '铺评工单')
-import sync_truth_vault_baokuan_to_sanshengliubu as ssll
-assert ssll.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": f(n13b)}) is None, "铺评未跨线 该进通道 1"
-assert ssll.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": f(n13a)}) == TICKET, "铺评工单 仍该挡"
+# 下游只认「铺评工单」: 铺评未跨线 放行、铺评工单 仍挡。真判据是书架 v1.14 / v1.34 和 L2 v1.15 的 SQL
+# (synthetic = true, 或 comment_maintained_routes ? '铺评工单'), 那边由 sql job 守; 这里照它写一份, 拿引擎刚判出来的旗子直接核。
+def _downstream_blocks(flags):
+    """一篇 爆 带着这些旗子, 下游挡不挡: 回原因, 不挡回 None。"""
+    flags = flags or {}
+    if flags.get("synthetic") is True:
+        return "synthetic"
+    return TICKET if TICKET in (flags.get("comment_maintained_routes") or []) else None
+assert _downstream_blocks(f(n13b)) is None, "铺评未跨线 该放行"
+assert _downstream_blocks(f(n13a)) == TICKET, "铺评工单 仍该挡"
 # 反证: 把爆线抬到天上 → 73 那条退回 铺评工单 (规则真的在减法上)
 _saved = s._COMMENT_TIER_BAO; s._COMMENT_TIER_BAO = 10**9
 try:
@@ -342,8 +348,7 @@ assert fa.get("risk_flags_carried_from_db") == ["维护情况"], fa
 assert rc == 1 and err == 1 and st["risk_source_columns_missing"] == ["维护情况"] and st["risk_flags_carried"] == 1, \
     f"⑭A 要红并点名列: rc={rc} {st}"
 assert "comment_maintained" not in cap["notes"]["T_CM14_r2"]["data_quality_flags"], "⑭A 库里没旗子的篇照常"
-import sync_truth_vault_baokuan_to_sanshengliubu as ssll14
-assert ssll14.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": fa}) == TICKET, "⑭A 下游仍挡"
+assert _downstream_blocks(fa) == TICKET, "⑭A 下游仍挡"
 
 # B) 笔记状态 改名: 库里 synthetic:true 沿用(不是被显式写 false), 红
 st_b = _stored({"流量状态": "大爆", "笔记状态": "关注"})
@@ -399,7 +404,7 @@ assert "data_quality_flags" not in cap["notes"]["T_CM14_r1"] and err == 0, \
 
 # J) 沿用是「合」不是「换」(codex #269): 维护情况 不见了(库里只判出 起量后干预), 维护评论50条 这一轮新填了 20 行
 #    → 这一轮判出的 铺评工单 + 已铺 20 (D-150: 按行数, 55−20=35 不够线) 要留着, 库里的 起量后干预 也要留着; 下游照挡。
-#    反证: carry_risk_flags 退回整族替换 → 铺评工单 和 seeded 被换掉, metric_tier_untrustworthy_reason 回 None。
+#    反证: carry_risk_flags 退回整族替换 → 铺评工单 和 seeded 被换掉, _downstream_blocks 回 None。
 st_j = _stored({"流量状态": "爆贴", "评论数": 55, "维护情况": ["控评&置顶✅"]})
 assert st_j["comment_maintained_routes"] == [POSTHOC], f"前提: 库里只有 起量后干预: {st_j}"
 _saved_extra = list(M14["project_specific_fields_to_raw_extra"])
@@ -415,7 +420,7 @@ assert set(fj.get("comment_maintained_routes") or []) == {TICKET, POSTHOC} and f
     f"⑭J 这一轮新判出的 铺评工单 / 已铺 20 (按行数) 没留住 (被库里旧的整族换掉, 或没按行数减): {fj}"
 assert "维护评论50条" in fj.get("comment_maintained_reason", "") and "控评&置顶✅" in fj.get("comment_maintained_reason", ""), fj
 assert fj.get("risk_flags_carried_from_db") == ["维护情况"] and rc == 1 and err == 1, f"⑭J 照旧红: rc={rc} {st}"
-assert ssll14.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": fj}) == TICKET, "⑭J 下游要挡"
+assert _downstream_blocks(fj) == TICKET, "⑭J 下游要挡"
 # J2) 纯函数: 布尔任一为 true; 库里有、这一轮没有的键补上; 这一轮有的键不被库里的覆盖
 _m = s._merge_risk_family({"synthetic": False, "paid_promoted": False}, {"synthetic": True, "synthetic_reason": "x"},
                           "synthetic")
@@ -466,11 +471,11 @@ def _cm15(cell, cc, rid="r15"):
 r15, sd15, why15 = _cm15(_lines(20), 80)
 assert r15 == [SEEDED_OK] and sd15 == 20, f"⑮a 20 行该减 20, 80−20=60 ≥ 50 放行: {r15} {sd15} {why15}"
 assert "数到 20 行" in why15 and "80 − 已铺 20 = 60" in why15, f"⑮a reason 要写数到几行、减完多少: {why15}"
-assert ssll.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": {"comment_maintained_routes": r15}}) is None
+assert _downstream_blocks({"comment_maintained_routes": r15}) is None
 # b) 20 行 + 评论数 60 → 60−20=40 不够 → 铺评工单; 边界 70 含等号
 r15, sd15, _w = _cm15(_lines(20), 60)
 assert r15 == [TICKET] and sd15 == 20, f"⑮b 60−20=40 < 50 照剔: {r15} {sd15}"
-assert ssll.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": {"comment_maintained_routes": r15}}) == TICKET
+assert _downstream_blocks({"comment_maintained_routes": r15}) == TICKET
 assert _cm15(_lines(20), 70)[0] == [SEEDED_OK] and _cm15(_lines(20), 69)[0] == [TICKET], "⑮b 边界 70−20=50 放 / 69 剔"
 # c) 50 行以上封顶 50
 for k15 in (50, 51, 87):
@@ -540,7 +545,7 @@ _m = s._merge_risk_family(
     {"comment_maintained": True, "comment_maintained_routes": [TICKET], "comment_maintained_seeded": 50},
     "comment_maintained")
 assert _m["comment_maintained_routes"] == sorted([SEEDED_OK, TICKET]) and _m["comment_maintained_seeded"] == 50, _m
-assert ssll.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": _m}) == TICKET, "⑮i 合并后照挡"
+assert _downstream_blocks(_m) == TICKET, "⑮i 合并后照挡"
 _m = s._merge_risk_family({"comment_maintained": True, "comment_maintained_seeded": 30},
                           {"comment_maintained": True, "comment_maintained_seeded": 20}, "comment_maintained")
 assert _m["comment_maintained_seeded"] == 30, f"⑮i 这一轮多也记大的: {_m}"
@@ -581,7 +586,7 @@ assert s.cm_ticket_cols(_spx16) == (OLD16,) and not (set(s._CM_TICKET_COLS) & se
     "⑯ SPX 的「维护评论」还没定认不认 (只有 4 篇): 要认就在 SPX 的 mapping 里声明这一列, 并改这条断言"
 # 11-26 补: BJS_phase2 当晚绊线红了 (运营新开「维护评论」, 一篇 11-19 发布的爆评论 67、这一格 20 行, 67−20=47 不过线)。
 #   看过值 (6 篇、每格 13-20 行、一行约 30-46 字, 和TUGE同形) 之后在 BJS 的 mapping 里声明了 → 钉住, 别哪次改 mapping 摘掉
-#   (摘了闸和 route ① 都不认它, 那篇爆回书架 / 通道 1 / L2 正例; 绊线只在 评论数 − 行数 < 50 时才兜得住)。用例见 ⑯q。
+#   (摘了闸和 route ① 都不认它, 那篇爆回书架 / L2 正例; 绊线只在 评论数 − 行数 < 50 时才兜得住)。用例见 ⑯q。
 _bjs16 = _common.load_mapping("BJS_phase2")
 assert s.cm_ticket_cols(_bjs16) == (OLD16, NEW16), f"⑯ BJS 的 mapping 要声明「维护评论」(11-26 看过值): {s.cm_ticket_cols(_bjs16)}"
 assert NEW16 in s.risk_source_columns(_bjs16), f"⑯ BJS 的「维护评论」要在闸的视野里: {s.risk_source_columns(_bjs16)}"
@@ -636,7 +641,7 @@ assert err == 0 and cap["schema"] == 1 and cap["read"] == 1 and st["risk_source_
 assert fe16.get("comment_maintained") is True and fe16.get("comment_maintained_routes") == [TICKET] \
     and fe16.get("comment_maintained_seeded") == 20 and f"「{NEW16}」" in fe16.get("comment_maintained_reason", ""), \
     f"⑯e 旗子要保住 (按新名字重算出同一批): {fe16}"
-assert ssll14.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": fe16}) == TICKET, "⑯e 下游照挡"
+assert _downstream_blocks(fe16) == TICKET, "⑯e 下游照挡"
 # e2) 同一晚表结构读不到 (飞书接口抖了): 新名字这一轮返回过行, 已经证明这一组还在, 不靠表结构 → 照样不红、照常重算
 rc, err, st, cap = _with16(BOTH16, lambda: _run14([("r1", {"流量状态": "爆贴", "评论数": 55, NEW16: _lines(20)}), _r2_16],
                                                    {"r1": st16_old}, schema=None))
@@ -683,7 +688,7 @@ fk16 = cap["notes"]["T_CM14_r1"]["data_quality_flags"]
 assert rc == 1 and err == 1 and fk16.get("comment_maintained_routes") == [TICKET] \
     and fk16.get("risk_flags_carried_from_db") == [OLD16] and st["risk_source_columns_missing"] == [OLD16], \
     f"⑯k 另一个名字的列是空的, 旗子不能被静默清掉: rc={rc} err={err} {st} {fk16}"
-assert ssll14.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": fk16}) == TICKET, "⑯k 下游照挡"
+assert _downstream_blocks(fk16) == TICKET, "⑯k 下游照挡"
 # k2) 反过来 (库里是新名写的, 新名不见了, 又冒出一列空的旧名) 一样
 rc, err, st, cap = _with16(BOTH16, lambda: _run14([("r1", {"流量状态": "爆贴", "评论数": 55}), _r2_16],
                                                    {"r1": st16_new}, schema=SCHEMA14 | {OLD16}))
@@ -754,7 +759,7 @@ nq16, uq16 = _bjs16_row(_bjs16, 67)
 assert nq16.get("tier") == "爆" and nq16.get("comments_count") == 67 and NEW16 not in uq16, f"⑯q BJS 这一行的底子不对: {nq16.get('tier')} {uq16}"
 assert rt(nq16) == [TICKET] and f(nq16)["comment_maintained_seeded"] == 20 and f"「{NEW16}」" in f(nq16)["comment_maintained_reason"], \
     f"⑯q BJS 爆 67 条、「维护评论」20 行要判成 铺评工单 / 已铺 20: {f(nq16)}"
-assert ssll14.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": f(nq16)}) == TICKET, "⑯q 下游 (通道 1) 照挡"
+assert _downstream_blocks(f(nq16)) == TICKET, "⑯q 下游照挡"
 assert s.undeclared_ticket_on_positive(_bjs16, [nq16]) == [], "⑯q BJS 声明了「维护评论」, 绊线不该再响"
 nq16u, uq16u = _bjs16_row(_bjs16_und, 67)
 assert NEW16 in uq16u and "comment_maintained" not in f(nq16u) and len(s.undeclared_ticket_on_positive(_bjs16_und, [nq16u])) == 1, \
@@ -859,7 +864,7 @@ assert rt(n17x) == [SEEDED_OK] and f(n17)["comment_maintained_reason"].endswith(
     and "75 − 已铺 20 = 55" in f(n17)["comment_maintained_reason"], f"⑰f 减法那一句不变: {f(n17)}"
 n17, _u = _cm17(M17, "r17f2", {"维护情况": ["关注"], "评论数": 60, PIN17: "置顶掉了"})
 assert rt(n17) == sorted([TICKET, POSTHOC]) and f(n17)["comment_maintained_seeded"] == 20, f"⑰f 60−20 照剔: {f(n17)}"
-assert ssll14.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": f(n17)}) == TICKET, "⑰f 铺评工单 照挡"
+assert _downstream_blocks(f(n17)) == TICKET, "⑰f 铺评工单 照挡"
 # g) 和 ③④⑤ 同在: 这一句接在最后, 前面几句和没有置顶时一字不差 (已经标过的篇前面几句不动)
 row17g = {"爆帖控评置顶": "成功", "评论状态": "二次评论"}
 w17, _u = _cm17(M17, "r17g", {**row17g, PIN17: "置顶成功"}, tier_txt="爆贴 控评✅")
@@ -891,9 +896,9 @@ for m17, tier17, row17 in ((M17, "爆贴", {}), (M17, "伪爆贴500", {}), (M17,
     assert _strip17(w17) == _strip17(wo17), f"⑰h 置顶只该加 起量后干预 这一路: {tier17} {row17}\n{_strip17(w17)}\n{_strip17(wo17)}"
     assert w17.get("tier") == wo17.get("tier") and f(w17).get("synthetic") == f(wo17).get("synthetic") \
         and f(w17).get("paid_promoted") == f(wo17).get("paid_promoted"), f"⑰h tier / synthetic / 投流 变了: {tier17}"
-# i) 下游: 通道 1 只认 铺评工单 → 照放; 闸二敏感性那一栏剔它 (维护:起量后干预)。route 写成 铺评工单 或改名都在这里红
+# i) 下游只认 铺评工单 → 照放; 闸二敏感性那一栏剔它 (维护:起量后干预)。route 写成 铺评工单 或改名都在这里红
 n17, _u = _hath17_row("r17i", **{PIN17: "置顶成功"})
-assert ssll14.metric_tier_untrustworthy_reason({"tier": "爆", "data_quality_flags": f(n17)}) is None, "⑰i 置顶不该把爆款挡出通道 1"
+assert _downstream_blocks(f(n17)) is None, "⑰i 置顶不该把爆款挡在下游外面"
 assert gate2_run.sensitivity_flags(f(n17)) == ["维护:起量后干预"], f"⑰i 闸二敏感性要剔它: {gate2_run.sensitivity_flags(f(n17))}"
 assert gate2_run.sensitivity_flags(f(_hath17_row("r17i2", **{PIN17: "无置顶"})[0])) == [], "⑰i 无置顶 不剔"
 # j) 认不出的取值: 只报有值、又不是 置顶成功 / 置顶掉了 / 无置顶 的篇 (顶层和 _undeclared 都看); 「置顶状态」不进来源列闸
@@ -955,6 +960,6 @@ for argv17 in ((), ("--dry-run",)):
             and "comment_maintained" not in cap["notes"]["T_CM14_r2"]["data_quality_flags"], f"⑰k 只有 r3 是起量后干预: {cap['notes']}"
 print("  ⑰ linkcheck「置顶状态」(批 4 ⑤): 置顶成功 / 置顶掉了 → 起量后干预 · 无置顶 / 空 / 认不出的不算、不写 false · "
       "单元素 list / 空白照认 · 顶层和 _undeclared 都认 (BJS1 两种都过) · 成功 / 掉了 旗子一字不差 · 减法照旧 · 接在 ③④⑤ 后面 · "
-      "只写三个键 · 别的旗子不变 · 通道 1 照放、闸二敏感性剔 · 不进来源列闸、reason 不带来源列名 · 认不出的只告警、只报篇数 ✓")
+      "只写三个键 · 别的旗子不变 · 下游照放、闸二敏感性剔 · 不进来源列闸、reason 不带来源列名 · 认不出的只告警、只报篇数 ✓")
 
 print("comment_maintained 分来路 × synthetic 正交 × 维护情况取值 × 投流三态 × 减法重判 × 来源列消失 × 按行数减 × 工单列改名 × 置顶状态: all checks passed")

@@ -64,7 +64,7 @@ SQL+LLM 标签     LightGBM          BERT+stacking    CATE 估计
 
 ```
 scripts/sync_feishu_notes_to_truth_vault.py        # 飞书 → TV（周期性）
-scripts/sync_truth_vault_baokuan_to_sanshengliubu.py  # TV 爆款 → ssll（周期性）
+scripts/sync_truth_vault_baokuan_to_sanshengliubu.py  # TV 爆款 → ssll（周期性；D-217 停推，D-253 已删）
 scripts/sync_truth_vault_baokuan_to_autowriter_items.py  # TV 爆款 → aw（周期性）
 
 truth_vault.v_project_tier_summary    # 项目 tier 分布

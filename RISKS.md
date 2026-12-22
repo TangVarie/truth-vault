@@ -35,8 +35,8 @@
 - **缓解**: ssll 改列时必须同步五处（同 docs/09 末尾的"重命名 checklist"）。
   生产 dry-run 前先在 staging 上对账一次 ssll 真实 schema。
 - **Owner**: 工程师 (CI 守住 drift) + owner (协调 ssll 改 schema 时的通知)
-- **现状 (D-217, 2026-12-14)**: 通道 1 已停推, 夜跑不再写 `reference_samples`, 脚本不带 `--dry-run` 默认拒绝。
-  ssll 改 schema 现在碰不到生产; 这条只在有人重新启用通道 1 时才回来。
+- **现状 (D-217, 2026-12-14)**: 通道 1 已停推, 夜跑不再写 `reference_samples`; 推送脚本、它的
+  `preflight_check` 和 CI 的 shape 自检 2026-12-22 一起删了 (D-253)。ssll 改 schema 现在碰不到生产; 这条只在有人重做通道 1 时才回来。
 
 ### R-002 · autowriter schema 迁移需要停机窗口 ✅ 已关闭 2026-05-22
 

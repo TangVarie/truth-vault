@@ -88,7 +88,6 @@ PR #10..#14 都已合并). 但飞轮**还没真正闭环** — sanshengliubu 的
 - [ ] 在 mapping yaml 里填 `sync_config.feishu_app_token` + `feishu_table_id` (NUC_phase1)
 - [ ] 跑 `sync_feishu_notes_to_truth_vault.py NUC_phase1 --dry-run --limit 5`
 - [ ] 看 stdout 日志，确认字段映射正确
-- [ ] 跑 `sync_truth_vault_baokuan_to_sanshengliubu.py --dry-run`
 - [ ] 跑 `sync_truth_vault_baokuan_to_autowriter_items.py --dry-run`
 
 ### Week 2 起：真实数据
@@ -141,10 +140,8 @@ PR #10..#14 都已合并). 但飞轮**还没真正闭环** — sanshengliubu 的
 4. 同步改 `scripts/_common.py` 或具体 sync 脚本如果列名变了
 5. 跑本地烟测验证应用通过
 
-**最容易踩的坑**：改了 `truth_vault.notes` 字段名忘了同步
-`sync_truth_vault_baokuan_to_sanshengliubu.py:build_reference_sample` 里
-的列映射。两侧不一致时 `preflight_check()` 会直接拦截，但只对 ssll 侧
-有 preflight，autowriter 侧没有。
+**最容易踩的坑**：改了 `truth_vault.notes` 字段名忘了同步读它的脚本和视图。
+（以前通道 1 的推送脚本有 `preflight_check()` 会拦，D-253 已经删了；autowriter 侧本来就没有。）
 
 ### Q: 我能改词表 (controlled-vocab) 吗？
 

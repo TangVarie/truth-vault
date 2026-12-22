@@ -1807,40 +1807,11 @@ jobs:
           assert "fail_count" in cbody and "exit 1" in cbody, "curate 失败要计数并在收尾判红"
           print("  ✓ curate 步骤: 已接闸 / 按项目循环 / 预算共享递减 / 截断不静默 / 逐项目隔离")
 
-          # D-217 旧工具仅保留离线脚本和回归用例，夜跑不能再写它的参考表。
-          assert not any("sync_truth_vault_baokuan_to_sanshengliubu.py" in s["run"] for s in steps)
-          import sync_truth_vault_baokuan_to_sanshengliubu as ss
-          import inspect
-          m = inspect.getsource(ss.main)
-          for probe in ("retract_stale_synthetic_from_ssll(", "drop_on_demand_projects(",
-                        "insert_reference_sample("):
-              assert probe in m, f"main() 里找不到 {probe} —— 改了结构就同步改这条守卫"
-          assert m.index("drop_on_demand_projects(") < m.index("insert_reference_sample("), \
-              "闸必须在真正往三生六部写之前"
-          # 回收【不】受闸管: 闸挡的是"往外推", 不是"把推错的拉回来"
-          assert m.index("retract_stale_synthetic_from_ssll(") < m.index("drop_on_demand_projects("), \
-              "synthetic 回收不该被 on_demand 闸挡住(任何时候都该跑)"
-
-          #    行为(非空跑): 拿真 mappings 里的 on_demand / daily 各一个项目对拍。
-          rows = [{"project_id": on_demand, "note_id": "a"},
-                  {"project_id": daily, "note_id": "b"},
-                  {"project_id": "NO_SUCH_PROJECT_xyz", "note_id": "c"}]
-          # 与 essence/curate 那两道【故意不同】: 这一道跨库单向, 不看是不是 cron ——
-          # 手动触发不会让 mapping 里的 [待确认] 变成已拍板。默认(不带豁免)就该拦。
-          kept, gated = ss.drop_on_demand_projects(rows)
-          assert [n["note_id"] for n in kept] == ["b", "c"], \
-              "on_demand 项目任何时候都不推(不只是 cron);判不了的要【照推】(静默少推查不出来)"
-          assert gated == {on_demand: 1}, f"被拦下的项目要点名报出来, 实际 {gated}"
-          # 豁免必须是【指名道姓的那一个开关】, 不能被 --project 顺手带出来
-          kept, gated = ss.drop_on_demand_projects(rows, include_on_demand=True)
-          assert len(kept) == 3 and gated == {}, "--include-on-demand 应放行全部"
-          argv = inspect.getsource(ss.main)
-          assert "--include-on-demand" in argv, "豁免开关没在 CLI 上暴露"
-          assert "args.include_on_demand" in argv, "豁免开关没接到闸上"
-          assert "args.project" not in argv.split("drop_on_demand_projects(")[1].split(")")[0], \
-              "--project 不许自带豁免: 一个开关一个意思, 免得'定向跑一下'变成'同意推进写作引擎'"
-          print("  ✓ 通道1 已退出夜跑，离线脚本: 闸在写入前 / 回收不受闸管 /"
-                " 任何一次跑都拦 on_demand 且点名 / 判不了照推 / 豁免不被 --project 带出")
+          # 通道 1 (往三生六部推爆帖) D-217 停推、D-253 删了脚本: 夜跑里不许再有这一步, 手动入口也不许再有。
+          assert not any("baokuan_to_sanshengliubu" in s["run"] or "steps.ssll_sync." in s["run"] for s in steps)
+          assert all(s.get("id") != "ssll_sync" for s in wf["jobs"]["sync"]["steps"])
+          assert "allow_bulk_ssll_push" not in (wf.get("on") or wf.get(True))["workflow_dispatch"]["inputs"]
+          print("  ✓ 通道1 不在夜跑和手动入口里")
 
           # ⑦ 特征层是【第四张嘴】, 而且 D-073 把它从 daily-sync 拆去了 features-sync.yml ——
           #    这类"搬家"最容易掉的就是搬走之后闸没跟着搬: 上面④⑤只看 daily-sync, 搬完照样全绿,
@@ -2110,10 +2081,9 @@ jobs:
         working-directory: scripts
         run: |
           python - <<'PY'
-          import pathlib, re, yaml
+          import pathlib
           import _common as c
           import sync_feishu_notes_to_truth_vault as s
-          import sync_truth_vault_baokuan_to_sanshengliubu as ssll
 
           # ① 占位判据只看 反馈链接(owner 2026-09-02): 名册行(素人编号+主页链接)= 空占位, 不计错;
           #    有链接没正文的行 = 真笔记丢正文, 计错。
@@ -2166,39 +2136,6 @@ jobs:
           assert 'flags["content_inherited"] = True' in d052 and 'note["data_quality_flags"] = flags' in d052
           print("  ✓ 只看挨不挨着: 上一条小红书→沿用(素人编号无关); 上一条抖音→判不了点名; 空行→点名; 留痕+platform")
 
-          # ③ ssll: 平台先看笔记自己的 —— 继承来的抖音行是 douyin, 项目是小红书
-          src2 = pathlib.Path("sync_truth_vault_baokuan_to_sanshengliubu.py").read_text(encoding="utf-8")
-          assert 'note.get("platform") or proj.get("platform")' in src2
-          assert 'proj.get("platform") or note.get("platform")' not in src2, "又改回先看项目了"
-          assert ssll._platform_for_ssll("douyin") == "抖音"
-          # codex review on #122: 优先级翻了但 fetch_pending_baokuan 的 select 没选 note 级 platform,
-          # note.get("platform") 永远 None → 等于没翻。把 select 字符串从源码里抠出来, 去掉
-          # projects(...) 那个嵌套组, 断言顶层列里有 platform。
-          fn = src2.split("def fetch_pending_baokuan", 1)[1].split("def ", 1)[0]
-          # 字符串字面量里有 projects(...) 的括号, 所以按「连续的 "..." 字面量」抓, 不按括号抓
-          sel = re.search(r'\.select\(((?:\s*"[^"]*"\s*)+)\)', fn, re.S).group(1)
-          sel_flat = " ".join(re.findall(r'"([^"]*)"', sel))
-          top = re.sub(r"projects\([^)]*\)", "", sel_flat)
-          cols = [c.strip() for c in top.split(",") if c.strip()]
-          assert "platform" in cols, f"fetch_pending_baokuan 的 select 没选 note 级 platform: {cols}"
-          # 功能断言: note 是 douyin、项目是 xiaohongshu → 推给 ssll 的是「抖音」
-          note = {
-                        "note_id": "TST_P_rec1",
-                        "project_id": "TST_P",
-                        "raw_content": "title line\nbody continues",
-                        "tier": "爆",
-                        "intent": "traffic",
-                        "publish_url": "https://example.com/x",
-                        "target_audience": ["20-29"],
-                        "hit_blue_keywords": ["k1"],
-                        "platform": "xiaohongshu",
-                        "projects": {"brand": "TST", "category": "保健品", "platform": "xiaohongshu"},
-                    }
-          note["platform"] = "douyin"; note["projects"]["platform"] = "xiaohongshu"
-          assert ssll.build_reference_sample(note, [])["platform"] == "抖音"
-          note["platform"] = None
-          assert ssll.build_reference_sample(note, [])["platform"] == "小红书", "note 没 platform 时回落到项目"
-          print("  ✓ ssll 平台取值: 笔记优先于项目, 且 select 真的选了 note 级 platform")
           print("\n名册行/抖音行继承: all checks passed")
           PY
       - name: 隔离原因串必须带上是哪几列 + OKMAN 评论关键词已声明 (D-053, 9/3~9/4 夜跑连红)
@@ -2937,9 +2874,9 @@ jobs:
           print("  ✓ blank + '手动精修' feedback correctly filtered out")
           print("\nfeedback isinstance guard: passed")
           PY
-      - name: 通道 1 push 与回收同一份判据, 回收认 tier 降档 / 退回未确认 / 指标不可信 (D-068 / D-087); 一晚新插 > 30 篇整步不推 (D-130)
+      - name: 通道 2 push 脚本已退役 —— 真跑要显式放行 (D-038 / D-154)
         working-directory: scripts
-        run: python check_ssll_retract.py && python check_channel2_retired.py   # §8 已删帖的样本撤回 + 通道 2 push 退役护栏 (D-154); 原 D-068 八条边界行逐字保留在 §1; D-087 的 B 路 / 分批 / 对称在 §2–§5 (D-075: 挪进 scripts/); §7 大批首推闸 (I-06) 驱动 main() + daily-sync 接线
+        run: python check_channel2_retired.py
       - name: 馆员冷路径预筛 —— 整架取回、按项目级字段挑 ≤24 张、rank 前 8 永远在、输出封顶 (D-088)
         working-directory: scripts
         run: python check_shelf_reads.py && python check_librarian_shortlist.py && python check_desk_delivery.py && python check_external_shelf.py && python check_external_direction.py --selftest   # §1 上限/直通 · §2 同品牌全进 · §3 跨主题保留 · §4 只看项目级 · §5 确定性 · §6 版本看整架 · §7 LLM 所见 + max_tokens
@@ -2959,7 +2896,7 @@ jobs:
         run: python check_audience_actual.py
       - name: I-01 p1 (观察中 / 链接失效 规则 · preflight 没命中的标 · 爆贴门槛告警)
         run: cd scripts && python check_tier_vocab.py
-      - name: 夜跑公开日志只打代号和个数 (入库 / 评论 / 通道 1 · 假 id 假列名假格子不出现 · 本地照旧)
+      - name: 夜跑公开日志只打代号和个数 (入库 / 评论 · 假 id 假列名假格子不出现 · 本地照旧)
         run: cd scripts && python check_public_log.py
       - name: I-17 (款式标忽略 · 抬不了清三列 · content_format 换回 essence · v1_33 = mapping)
         run: cd scripts && python check_direction_switch.py
@@ -3004,7 +2941,7 @@ jobs:
       - name: direction_subtype 补标路 (审计 C-03) · fetch 判据 / count 同判据 / worker 映射 / workflow 接线
         working-directory: scripts
         run: python check_essence_subtype_backfill.py
-      - name: 飞书已删篇不再喂下游 (审计 B-21, D-103) · 视图判据 / 取 id / 新策展 / 通道 1 / 闸二取数 / verify 灯
+      - name: 飞书已删篇不再喂下游 (审计 B-21, D-103) · 视图判据 / 取 id / 新策展 / 闸二取数 / verify 灯
         working-directory: scripts
         run: python check_vanished_notes.py
       - name: 闸三第一轨 (D-118) · 冻结文件摘要 / token 同闸二 / 打分 / 分位 / 幂等 / 标注器对不上判红 / 判定线 / 接线
@@ -3022,95 +2959,6 @@ jobs:
       - name: D-233 first image title match offline selftest
         working-directory: scripts
         run: python recompute_first_image_title_match.py --selftest
-      - name: sanshengliubu sync shape self-check (build_reference_sample ↔ preflight ↔ ssll v2 schema)
-        working-directory: scripts
-        run: |
-          python - <<'PY'
-          # The three sources of truth for the TV → ssll write must agree:
-          #   1. build_reference_sample (keys produced)
-          #   2. preflight_check (columns required at startup)
-          #   3. sanshengliubu's actual reference_samples schema (v2)
-          # If 1 and 2 drift, sync 跑得起来但写错位置;
-          # if 1/2 and 3 drift, preflight 会爆 / INSERT 会爆.
-          # This test pins 1 ↔ 2 and 1 ⊂ {ssll v2 columns + TV-injected key}.
-          import sync_truth_vault_baokuan_to_sanshengliubu as s
-
-          # Build a representative sample
-          note = {
-              "note_id": "TST_P_rec1",
-              "project_id": "TST_P",
-              "raw_content": "title line\nbody continues",
-              "tier": "爆",
-              "intent": "traffic",
-              "publish_url": "https://example.com/x",
-              "target_audience": ["20-29"],
-              "hit_blue_keywords": ["k1"],
-              "platform": "xiaohongshu",
-              "projects": {"brand": "TST", "category": "保健品", "platform": "xiaohongshu"},
-          }
-          comments = [
-              {"content": "评论1", "comment_role": "素人", "is_pinned": False},
-              {"content": "评论2", "comment_role": "贴主", "is_pinned": True},
-              {"content": None,   "comment_role": "路人", "is_pinned": False},
-          ]
-          sample = s.build_reference_sample(note, comments)
-          built_keys = set(sample.keys())
-
-          # The canonical v2 reference_samples columns (mirror of
-          # sanshengliubu/db/schema.sql + migration 005) + the TV-added key.
-          SSLL_V2_COLUMNS = {
-              "id", "title", "source_type", "content_text", "analysis",
-              "image_url", "tags", "post_title", "post_body",
-              "cover_image_b64", "top_comments", "platform", "category",
-              "ai_analysis", "quality_score", "created_by", "created_at",
-          }
-          TV_INJECTED = {"source_truth_vault_note_id"}
-          allowed = SSLL_V2_COLUMNS | TV_INJECTED
-          surprise = built_keys - allowed
-          assert not surprise, (
-              f"build_reference_sample writes columns not in ssll schema: {sorted(surprise)}. "
-              "Check sanshengliubu/db/schema.sql + migrations/005 for the canonical set."
-          )
-          print(f"  ✓ {len(built_keys)} written keys all exist in ssll v2 schema")
-
-          # preflight required ⊆ built — preflight would falsely flag a column
-          # the script doesn't try to use otherwise. Extract from source.
-          import re
-          src = open(s.__file__).read()
-          m = re.search(r"required = \(\s*((?:\"[^\"]*\"\s*)+)\)", src)
-          assert m, "couldn't locate preflight required-cols literal"
-          required_str = "".join(re.findall(r'"([^"]*)"', m.group(1)))
-          preflight_cols = {c.strip() for c in required_str.split(",") if c.strip()}
-          missing = preflight_cols - built_keys
-          assert not missing, (
-              f"preflight_check requires columns build_reference_sample doesn't write: "
-              f"{sorted(missing)}. They'd be reported as 'present' on startup but"
-              " never populated."
-          )
-          extra_in_build = built_keys - preflight_cols
-          # built_keys can include columns preflight doesn't require (defensive),
-          # but warn so we know about drift candidates.
-          if extra_in_build:
-              print(f"  ℹ build writes but preflight doesn't require: {sorted(extra_in_build)}")
-          print(f"  ✓ preflight required cols ⊆ built keys ({len(preflight_cols)} required)")
-
-          # top_comments shape: list of dicts with 'text' key (the live
-          # vibe_rewriter contract; see retrieve_samples._shape_for_rewriter).
-          assert isinstance(sample["top_comments"], list)
-          assert all(isinstance(c, dict) and "text" in c for c in sample["top_comments"])
-          assert len(sample["top_comments"]) == 2, "None-content comment should be filtered"
-          assert sample["top_comments"][1]["pinned"] is True
-          print("  ✓ top_comments shape matches vibe_rewriter contract")
-
-          # post_title / post_body / source_truth_vault_note_id are the
-          # downstream-critical fields. Make sure they're not silently empty.
-          assert sample["post_title"], "post_title empty — vibe_rewriter shows '(no title)'"
-          assert sample["post_body"], "post_body empty — vibe_rewriter has nothing to imitate"
-          assert sample["source_truth_vault_note_id"] == "TST_P_rec1"
-          assert sample["quality_score"] == 100
-          print("  ✓ critical fields populated (post_title/post_body/quality_score/lineage)")
-          print("\nsanshengliubu sync shape: all 4 checks passed")
-          PY
       - name: essence vocab migration loader self-check
         working-directory: scripts
         run: |

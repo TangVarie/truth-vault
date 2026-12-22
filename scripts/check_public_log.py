@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""夜跑三个脚本 (入库 / 评论 / 通道 1) 的公开日志只打项目代号和个数 (W-69 接新表前, 12-08)。
+"""夜跑两个脚本 (入库 / 评论) 的公开日志只打项目代号和个数 (W-69 接新表前, 12-08)。通道 1 的推送脚本 D-253 删了, 它那一节 (§6) 一起删。
 
 TV 仓库和它的 Actions 日志都是公开的。mask_secrets 只盖密钥, 盖不住 note_id / record_id、客户表里没声明的列名、
 格子里的字, 也盖不住 PostgREST 的报错正文 (23514 / 23502 的 details 是「Failing row contains (…)」= 整行)。
-GITHUB_ACTIONS=true 时这三个脚本只打代号、个数、异常类名 + code; 名单在库里私下查, 或本地跑 (本地照旧全打)。
+GITHUB_ACTIONS=true 时这两个脚本只打代号、个数、异常类名 + code; 名单在库里私下查, 或本地跑 (本地照旧全打)。
 接新表第一步的 preflight_mapping (公开的 preflight.yml) 用的是同一个 FeishuClient, 它读飞书出错那一行也在这里钉 (§7);
 preflight 别的公开日志 (个数、不打原值) 在 check_tier_vocab §4。
 
@@ -23,15 +23,11 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   §3 写库失败: 23514 (details 带整行) 打进 accounts / notes (含留列的新篇) / metric_snapshots 三条批写和读库一篇、
      探内容层, 公开日志只有 APIError code=23514 和个数。
   §3b 读失败: main 里换成假的那几个读库 / 读飞书表结构的函数 (含 _common 读已认领隔离行那个) 拿真的直接调, 公开日志只有类名 + code。
-  §4 没接住的异常: install_public_excepthook 只打类名 + code, 退出码照旧 1; 三个脚本入口都装了 (子进程真跑);
+  §4 没接住的异常: install_public_excepthook 只打类名 + code, 退出码照旧 1; 两个脚本入口都装了 (子进程真跑);
      闸三打分 gate3_score.py 的入口也装了 (12-09: 它的报错正文可能是整行带 note_id; 别的公开日志行在 check_gate3 §8 / §8b);
      essence 标注 annotate_essence_pass.py 的入口也装了 (D-235: daily-sync 直连跑它, 失败时 tail 它的输出)。
   §5 评论 main() --dry-run: 找不到了的评论、整条清空、巡查评论格认不出只打个数; 「源被清空」对账读库失败只打类名 + code
      (退出码照旧 1, Done 行 notes_source_cleared=-1); comment_order 写失败的异常文字不带 note_id。
-  §6 通道 1: 大批首推闸 (日志 + step summary) 不打名单, 查旧样本失败只打类名 + code; 放行后插入失败只打类名 + code;
-     --dry-run 不逐篇打; 补标记 / 照推 / 并发插入不逐篇打; 回收和没轮到的不打 note_id / 样本 id; 预检失败的异常文字只有类名 + code。
-     这里只比两遍的退出码和 Done 行; 两遍写的一样 (推送循环的 insert / 补标记、回收的删和清标记) 由 check_ssll_retract 的
-     run_main 钉: 那里 main() 每次公开 / 本地各跑一遍, 比假客户端收到的写, 调用方核的是公开那遍。
   §7 preflight main() 读飞书出错: FeishuAPIError 只打类名 + 飞书 code、接口、第几页、HTTP 状态码, 别的异常只打类名;
      不打飞书回的 msg、log_id 和 traceback (traceback 里有报错正文); 退出码照旧 1, 本地照旧整段 traceback。
   §8 标注三个 workflow (features-sync / backfill-features / backfill-essence) 回显 worker 和 pass 输出的那几行 (行尾
@@ -53,11 +49,9 @@ GITHUB_ACTIONS=true 断言这些字一个都不出现、个数出现; 不在 Act
   ② upsert_notes_batch 的 dry-run 改回逐篇打                → §2 红
   ③ notes 批写失败那行 warning 改回 %s exc                  → §3 红
   ④ 拿掉入库脚本入口的 install_public_excepthook            → §4 红 (gate3_score.py 入口同样, 12-09 实跑)
-  ⑤ report_bulk_first_push 的名单改回 " ".join(new)          → §6 红
   ⑥ 抓表失败 / 读飞书表结构失败那两行, FeishuAPIError 改回照打 str(exc) (带飞书 msg 和 log_id) → §1b / §3b 红
   ⑦ recover_missing_body 父行换了链接那条改回打 record_id      → §1 红
   ⑧ fetch_previous_inheritance 的 exc_for_log(exc) 改回 exc   → §3b 红
-  ⑨ 通道 1 的 Recovered orphan / race recovery 改回公开也打   → §6 红
   ⑩ 沿用以前继承那句 INFO 拿掉 if not public_log()          → §1c 红
   ⑪ 评论「源被清空」对账失败改回只写 logger.exception          → §5 红
   ⑫ preflight 读飞书出错改回公开也打 traceback.format_exc()   → §7 红
@@ -98,7 +92,6 @@ import annotate_essence_pass as ess
 import preflight_mapping as pf
 import sync_comments_from_raw_extra as cm
 import sync_feishu_notes_to_truth_vault as engine
-import sync_truth_vault_baokuan_to_sanshengliubu as ssll
 
 HERE = Path(__file__).resolve().parent
 PID = "SPX_phase1"                 # 真 mapping (规则、声明列都是真的); 表里的行全是编的
@@ -141,11 +134,11 @@ class _Q:
 
 
 def _run(fn, *, public: bool, env: dict | None = None):
-    """跑 fn, 收下三个脚本的日志 + stdout + stderr。回 (返回值或抛出的异常, 全部文字)。
+    """跑 fn, 收下几个脚本的日志 + stdout + stderr。回 (返回值或抛出的异常, 全部文字)。
     public=True 照 Actions 里跑; 否则按本地跑 —— 真 CI 上 GITHUB_ACTIONS=true 是继承来的, 这里显式摘掉。"""
     buf, out, err = io.StringIO(), io.StringIO(), io.StringIO()
     h = logging.StreamHandler(buf)
-    saved_log = [(lg, lg.handlers[:], lg.level) for lg in (engine.logger, cm.logger, ssll.logger, ess.logger)]
+    saved_log = [(lg, lg.handlers[:], lg.level) for lg in (engine.logger, cm.logger, ess.logger)]
     for lg, _, _ in saved_log:
         lg.handlers = [h]
         lg.setLevel(logging.INFO)
@@ -437,7 +430,7 @@ def check_write_failures() -> None:
 # ── §3b 读库 / 读飞书失败 ────────────────────────────────────────────────────────────────────────
 def check_read_failures() -> None:
     """main 里这几个读的函数都换成了假的 (§1), 这里拿真的直接调, 库和飞书都报错。
-    _common.fetch_acknowledged_quarantine 的那行不走三个脚本的 logger: _common 的 logger 没挂 handler, 走 logging.lastResort
+    _common.fetch_acknowledged_quarantine 的那行不走这几个脚本的 logger: _common 的 logger 没挂 handler, 走 logging.lastResort
     打到 stderr (_run 收着)。"""
     mapping = c.load_mapping(PID)
     nid = f"{PID}_rec_fake_001"
@@ -447,19 +440,14 @@ def check_read_failures() -> None:
             raise engine.FeishuAPIError("list_fields", status=400, code=1254045, page=1, log_id="FAKECELL_logid_02",
                                         msg=f"FieldNameNotFound: FAKECOL_zz91 / {CELL}")
 
-    def bad_mapping(_pid):
-        raise ValueError(f"yaml 读不出: {CELL}")
-
     def go():
         sb = _Q(fail=True)
-        with patch.object(ssll, "load_mapping", bad_mapping):
-            kept, gated = ssll.drop_on_demand_projects([{"note_id": nid, "project_id": PID}], False)
         return (engine.fetch_previous_inheritance(sb, PID), engine._detect_missing_core_columns(sb, mapping, set()),
                 engine._stored_direction_rows(sb, PID, [nid]), engine._essence_content_format(sb, [nid]),
                 engine._current_tiers(sb, PID, [nid]), engine.stored_flags_batch(sb, PID, [nid]),
                 sorted(engine._failed_rows_already_in_db(sb, PID, {"rec_fake_001"})),
                 engine.table_field_names(_FieldsFail(), [{"app_token": "app_fake", "table_id": TBL, "view_id": None}]),
-                len(kept), gated, c.fetch_acknowledged_quarantine(sb, PID))
+                c.fetch_acknowledged_quarantine(sb, PID))
     rp, rl, _, tl = _both(
         "§3b 读失败", go,
         public_must=("读取 SPX_phase1 以前继承过的抖音行失败(APIError code=23514)", "核心列消失检测: 读 notes 失败(APIError code=23514)",
@@ -468,13 +456,13 @@ def check_read_failures() -> None:
                      "风控来源列闸: 读 notes.data_quality_flags 失败(APIError code=23514)",
                      "对账前置检查: 读 notes 失败(APIError code=23514)",
                      "风控来源列闸: 读飞书表结构失败(FeishuAPIError code=1254045 · 飞书 list_fields 第 1 页 · HTTP 400)",
-                     "读不出 SPX_phase1 的 mapping(ValueError)", "读取 SPX_phase1 的已认领隔离行失败(APIError code=23514)"),
-        local_must=("Failing row contains", f"yaml 读不出: {CELL}", "msg=FieldNameNotFound: FAKECOL_zz91", "log_id=FAKECELL_logid_02"))
-    assert rp == rl and rp == ({}, [], None, None, None, None, [nid], None, 1, {}, set()), \
+                     "读取 SPX_phase1 的已认领隔离行失败(APIError code=23514)"),
+        local_must=("Failing row contains", "msg=FieldNameNotFound: FAKECOL_zz91", "log_id=FAKECELL_logid_02"))
+    assert rp == rl and rp == ({}, [], None, None, None, None, [nid], None, set()), \
         f"§3b 两遍的结果不一样或不对: 公开 {rp} · 本地 {rl}"
     ack = [ln for ln in tl.splitlines() if "的已认领隔离行失败" in ln]
     assert ack and "Failing row contains" in ack[0], "§3b 本地跑: 读已认领隔离行失败那行该照旧带报错正文 (守卫空转了?)"
-    print("  §3b 读失败: 继承 / 核心列 / 方向 / audit_log / tier / 风控旗子 / 对账前置 / 飞书表结构 / 通道 1 读 mapping / 已认领隔离行 "
+    print("  §3b 读失败: 继承 / 核心列 / 方向 / audit_log / tier / 风控旗子 / 对账前置 / 飞书表结构 / 已认领隔离行 "
           "公开日志只有类名 + code ✓")
 
 
@@ -498,12 +486,11 @@ def check_excepthook() -> None:
     assert rc2 == 1 and "Traceback" in out2 and "Failing row contains" in out2, "§4 本地该照旧打 traceback"
     for args, cls in ((["sync_feishu_notes_to_truth_vault.py", "NO_SUCH_fake_project"], "FileNotFoundError"),
                       (["sync_comments_from_raw_extra.py", "NO_SUCH_fake_project"], "FileNotFoundError"),
-                      (["sync_truth_vault_baokuan_to_sanshengliubu.py", "--dry-run"], "RuntimeError"),
                       (["gate3_score.py"], "RuntimeError"),
                       (["annotate_essence_pass.py", "NO_SUCH_fake_project", "--dry-run"], "FileNotFoundError")):
         rc, out = _sub(args, public=True)
         assert rc == 1 and f"没接住的异常: {cls}" in out and "Traceback" not in out, f"§4 {args[0]} 入口没装 excepthook: rc={rc}"
-    print("  §4 没接住的异常: 公开日志只打类名 + code, 退出码照旧 1; 三个脚本、闸三打分和 essence 标注的入口都装了; 本地照旧 traceback ✓")
+    print("  §4 没接住的异常: 公开日志只打类名 + code, 退出码照旧 1; 两个脚本、闸三打分和 essence 标注的入口都装了; 本地照旧 traceback ✓")
 
 
 # ── §5 评论 ────────────────────────────────────────────────────────────────────────────────────
@@ -554,111 +541,6 @@ def check_comments() -> None:
     assert isinstance(rp, RuntimeError) and isinstance(rl, RuntimeError), "§5 写失败该照旧抛 RuntimeError"
     print("  §5 评论: 找不到了 / 整条清空 / 巡查格认不出 / dry-run 插入 只打个数; 「源被清空」对账失败只打类名 + code; "
           "comment_order 写失败照旧抛, 文字不带 note_id ✓")
-
-
-# ── §6 通道 1 ────────────────────────────────────────────────────────────────────────────────────
-def check_ssll() -> None:
-    todo = [{"note_id": f"{PID}_rec_fake_{100 + i}", "project_id": PID, "tier": "爆", "title": CELL} for i in range(31)]
-    summary = Path(tempfile.mkdtemp()) / "step_summary.md"
-
-    def main_with(*argv, fail=False, existing=lambda *a: None):
-        if "--dry-run" not in argv:                # D-217 退役护栏: 真写那条路要显式放行 (护栏本身由 check_ssll_retract.py §7l 钉)
-            argv = (*argv, ssll.RETIRED_OVERRIDE_FLAG)
-
-        def go():
-            summary.write_text("", encoding="utf-8")
-            with patch.multiple(ssll, get_supabase_client=lambda: _Q(fail), preflight_check=lambda _sb: None,
-                                retract_stale_synthetic_from_ssll=lambda *a, **k: 0,
-                                fetch_pending_baokuan=lambda *a, **k: [dict(n) for n in todo],
-                                drop_on_demand_projects=lambda pending, _inc: (pending, {}),
-                                existing_ssll_sample_id=existing, fetch_top_comments=lambda *a, **k: [],
-                                build_reference_sample=lambda n, _c: {"id": n["note_id"].replace("rec_fake_", "smp_fake_"),
-                                                                      "source_truth_vault_note_id": n["note_id"], "content_text": CELL}), \
-                 patch.object(sys, "argv", ["ssll", *argv]):
-                return ssll.main(), summary.read_text(encoding="utf-8")
-        return go
-    env = {"GITHUB_STEP_SUMMARY": str(summary)}
-    # 大批首推闸挡住: 日志和 step summary (run 页上谁都看得见) 都只有按项目的个数
-    rp, rl, tp, tl = _both("§6 大批首推被挡", main_with(), env=env,
-                           public_must=("【大批首推被挡】本轮要往三生六部新插 31 篇", '{"SPX_phase1": 31}', "名单公开日志不打"),
-                           local_must=(f"{PID}_rec_fake_100 ",))
-    assert rp[0] == rl[0] == 1, "§6 被挡时退出码该是 1"
-    assert "名单公开日志不打" in rp[1] and not [t for t in FAKE if t in rp[1]], "§6 公开的 step summary 里出现了名单"
-    assert "<details><summary>新插名单" in rl[1] and f"{PID}_rec_fake_130" in rl[1], "§6 本地的 step summary 该照旧有名单"
-    # --dry-run: 逐篇的 would insert / would mark 公开日志不打
-    rp, rl, tp, tl = _both("§6 dry-run", main_with("--dry-run"), env=env,
-                           public_must=("大批首推闸 [dry-run]: 本轮新插 31 篇", '"synced": 31'),
-                           local_must=("would insert reference_sample id=SPX_phase1_smp_fake_100",
-                                       "would mark note SPX_phase1_rec_fake_100"))
-    assert rp[0] == rl[0] == 0 and _done(tp) == _done(tl), "§6 dry-run 两遍不一样"
-    # 放行后每篇插入都被拒: 只打类名 + code, 照旧计错
-    rp, rl, tp, tl = _both("§6 插入失败", main_with("--allow-bulk-push", fail=True), env=env,
-                           public_must=("已放行 (--allow-bulk-push)", "一篇没推成: APIError code=23514", '"errors": 31'),
-                           local_must=("note_id=SPX_phase1_rec_fake_100 failed", "Failing row contains"))
-    assert rp[0] == rl[0] == 1 and _done(tp) == _done(tl), "§6 插入失败两遍不一样"
-
-    # 真跑、不超线: 一篇三省六部里已有样本 (只补标记), 一篇查旧样本报错 (闸里按新插算, 循环里算一篇没推成), 其余照推
-    def probe(_sb, nid):
-        if nid.endswith("_100"):
-            return f"{PID}_smp_fake_orphan"
-        if nid.endswith("_101"):
-            raise _api_error()
-        return None
-    rp, rl, tp, tl = _both("§6 补标记 / 查旧样本失败", main_with(existing=probe), env=env,
-                           public_must=("大批首推闸: 查一篇有没有旧样本失败(APIError code=23514)", "新插 30 + 旧样本只补标记 1",
-                                        "一篇没推成: APIError code=23514", '"synced": 29, "recovered": 1'),
-                           local_must=(f"大批首推闸: 查 {PID}_rec_fake_101 有没有旧样本失败(",
-                                       f"Recovered orphan: ssll sample {PID}_smp_fake_orphan already existed for TV note {PID}_rec_fake_100",
-                                       f"Synced {PID}_rec_fake_102 (tier=爆, project={PID}) → ssll {PID}_smp_fake_102"))
-    assert rp[0] == rl[0] == 1 and _done(tp) == _done(tl), "§6 补标记 / 查旧样本失败两遍不一样"
-
-    # 并发的另一轮先插了这篇: insert 撞 23505, 回查拿到赢家那行, 当成功
-    class _Race(_Q):
-        op = None
-
-        def schema(self, _name):
-            return self
-
-        def insert(self, *_a, **_k):
-            self.op = "insert"
-            return self
-
-        def execute(self):
-            if self.op == "insert":
-                self.op = None
-                raise APIError({"message": "duplicate key value violates unique constraint", "code": "23505",
-                                "details": f"Key (source_truth_vault_note_id)=({PID}_rec_fake_100) already exists.", "hint": None})
-            return SimpleNamespace(data=[{"id": f"{PID}_smp_fake_winner"}])
-    rp, rl, _, _ = _both("§6 并发插入", lambda: ssll.insert_reference_sample(
-                             _Race(), {"id": f"{PID}_smp_fake_100", "source_truth_vault_note_id": f"{PID}_rec_fake_100"}),
-                         public_must=("race recovery: concurrent run inserted the reference_sample first",),
-                         local_must=(f"inserted reference_sample {PID}_smp_fake_winner for note {PID}_rec_fake_100",))
-    assert rp == rl == f"{PID}_smp_fake_winner", f"§6 并发插入该回赢家那行: 公开 {rp} · 本地 {rl}"
-
-    # 回收: 飞书里删了满 36 小时的 7 篇, 一轮撤 5 篇、2 篇没轮到
-    gone = {f"{PID}_rec_fake_2{i:02d}" for i in range(7)}
-    samples = [{"id": nid.replace("rec_fake_", "smp_fake_"), "source_truth_vault_note_id": nid} for nid in sorted(gone)]
-
-    def retract(dry):
-        def go():
-            with patch.multiple(ssll, vanished_retract_enabled=lambda: True, fetch_long_vanished=lambda *a: (set(gone), set()),
-                                fetch_all_pages=lambda q, **k: samples if q.table_ == "reference_samples" else []):
-                return ssll._retract_vanished_from_ssll(_Q(), project_filter=None, dry_run=dry, done=set())
-        return go
-    for dry in (False, True):
-        rp, rl, _, _ = _both(f"§6 回收 dry_run={dry}", retract(dry),
-                             public_must=("这一轮没轮到 2 篇", "v_notes_vanished",
-                                          "would retract from ssll: 一篇 (vanished, 1 个样本" if dry
-                                          else "Retracted from ssll (vanished 不污染飞轮): 一篇 (1 个样本; note_id 公开日志不打"),
-                             local_must=(f"{PID}_rec_fake_205", f"{PID}_smp_fake_200"))
-        assert rp == rl == 5, f"§6 回收篇数: 公开 {rp} · 本地 {rl}"
-    # 预检失败: 异常文字 (没接住, 公开日志只打类名) 和日志都不带报错正文
-    rp, rl, _, _ = _both("§6 预检", lambda: ssll.preflight_check(_Q(fail=True)),
-                         public_must=("public.reference_samples preflight failed (APIError code=23514)",),
-                         local_must=("Failing row contains",))
-    assert isinstance(rp, RuntimeError) and isinstance(rl, RuntimeError), "§6 预检失败该照旧抛 RuntimeError"
-    print("  §6 通道 1: 大批首推闸 (日志 + step summary · 查旧样本失败) / dry-run / 插入失败 / 补标记 / 照推 / 并发插入 / "
-          "回收和没轮到的 / 预检 公开日志不打 id 和正文 ✓")
 
 
 # ── §7 preflight 读飞书出错 ───────────────────────────────────────────────────────────────────────
@@ -862,11 +744,10 @@ def main() -> int:
     check_read_failures()
     check_excepthook()
     check_comments()
-    check_ssll()
     check_preflight_read_failure()
     check_annotate_echo()
     check_essence_write_rejected()
-    print("\ncheck_public_log: 12 节全过")
+    print("\ncheck_public_log: 11 节全过")
     return 0
 
 

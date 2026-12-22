@@ -13,7 +13,6 @@ scripts/
 ├── feature_bank.py                                     内容特征层纯逻辑 (问题库/切片/代码特征/提示词/校验; 不连库, docs/28)
 ├── annotate_feature_pass.py                            内容特征层抽取 pass (20 道模型题按组 + 8 代码特征 + 3 占位题 → note_feature_answers; D-070)
 ├── count_unannotated_features.py                       backfill-features / daily-sync 用: 项目还剩几篇没抽
-├── sync_truth_vault_baokuan_to_sanshengliubu.py        TV 爆款 → ssll (已退役 D-217, 留着供测试 / 考古; 真跑会被拒绝, 见下)
 ├── sync_truth_vault_baokuan_to_autowriter_items.py     TV 爆款 → autowriter (已退役 D-038, 留着备查; 真跑会被拒绝, 见下)
 ├── extract_negative_examples_from_autowriter.py        autowriter 历史挖 negative (one-shot)
 ├── requirements.txt                                    依赖
@@ -35,8 +34,7 @@ scripts/
                                       (example_label='positive')
 
 [1] sync_feishu_notes_to_truth_vault.py          每日 cron
-[2] sync_truth_vault_baokuan_to_sanshengliubu.py  已退役 (D-217): 通道 1 停推, 夜跑里没有这一步, 表里已有的不删;
-    不带 --dry-run 直接跑会被拒绝, 真跑要加 --i-know-channel1-is-retired (先问 owner)
+[2] 通道 1 (往三生六部推爆帖) 已退役: D-217 停推, D-253 删了脚本; 图上 [2] 这条线现在是空的, 表里已有的不删
 [3] sync_truth_vault_baokuan_to_autowriter_items.py 已退役 (D-038): 通道 2 改成馆员 pull (docs/14 / docs/15), 夜跑里没有这一步;
     图上 [3] 这条线现在是空的。脚本留着备查, 不带 --dry-run 直接跑会被拒绝 (D-154)
 [5] sync_comments_from_raw_extra.py               [1] 跑完后跑 (落 comments 表)
@@ -245,10 +243,7 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 python sync_feishu_notes_to_truth_vault.py NUC_phase1 --dry-run    # 先 dry-run 看是否报错
 python sync_feishu_notes_to_truth_vault.py NUC_phase1              # 实跑
 
-# Step 4: (已退役 D-217, 不要跑) 把 TV 爆款喂给 sanshengliubu —— 通道 1 停推, 夜跑里没有这一步, 那张参考表写作台不读。
-#   真跑会往三生六部的参考表插行 (先跑的回收还会删样本), 脚本现在默认拒绝 (退出码 2); 只看名单可以跑 dry-run, 一行不写:
-python sync_truth_vault_baokuan_to_sanshengliubu.py --dry-run
-#   确实要真跑 (先问 owner): python sync_truth_vault_baokuan_to_sanshengliubu.py --i-know-channel1-is-retired
+# Step 4: (没有这一步了) 以前是把 TV 爆款喂给 sanshengliubu (通道 1): D-217 停推, D-253 删了脚本。
 
 # Step 5: (已退役 D-038, 不要跑) 把 TV 爆款喂给 autowriter —— 通道 2 现在是馆员 pull, 写作台自己来借卡 (docs/15)。
 #   真跑会往写作台的正例池里写行, 脚本现在默认拒绝 (退出码 2); 只看候选可以跑 dry-run, 一行不写:
@@ -296,8 +291,7 @@ for project in NUC_phase1 NRT_phase2 NRT_phase3; do
     python annotate_feature_pass.py "$project" --limit 30
 done
 
-# Step 4: (已退役 D-217, 不在循环里) TV → 通道 1; 通道 2 的 push 也已退役 (D-038, sync_truth_vault_baokuan_to_autowriter_items.py 同样不在循环里)
-#   确实要真跑 (先问 owner): python sync_truth_vault_baokuan_to_sanshengliubu.py --i-know-channel1-is-retired
+# Step 4: (没有这一步了) 通道 1 停推、脚本已删 (D-217 / D-253); 通道 2 的 push 也已退役 (D-038, sync_truth_vault_baokuan_to_autowriter_items.py 不在循环里)
 ```
 
 ## 幂等性保证
@@ -307,7 +301,6 @@ done
 | 脚本 | 幂等机制 |
 |---|---|
 | sync_feishu_notes_to_truth_vault.py | `notes.note_id` PRIMARY KEY = `{project_id}_{feishu_record_id}`，UPSERT |
-| sync_truth_vault_baokuan_to_sanshengliubu.py | 优先查 `reference_samples.source_truth_vault_note_id` (干净的索引列, 由 001_add_source_tv_note_id.sql 加)；老 row 没填这列时 fallback 查 `ai_analysis->>'_truth_vault_note_id'` JSON 路径 |
 | sync_truth_vault_baokuan_to_autowriter_items.py（已退役 D-038） | `items.external_source_id` partial UNIQUE INDEX，INSERT 重复返回 23505 → skip |
 | extract_negative_examples_from_autowriter.py | 只覆盖 `example_label_proposal IS NULL AND example_label IS NULL` 的 item |
 
