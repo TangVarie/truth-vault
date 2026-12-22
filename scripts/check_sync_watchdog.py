@@ -207,7 +207,7 @@ code, out = run_with({**both_ok, FI_WF: [mkrun(5, "failure")]}, states={FI_WF: "
 assert code == 1 and "没有一趟成功" in out, f"⑬e 窗口里跑了没成, 不因为之后停用就放过: {code} {out}"
 
 # ⑭ 工作台快照 (W-63, docs/35 第 4 节) 的停法也是在 Actions 里 Disable: 停用之后窗口里没有兜底定时 → 只说一声, 不红;
-#    没停用却没跑 → 红; 跑了 (它自己从不让 job 变红, success 就是「起跑了、跑完了」) → OK。
+#    没停用却没跑 → 红; 有一趟跑成了 → OK (多数趟起来看一眼就结束, 也是 success; 没拍成的那一趟自己红、自己发邮件)。
 WB_WF = "workbench-snapshot.yml"
 code, out = run_with({**both_ok, WB_WF: [mkrun(72, "success")]}, states={WB_WF: "disabled_manually"})
 assert code == 0 and "被停用了" in out and WB_WF in out, f"⑭a 工作台快照手动停用不该红: {code} {out}"
