@@ -22,8 +22,9 @@ export const dynamic = "force-dynamic";
 
 const BG = "#0A0A0B", PANEL = "#141416", BORD = "rgba(255,255,255,0.08)";
 const SAGE = "#DDE6D6", OLIVE = "#B0A41C", LAV = "#BFB9E6", CORAL = "#F2542D", LIME = "#C6F24E", INKC = "#0E0E0E", MUTE = "#8A8F98", ROSE = "#E89BB9";
-const FRONT = [CORAL, OLIVE, LAV, LIME, ROSE]; // 战线语义色(按位取色,支持 5+ 条;第5色用 ROSE 不用 SAGE —— SAGE 是 hero 面板底色,会让图例/堆叠条不可见)
-const sans = "var(--font-geist-sans)";
+// 战线语义色 (按位取色)。一条一个颜色, 面积图和爆款榜靠它对上, 所以给到 8 个; 不用 SAGE, 它是 hero 面板底色
+const FRONT = [CORAL, OLIVE, LAV, LIME, ROSE, "#5E94F2", "#2FC08C", "#F5CFA0"];
+const sans = "var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif";
 
 const css = `
 .bb-wrap{max-width:1280px;margin:0 auto;padding:18px 20px 56px}
@@ -48,21 +49,23 @@ const css = `
 .bb-go{display:inline-flex;align-items:center;min-height:52px;padding:0 28px;border-radius:999px;background:${INKC};color:#fff;font-size:16px;font-weight:700;text-decoration:none;white-space:nowrap}
 .bf-hero{grid-column:span 5;overflow:hidden;background:${SAGE};color:${INKC};min-height:500px}
 .bf-hero.s12{grid-column:span 12;min-height:320px}
-.bf-disclose{align-self:flex-start;border:1.5px solid rgba(14,14,14,.45);border-radius:999px;padding:7px 16px;font-size:15px;font-weight:700}
+.bf-disclose{align-self:flex-start;margin-bottom:16px;border:1.5px solid rgba(14,14,14,.45);border-radius:999px;padding:7px 16px;font-size:15px;font-weight:700}
 .bf-num{font-size:clamp(76px,9.6vw,134px);font-weight:800;letter-spacing:-.055em;line-height:1;white-space:nowrap}
 .bf-num.long{font-size:clamp(64px,7.6vw,106px)}
 .bf-sub{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 18px;margin:12px 0 0;font-size:16px;font-weight:600;color:rgba(14,14,14,.72)}
 .bf-back{margin-top:14px;min-height:44px;border:1.5px solid rgba(14,14,14,.35);background:transparent;color:${INKC};border-radius:999px;padding:0 20px;font-size:15px;font-weight:600;font-family:inherit;cursor:pointer}
 .bf-map-wrap{grid-column:span 7;display:flex;flex-direction:column;gap:8px}
 .bf-map{position:relative;flex:1;min-height:400px;margin:-4px}
-.bf-block{position:absolute;left:var(--x);top:var(--y);width:var(--w);height:var(--h);padding:4px;border:0;background:none;color:${INKC};font-family:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:opacity 220ms var(--ease-out-strong)}
-.bf-in{display:flex;flex-direction:column;width:100%;height:100%;border-radius:20px;background:var(--c);padding:18px 20px;overflow:hidden;container-type:size}
+.bf-block{position:absolute;left:var(--x);top:var(--y);width:var(--w);height:var(--h);padding:4px;border:0;background:none;color:${INKC};font-family:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.bf-in{display:flex;flex-direction:column;width:100%;height:100%;border-radius:20px;background:var(--c);padding:18px 20px;overflow:hidden;container-type:size;transition:box-shadow 160ms var(--ease-out),color 160ms var(--ease-out)}
 .bf-name{font-size:clamp(13.5px,5.4cqmin,17px);font-weight:700;white-space:nowrap}
 .bf-val{margin-top:auto;font-size:clamp(20px,min(27cqw,40cqh),84px);font-weight:800;letter-spacing:-.045em;line-height:1;white-space:nowrap}
-.bf-facts{display:none;margin-top:8px;font-size:14.5px;font-weight:600;opacity:.75;white-space:nowrap}
+.bf-facts{display:none;margin-top:8px;font-size:14.5px;font-weight:600;opacity:.88;white-space:nowrap}
 .bf-none{margin-left:8px;font-size:14px;font-weight:600;letter-spacing:0;opacity:.75}
 @container (min-width:180px) and (min-height:130px){.bf-facts{display:block}}
-.bf-block.dim{opacity:.32}
+/* 没选中的压暗底色, 字换成白的: 还要点得到、看得清是哪条 */
+.bf-block.dim .bf-in{box-shadow:inset 0 0 0 999px rgba(10,10,11,.72);color:#fff}
+@media(hover:hover){.bf-block:hover .bf-in{box-shadow:inset 0 0 0 999px rgba(255,255,255,.16)}.bf-block.dim:hover .bf-in{box-shadow:inset 0 0 0 999px rgba(10,10,11,.5)}}
 .bf-block.on .bf-in{outline:3px solid #fff;outline-offset:-3px}
 .bf-block:focus-visible{outline:none}.bf-block:focus-visible .bf-in{outline:3px solid #fff;outline-offset:2px}
 .bf-rest{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
@@ -95,9 +98,9 @@ const css = `
 .bf-hit-bar b{flex:none;font-weight:800;font-variant-numeric:tabular-nums}
 .bf-hit-imp{font-variant-numeric:tabular-nums;color:#aeb4bd}
 .bf-hits-grid{display:grid;grid-template-columns:minmax(96px,1fr) minmax(0,4fr) 84px;gap:16px}
-@media(max-width:920px){.bf-hero,.bf-map-wrap,.s8,.s4{grid-column:span 12}.bf-hero{min-height:340px}.bf-num{font-size:clamp(72px,22vw,170px)}.bf-num.long{font-size:clamp(60px,18vw,140px)}}
-@media(max-width:560px){.bb-card{padding:22px}.bb-tile{padding:20px}.bf-hero,.bf-hero.s12{min-height:260px}.bf-map{min-height:0;aspect-ratio:350/500;flex:none}.bf-block:not(.bf-small){left:var(--mx);top:var(--my);width:var(--mw);height:var(--mh)}.bf-in,.bf-small .bf-in{border-radius:16px;padding:10px 11px}.bf-val{font-size:clamp(14px,min(27cqw,40cqh),84px)}.bf-small .bf-val{font-size:19px}.bf-none{display:block;margin:5px 0 0}.bf-hits-head h2{font-size:18px}.bf-hits-grid{grid-template-columns:76px minmax(0,1fr) 64px;gap:10px}.bf-hit-row{font-size:15px}.bb-go{width:100%;justify-content:center}}
-@media (prefers-reduced-motion: reduce){.bf-num-swap,.bf-hit-row{animation:none}.bf-block{transition:none}}
+@media(max-width:920px){.bf-hero,.bf-map-wrap,.s8,.s4{grid-column:span 12}.bb-peak{grid-column:span 6}.bf-hero{min-height:340px}.bf-num{font-size:clamp(72px,22vw,170px)}.bf-num.long{font-size:clamp(60px,18vw,140px)}}
+@media(max-width:560px){.bb-peak{grid-column:span 12}.bb-card{padding:22px}.bb-tile{padding:20px}.bf-hero,.bf-hero.s12{min-height:260px}.bf-map{min-height:0;aspect-ratio:350/500;flex:none}.bf-block:not(.bf-small){left:var(--mx);top:var(--my);width:var(--mw);height:var(--mh)}.bf-in,.bf-small .bf-in{border-radius:16px;padding:10px 11px}.bf-val{font-size:clamp(14px,min(27cqw,40cqh),84px)}.bf-small .bf-val{font-size:19px}.bf-none{display:block;margin:5px 0 0}.bf-hits-head h2{font-size:18px}.bf-hits-grid{grid-template-columns:76px minmax(0,1fr) 64px;gap:10px}.bf-hit-row{font-size:15px}.bb-go{width:100%;justify-content:center}}
+@media (prefers-reduced-motion: reduce){.bf-num-swap,.bf-hit-row{animation:none}.bf-in{transition:none}}
 `;
 
 const DOW = ["一", "二", "三", "四", "五", "六", "日"];
@@ -148,7 +151,7 @@ export default async function BoardPage() {
   const records = [
     { k: "单月最高曝光", v: cnNum(peakImp.impressions), s: ymFmt(peakImp.ym) },
     { k: "单月最多爆款", v: comma(peakHits.hits), s: ymFmt(peakHits.ym) },
-  ];
+  ].map((r) => (months.length ? r : { ...r, v: "—", s: "同步中" }));   // 按月那份没读到: 不对外写 0
   // 监测条的端口取自 pulse + overview; overview (o) 已过 applyPublicBoardAdjustments, 含对外合成层, 不是内部验收口径
   // 页面上列几个端口, 总数就写几个 (LiveMonitor 最多列 5 个)。
   // 在线 = 有数, 而且它自己最近一次更新离库里此刻不到 48 小时 (和上面 LIVE 一个标准); 过了就灰掉, 写最近更新到哪天。
@@ -201,15 +204,15 @@ export default async function BoardPage() {
               {/* 峰值 + 一周里哪天发得多 */}
               {records.map((r) => <p key={r.k} className="s4 bb-tile bb-peak"><b>{r.v}</b>{r.k} · {r.s}</p>)}
               <section className="s4 bb-tile">
-                <h2>投放节奏</h2>
-                <div className="bb-dow">
+                <h2>一周投放节奏</h2>
+                {activity.length === 0 ? <p className="bf-empty" style={{ margin: 0 }}>同步中</p> : <div className="bb-dow">
                   {dow.map((n, i) => (
                     <div key={i} data-tip={`周${DOW[i]} · 发布活跃度 ${Math.round((n / totalAct) * 100)}%`}>
                       <i className="bb-bar" style={{ height: `${Math.max(4, (n / dowMax) * 84)}px`, animationDelay: `${i * 0.05}s` }} />
-                      周{DOW[i]}
+                      {DOW[i]}
                     </div>
                   ))}
-                </div>
+                </div>}
               </section>
             </>
           )}

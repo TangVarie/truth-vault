@@ -11,11 +11,11 @@ import { comma } from "@/config/showcase";
  *  ① 解构层结构件实时流转(受控词表真值轮换)  ② 大书库偶发"入库"触发
  *  ③ AI 管理员实时触发 判级/借阅/修正拟合      ④ 全国真人网络触发 写稿/改稿/发稿 · IP 城市 + 点阵扫掠
  * 顺序靠线和箭头讲, 不编号; 经验卡、杠杆、受众的总数直接标在图上它们自己的位置, 页面别处不再写 (TV D-277)。
- * 手机宽度(≤560px)下 1200 宽的图会缩到 1/4、字只剩 4px: 那时藏掉 SVG, 换成 5 个阶段的文字列表(字和图里的一样)。
+ * 平板和手机 (≤920px) 下 1200 宽的图缩下去字不到 13px, 手机上只剩 4px: 那时藏掉 SVG, 换成 5 个阶段的文字列表(字和图里的一样)。
  */
 
 const LIME = "#C6F24E", LAV = "#BFB9E6", CORAL = "#F2542D", MUTE = "#8A8F98";
-const sans = "var(--font-geist-sans)";
+const sans = "var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif";
 
 // 受控词表(真实取值)—— 解构层结构件实时流转
 const VEMO = ["焦虑撬动", "认同感建立", "好奇驱动", "虚荣撬动", "共鸣释放", "恐惧撬动"];
@@ -76,7 +76,7 @@ export default function SystemDeconstruct({ counts }: { counts: Counts | null })
   const flash = tick % 7 === 3;
   const sweep = tick;
   const kinds = [counts?.levers, undefined, counts?.audiences, undefined];
-  const store = counts ? `${comma(counts.cards)} 张策略经验卡` : "策略经验卡";
+  const store = counts ? `${comma(counts.cards)} 张` : "";
   // 窄屏文字版: 5 个阶段, 标题 / 副行都取图里原有的字
   const stages = [
     { c: CORAL, t: "解构", s: EK.map((e, i) => (kinds[i] ? `${e} ${kinds[i]} 种` : e)).join(" / ") },
@@ -90,7 +90,7 @@ export default function SystemDeconstruct({ counts }: { counts: Counts | null })
 
   return (
     <>
-      <style dangerouslySetInnerHTML={{ __html: `.sd-svg{display:block}.sd-list{display:none}@media(max-width:560px){.sd-svg{display:none}.sd-list{display:grid}}.sd-list li{position:relative;padding:0 0 20px 26px}.sd-list li::before{content:"";position:absolute;left:0;top:7px;width:12px;height:12px;border-radius:99px;background:var(--c)}.sd-list li:not(:last-child)::after{content:"";position:absolute;left:5px;top:22px;bottom:-4px;width:2px;background:rgba(255,255,255,.16)}` }} />
+      <style dangerouslySetInnerHTML={{ __html: `.sd-svg{display:block}.sd-list{display:none}@media(max-width:920px){.sd-svg{display:none}.sd-list{display:grid}}.sd-list li{position:relative;padding:0 0 20px 26px}.sd-list li::before{content:"";position:absolute;left:0;top:7px;width:12px;height:12px;border-radius:99px;background:var(--c)}.sd-list li:not(:last-child)::after{content:"";position:absolute;left:5px;top:22px;bottom:-4px;width:2px;background:rgba(255,255,255,.16)}` }} />
       <ol className="sd-list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
         {stages.map((st) => (
           <li key={st.t} style={{ "--c": st.c } as CSSProperties}>
@@ -120,7 +120,7 @@ export default function SystemDeconstruct({ counts }: { counts: Counts | null })
         {/* 大书库(偶发入库触发) */}
         <text x="340" y="24" style={head}>大书库 · 经验卡库</text>
         {counts && <text x="340" y="96" style={{ fontSize: 56, fontWeight: 800, letterSpacing: "-0.04em", fill: LIME, fontFamily: sans }}>{comma(counts.cards)}</text>}
-        <text x="340" y={counts ? 124 : 62} style={{ ...note, fill: flash ? LIME : MUTE }} suppressHydrationWarning>{flash ? "经验卡入库 ✓" : "策略经验卡"}</text>
+        {counts && flash && <text x="340" y="124" style={{ ...note, fill: LIME }}>经验卡入库 ✓</text>}
         {LIB.map((b, i) => { const x = 340 + i * 9.4; return <rect key={`lb${i}`} x={x} y={326 - b.h * 1.25} width="7.6" height={b.h * 1.25} rx="1.5" fill={b.lime ? LIME : "rgba(255,255,255,0.14)"} opacity={b.lime ? 0.9 : 0.7} />; })}
 
         {/* 借阅:库 → 管理员 */}

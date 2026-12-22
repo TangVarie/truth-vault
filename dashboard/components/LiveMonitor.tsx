@@ -124,8 +124,8 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
     return () => clearInterval(sim);
   }, [annotated, notes, cap, live, L, run]);
 
-  // 端口在线数的颜色: 对外看板照旧绿色; 对内座舱按在线比例 —— 全在线绿、部分在线橄榄、一个都不在线红(0/3 不再是绿的)
-  const onlineColor = live || (online > 0 && online >= total) ? LIME : online > 0 ? OLIVE : CORAL;
+  // 端口在线数的颜色: 对外看板有一个在跑就是绿的、全停了和端口一样灰; 对内座舱按在线比例 —— 全在线绿、部分在线橄榄、一个都不在线红(0/3 不再是绿的)
+  const onlineColor = live ? (online > 0 ? LIME : MUTE) : online > 0 && online >= total ? LIME : online > 0 ? OLIVE : CORAL;
   // 对内座舱里不是绿色的端口(掉线 / 陈旧 / 无信号 / 不判)圆点不动, 不让掉线的端口看起来也在跑
   // 对外看板里灰色的端口 (数据不新) 也不动
   const still = (p: Port) => (live ? p.color === MUTE : p.color !== LIME);
@@ -149,7 +149,7 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
         .lm-bad b{display:block;font-size:clamp(24px,2.6vw,34px);font-weight:800;letter-spacing:-.02em;line-height:1.15}
         .lm-bad span{display:block;margin-top:4px;font-size:16px;font-weight:600}
         .lm-meter{width:72px;height:6px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden}
-        @media(max-width:560px){.lm-ports{gap:10px 22px}.lm-meter{width:44px}}
+        @media(max-width:560px){.lm-ports{gap:10px 22px}.lm-ports li{flex-wrap:wrap}.lm-meter{width:44px}}
         .lm-meter::before{content:"";display:block;height:100%;width:var(--p);background:${LAV};border-radius:99px}
         @keyframes lm-dot{0%,100%{opacity:.5;transform:scale(.82)}50%{opacity:1;transform:scale(1.2)}}
         @keyframes lm-in{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:translateY(0)}}

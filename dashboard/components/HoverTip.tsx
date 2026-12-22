@@ -319,6 +319,8 @@ export default function HoverTip() {
       if (event.key === "Escape" && (visible || pending)) {
         event.stopPropagation();
         hideNow();
+      } else if (event.key === "Enter" || event.key === " ") {
+        onPointerDown();   // 键盘按下去和鼠标点一样收起来, 不然下一次 Esc 先被它吃掉
       }
     }
 

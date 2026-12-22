@@ -462,11 +462,12 @@ test("座舱 LiveMonitor (live=false): 不出算法生成的事件, 只列端口
   assert.equal(onlineColor(render({ ports, online: 0, total: 3, live: false })), CORAL);
   assert.equal(onlineColor(render({ ports, online: 3, total: 3, live: false })), LIME);
 
-  // 对外看板 (live=true): 照旧出事件 (一行)、在线数照旧绿色; 灰色 (数据不新) 的两个端口不动, 另外 3 个还在动
-  const pub = render({ ports, online: 0, total: 7, live: true });
+  // 对外看板 (live=true): 照旧出事件 (一行); 在线数有一个在跑就是绿的, 一个都没有就和端口一样灰 (「0/5」不写成绿的); 灰色 (数据不新) 的两个端口不动, 另外 3 个还在动
+  const pub = render({ ports, online: 3, total: 7, live: true });
   assert.ok(Object.values(EVENT_LINES).some((re) => re.test(text(pub))), text(pub));
   assert.equal((pub.match(/class="lm-dot"/g) ?? []).length, 3);
   assert.equal(onlineColor(pub), LIME);
+  assert.equal(onlineColor(render({ ports, online: 0, total: 7, live: true })), MUTE);
 });
 
 test("座舱分区导航的滑动胶囊: 宽高直接设成按钮尺寸 + translate3d(x, y), 不对带边框的盒子做 scaleX; 看板选战线是面积图上的按钮, 选中那块 aria-pressed、别的变暗", () => {
@@ -521,8 +522,8 @@ test("/board 手机宽度: Top 爆款表列宽走 .bf-hits-grid (≤560px 收窄
   for (const g of grids) assert.ok(!/grid-template-columns/.test(g), g);
   assert.match(html, /\.bf-hits-grid\{display:grid;grid-template-columns:minmax\(96px,1fr\) minmax\(0,4fr\) 84px;gap:16px\}/);
   assert.match(html, /@media\(max-width:560px\)\{.*\.bf-hits-grid\{grid-template-columns:76px minmax\(0,1fr\) 64px;gap:10px\}/);
-  // 系统解构: 宽屏是 SVG, ≤560px 藏 SVG、显示 5 个阶段 (SVG 上不许写 inline display, 不然压过断点)
-  assert.match(html, /@media\(max-width:560px\)\{\.sd-svg\{display:none\}\.sd-list\{display:grid\}\}/);
+  // 系统解构: 宽屏是 SVG, ≤920px (图缩下去字不到 13px) 藏 SVG、显示 5 个阶段 (SVG 上不许写 inline display, 不然压过断点)
+  assert.match(html, /@media\(max-width:920px\)\{\.sd-svg\{display:none\}\.sd-list\{display:grid\}\}/);
   const svgTag = html.match(/<svg class="sd-svg"[^>]*>/)?.[0];
   assert.ok(svgTag && !/display:/.test(svgTag), svgTag);
   const list = html.match(/<ol class="sd-list"[^>]*>([\s\S]*?)<\/ol>/);
@@ -538,6 +539,8 @@ test("累计曝光: 首页、/board 大数、各战线加起来是同一个数, 
   const board = await renderPublic("app/board/page.tsx", views);
   const { fronts, totalImp } = propsWith(board.tree, "fronts");
   assert.equal(fronts.reduce((s, f) => s + f.dImp, 0), totalImp);
+  assert.ok(fronts.length > 5);
+  assert.equal(new Set(fronts.slice(0, 8).map((f) => f.color)).size, Math.min(8, fronts.length), "两条战线撞了颜色: 爆款榜的条靠颜色对上面积图");
   assert.match(home.html, new RegExp(`<dt>累计内容曝光[\\s\\S]*?</dt><dd>${cnNum(totalImp)}</dd>`), `首页不是 ${cnNum(totalImp)}`);
   assert.ok(board.text.includes(`${cnNum(totalImp)} 累计内容曝光`), "/board 大数不是这个数");
   assert.equal(board.text.split(cnNum(totalImp)).length - 1, 1, "/board 上总曝光只写一遍 (TV D-277)");
@@ -628,6 +631,13 @@ test("/board 取数失败 (o.ok=false) 不对外显示一屏 0: 数字都是「�
   assert.equal(home.split("公开展示口径").length - 1, 1, "首页的数和 /board 同一层, 也要说一次");
   assert.ok(homeHtml.indexOf("公开展示口径") < homeHtml.indexOf("累计内容曝光"), "说在数前面");
   for (const has of ["命中率", "Top 爆款", "单月最高曝光"]) assert.ok(live.includes(has), has);
+  // 首页第一屏先说做什么 (原来的主张), 再摆数
+  assert.match(homeHtml, /<h1>从策略到执行到效果,<br\/>一站式<span[^>]*>增长服务<\/span>。<\/h1>/);
+  // 只有按月 / 按天那份没读到: 写「—」「同步中」, 不写 0
+  const noMonth = await render(() => dash.getBoardDashboardData(createFakeSb(makeFixtureViews(), null, ["v_dash_monthly"])));
+  assert.match(noMonth, /— 单月最高曝光 · 同步中 — 单月最多爆款 · 同步中/);
+  const noDay = await render(() => dash.getBoardDashboardData(createFakeSb(makeFixtureViews(), null, ["v_dash_pub_activity"])));
+  assert.match(noDay, /一周投放节奏 同步中/);
   assert.match(live, /端口在线/);
   assert.ok(!live.includes("公开战绩快照同步中"));
 });

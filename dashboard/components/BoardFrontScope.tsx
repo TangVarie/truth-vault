@@ -86,7 +86,7 @@ export function BoardHeroCard({ span }: { span: string }) {
   // 取数失败 (oOk=false, 全 0) 时数字显示「—」, 不对外显示「0 曝光」
   const big = current ? (current.dImp > 0 ? cnNum(current.dImp) : "—") : oOk ? cnNum(totalImp) : "—";
   return (
-    <section className={`bb-card bf-hero${oOk ? "" : " s12"}`}>
+    <section className={`bb-card bf-hero${oOk && fronts.length > 0 ? "" : " s12"}`}>
       {/* 全页只在这里说一次: 对外的数是展示口径 */}
       <span className="bf-disclose">公开展示口径</span>
       <div style={{ marginTop: "auto" }}>
@@ -134,6 +134,8 @@ export function treemap(values: number[], W: number, H: number): Box[] {
 
 // 占比到这个数才进大图; 再小的块放不下字, 排到图下面一排一样大的小格里
 const MAP_MIN_PCT = 4;
+// 占比到这个数, 块上放得下「N 资产 · N 爆款」, 悬停就不再重复一遍; 选中的那块也不出 (数已经在大数和漏斗里)
+const FACTS_SHOWN_PCT = 20;
 
 export function BoardFrontMap() {
   const { fronts, active, setActive } = useScope();
@@ -153,7 +155,7 @@ export function BoardFrontMap() {
         className={`bf-block${style ? "" : " bf-small"}${on ? " on" : active ? " dim" : ""}`}
         aria-pressed={on}
         aria-label={`${p.label}, ${p.dImp > 0 ? `曝光 ${cnNum(p.dImp)}, 占 ${Math.round(p.pct)}%` : NO_IMP}, ${facts}`}
-        data-tip={facts}
+        data-tip={on || p.pct >= FACTS_SHOWN_PCT ? undefined : facts}
         onClick={() => setActive(on ? null : p.id)}
         style={{ ...style, "--c": p.color } as CSSProperties}
       >
