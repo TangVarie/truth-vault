@@ -4,6 +4,7 @@ import { AMPLIFY, cnNum, comma, frontLabel, frontShort } from "@/config/showcase
 import { getBoardDashboardData } from "@/lib/dashboard-data";
 import { applyPublicBoardAdjustments, publicFrontKeys } from "@/lib/public-board-adjustments";
 import { ageHours, bjShort } from "@/lib/time";
+import { contactLink } from "@/lib/contact";
 import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
 import SystemDeconstruct from "@/components/SystemDeconstruct";
@@ -85,6 +86,8 @@ export default async function BoardPage() {
   const { o, projects, projectTier, hits, monthly, activity, pulse } = applyPublicBoardAdjustments(await getBoardDashboardData());
   // 取数失败 / 没配库 (o.ok=false, 全 0): 数字一律「—」、不放实时监测条, 不对外显示一屏 0 (同首页, D-228)
   const syncing = !o.ok;
+  const contact = contactLink();   // 收尾按钮指到哪; null = 没填
+  const ctaStyle = { background: INKC, color: "#fff", borderRadius: 999, padding: "13px 28px", fontSize: 15, fontWeight: 700, textDecoration: "none" };
   // LIVE 只在库里最近一次更新离库里此刻不到 48 小时时显示 (时间按北京); 更久或读不到就写「快照 MM-DD」, 不说 LIVE
   const isFresh = (last?: string | null) => { const h = ageHours(last, pulse?.server_now); return h !== null && h <= 48; };
   const fresh = isFresh(pulse?.last_update);
@@ -273,7 +276,11 @@ export default async function BoardPage() {
                 <div style={{ fontFamily: mono, fontSize: 11, letterSpacing: "0.16em", opacity: 0.6 }}>LET&apos;S TALK</div>
                 <h2 style={{ fontSize: "clamp(26px,3.4vw,46px)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.06, marginTop: 8 }}>把你的品类,做成下一条<br />公开战绩。</h2>
               </div>
-              <Link href="/" data-pub-navlink="" style={{ background: INKC, color: "#fff", borderRadius: 999, padding: "13px 28px", fontSize: 15, fontWeight: 700, textDecoration: "none" }}>预约策略咨询 →</Link>
+              {contact ? (
+                <a href={contact} {...(contact.startsWith("https:") ? { target: "_blank", rel: "noopener noreferrer" } : {})} style={ctaStyle}>预约策略咨询 →</a>
+              ) : (
+                <Link href="/" data-pub-navlink="" style={ctaStyle}>返回首页 →</Link>
+              )}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 12px", marginTop: 22, fontSize: 13, fontWeight: 600 }}>
               {["策略定制", "内容生产", "分发执行", "效果复盘"].map((s, i) => (

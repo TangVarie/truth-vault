@@ -874,6 +874,38 @@ test("公开页不带真实项目代号: / 和 /board 的 HTML、组件属性里
   }
 });
 
+test("/board 收尾按钮: 填了联系方式就写「预约策略咨询」并指过去; 没填或填错写「返回首页」指回首页", async () => {
+  const { contactLink } = loadTs("lib/contact.ts");
+  const logged = [];
+  const origError = console.error;
+  const prev = process.env.PUBLIC_CONTACT_URL;
+  console.error = (...args) => { logged.push(args.join(" ")); };
+  try {
+    for (const v of [undefined, "", "   "]) assert.equal(contactLink(v ?? ""), null);
+    assert.deepEqual(logged, []);
+    const bad = ["wechat-abc", "http://form.example.invalid/x", "javascript:alert(1)", "data:text/html,x", "/login", "mailto:", "https://u:p@form.example.invalid/"];
+    for (const v of bad) assert.equal(contactLink(v), null, v);
+    assert.equal(logged.length, bad.length);
+    assert.ok(!logged.join().includes("example.invalid"), "日志不带填的值");
+
+    const button = async (value) => {
+      if (value === undefined) delete process.env.PUBLIC_CONTACT_URL; else process.env.PUBLIC_CONTACT_URL = value;
+      const { html } = await renderPublic("app/board/page.tsx", makeFixtureViews());
+      const all = [...html.matchAll(/<a ([^>]*)>(预约策略咨询|返回首页) →<\/a>/g)];
+      assert.equal(all.length, 1);
+      return [all[0][2], all[0][1].match(/href="([^"]*)"/)[1], /target="_blank"/.test(all[0][1]) && /rel="noopener noreferrer"/.test(all[0][1])];
+    };
+    assert.deepEqual(await button(undefined), ["返回首页", "/", false]);
+    assert.deepEqual(await button("随便写的"), ["返回首页", "/", false]);
+    assert.deepEqual(await button(" https://form.example.invalid/ask "), ["预约策略咨询", "https://form.example.invalid/ask", true]);
+    assert.deepEqual(await button("mailto:hi@example.invalid"), ["预约策略咨询", "mailto:hi@example.invalid", false]);
+    assert.deepEqual(await button("tel:+8600000000"), ["预约策略咨询", "tel:+8600000000", false]);
+  } finally {
+    console.error = origError;
+    if (prev === undefined) delete process.env.PUBLIC_CONTACT_URL; else process.env.PUBLIC_CONTACT_URL = prev;
+  }
+});
+
 // 口令限次的两个路由共用一份模块缓存 (同一个函数实例); 时钟和口令都是假的
 async function withThrottleRoutes(fn) {
   const names = ["DASHBOARD_PASSWORD", "WORKBENCH_PASSWORD", "AUTH_SECRET"];
