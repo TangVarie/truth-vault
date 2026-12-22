@@ -308,6 +308,14 @@ def check_feishu_client():
     with FakeFeishu([_err(200, 1254290), _ok(1, False)]) as h:
         _records()
     assert len(h.calls) == 2 and h.big_sleeps() == [1], f'F6: {h.sleeps}'
+    # F6b HTTP 200 + 1254002 Fail (12-22 夜跑 5 张表都死在第 1 页) → 同一页再试, 等 1 / 2 秒; 一直不好 → 试满 3 次照样报
+    with FakeFeishu([_err(200, 1254002, 'Fail'), _err(200, 1254002, 'Fail'), _ok(1, True, 'PT1'), _ok(2, False)]) as h:
+        assert len(_records()) == 4
+    assert [c[1].get('page_token') for c in h.calls] == [None, None, None, 'PT1'] and h.big_sleeps() == [1, 2], \
+        f'F6b: {[c[1] for c in h.calls]} {h.sleeps}'
+    exc, s, h = _fails([_err(200, 1254002, 'Fail')] * 3)
+    assert len(h.calls) == 3 and h.big_sleeps() == [1, 2] and (exc.status, exc.code) == (200, 1254002) and '共试 3 次' in s, \
+        (len(h.calls), h.sleeps, s)
 
     # F7 5xx 照旧退避 1 / 2 秒、最多 3 次; 试满了报 FeishuAPIError (不是 requests.HTTPError), 回包不是 JSON 也说得清
     with FakeFeishu([FakeResp(503), FakeResp(503), _ok(1, False)]) as h:
@@ -446,7 +454,7 @@ def check_feishu_client():
     for fn in (sync.FeishuClient.list_records, sync.FeishuClient.list_field_names, sync.FeishuClient._get_with_retry,
                sync.FeishuClient._ensure_token):
         assert '.raise_for_status(' not in inspect.getsource(fn), f'{fn.__name__} 又用回了 raise_for_status()'
-    print('  Feishu client: 400 同一页只再试一次 · 1254607 / 5xx 退避 · 429 按回包头等 · 401 刷一次 token · '
+    print('  Feishu client: 400 同一页只再试一次 · 1254607 / 1254002 / 5xx 退避 · 429 按回包头等 · 401 刷一次 token · '
           '重试也一样错的 code 立刻报 · 报错带 code / msg、不带 URL / app_token / view_id · 读超时也重试 · 刷 token 不占次数 · '
           'code=0 可回包没有 data 也报、不当空页 · 换 token 也按瞬时错误重试 (F0-F15) ✓')
 
@@ -506,6 +514,8 @@ def _parity_scripts():
         lambda: [_err(429, 99991400)] * 3,
         lambda: [_err(400, 99991400), _ok(1, False)],
         lambda: [_err(200, 1254290), _ok(1, False)],
+        lambda: [_err(200, 1254002, 'Fail'), _ok(1, False)],
+        lambda: [_err(200, 1254002, 'Fail')] * 3,
         lambda: [FakeResp(503), FakeResp(503), _ok(1, False)],
         lambda: [FakeResp(503)] * 3,
         lambda: [FakeResp(401, dict(code=99991663, msg='synthetic')), _ok(1, True, 'PT1'), _ok(2, False)],

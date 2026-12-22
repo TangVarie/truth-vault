@@ -114,6 +114,9 @@ logger = setup_logger("sync_feishu_notes")
 # 报错只写 状态码 · code · msg · 第几页 · 共试几次 · log_id, 不写 URL / app_token / page_token / view_id。
 # code 出自飞书文档「列出记录」的错误码表、「通用错误码」页和「频控策略」页(11-26 查):
 #   · 1254607 Data not ready、1254036 Base is copying(都是 HTTP 400)、1255040(HTTP 504): 文档说等一会儿重试;
+#   · 1254002 Fail(HTTP 200, 12-22 加): 笼统的失败。文档说偶尔出现可能是服务器超时或不稳定, 重试。12-22 夜跑 5 个项目都在
+#     第 1 页撞上它(每次都是起跑约 10 秒之后), 当时算「HTTP 200 但 code 不认得」一次就报, 整晚没入库; 一小时后补跑全好了。
+#     文档说 table_id 错也可能回它: 那种多试 2 次照样报;
 #   · 频控: HTTP 429 + 99991400(有些老接口回 HTTP 400), 回包头 x-ogw-ratelimit-reset 是还要等几秒; 1254290 TooManyRequest
 #     (HTTP 200 + code);
 #   · 99991663 / 99991664 token 失效: 同 401, 刷一次 token;
@@ -123,7 +126,7 @@ logger = setup_logger("sync_feishu_notes")
 # 不从第 1 页重来: 前面几页已经 yield 出去了。一次请求最多等 2 次(每次 ≤ 10 秒), 加上原有的 3 × 30 秒超时。
 _FEISHU_TOKEN_CODES = frozenset({99991663, 99991664})
 _FEISHU_RATE_CODES = frozenset({99991400, 1254290})
-_FEISHU_TRANSIENT_CODES = frozenset({1254607, 1254036, 1255040})
+_FEISHU_TRANSIENT_CODES = frozenset({1254607, 1254036, 1255040, 1254002})
 _FEISHU_NEVER_RETRY_CODES = frozenset({
     1254003, 1254004, 1254005, 1254011, 1254016, 1254018, 1254024, 1254030, 1254040, 1254041, 1254042,
     1254045, 1254301, 1254302, 1254303, 91402, 99991401, 99991661, 99991672, 99992402,
