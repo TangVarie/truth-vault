@@ -175,6 +175,13 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #   - schemas/notes_v1_44_paid_boost_date_span.sql → 「开投时间」里的一段日子 (「12/10-12/12」) 算一次投流, 日子 = 开投那天 (D-252):
 #         只换 tv_parse_boost_start_elem 的函数体、加一个辅助函数, 两张视图的定义不动, 规则和 linkcheck 的 boosts.date_span 一样。
 #         在 v1_43 之后跑 (之后别单独重跑 v1_43); 可重跑 (夹具 check_paid_boost_v1_44.sql)。
+#   - schemas/notes_v1_45_note_seen_days.sql → schemas/notes_v1_46_note_seen_days_backfill.sql →
+#     schemas/notes_v1_47_paid_boost_readings_seen_days.sql → schemas/notes_v1_48_audit_skip_pure_stamp.sql
+#         让 audit_log 涨慢 (D-261), 四份按这个顺序跑, 前一步没好后一步自己停下: ① 建小表 note_seen_days (一篇一个月一行, 记哪天读到过),
+#         触发器每次盖戳都记它一笔 ② 从 audit_log 补历史 ③ v_paid_boost_readings 改从小表读「哪天读到过」 ④ 只盖了戳的更新不再写 audit_log。
+#         不是同步的前置, 代码不用改; 不删 audit_log 的旧行。在 v1_44 之后跑, 避开上午的同步 (北京 10:15–12:00) 和有人手动跑同步的时候; 都可重跑, 退回办法在各自文件头。
+#         之后别再整份重跑 notes_v1_2 (触发器函数会换回老的) 和 notes_v1_22 (视图会换回老的)。跑完对照 verify #118 / #119
+#         (夹具 check_note_seen_days_pg.py)。
 #   - autowriter-migrations/001_create_autowriter_schema.sql → 把 autowriter 表从 public 迁到 autowriter schema
 #   - autowriter-migrations/002_add_external_source.sql     → items 加 (external_source, external_source_id) 列
 #         + per-user partial UNIQUE (user_id, external_source, external_source_id) WHERE external_source IS NOT NULL.

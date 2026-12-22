@@ -922,6 +922,26 @@ SELECT '117', 'I · 数据一致性',
     '跑完应为 0; 之后 essence 每写一次人群画像都和 essence_annotated_at 同一刻盖戳 (annotate_essence_pass.write_essence_back). '
     '跑完还 > 0 = 合并之前那几晚标的漏了 (再跑一遍 v1_40, 能重跑), 或者有别的路径写了人群画像 / essence 时间却没写这一列, 要查是哪条路径.'
 
+-- ── D-261 (notes_v1_45 – v1_48) 追加的行 ───────────────────────────────────
+UNION ALL
+SELECT '118', 'I · 数据一致性',
+    '小表 note_seen_days 漏了几个 帖×天 (audit_log 里有盖戳、小表里没有或记得更早)',
+    COALESCE(pg_temp.safe_count($q$SELECT COUNT(*) FROM truth_vault.v_note_seen_gaps$q$)::TEXT, 'N/A'),
+    '0',
+    'N/A = notes_v1_45 还没跑. > 0 = v1_46 还没补历史, 或者有人整份重跑了 notes_v1_2 把触发器函数换回老的 (小表停在那天, 投流前后读数跟着缺): '
+    '依次重跑 notes_v1_45、notes_v1_46, 原来跑到 v1_48 的话再跑 notes_v1_48; 都可以重跑, 什么都不丢 (这条要把 audit_log 过一遍, 几秒).'
+
+UNION ALL
+SELECT '119', 'I · 数据一致性',
+    '触发器已经不记「只盖了戳」的更新、投流读数视图却还从 audit_log 读「哪天读到过」的 (0 = 没有这种错配)',
+    COALESCE(pg_temp.safe_count(
+        $q$SELECT COUNT(*) FROM pg_proc WHERE oid = 'truth_vault.audit_row_change'::regproc AND prosrc LIKE '%v1.48:%'
+        AND pg_get_viewdef('truth_vault.v_paid_boost_readings'::regclass) NOT LIKE '%v_note_seen_days%'$q$
+    )::TEXT, 'N/A'),
+    '0',
+    '1 = 有人重跑了 notes_v1_22 (它把视图换回老的), 投流前后读数会把很多天写成「那天没有完整同步」: '
+    '依次重跑 notes_v1_32、v1_42、v1_43、v1_44、v1_47. 数据没丢, 都在小表里.'
+
 )
 SELECT
     ord, section, check_name,

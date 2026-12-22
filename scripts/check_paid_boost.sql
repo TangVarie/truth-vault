@@ -241,6 +241,13 @@ INSERT INTO truth_vault.audit_log (schema_name, table_name, row_id, operation, c
 INSERT INTO truth_vault.audit_log (schema_name, table_name, row_id, operation, changed_cols, occurred_at)
 VALUES ('truth_vault', 'notes', 'CI_V22B_recent', 'INSERT', '{"comments_count": 2, "last_seen_run_id": "r0"}',
         (now() AT TIME ZONE 'UTC') - interval '2 days');
+-- v1_47 起视图从小表 note_seen_days 读「哪天读到过」; 夹具是手写进 audit_log 的, 触发器没见过, 照生产那样补一遍历史。还没跑 v1_45 就跳过。
+SELECT to_regclass('truth_vault.v_note_seen_gaps') IS NOT NULL AS has_seen \gset
+\if :has_seen
+\o /dev/null
+\i schemas/notes_v1_46_note_seen_days_backfill.sql
+\o
+\endif
 
 -- ═══ (f) F2 读数逐格对 ═══════════════════════════════════════════════
 DO $$
@@ -324,6 +331,9 @@ END $$;
 DELETE FROM truth_vault.notes WHERE project_id = 'CI_V22';
 DELETE FROM truth_vault.projects WHERE project_id = 'CI_V22';
 DELETE FROM truth_vault.audit_log WHERE row_id LIKE 'CI\_V22%';
+\if :has_seen
+DELETE FROM truth_vault.note_seen_days WHERE note_id LIKE 'CI\_V22%';
+\endif
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM truth_vault.notes WHERE note_id LIKE 'CI\_V22%')

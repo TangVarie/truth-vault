@@ -1290,6 +1290,13 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_43_paid_boost_multi_select.sql -f schemas/notes_v1_43_paid_boost_multi_select.sql -f scripts/check_paid_boost_v1_43.sql
       - name: "v1.44 「开投时间」里的一段日子算一次投流 (D-252; 跑两遍幂等 + 夹具 check_paid_boost_v1_44.sql, 内含 v1_43 及更早的旧夹具)"
         run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_44_paid_boost_date_span.sql -f schemas/notes_v1_44_paid_boost_date_span.sql -f scripts/check_paid_boost_v1_44.sql
+      - name: "v1.45–v1.48 只盖了戳的更新不再写 audit_log (D-261; 小表 note_seen_days → 补历史 → 视图改读小表 → 触发器跳过; 先模拟最坏默认授权, 各跑两遍; 夹具与反证 check_note_seen_days_pg.py)"
+        run: |
+          python3 scripts/check_note_seen_days_pg.py seed
+          G="ALTER DEFAULT PRIVILEGES IN SCHEMA truth_vault"
+          psql -v ON_ERROR_STOP=1 -q -c "$G GRANT ALL ON TABLES TO anon, authenticated" -f schemas/notes_v1_45_note_seen_days.sql -f schemas/notes_v1_45_note_seen_days.sql -c "$G REVOKE ALL ON TABLES FROM anon, authenticated"
+          psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_46_note_seen_days_backfill.sql -f schemas/notes_v1_46_note_seen_days_backfill.sql -f schemas/notes_v1_47_paid_boost_readings_seen_days.sql -f schemas/notes_v1_47_paid_boost_readings_seen_days.sql -f schemas/notes_v1_48_audit_skip_pure_stamp.sql -f schemas/notes_v1_48_audit_skip_pure_stamp.sql
+          python3 scripts/check_note_seen_days_pg.py check
       - name: Verify rows + AU-F02b owner SQL on PG (batch 1)
         run: python3 scripts/check_verify_rows_pg.py
       - name: strategy v1 策略版本 (owner 12-08; 先模拟最坏默认授权、跑两遍; 夹具 check_strategy_pg.sql; 同一项目两路并发编号 1,2; 列级授权和 policy 让自检报错; 再跑一遍什么都不变)
