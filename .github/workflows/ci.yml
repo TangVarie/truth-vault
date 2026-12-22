@@ -6652,6 +6652,8 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_42_paid_boost_g26_columns.sql -f schemas/notes_v1_42_paid_boost_g26_columns.sql -f scripts/check_paid_boost_v1_42.sql
       - name: "v1.43 投流视图读多选投流列, 每次都算 (D-247; 跑两遍幂等 + 夹具 check_paid_boost_v1_43.sql, 内含 v1_22 / v1_32 / v1_42 旧夹具)"
         run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_43_paid_boost_multi_select.sql -f schemas/notes_v1_43_paid_boost_multi_select.sql -f scripts/check_paid_boost_v1_43.sql
+      - name: "v1.44 「开投时间」里的一段日子算一次投流 (D-252; 跑两遍幂等 + 夹具 check_paid_boost_v1_44.sql, 内含 v1_43 及更早的旧夹具)"
+        run: psql -v ON_ERROR_STOP=1 -q -f schemas/notes_v1_44_paid_boost_date_span.sql -f schemas/notes_v1_44_paid_boost_date_span.sql -f scripts/check_paid_boost_v1_44.sql
       - name: Verify rows + AU-F02b owner SQL on PG (batch 1)
         run: python3 scripts/check_verify_rows_pg.py
       - name: strategy v1 策略版本 (owner 12-08; 先模拟最坏默认授权、跑两遍; 夹具 check_strategy_pg.sql; 同一项目两路并发编号 1,2; 列级授权和 policy 让自检报错; 再跑一遍什么都不变)
