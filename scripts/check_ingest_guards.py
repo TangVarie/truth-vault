@@ -30,6 +30,8 @@ main 的计数和告警借 §9 那一趟端到端核。反证 (12-02 临时替�
 
 §0 / §11 (D-235): 隔离写入的重试认 PostgREST 自己的 503 / 504 码 (PGRST000-003) 和 httpx 超时 / 断线, 永久错误照旧 1 次就抛;
 main 里每处 quarantine_writer.write 都在 try 里 (AST), 继承分支写隔离表抛了只算这一行没处理成, 后面的行照常入库。
+§0b (2026-12-22): 早就在隔离表里的行不再一行发一个请求 (12-21 那晚 331 行、约 200 秒全花在这上面): 先把本项目已有的
+键读一次, 结果和一行一行写完全一样; 读不到就照旧写。反证: 不看已有的键 / 键不带 reason / 不按项目分 / 只读第一页 → §0b 红。
 反证 (12-17 在临时副本里实跑): 继承分支的写入挪回 try 外 → §11 AST 和行为两处都红; 判据改回只认 502/503/504 → §0 红。
 
 跑法: cd scripts && python check_ingest_guards.py
@@ -37,7 +39,10 @@ main 里每处 quarantine_writer.write 都在 try 里 (AST), 继承分支写隔�
 from __future__ import annotations
 
 import ast
+import logging
+import os
 import re
+import types
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -858,6 +863,100 @@ def check_quarantine_retry():
     print("  §0 隔离写入: 代理层 5xx / PostgREST 503·504 (PGRST000-003) / httpx 超时断线 重试, 永久错误 1 次就抛, 共享预算 ✓")
 
 
+class _QuarantineDB:
+    """假的隔离表: 按真表的唯一键 (project, record, reason) 去重, 冲突不动、只回新插进去的行; record 为空的可以并存。"""
+
+    def __init__(self, rows=(), read_error=None):
+        self.rows = [dict(r, quarantine_id=i) for i, r in enumerate(rows)]
+        self.read_error, self.reads, self.writes = read_error, 0, 0
+
+    def schema(self, name):
+        assert name == "truth_vault"
+        return self
+
+    def table(self, name):
+        assert name == "undeclared_fields_quarantine"
+        return _QuarantineQuery(self)
+
+
+class _QuarantineQuery:
+    def __init__(self, db):
+        self.db, self.project, self.row, self.span = db, None, None, (0, 0)
+
+    def select(self, cols):
+        assert {"quarantine_id", "feishu_record_id", "reason"} <= {c.strip() for c in cols.split(",")}, cols
+        return self
+
+    def eq(self, col, value):
+        assert col == "project_id"
+        self.project = value
+        return self
+
+    def order(self, *_a, **_k): return self
+
+    def range(self, start, end):
+        self.span = (start, end + 1)
+        return self
+
+    def upsert(self, row, *, on_conflict, ignore_duplicates):
+        assert on_conflict == "project_id,feishu_record_id,reason" and ignore_duplicates is True
+        self.row = row
+        return self
+
+    def execute(self):
+        db = self.db
+        if self.row is None:
+            db.reads += 1
+            if db.read_error:
+                raise db.read_error
+            hit = [dict(r) for r in db.rows if r["project_id"] == self.project]
+            return types.SimpleNamespace(data=hit[slice(*self.span)])
+        db.writes += 1
+        key = ("project_id", "feishu_record_id", "reason")
+        if self.row["feishu_record_id"] and any(all(r[k] == self.row[k] for k in key) for r in db.rows):
+            return types.SimpleNamespace(data=[])
+        db.rows.append(dict(self.row, quarantine_id=len(db.rows)))
+        return types.SimpleNamespace(data=[db.rows[-1]])
+
+
+def check_quarantine_known_rows():
+    """早就在表里的隔离行不再一行发一个请求: 结果 (回的 True / False、表里最后的行) 和一行一行写完全一样, 请求少了。"""
+    from unittest.mock import patch
+
+    def row(rid, reason="missing_required:raw_content", pid="demo", **kw):
+        return dict({"project_id": pid, "feishu_record_id": rid, "reason": reason, "status": "pending"}, **kw)
+
+    seeded = [row(f"r{i}") for i in range(1500)]              # 跨过一页 (1000 行), 第二页的也要认得
+    seeded += [row("acked", status="reviewed"), row("r1", pid="other"), row("only_other", pid="other"), row(None)]
+    # (record_id, reason): 一页内 / 第二页 / 人认领过的 / 同一条记录换了 reason / 只在别的项目有 / 没有 record_id 两次 / 新的、当晚又来一次
+    miss, new = "missing_required:raw_content", "undeclared_fields:新列"
+    asks = [("r1", miss), ("r1400", miss), ("acked", miss), ("r1", new), ("only_other", miss), (None, miss), (None, miss),
+            ("fresh", miss), ("fresh", miss)]
+
+    def run(db, writer):
+        got = [writer.write(db, "demo", rid, {"x": 1}, ["c"], reason=reason) for rid, reason in asks]
+        return got, [(r["project_id"], r["feishu_record_id"], r["reason"], r["status"]) for r in db.rows]
+
+    class _OneByOne:                                          # 以前的写法: 每一行都发
+        def write(self, sb, pid, rid, fields, cols, *, reason):
+            return engine.quarantine_record(sb, pid, rid, fields, cols, reason=reason)
+    old_db, new_db = _QuarantineDB(seeded), _QuarantineDB(seeded)
+    old, new_ = run(old_db, _OneByOne()), run(new_db, engine._QuarantineWriter())
+    assert old == new_, f"§0b 结果要和一行一行写一样: {old[0]} / {new_[0]}"
+    assert new_[0] == [False, False, False, True, True, True, True, True, False], new_[0]
+    assert (old_db.writes, new_db.writes) == (9, 6) and new_db.reads == 3, \
+        f"§0b 早就在表里的 3 行不该再发请求, 已有的键只读一次 (2 页 + 翻到空页): {new_db.writes} / {new_db.reads}"
+    # 读不到已有的键: 照旧一行一行写, 只试读一次, 结果一样; 公开日志不带报错正文
+    broken = _QuarantineDB(seeded, read_error=RuntimeError("private-row"))
+    with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), patch.object(logging.getLogger("_common"), "warning") as warn:
+        assert run(broken, engine._QuarantineWriter()) == old
+    assert broken.writes == 9 and broken.reads == 1, (broken.writes, broken.reads)
+    text = " ".join(map(str, warn.call_args.args))
+    assert warn.call_count == 1 and "一行一行写" in text and "private-row" not in text, text
+    print("  §0b 早就在表里的隔离行不再发请求: 回的结果和表里的行跟一行一行写一样 (跨页 / 认领过的 / 换 reason / 别的项目 / "
+          "没 record_id); 读不到就照旧写 ✓")
+
+
 # ── §11 继承分支的隔离写入抛了不中断整个项目 (D-235) ────────────────────────────────────────
 class _CallsInTry:
     """main 里每个 quarantine_writer.write(...) 调用都要落在某个 try 的 body 里 (被 except 接住)。"""
@@ -949,6 +1048,7 @@ def check_quarantine_write_failure_contained() -> None:
 
 def main() -> int:
     check_quarantine_retry()
+    check_quarantine_known_rows()
     check_future_publish_time()
     check_cleared_status()
     check_unmapped_status_flag()

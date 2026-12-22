@@ -83,6 +83,7 @@ from _common import (
     posthoc_done_labels,
     public_log,
     fetch_acknowledged_quarantine,
+    fetch_quarantined_keys,
     quarantine_record,
     resolve_feishu_tables,
     scrub_feishu_coords,
@@ -3007,12 +3008,20 @@ _QUARANTINE_RETRY_CODES = frozenset({"502", "503", "504", "PGRST000", "PGRST001"
 
 
 class _QuarantineWriter:
-    """仅重试有唯一键、冲突时不覆盖的隔离写入。整个项目共享短暂故障的等待上限。"""
+    """仅重试有唯一键、冲突时不覆盖的隔离写入。整个项目共享短暂故障的等待上限。
+
+    早就在表里的行不再发请求: 第一次要写的时候把本项目已有的键读一次, 在里面的直接回 False (和发过去、撞上唯一键、
+    什么都不改时库回的一样)。没有隔离行的项目一次都不读; 读不到就照旧一行一行写。"""
 
     def __init__(self, retry_budget: int = 6):
         self.remaining = retry_budget
+        self._known: dict[str, set[tuple[str, str]]] = {}      # project_id → 已有的 (record_id, reason)
 
     def write(self, sb, project_id, record_id, fields, columns, *, reason):
+        if project_id not in self._known:
+            self._known[project_id] = fetch_quarantined_keys(sb, project_id)
+        if (record_id, reason) in self._known[project_id]:
+            return False
         for attempt in range(3):
             try:
                 fresh = quarantine_record(sb, project_id, record_id, fields, columns, reason=reason)

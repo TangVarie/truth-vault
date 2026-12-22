@@ -1454,6 +1454,32 @@ def fetch_acknowledged_quarantine(
     }
 
 
+def fetch_quarantined_keys(client: Client, project_id: str) -> set[tuple[str, str]]:
+    """本项目隔离表里已经有的 {(feishu_record_id, reason)} (什么 status 都算), 和 quarantine_record 的去重键同一套。
+
+    给 _QuarantineWriter 用: 每晚重复冒出来的隔离行 (12-21 那晚 331 行) 早就在表里, 一行一个请求去写也是「冲突就不动」。
+    先读一次, 在里面的就不用再写。读不到就返回空集 = 照旧一行一行写, 结果一样, 只是慢。
+    """
+    try:
+        rows = fetch_all_pages(
+            client.schema("truth_vault")
+            .table("undeclared_fields_quarantine")
+            .select("quarantine_id, feishu_record_id, reason")
+            .eq("project_id", project_id),
+            order_by="quarantine_id",
+        )
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "读取 %s 已有的隔离行失败(%s) —— 这一轮照旧一行一行写, 结果一样, 只是慢。",
+            project_id, exc_for_log(exc),
+        )
+        return set()
+    return {
+        (r["feishu_record_id"], r["reason"])
+        for r in rows if r.get("feishu_record_id")
+    }
+
+
 def ensure_account_exists(
     client: Client,
     account_id: Optional[str],
