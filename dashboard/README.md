@@ -36,7 +36,7 @@ npm run dev                  # http://localhost:3000
 1. Vercel → **New Project** → 连 GitHub repo `TangVarie/truth-vault`。
 2. **Root Directory** 设为 `dashboard`(关键:从子目录部署)。
 3. **Environment Variables** 配 `SUPABASE_URL` + `SUPABASE_ANON_KEY`(`/` 和 `/board` 只认 anon,没配就显示「同步中」;`/console` 在没配 anon 时还会用历史上配过的 `SUPABASE_SERVICE_ROLE_KEY`,但看板不需要它——2026-10-08 审计 B-12:Vercel 上若还挂着 service_role,换成 anon 后把 service_role 从 Vercel 删掉,少一个轮换点)。
-4. Deploy → 得到 `*.vercel.app` 网址。
+4. Deploy → 得到 `*.vercel.app` 网址。现在线上的是 `https://truth-vault-ten.vercel.app`(12-22 核过);不带 `-ten` 的那个是别人的网站,别抄错。
 
 ## 自定义域名(Phase 4)
 Vercel 项目 → **Settings → Domains** → 加域名 → 按提示配一条 DNS(CNAME)。后期随时换/加。

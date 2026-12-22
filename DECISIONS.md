@@ -12304,6 +12304,8 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
 
 **等 owner 的**：在生产库整份跑一次 `notes_v1_44`（OPEN-ITEMS §8）。跑之前这几篇照旧读不出来，不影响别的。跑完核：`v_paid_boost_events` 按 12-22 的数从 47 行、43 篇变成 50 行、46 篇（5 篇里 2 篇的「投流结果」是「没投上」，照旧不算）；两张视图仍是 25 / 58 列；两个函数 anon / authenticated 没有权限、service_role 有。
 
+**执行记录（2026-12-22）**：TangVarie/truth-vault#458 08:54 UTC 合并（`1654e82`），`notes_v1_44` 当天已在生产库跑过。12-22 只读核过，和上面写的一条不差：`v_paid_boost_events` 50 行、46 篇；两张视图 25 / 58 列；`tv_parse_boost_day_text`、`tv_parse_boost_start_elem` 都在，anon / authenticated 没有权限、service_role 有；拿「12/10-12/12」调一次，读出 12-10。「等 owner 的」没有剩下的了。
+
 **以后照这样做**：linkcheck 面板和真知库都读同一列时，一边多认一种写法，另一边同一天跟上，并拿同一批写法两边各跑一遍对数。
 
 ## D-253 · 退役代码第一块：删掉往三省六部推爆帖（通道 1）的推送脚本和它的守卫（2026-12-22，工程起草，合进 main 才生效；接 D-217、D-235）
