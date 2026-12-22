@@ -141,7 +141,8 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
   // 端口在线数的颜色: 对外看板照旧绿色; 对内座舱按在线比例 —— 全在线绿、部分在线橄榄、一个都不在线红(0/3 不再是绿的)
   const onlineColor = live || (online > 0 && online >= total) ? LIME : online > 0 ? OLIVE : CORAL;
   // 对内座舱里不是绿色的端口(掉线 / 陈旧 / 无信号 / 不判)圆点和信号柱不动, 不让掉线的端口看起来也在跑
-  const still = (p: Port) => !live && p.color !== LIME;
+  // 对外看板里灰色的端口 (数据不新) 也不动
+  const still = (p: Port) => (live ? p.color === MUTE : p.color !== LIME);
 
   return (
     <>

@@ -427,7 +427,7 @@ test("单个视图出错 (supabase-js 回 {data:null,error}, 不抛): 其余视�
   }
 });
 
-test("座舱 LiveMonitor (live=false): 不出算法生成的事件流, 中栏只列端口真实计数; 在线数按比例上色; 不是绿色的端口不动; /board (live=true) 照旧", () => {
+test("座舱 LiveMonitor (live=false): 不出算法生成的事件流, 中栏只列端口真实计数; 在线数按比例上色; 不是绿色的端口不动; /board (live=true) 照旧出事件流, 只有灰色的端口不动", () => {
   const React = require("react");
   const { renderToStaticMarkup } = require("react-dom/server");
   const LM = loadTs("components/LiveMonitor.tsx").default;
@@ -458,12 +458,12 @@ test("座舱 LiveMonitor (live=false): 不出算法生成的事件流, 中栏只
   assert.equal(onlineColor(render({ ports, online: 0, total: 3, live: false })), CORAL);
   assert.equal(onlineColor(render({ ports, online: 3, total: 3, live: false })), LIME);
 
-  // 对外看板 (live=true) 不动: 事件流照旧、全部端口都在动、在线数照旧绿色
+  // 对外看板 (live=true): 事件流照旧、在线数照旧绿色; 灰色 (数据不新) 的两个端口不动, 另外 3 个 × 4 根还在动
   const pub = render({ ports, online: 0, total: 7, live: true });
   const pt = text(pub);
   assert.match(pt, /实时事件流/);
   assert.ok(!pt.includes("端口快照"));
-  assert.equal((pub.match(/class="lm-bar"/g) ?? []).length, 20);
+  assert.equal((pub.match(/class="lm-bar"/g) ?? []).length, 12);
   assert.equal(onlineColor(pub), LIME);
 });
 
@@ -715,6 +715,33 @@ test("看板 / 座舱的时间按北京显示: 带 +00:00、不带时区 (按 UT
   const stale = await render({ ...views, v_dash_system_pulse: [{ ...pulse, server_now: "2026-12-16T12:00:00Z" }] });
   assert.ok(!stale.includes("LIVE · 更新于"), "最近一次更新是 3 天前, 还写着 LIVE");
   assert.match(stale, /快照 12-13/);
+});
+
+test("/board 实时监测条: 总数 = 列出来的端口数; 在线要有数、而且 48 小时内更新过; 不新的灰掉、写最近更新到哪天", async () => {
+  const views = makeFixtureViews();
+  const [pulse] = views.v_dash_system_pulse;   // 库里此刻 = 12-13 12:00 UTC
+  const ports = async (patch, errorViews = []) => {
+    const { tree, text } = await renderPublic("app/board/page.tsx", { ...views, v_dash_system_pulse: [{ ...pulse, ...patch }] }, errorViews);
+    const p = propsWith(tree, "ports");
+    assert.equal(p.total, p.ports.length);
+    for (const x of p.ports) assert.ok(text.includes(x.name), `页面上没有列出 ${x.name}`);
+    assert.match(text, new RegExp(` ${p.online} ?/${p.total} 端口在线`));
+    return p;
+  };
+  const all = await ports({});
+  assert.deepEqual([all.online, all.total], [5, 5]);
+  assert.ok(all.ports.every((p) => p.color !== "#8A8F98"));
+
+  const old = await ports({ ssll_last: "2026-12-05T02:43:27" });
+  assert.deepEqual([old.online, old.total], [4, 5]);
+  const asset = old.ports.find((p) => p.name === "爆款资产库");
+  assert.deepEqual([asset.color, asset.val], ["#8A8F98", "最近更新 12-05"]);
+  assert.equal((await ports({ snaps_last: "2026-12-11T12:00:00" })).online, 5);         // 正好 48 小时还算
+  assert.equal((await ports({ snaps_last: "2026-12-11T11:59:59" })).online, 4);
+  assert.equal((await ports({ snaps_n: 0 })).online, 4);                                  // 没有数就不算在线
+  const none = await ports({}, ["v_dash_system_pulse"]);                                  // 脉搏视图读不到: 一个都不算在线
+  assert.equal(none.online, 0);
+  assert.ok(none.ports.every((p) => p.val === "暂无更新时间"));
 });
 
 test("只配了 service_role: 公开页不拿它读库 (返回 null, 日志记一行、不带钥匙), /console 照旧能读; 有 anon 时两边都用 anon", () => {
