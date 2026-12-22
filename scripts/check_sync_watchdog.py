@@ -244,7 +244,7 @@ assert code == 0 and f"({FI_WF}): OK" in out, f"⑮j 首图只有 nightly 也算
 code, out = run_with({**both_ok, FI_WF: [mkrun(3, "success", jobs=NO_OP), mkrun(40, "success", event="nightly")]})
 assert code == 1 and "一趟 schedule 都没有" in out, f"⑮k 首图窗口里只有闸说不跑的那一趟 = 没跑: {code} {out}"
 
-# ⑯ 12-22 (D-待定): 数 nightly 的那三个按「格」看, 哪一晚跑完了没有一趟跑成就点名哪一晚。钟和时刻都写死, 不靠真钟。
+# ⑯ 12-22 (D-269): 数 nightly 的那三个按「格」看, 哪一晚跑完了没有一趟跑成就点名哪一晚。钟和时刻都写死, 不靠真钟。
 #    12-22 真出过: 02:20 的夜跑红了, 04:10 看门狗起来, 前一晚 02:20 那趟成功的还在 26 小时里, 报了正常 (⑯a 就是它)。
 def at(day, hh, mm=0):
     return dt.datetime(2026, 12, day, hh, mm, tzinfo=dt.timezone.utc)
@@ -268,6 +268,9 @@ assert code == 1 and f"({DS}): 12-22 02:17 UTC 那一晚跑完了, **没有一�
 assert "12-21 02:17" not in out and "1 趟有问题" in out, f"⑯a 只点名红的那一晚: {out}"
 code, out = watch(at(22, 4, 10), [ok21, (at(22, 2, 20), 71, "success", {})])
 assert code == 0 and f"({DS}): OK" in out, f"⑯b 两晚都跑成 → 绿: {code} {out}"
+code, out = watch(at(22, 4, 10), [ok21, (at(22, 2, 20), 100, "cancelled", {})])
+assert code == 1 and "12-22 02:17 UTC 那一晚跑完了" in out and "(cancelled)" in out, \
+    f"⑯a2 撞超时被取消 (GitHub 不发邮件, 看门狗当初就是为它做的), 前一晚是绿的也要报: {code} {out}"
 gone22 = (at(22, 2, 20), 2, "cancelled", {"jobs": NEVER_RAN})
 code, out = watch(at(22, 4, 10), [ok21, gone22, (at(22, 2, 45), 60, "success", {})])
 assert code == 0, f"⑯c 被挤掉了又派一趟、跑成了 → 这一晚算好: {code} {out}"

@@ -1132,7 +1132,7 @@ def sec9_health() -> None:
         leaked = [x for x in ("primary-host.invalid", "backup-host.invalid", K, BK) if x in dump]
         check(not leaked, f"{name}: /health 不漏地址 / key" + (f" (漏了 {len(leaked)} 项)" if leaked else ""))
         EXTRA_TEXT.append(dump)
-    # worker 另说一句现在走哪条 (D-待定, 换掉了以前回显的主站域名): 只有「主线路 / 备用」两个词; 主站熔断了就是备用
+    # worker 另说一句现在走哪条 (D-269, 换掉了以前回显的主站域名): 只有「主线路 / 备用」两个词; 主站熔断了就是备用
     line = lambda: TestClient(W.app).get("/health").json()["config"]["model_line"]  # noqa: E731
     fresh(**BASE, **BOTH)
     got = [line()]

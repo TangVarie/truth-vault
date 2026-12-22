@@ -221,7 +221,7 @@ jobs:
             echo "─── feishu → TV · project=$p ───"
             python sync_feishu_notes_to_truth_vault.py "$p" $DRYRUN $ALLOWFLIP || {
               rc=$?
-              # 退出码 3 = 按需项目的飞书表已经不在了 (D-待定)。全部项目一起补跑时只说一声; 只点名跑这一个时照旧判红。
+              # 退出码 3 = 按需项目的飞书表已经不在了 (D-269)。全部项目一起补跑时只说一声; 只点名跑这一个时照旧判红。
               if [ "$rc" = "3" ] && [ -z "$PROJECT_FILTER" ]; then
                 gone="$gone $p"
                 continue

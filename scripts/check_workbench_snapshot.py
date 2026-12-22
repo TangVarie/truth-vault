@@ -15,7 +15,7 @@ scripts/check_workbench_pg.sql。
      NOT_SYNCED (今天还有没跑完的那一趟就是 False);
      GitHub 的接口出错 → 查不到; 读夜跑出错先重试 3 次 (5 / 15 / 30 秒), 中途读到了照常拍, 没有 token 不等
   §3 没拍成看得见、只打计数和状态词: 缺 secret / 没装依赖 / SQL 没跑 / 8 秒上限 / 别的错 / 读不到夜跑, 都是一行、带 --strict 退 2
-     (workflow 带着它, D-待定), 该跳过的带了也退 0; 撞 8 秒上限隔 20 秒再调一次, 只一次, 别的错不重调;
+     (workflow 带着它, D-269), 该跳过的带了也退 0; 撞 8 秒上限隔 20 秒再调一次, 只一次, 别的错不重调;
      地址、钥匙、报错正文、回包里多出来的键一个字都不出; 拍成了才往 GITHUB_OUTPUT 写 taken=true, 而且只写一次;
      没拍成时不许许诺「兜底会再试一次」
   §4 调用的样子: 走 truth_vault 的 rpc, 不传参数 (p_day 只给 CI); 回包的键、块名和 schemas/workbench_v1.sql 对得上
@@ -814,7 +814,7 @@ def check_workflow() -> None:
     deps = [i for i, s in enumerate(steps) if (s.get("run") or "").strip() == "pip install -r scripts/requirements.lock"]
     assert len(deps) == 1 and deps[0] < steps.index(snap) and (ROOT / "scripts" / "requirements.lock").is_file(), \
         "装依赖那一步 (pip install -r scripts/requirements.lock) 要有、只一个、在拍快照之前"
-    # 没拍成就红 (D-待定): 拍快照那一步不许带 continue-on-error; 装依赖那一步带着 (装不上, 下一步自己报「没装」、红)
+    # 没拍成就红 (D-269): 拍快照那一步不许带 continue-on-error; 装依赖那一步带着 (装不上, 下一步自己报「没装」、红)
     assert "continue-on-error" not in snap and steps[deps[0]].get("continue-on-error") is True and "continue-on-error" not in job
     assert all(isinstance(s.get("timeout-minutes"), int) for s in run_steps)
     assert sum(s["timeout-minutes"] for s in run_steps) + 5 <= job["timeout-minutes"], \

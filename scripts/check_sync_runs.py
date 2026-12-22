@@ -792,7 +792,7 @@ def check_onboarder_feishu_client():
 
 
 def check_tables_gone():
-    """12-22: 手动全量补跑, 5 个停更 (按需) 项目的表在飞书里已经删了 (1254041), 每补一次整趟就红一次 (D-待定)。
+    """12-22: 手动全量补跑, 5 个停更 (按需) 项目的表在飞书里已经删了 (1254041), 每补一次整趟就红一次 (D-269)。
     G1 脚本: 只有按需项目、只因为 1254041 才回 3; 每晚该读的项目、别的错、混着别的错一律照旧回 1。
     G2 daily-sync 那一步原样放进 bash 跑: 全部项目一起跑见到 3 只说一声; 点名跑一个项目时、别的退出码, 照旧红。"""
     gone = sync.FeishuAPIError('list_records', status=200, code=1254041, msg='TableIdNotFound', page=1)

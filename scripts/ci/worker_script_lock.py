@@ -60,7 +60,7 @@ assert c.post("/annotate-features", json={"project_id": "p"},
 print("  ✓ 配了 key: auth.ok=True · key 不回显 · 错 key 401")
 del os.environ["WORKER_API_KEY"]
 
-# /health 无鉴权, 中转站的地址一个字都不出 (D-待定): 域名、端口、租户路径、query 凭据、user:pass@ 都不行, 解析不了的原值也不行。
+# /health 无鉴权, 中转站的地址一个字都不出 (D-269): 域名、端口、租户路径、query 凭据、user:pass@ 都不行, 解析不了的原值也不行。
 # 只说配没配、现在走哪条。
 for k in ("ANTHROPIC_BASE_URL", "ANTHROPIC_BASE_URL_BACKUP", "ANTHROPIC_API_KEY_BACKUP", "RELAY_FORCE"):
     os.environ.pop(k, None)                    # 跑这份的机器自己可能配着

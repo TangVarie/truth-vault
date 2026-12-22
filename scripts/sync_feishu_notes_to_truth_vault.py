@@ -134,7 +134,7 @@ _FEISHU_NEVER_RETRY_CODES = frozenset({
 })
 # 1254041 = 这张表在飞书里已经不在了。按需项目 (sync_interval: on_demand, 夜跑不读) 只因为这个没读成时退出码是 3, 不是 1:
 # 12-22 手动全量补跑, 5 个停更项目的表都已经删了, 每补一次整趟就红一次。daily-sync.yml 全部项目一起跑时见到 3 只说一声、
-# 不计失败; 只点名跑这一个项目时照旧判红 (新接的表填错 table_id 也是这个样子)。每晚该读的项目永远不给 3 (D-待定)。
+# 不计失败; 只点名跑这一个项目时照旧判红 (新接的表填错 table_id 也是这个样子)。每晚该读的项目永远不给 3 (D-269)。
 _FEISHU_TABLE_GONE_CODE = 1254041
 RC_TABLES_GONE = 3
 _RETRY_WAIT_CAP_S = 10
@@ -3197,7 +3197,7 @@ def main() -> int:
              "missing_capabilities_exempt": [], "stale_capability_exemptions": [],
              "metrics_written": 0, "metrics_failed": 0,
              "metrics_skipped_fk": 0, "accounts_failed": 0,
-             # 按需项目的飞书表已经不在了的张数 (D-待定)。errors 照样各算一次, 只有退出码另给 (见 RC_TABLES_GONE)
+             # 按需项目的飞书表已经不在了的张数 (D-269)。errors 照样各算一次, 只有退出码另给 (见 RC_TABLES_GONE)
              "tables_gone": 0,
              # v1.25 (D-153): 这一轮有没有在整轮账本里提交成一次完整扫描。Done 行里【永远有】这个键 ——
              # 0 = 没提交 (不是完整扫描 / 没写全 / 账本还没建 / 提交失败), 1 = 提交了。

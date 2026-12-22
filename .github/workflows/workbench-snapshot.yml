@@ -17,7 +17,7 @@
 # 开关: owner 跑过 schemas/workbench_v1.sql 之后才真的拍; 没跑之前打一行「还没建」就结束。
 #       要停: 在 Actions 里把这个 workflow 停用 (Disable workflow)。看门狗认得「手动停用」, 不会因此报红。
 # 不拦任何夜跑: 单独的 workflow, 和 daily-sync / features-sync / 首图那一步不共用 job、锁和行。
-# 没拍成就红 (D-待定, 12-22 起): 缺 secret、SQL 没跑、调失败、读不到夜跑的运行记录, 拍快照那一步红, GitHub 发邮件; 以前一律绿,
+# 没拍成就红 (D-269, 12-22 起): 缺 secret、SQL 没跑、调失败、读不到夜跑的运行记录, 拍快照那一步红, GitHub 发邮件; 以前一律绿,
 #     没拍成的那天没人知道。该跳过的 (今天拍过了、夜跑没跑完、过了零点) 照旧绿。为什么没拍成看这次运行的 Summary, 里面只有计数和
 #     状态词。
 # 只用已有的 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY, 不加新 secret; GITHUB_TOKEN 只读本 workflow 和夜跑的运行记录。
