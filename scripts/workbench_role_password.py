@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""给工作台的只读角色 tv_workbench_ro 设密码 (W-63, docs/35 第 4 节)。只用标准库; 不连库、不联网、不写文件。
+"""给看板的两个只读角色设密码: 工作台的 tv_workbench_ro (W-63, docs/35 第 4 节)、座舱 /console 的 tv_console_ro (L-21)。
+只用标准库; 不连库、不联网、不写文件。
 
 为什么要它: 生产库 log_statement = ddl, 在 SQL editor 里写 ALTER ROLE ... PASSWORD '明文' 会原样进 Postgres 日志。
 这里在本机生成密码, 按 Postgres 的 SCRAM-SHA-256 算出校验串; SQL editor 里只贴带校验串的那一句, 日志里就没有明文。
@@ -8,22 +9,28 @@ Postgres 认出值是 SCRAM-SHA-256$... 的校验串, 原样存下, 不再算一
   python3 scripts/workbench_role_password.py             生成一个 40 位字母数字的密码, 打出两样:
                                                          ① 贴进 SQL editor 的那一句 (只有校验串)
                                                          ② 填进 Vercel 连接串的密码 (只在这一次打到屏幕上, 不写文件)
+  python3 scripts/workbench_role_password.py --role tv_console_ro
+                                                         给 tv_console_ro 设。不写 --role 就是 tv_workbench_ro; 别的角色名不收
   python3 scripts/workbench_role_password.py --stdin     不生成, 从标准输入读自己的密码 (只许字母和数字, 32 位以上)
-  python3 scripts/workbench_role_password.py --selftest  用 RFC 7677 的例子核算法; 核密码规则 (CI python job 跑)
+  python3 scripts/workbench_role_password.py --selftest  用 RFC 7677 的例子核算法; 核密码规则和两个角色各自的字 (CI python job 跑)
 
 密码只用字母和数字: 别的字符 (/ # ? @ % : 等) 放进连接串要编码, 漏了编码连接串就解析失败。
 """
 from __future__ import annotations
 
+import argparse
 import base64
+import contextlib
 import hashlib
 import hmac
+import io
 import re
 import secrets
 import string
 import sys
 
-ROLE = "tv_workbench_ro"
+# 角色 → 它的连接串填进 Vercel 的哪个变量。第一个是默认。
+ROLES = {"tv_workbench_ro": "WORKBENCH_DATABASE_URL", "tv_console_ro": "CONSOLE_DATABASE_URL"}
 ITERATIONS = 4096          # Postgres 自己算 SCRAM 时的默认轮数 (scram_iterations)
 SALT_BYTES = 16
 GEN_LEN = 40
@@ -81,12 +88,28 @@ def selftest() -> int:
     gen = generate()
     if check_password(gen) is not None:
         problems.append("生成的密码自己不合规")
+    # 两个角色: 打出来的字只提自己的角色和变量; 不写 --role 是 tv_workbench_ro; 别的角色名不收
+    for argv, role in (([], "tv_workbench_ro"), (["--role", "tv_workbench_ro"], "tv_workbench_ro"), (["--role", "tv_console_ro"], "tv_console_ro")):
+        got = parse_args(argv).role
+        text = message(got, gen, shown=True)
+        other = next(r for r in ROLES if r != role)
+        if got != role or any(s not in text for s in (f"ALTER ROLE {role} PASSWORD 'SCRAM-SHA-256$", f" {ROLES[role]} ", f"postgresql://{role}.<")):
+            problems.append(f"{argv or '不写 --role'}: 打出来的不是 {role} / {ROLES[role]}")
+        if other in text or ROLES[other] in text:
+            problems.append(f"{argv or '不写 --role'}: 里面混进了 {other} / {ROLES[other]}")
+    for bad in ("postgres", "tv_console_ro; DROP ROLE x", ""):
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                parse_args(["--role", bad])
+            problems.append(f"不认识的角色名没拦住: {bad!r}")
+        except SystemExit:
+            pass
     if problems:
         print("workbench_role_password selftest: 红")
         for p in problems:
             print("  ✗ " + p)
         return 1
-    print("workbench_role_password selftest: 过 (RFC 7677 的 ClientProof / ServerSignature 一致; 校验串格式; 密码只许字母数字、≥32 位)")
+    print("workbench_role_password selftest: 过 (RFC 7677 的 ClientProof / ServerSignature 一致; 校验串格式; 密码只许字母数字、≥32 位; 两个角色各打各的)")
     return 0
 
 
@@ -95,31 +118,44 @@ def generate() -> str:
     return "".join(secrets.choice(alphabet) for _ in range(GEN_LEN))
 
 
+def message(role: str, pw: str, shown: bool) -> str:
+    """打到屏幕上的全部字。shown = 密码是这里生成的, 要打出来。"""
+    out = [
+        "① 贴进 Supabase SQL editor 跑 (只有校验串, 没有明文):",
+        "",
+        f"ALTER ROLE {role} PASSWORD '{verifier(pw, secrets.token_bytes(SALT_BYTES))}';",
+        "",
+    ]
+    if shown:
+        out += [f"② 填进 Vercel 的 {ROLES[role]} 的密码 (只在这里打这一次; 别存进任何文件):", "", pw, ""]
+    out += [
+        "连接串的样子 (连接池事务模式, 端口 6543):",
+        f"  postgresql://{role}.<项目 ref>:<上面的密码>@<连接池主机>:6543/postgres",
+    ]
+    return "\n".join(out)
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description="给看板的只读角色设密码 (用法见文件开头)", allow_abbrev=False)
+    ap.add_argument("--role", choices=list(ROLES), default=next(iter(ROLES)), help="给哪个角色设, 不写就是 tv_workbench_ro")
+    ap.add_argument("--stdin", action="store_true", help="不生成, 从标准输入读自己的密码")
+    ap.add_argument("--selftest", action="store_true", help="自检")
+    return ap.parse_args(argv)
+
+
 def main(argv: list[str]) -> int:
-    if "--selftest" in argv:
+    args = parse_args(argv)
+    if args.selftest:
         return selftest()
-    if "--stdin" in argv:
+    if args.stdin:
         pw = sys.stdin.readline().strip()
         why = check_password(pw)
         if why:
             print(why, file=sys.stderr)
             return 2
-        shown = False
     else:
         pw = generate()
-        shown = True
-    stmt = f"ALTER ROLE {ROLE} PASSWORD '{verifier(pw, secrets.token_bytes(SALT_BYTES))}';"
-    print("① 贴进 Supabase SQL editor 跑 (只有校验串, 没有明文):")
-    print()
-    print(stmt)
-    print()
-    if shown:
-        print("② 填进 Vercel 的 WORKBENCH_DATABASE_URL 的密码 (只在这里打这一次; 别存进任何文件):")
-        print()
-        print(pw)
-        print()
-    print("连接串的样子 (连接池事务模式, 端口 6543):")
-    print(f"  postgresql://{ROLE}.<项目 ref>:<上面的密码>@<连接池主机>:6543/postgres")
+    print(message(args.role, pw, shown=not args.stdin))
     return 0
 
 

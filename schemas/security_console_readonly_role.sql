@@ -11,8 +11,8 @@
 -- 先后 (次序反了 /console 会变空):
 --   1. 看板代码先合、先部署 (没配新变量时一切照旧)
 --   2. 跑这一份
---   3. 设密码: 本机跑 python3 scripts/workbench_role_password.py, 把它打出来的那句 ALTER ROLE 里的
---      tv_workbench_ro 改成 tv_console_ro 再贴进 SQL Editor (只有校验串)。不要在 SQL Editor 里写明文密码, 会进日志。
+--   3. 设密码: 本机跑 python3 scripts/workbench_role_password.py --role tv_console_ro, 把它打出来的那句 ALTER ROLE
+--      原样贴进 SQL Editor (只有校验串)。不要在 SQL Editor 里写明文密码, 会进日志。
 --   4. Vercel 加变量 CONSOLE_DATABASE_URL (连接池事务模式, 端口 6543, 用户 tv_console_ro.<项目 ref>), 重新部署
 --   5. 打开 /console, 最底下写着「读库身份 · 只读角色」、各块都有数
 --   6. 才跑第 ② 份 security_revoke_anon_read_internal_dash_views.sql

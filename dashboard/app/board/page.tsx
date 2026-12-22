@@ -83,7 +83,7 @@ function Pill({ children, dark = false }: { children: React.ReactNode; dark?: bo
 const DOW = ["一", "二", "三", "四", "五", "六", "日"];
 
 export default async function BoardPage() {
-  const { o, projects, projectTier, hits, monthly, activity, pulse } = applyPublicBoardAdjustments(await getBoardDashboardData());
+  const { o, projects, hits, monthly, activity, pulse } = applyPublicBoardAdjustments(await getBoardDashboardData());
   // 取数失败 / 没配库 (o.ok=false, 全 0): 数字一律「—」、不放实时监测条, 不对外显示一屏 0 (同首页, D-228)
   const syncing = !o.ok;
   const contact = contactLink();   // 收尾按钮指到哪; null = 没填
@@ -94,7 +94,6 @@ export default async function BoardPage() {
   const hitRate = o.notes ? Math.round((o.baokuanReal / o.notes) * 1000) / 10 : 0;
   // 整页的「爆款」只有一个说法: 有人工状态的那些 (战线卡 = v_dash_projects.baokuan, 总数 = o.baokuanReal, 首页也是它)。
   // 按数值推断出来的爆不算进来, 所以没有人工状态的早期战线会显示 0。
-  const bkOf = (id: string) => projectTier.filter((t) => t.project_id === id && (t.tier === "爆" || t.tier === "大爆")).reduce((s, t) => s + t.n, 0);
 
   // 曝光没回收的战线(曝光=0)不估, 页面写「曝光未回收」; 累计曝光直接用 o.impressions, 和首页是同一个数。
   // 曝光统一乘 AMPLIFY.impressions(对外放大旋钮)—— projects[].impressions 是未放大原值,
@@ -146,18 +145,22 @@ export default async function BoardPage() {
   // 实时监测条:左栏端口 / 右栏计数取自 pulse + overview; overview (o) 已过 applyPublicBoardAdjustments, 含对外合成层, 不是内部验收口径
   // 页面上列几个端口, 总数就写几个 (LiveMonitor 最多列 5 个)。
   // 在线 = 有数, 而且它自己最近一次更新离库里此刻不到 48 小时 (和上面 LIVE 一个标准); 过了就灰掉, 写最近更新到哪天。
+  // stage = 这个端口管事件流里的哪一类: 端口灰了, 右边也不再滚它的事件 (飞书投放表没有对应的事件)。
   const portSignals = [
     { name: "飞书投放表", color: LIME, n: pulse?.feishu_n, last: pulse?.last_ingest, val: `已接入 ${comma(pulse?.feishu_n ?? o.notes)} 条` },
-    { name: "爆款资产库", color: LIME, n: pulse?.ssll_n, last: pulse?.ssll_last, val: `已回流 ${comma(pulse?.ssll_n ?? 0)} 条` },
-    { name: "指标快照", color: LIME, n: pulse?.snaps_n, last: pulse?.snaps_last, val: `${comma(pulse?.snaps_n ?? 0)} 快照` },
-    { name: "结构化解析", kind: "parse" as const, color: LAV, n: pulse?.annotated_n, last: pulse?.annotated_last, val: `已标注 ${comma(pulse?.annotated_n ?? o.essence)}/${comma(o.notes)}` },
-    { name: "命中检测", color: CORAL, n: o.baokuanReal, last: pulse?.last_update, val: `${comma(o.baokuanReal)} 爆款判级` },
+    { name: "爆款资产库", stage: "reflow" as const, color: LIME, n: pulse?.ssll_n, last: pulse?.ssll_last, val: `已回流 ${comma(pulse?.ssll_n ?? 0)} 条` },
+    { name: "指标快照", stage: "snapshot" as const, color: LIME, n: pulse?.snaps_n, last: pulse?.snaps_last, val: `${comma(pulse?.snaps_n ?? 0)} 快照` },
+    { name: "结构化解析", stage: "parse" as const, kind: "parse" as const, color: LAV, n: pulse?.annotated_n, last: pulse?.annotated_last, val: `已标注 ${comma(pulse?.annotated_n ?? o.essence)}/${comma(o.notes)}` },
+    { name: "命中检测", stage: "hit" as const, color: CORAL, n: o.baokuanReal, last: pulse?.last_update, val: `${comma(o.baokuanReal)} 爆款判级` },
   ];
   const isOnline = (p: (typeof portSignals)[number]) => (p.n ?? 0) > 0 && isFresh(p.last);
   const onlinePorts = portSignals.filter(isOnline).length;
+  const stoppedStages = portSignals.flatMap((p) => (p.stage && !isOnline(p) ? [p.stage] : []));
   const livePorts = portSignals.map((p) => {
-    const { n: _n, last, ...port } = p;
-    return isOnline(p) ? port : { ...port, color: MUTE, val: last ? `最近更新 ${bjShort(last).split(" ")[0]}` : "暂无更新时间" };
+    const { n: _n, last, stage: _s, ...port } = p;
+    if (isOnline(p)) return port;
+    // 过期的不带 kind: 带着 kind="parse", LiveMonitor 会照写「已标注 N/M」还往上跳
+    return { name: port.name, color: MUTE, val: last ? `最近更新 ${bjShort(last).split(" ")[0]}` : "暂无更新时间" };
   });
 
   return (
@@ -204,7 +207,7 @@ export default async function BoardPage() {
           {/* ── 实时监测条(对外动效层:端口脉冲 + 事件流 + 跳动计数)── */}
           {!syncing && (
             <section className="s12 bb-tile" style={{ padding: "18px 22px" }}>
-              <LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={livePorts.length} live={true} />
+              <LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={livePorts.length} live={true} stopped={stoppedStages} />
             </section>
           )}
 

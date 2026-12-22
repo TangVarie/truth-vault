@@ -1,11 +1,11 @@
 -- ─────────────────────────────────────────────────────────────
 -- dashboard_views_v8_platforms.sql
--- 对外页「全域阵地」的平台名单改从库里来: v_dash_overview 在 v2 的 17 列后面加 1 列
+-- 对外页「全域阵地」的平台名单改从库里来: v_dash_overview 在 v2 的 16 列后面加 1 列
 --   platforms   库里真有笔记的平台 (truth_vault.notes.platform 去重, 按篇数从多到少), 例: {xiaohongshu,douyin}
 --
 -- 看板代码读到这一列就按它列, 读不到就用代码里写的「小红书、抖音」两个 (dashboard/config/showcase.ts):
 --   这份跑不跑页面都对, 不急。跑了之后, 库里出现新平台只要在 showcase.ts 加一行中文名。
--- 用 CREATE OR REPLACE: 前 17 列的名字、类型、顺序和算法照抄 v2, 视图 oid 和权限原样留着。
+-- 用 CREATE OR REPLACE: 前 16 列的名字、类型、顺序和算法照抄 v2, 视图 oid 和权限原样留着。
 --   ⚠️ 不要改成 DROP VIEW + CREATE: Supabase 的默认授权会把 anon 的写权限重新发回来 (verify #106 变红)。
 -- 怎么跑: owner 在 Supabase SQL Editor (默认身份 postgres) 整份跑一次。0 元、几秒、只换视图定义, 不写任何表; 能重跑。
 -- 前提: dashboard_views_v2.sql 跑过。

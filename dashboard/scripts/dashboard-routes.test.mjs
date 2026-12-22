@@ -745,6 +745,77 @@ test("/board 实时监测条: 总数 = 列出来的端口数; 在线要有数、
   assert.ok(none.ports.every((p) => p.val === "暂无更新时间"));
 });
 
+// 把监测条真跑起来 (renderToStaticMarkup 只出第一帧, 不跑定时器): 状态自己存, 时间用假钟。frames(秒) 回这段时间里每一帧的字。
+function runMonitor(t, props) {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.parse("2026-12-13T12:00:00Z") });
+  const slots = [], effects = [];
+  let i = 0;
+  const LM = loadTs("components/LiveMonitor.tsx", { react: {
+    ...React,
+    useState: (init) => { const k = i++; if (!(k in slots)) slots[k] = init; return [slots[k], (v) => { slots[k] = typeof v === "function" ? v(slots[k]) : v; }]; },
+    useEffect: (fn) => { effects.push(fn); },
+  } }).default;
+  const frame = () => {
+    i = 0;
+    return renderToStaticMarkup(React.createElement(LM, props)).replace(/<style[\s\S]*?<\/style>/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  };
+  const seen = [frame()];
+  effects[0]();
+  return (sec) => { for (let s = 0; s < sec; s += 2) { t.mock.timers.tick(2000); seen.push(frame()); } return seen; };
+}
+// 事件流里各类事件的字
+const EVENT_LINES = { parse: /第 [\d,]+ 篇 ✓/, hit: /判级 · /, reflow: /爆款入库 \+1/, snapshot: /采集窗口 · 同步/, lend: /借阅经验卡 ×/ };
+
+test("/board「结构化解析」过期: 页面上写「最近更新 MM-DD」, 不写「已标注」, 跑几分钟也不动; 没过期照旧写「已标注」", async (t) => {
+  const views = makeFixtureViews();
+  const [pulse] = views.v_dash_system_pulse;
+  const board = (patch) => renderPublic("app/board/page.tsx", { ...views, v_dash_system_pulse: [{ ...pulse, ...patch }] });
+
+  const old = await board({ annotated_last: "2026-12-05T02:43:27" });
+  assert.match(old.text, /结构化解析 最近更新 12-05/);
+  assert.ok(!old.text.includes("已标注"), "过期的端口还写着「已标注」");
+  const props = propsWith(old.tree, "ports");
+  const still = `${((props.annotated / props.notes) * 100).toFixed(1)}% 结构化解析 · 待 ${(props.notes - props.annotated).toLocaleString()} 篇`;
+  for (const f of runMonitor(t, props)(300)) {
+    assert.match(f, /结构化解析 最近更新 12-05/);
+    assert.ok(f.includes(still), `进度还在动: ${f}`);   // 右栏进度也停在传进来的数
+  }
+
+  const fresh = await board({});
+  assert.match(fresh.text, /结构化解析 已标注 [\d,]+\/[\d,]+/);
+  assert.ok(!fresh.text.includes("最近更新"));
+  const moved = new Set(runMonitor(t, propsWith(fresh.tree, "ports"))(300).map((f) => f.match(/已标注 [\d,]+/)[0]));
+  assert.ok(moved.size > 1, "没过期的也不动了 (这里不动, 上面那几条就是空转)");
+});
+
+test("/board 事件流: 停着的环节不出事件, 换成还在跑的那几类; 全停就不滚, 只写一句停着的话", async (t) => {
+  const views = makeFixtureViews();
+  const [pulse] = views.v_dash_system_pulse;
+  const OLD = "2026-12-05T02:43:27";
+  const kinds = async (patch) => {
+    const { tree } = await renderPublic("app/board/page.tsx", { ...views, v_dash_system_pulse: [{ ...pulse, ...patch }] });
+    const frames = runMonitor(t, propsWith(tree, "ports"))(600);
+    return { frames, seen: Object.keys(EVENT_LINES).filter((k) => frames.some((f) => EVENT_LINES[k].test(f))) };
+  };
+  assert.deepEqual((await kinds({})).seen, ["parse", "hit", "reflow", "snapshot", "lend"]);   // 都新: 五类都出
+  assert.deepEqual((await kinds({ last_ingest: OLD })).seen, ["parse", "hit", "reflow", "snapshot", "lend"]);   // 飞书投放表没有对应的事件
+  assert.deepEqual((await kinds({ ssll_last: OLD })).seen, ["parse", "hit", "snapshot", "lend"]);
+  assert.deepEqual((await kinds({ snaps_last: OLD })).seen, ["parse", "hit", "reflow", "lend"]);
+  assert.deepEqual((await kinds({ last_update: OLD })).seen, ["parse", "reflow", "snapshot", "lend"]);
+  assert.deepEqual((await kinds({ annotated_last: OLD })).seen, ["hit", "reflow", "snapshot", "lend"]);
+  assert.deepEqual((await kinds({ annotated_last: OLD, ssll_last: OLD, snaps_last: OLD })).seen, ["hit", "lend"]);
+
+  const all = await kinds({ annotated_last: OLD, ssll_last: OLD, snaps_last: OLD, last_update: OLD });
+  assert.deepEqual(all.seen, []);
+  for (const f of all.frames) {
+    assert.match(f, /事件流 · 停着 .*暂时没有新的处理记录。/);
+    assert.ok(!/吞吐|实时/.test(f), f);
+  }
+});
+
 test("只配了 service_role: 公开页不拿它读库 (返回 null, 日志记一行、不带钥匙), /console 照旧能读; 有 anon 时两边都用 anon", () => {
   const used = [];
   const supa = loadTs("lib/supabase.ts", { "@supabase/supabase-js": { createClient: (_url, key) => { used.push(key); return {}; } } });

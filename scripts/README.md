@@ -195,6 +195,10 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #   - schemas/security_revoke_anon_write_dash_views.sql → 收 anon / authenticated 对 v_dash_* 的写权限 (读保留)
 #   - schemas/dashboard_views_v7_pulse_desk.sql      → 看板「系统脉搏」第 7 版: 写作台那盏灯 + 端口在线按三个夜跑心跳判 (D-170 工程第 8 条 / AU-S7b);
 #                                                     要先有 notes_v1_25 和 aw 迁移 009 / 020; CREATE OR REPLACE, 不多一个视图 (还是 18 个)
+#   - schemas/dashboard_views_v8_platforms.sql       → 总览视图加一列 platforms (对外页「全域阵地」照它列); CREATE OR REPLACE, 还是 18 个视图。跑过之后别单独重跑 v1 / v2
+#   - schemas/security_console_readonly_role.sql     → /console 的只读角色 tv_console_ro (L-21 第 ① 份)
+#   - schemas/security_revoke_anon_read_internal_dash_views.sql → 收 anon / authenticated 对 11 个内部视图的读权限 (L-21 第 ② 份);
+#                                                     /console 换到 tv_console_ro、页面核过之后才能跑, 次序反了 /console 会变空; 重跑 v2 / v3 / v4 之后要接着重跑它
 #   - schemas/workbench_v1.sql                       → 工作台私有 schema (W-63, docs/35 §9; 影子期只给 owner 看)
 #   - schemas/security_rls_public_ssll_tables.sql    → 5 张 public 三省六部表开 RLS、收 anon 读 (2026-10-09 已跑, D-101)
 #   - schemas/security_drop_ssll_authenticated_read.sql → 删登录用户的只读策略并收授权 (2026-11-16 已跑, S-16 / D-154)
