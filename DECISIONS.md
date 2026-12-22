@@ -12253,7 +12253,7 @@ Railway 的 Config as Code（仓库里的 `railway.json`）已经弃用：官方
    - 文档和注释里不得体的字样改掉；`config/showcase.ts` 开头「基底永远真实、经得起查证」改成实话。
 3. **linkcheck（TangVarie/linkcheck#206）：加 `cli.py tick`。** 现在一张表读失败，`queue && sweep` 那一趟所有表都不巡查（12-22 02:15～02:27 UTC 连着三趟，约 23 分钟）。tick 把两段隔开，写回没成的表不再付第二次钱。线上启动命令**没切**，切要 owner 点头（L-22）。另加两个服务线上设置的抄本和守卫（照 S-27）。
 4. **Jev（TangVarie/JevforCoentent#66）：处方药出境闸认得出同一项目的新一期和大小写写法。** 放行仍然逐个代号由 owner 定。在跑的 21 个项目结果都不变，不碰题库和判稿逻辑，不算改出境口径（谁能出境没变，只是漏认的认得出了），不升 x 位。**12-28 读完 S-21 再合**：合并会重启 judge、把计数清零。
-5. **三省六部的老网页服务 `web` 从 Railway 删掉**（owner 12-22 点头；约 08:05 UTC 删，删后网址回 404，`worker` 没动、没重启）。老流水线 D-217 起停用，只剩它的界面还挂着。`Procfile` 去掉 `web` 那一行，部署文档跟着改（同一个 PR，TangVarie/sanshengliubu#67）；`app.py` 和 `pages/` 的代码这次不删。`worker` 下次部署**之前**要看一眼 `SUPABASE_URL` 和 `MOONSHOT_BASE_URL`：四把共用的钥匙是项目共享变量，不受影响；这两个网址两边都有，删之前没能看出 `worker` 那份是不是引用自 `web`，要是引用就先填成实际网址。
+5. **三省六部的老网页服务 `web` 从 Railway 删掉**（owner 12-22 点头；约 08:05 UTC 删，删后网址回 404，`worker` 没动、没重启）。老流水线 D-217 起停用，只剩它的界面还挂着。`Procfile` 去掉 `web` 那一行，部署文档跟着改（同一个 PR，TangVarie/sanshengliubu#67）；`app.py` 和 `pages/` 的代码这次不删。删 `web` 不影响 `worker` 下次部署：四把共用的钥匙是项目共享变量；`SUPABASE_URL` 和 `MOONSHOT_BASE_URL` 两边都有，owner 12-22 在面板上看过，`worker` 那份是实际网址，不是引用。
 
 **不照蓝图做的，照旧决定**（owner 要改口，先在这里记一条新号）：
 - 四个库转私有：D-196 ③、D-199 第 11 条先不转。只拆 DSH 插件也不够，S-25 那几处都会断；清单漏了一处，Jev 的 `ci.yml` 不带令牌取 truth-vault，已补进 S-25。
