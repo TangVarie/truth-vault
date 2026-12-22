@@ -46,13 +46,13 @@ mask_secrets = _load_mask_secrets()
 
 # ── 飞书接口出错怎么报、重不重试(抄自 sync :100-208, TV#313) ─────────────────────────────────────────
 # 码表、等待上限、msg 长度、log_id 形状和 sync 逐字相同(check_sync_runs.py O0 钉着)。来历见 sync 那段注释:
-#   · 1254607 / 1254036(HTTP 400)、1255040(HTTP 504): 飞书文档说等一会儿重试;
+#   · 1254607 / 1254036(HTTP 400)、1255040(HTTP 504)、1254002(HTTP 200, 笼统的 Fail, 12-22 加): 飞书文档说等一会儿重试;
 #   · 频控: HTTP 429 + 99991400(老接口回 HTTP 400), 回包头 x-ogw-ratelimit-reset 是还要等几秒; 1254290(HTTP 200 + code);
 #   · 99991663 / 99991664 token 失效: 同 401, 刷一次 token;
 #   · _FEISHU_NEVER_RETRY_CODES 重试也一样错, 立刻报; 别的 HTTP 400 同一个 page_token 只再试一次, 等 3 秒。
 _FEISHU_TOKEN_CODES = frozenset({99991663, 99991664})
 _FEISHU_RATE_CODES = frozenset({99991400, 1254290})
-_FEISHU_TRANSIENT_CODES = frozenset({1254607, 1254036, 1255040})
+_FEISHU_TRANSIENT_CODES = frozenset({1254607, 1254036, 1255040, 1254002})
 _FEISHU_NEVER_RETRY_CODES = frozenset({
     1254003, 1254004, 1254005, 1254011, 1254016, 1254018, 1254024, 1254030, 1254040, 1254041, 1254042,
     1254045, 1254301, 1254302, 1254303, 91402, 99991401, 99991661, 99991672, 99992402,
