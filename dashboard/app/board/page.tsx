@@ -250,7 +250,7 @@ export default async function BoardPage() {
             <div>
               <div style={{ fontFamily: mono, fontSize: 11, letterSpacing: "0.14em", color: MUTE, marginBottom: 10 }}>全域阵地 · CHANNELS</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {["小红书", "播客", "知乎", "今日头条", "微博"].map((c, i) => (
+                {o.platforms.map((c, i) => (
                   <span key={c} style={{ display: "inline-flex", alignItems: "center", gap: 7, border: `1px solid ${BORD}`, borderRadius: 999, padding: "7px 14px", fontSize: 13, fontWeight: 600 }}><span style={{ width: 7, height: 7, borderRadius: 99, background: i === 0 ? LIME : "#5b606b" }} />{c}</span>
                 ))}
               </div>

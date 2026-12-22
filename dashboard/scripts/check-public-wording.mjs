@@ -46,6 +46,9 @@ const BANNED = [
   "v_dash_", "reference_samples", "lesson_cards", "draft_snapshots", "metric_snapshots", "audit_log",
   // 对外页的数字含合成展示战线 (config/showcase.ts、lib/public-board-adjustments.ts), 不许说成「真实」「可查证」(TV D-236 第 2 条)
   "真实战绩", "可查证",
+  // 库里一篇都没有的平台, 不许再写进「全域阵地」(2026-12-22 查库: 只有小红书、抖音)。哪个真接了、库里有数据了, 就从这里删掉哪个,
+  // 再到 config/showcase.ts 的 PLATFORM_NAME 加一行
+  "播客", "知乎", "今日头条", "微博", "5 阵地",
 ];
 /** 不许出现在任何浏览器脚本 (.next/static) 里的钥匙和取数身份 (工作台, docs/35 第 3.4 节)。区分大小写。 */
 const SECRET_MARKERS = ["WORKBENCH_DATABASE_URL", "WORKBENCH_PASSWORD", "tv_workbench_ro", "postgres://", "postgresql://", "sb_secret_"];

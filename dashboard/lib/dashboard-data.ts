@@ -1,5 +1,5 @@
 import { getConsoleSupabase, getPublicSupabase } from "@/lib/supabase";
-import { AMPLIFY, type Overview } from "@/config/showcase";
+import { AMPLIFY, PLATFORMS_FALLBACK, platformNames, type Overview } from "@/config/showcase";
 
 /**
  * 看板数据源(docs/24 §3):服务端只读 public 安全聚合视图(只吐大数/类别+rate,不吐明细)。
@@ -151,7 +151,7 @@ export const ALL_DASHBOARD_VIEWS = [
 
 const EMPTY: Overview = {
   projects: 0, notes: 0, baokuanReal: 0, cards: 0, librarian: 0, essence: 0,
-  impressions: 0, reads: 0, interactions: 0, topInteractions: 0, levers: 0, audiences: 0, ok: false,
+  impressions: 0, reads: 0, interactions: 0, topInteractions: 0, levers: 0, audiences: 0, platforms: PLATFORMS_FALLBACK, ok: false,
 };
 const EMPTY_HOME_DATA: HomeDashboardData = { o: EMPTY, projects: [], projectTier: [] };
 const EMPTY_BOARD_DATA: BoardDashboardData = {
@@ -195,6 +195,7 @@ function parseOverview(d: any): Overview | null {
     topInteractions: d.top_interactions ?? 0,
     levers: d.levers ?? 0,
     audiences: d.audiences ?? 0,
+    platforms: platformNames(d.platforms),
     ok: true,
   };
 }

@@ -56,6 +56,7 @@ for (const [name, word] of [
   ["内部代号", "SSLL"],
   ["内部角色名", "馆员"],
   ["库表名", "lesson_cards"],
+  ["没有数据的平台", "知乎"],
 ]) {
   test(`公开页文字里有${name}「${word}」→ 失败`, () => {
     const r = run({ "app/board/page.tsx": `export default function B() { return <main>来自 ${word} 的数据</main>; }\n` });

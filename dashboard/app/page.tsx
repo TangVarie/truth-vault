@@ -84,7 +84,7 @@ export default async function Page() {
           </p>
           <div style={{ display: "flex", gap: 12, marginTop: 28, flexWrap: "wrap" }}>
             <Link href="/board" data-pub-navlink="" style={{ background: INKC, color: "#fff", borderRadius: 999, padding: "13px 26px", fontSize: 15, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0 }}>查看公开战绩 →</Link>
-            <span style={{ display: "inline-flex", alignItems: "center", fontSize: 13, fontWeight: 600, opacity: 0.6 }}>全域阵地 · 小红书 / 播客 / 知乎 / 今日头条 / 微博</span>
+            <span style={{ display: "inline-flex", alignItems: "center", fontSize: 13, fontWeight: 600, opacity: 0.6 }}>全域阵地 · {o.platforms.join(" / ")}</span>
           </div>
           {/* 极简战绩证明 */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))", gap: 18, marginTop: 32, borderTop: "1px solid rgba(14,14,14,0.14)", paddingTop: 24 }}>

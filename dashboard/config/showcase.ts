@@ -22,6 +22,7 @@ export type Overview = {
   topInteractions: number;
   levers: number;
   audiences: number;
+  platforms: string[];
   ok: boolean;
 };
 
@@ -42,8 +43,17 @@ export const AI_DIMS = 14;
 /** 人性原型受控词表(D-009),固定 19 个。 */
 export const ARCHETYPES = 19;
 
-/** 全域阵地(品牌名片来源)。 */
-export const PLATFORMS = ["小红书", "播客", "知乎", "今日头条", "微博"] as const;
+/**
+ * 全域阵地: 只列库里真有笔记的平台, 不写打算接的。名单从库里来 (v_dash_overview.platforms, dashboard_views_v8_platforms.sql),
+ * 这里只管换成中文叫法; 库里出现了新平台, 在这里加一行才会上页面 (没登记的平台名不对外露)。
+ */
+const PLATFORM_NAME: Record<string, string> = { xiaohongshu: "小红书", douyin: "抖音" };
+/** 那份 SQL 还没跑、或者这次没读到库时用 (2026-12-22 查过: 库里只有这两个平台有笔记)。 */
+export const PLATFORMS_FALLBACK = ["小红书", "抖音"];
+export function platformNames(keys: unknown): string[] {
+  const names = Array.isArray(keys) ? keys.map((k) => PLATFORM_NAME[String(k)]).filter((n) => typeof n === "string") : [];
+  return names.length ? names : PLATFORMS_FALLBACK;
+}
 
 /** 派生:AI 推理调用 = 内容资产 × 维度。2,478 × 14 ≈ 35K 次推理 */
 export const derivedAiInferences = (notes: number) => notes * AI_DIMS;
@@ -142,7 +152,7 @@ export function consoleLabel(p: FrontMeta): string {
 
 /** 生态节点对外名(已脱掉"通道/馆员"行话) */
 export const NODE_LABEL: Record<string, { label: string; sub?: string }> = {
-  feishu:        { label: "全域投放数据流", sub: "OMNIDATA · 5 阵地" },
+  feishu:        { label: "全域投放数据流", sub: "OMNIDATA" },
   truth_vault:   { label: "ROC 智能中台",   sub: "结构化策略库" },
   channel1:      { label: "跨域审美注入",   sub: "VIBE INJECTION" },
   channel2:      { label: "AI 决策回流",    sub: "STRATEGY RECALL" },

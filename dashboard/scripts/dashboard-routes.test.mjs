@@ -774,6 +774,33 @@ test("只配了 service_role: 公开页不拿它读库 (返回 null, 日志记�
   }
 });
 
+test("全域阵地只列库里真有笔记的平台: 首页和 /board 同一份名单, 照 platforms 列的顺序; 没有这一列就用小红书、抖音; 没登记中文名的不露", async () => {
+  const views = makeFixtureViews();
+  const seen = async (platforms) => {
+    const v = structuredClone(views);
+    if (platforms !== undefined) v.v_dash_overview.platforms = platforms;
+    const home = (await renderPublic("app/page.tsx", v)).text.match(/全域阵地 · ([^·]*?) \d/)?.[1];
+    const board = (await renderPublic("app/board/page.tsx", v)).text.match(/全域阵地 · CHANNELS (.*?) 尤其擅长/)?.[1];
+    assert.equal(home.split(" / ").join(" "), board, "首页和 /board 的名单不一样");
+    return board;
+  };
+  assert.equal(await seen(undefined), "小红书 抖音");                                     // v8 那份 SQL 还没跑
+  assert.equal(await seen(["xiaohongshu", "douyin"]), "小红书 抖音");
+  assert.equal(await seen(["douyin", "newsite", "xiaohongshu", "constructor"]), "抖音 小红书");
+  assert.equal(await seen(["xiaohongshu"]), "小红书");
+  assert.equal(await seen([]), "小红书 抖音");
+
+  // v8 那份 SQL 只在 v2 的列后面加一列, 前面的一个不改
+  const cols = (file) => {
+    const sql = fs.readFileSync(path.join(DASH_ROOT, "../schemas", file), "utf8").replace(/--.*$/gm, "");
+    const body = sql.match(/create or replace view public\.v_dash_overview\b([\s\S]*?);/)[1];
+    return [...body.matchAll(/\)\s+as (\w+)\s*(?:,|$)/g)].map((m) => m[1]);
+  };
+  const v2 = cols("dashboard_views_v2.sql");
+  assert.ok(v2.includes("impressions") && v2.at(-1) === "audiences", v2.join());
+  assert.deepEqual(cols("dashboard_views_v8_platforms.sql"), [...v2, "platforms"]);
+});
+
 // 收集元素树里所有的 key 和属性值: 传给客户端组件的属性会进网页源码 (Flight 数据), 只查静态 HTML 看不到
 function collectProps(node, out = []) {
   if (Array.isArray(node)) node.forEach((n) => collectProps(n, out));
