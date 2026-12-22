@@ -89,9 +89,8 @@ export default async function BoardPage() {
   const age = ageHours(pulse?.last_update, pulse?.server_now);
   const fresh = age !== null && age <= 48;
   const hitRate = o.notes ? Math.round((o.baokuanReal / o.notes) * 1000) / 10 : 0;
-  // 每战线对外「爆款」= 该战线全部 爆+大爆(含数值推断)—— 让没有人工状态标注的早期表(如 TGV)
-  // 也能露出它真实的高赞帖,而不是 0。注:严格「展示爆款」(o.baokuanReal,= tier_source 状态字段)
-  // 仍只在 totals/跑马灯 那块显示,口径不变;这里的战线卡/汇聚走更宽的「全部爆款」。
+  // 整页的「爆款」只有一个说法: 有人工状态的那些 (战线卡 = v_dash_projects.baokuan, 总数 = o.baokuanReal, 首页也是它)。
+  // 按数值推断出来的爆不算进来, 所以没有人工状态的早期战线会显示 0。
   const bkOf = (id: string) => projectTier.filter((t) => t.project_id === id && (t.tier === "爆" || t.tier === "大爆")).reduce((s, t) => s + t.n, 0);
 
   // 曝光没回收的战线(曝光=0)不估, 页面写「曝光未回收」; 累计曝光直接用 o.impressions, 和首页是同一个数。
@@ -100,12 +99,11 @@ export default async function BoardPage() {
   const amp = (x: number) => Math.round(x * AMPLIFY.impressions);
   const imprOf = (p: { impressions: number }) => amp(p.impressions);
 
-  const fronts = projects.map((p) => ({ ...p, dImp: imprOf(p), dBk: bkOf(p.project_id) })).sort((a, b) => b.dImp - a.dImp);
+  const fronts = projects.map((p) => ({ ...p, dImp: imprOf(p), dBk: p.baokuan })).sort((a, b) => b.dImp - a.dImp);
   const flabel = (id: string) => frontLabel(projects.find((p) => p.project_id === id) ?? { project_id: id });
   const totalImp = o.impressions;                                 // 给 Hero/跑马灯, 首页也是它
   const pctDenom = fronts.reduce((s, p) => s + p.dImp, 0) || 1;   // 仅堆叠条/图例百分比的非零分母(不进任何展示数字)
 
-  const dispBaokuan = fronts.reduce((s, p) => s + p.dBk, 0);
   const zero = { ym: "", impressions: 0, hits: 0, notes: 0, cum_impressions: 0 };
   const peakImp = monthly.reduce((m, x) => (x.impressions > m.impressions ? x : m), monthly[0] ?? zero);
   const peakHits = monthly.reduce((m, x) => (x.hits > m.hits ? x : m), monthly[0] ?? zero);
@@ -189,7 +187,7 @@ export default async function BoardPage() {
                   </circle>
                 ))}
               </svg>
-              <div style={{ position: "absolute", left: 0, bottom: 0 }}><div style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em" }}>{syncing ? "—" : comma(o.notes)}</div><div style={{ fontSize: 11, color: MUTE, fontFamily: mono }}>内容资产 → 收束 {syncing ? "—" : comma(dispBaokuan)} 爆款</div></div>
+              <div style={{ position: "absolute", left: 0, bottom: 0 }}><div style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em" }}>{syncing ? "—" : comma(o.notes)}</div><div style={{ fontSize: 11, color: MUTE, fontFamily: mono }}>内容资产 → 收束 {syncing ? "—" : comma(o.baokuanReal)} 爆款</div></div>
             </div>
           </section>
 

@@ -613,6 +613,19 @@ test("/board 取数失败 (o.ok=false) 不对外显示一屏 0: 数字都是「�
   assert.ok(!live.includes("公开战绩快照同步中"));
 });
 
+test("爆款数整页只有一个说法: 总量格、收束、跑马灯、判级、爆款榜、各战线加起来、首页都是有人工状态的那个数", async () => {
+  const { comma } = loadTs("config/showcase.ts");
+  const views = viewsWithDarkFront();
+  const home = await renderPublic("app/page.tsx", views);
+  const board = await renderPublic("app/board/page.tsx", views);
+  const { fronts, oBaokuan } = propsWith(board.tree, "fronts");
+  const n = comma(oBaokuan);
+  assert.equal(fronts.reduce((s, f) => s + f.dBk, 0), oBaokuan, "各战线加起来对不上总数");
+  assert.equal(fronts.find((f) => f.label.includes("食饮")).dBk, 0, "只有推断爆款的战线又算进来了");
+  assert.ok(home.text.includes(`${n} 展示爆款`), "首页");
+  for (const want of [`收束 ${n} 爆款`, `${n} 展示爆款`, `${n} 爆款判级`, `共 ${n} 条`]) assert.ok(board.text.includes(want), `/board 里没有「${want}」`);
+});
+
 test("/console 挖掘区: 副标题不写死结论; 最常用和最有效是同一个杠杆 (或没有 n≥20 的) 时不出「核心洞察」那句", async () => {
   const React = require("react");
   const { renderToStaticMarkup } = require("react-dom/server");
