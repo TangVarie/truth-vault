@@ -236,6 +236,13 @@ code, out = run_with({DS: [mkrun(5, "success")], **feat_ok}, error={"jobs": "HTT
 assert code == 1 and "看门狗这一趟对它是瞎的" in out, f"⑮g 读不到 job 不许当成没问题: {code} {out}"
 code, out = run_with({DS: [mkrun(5, "success")], **feat_ok, WB_WF: [mkrun(9, "success")]})
 assert code == 0 and f"({WB_WF}): OK" in out, f"⑮h 没有 nightly 时和以前一样: {code} {out}"
+# 首图 (12-22 起也由 tv-worker 准点派): nightly 那一趟算数, 晚到的定时闸说不跑的那一趟不算
+code, out = run_with({**both_ok, FI_WF: [mkrun(3, "success", jobs=NO_OP), mkrun(8, "success", event="nightly")]})
+assert code == 0 and f"({FI_WF}): OK" in out, f"⑮i 首图的 nightly 跑过了 → 绿: {code} {out}"
+code, out = run_with({**both_ok, FI_WF: [mkrun(8, "success", event="nightly")]})
+assert code == 0 and f"({FI_WF}): OK" in out, f"⑮j 首图只有 nightly 也算: {code} {out}"
+code, out = run_with({**both_ok, FI_WF: [mkrun(3, "success", jobs=NO_OP), mkrun(40, "success", event="nightly")]})
+assert code == 1 and "一趟 schedule 都没有" in out, f"⑮k 首图窗口里只有闸说不跑的那一趟 = 没跑: {code} {out}"
 
 print("  ✓ 看门狗自检: 都成功→绿 / 全失败或取消→红 / cron 没触发→红 / 新上线→放行 /"
       " API 查不动→红 / 还在跑→放行 / 一个都没验成→红 / 在跑+失败→照报失败 /"

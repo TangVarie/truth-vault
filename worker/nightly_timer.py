@@ -2,7 +2,8 @@
 
 GitHub 的定时 12 月起晚 20–26 小时才起跑, 还在越来越晚。tv-worker 本来就一直开着 (1 个副本), 这里加一个后台线程:
 每 5 分钟看一眼, 到点 (UTC) 就经 GitHub 的接口派一趟 workflow_dispatch, 只带 nightly=true (别的输入全用缺省):
-  daily-sync.yml 02:17, features-sync.yml 12:47 (和两个 workflow 的 cron 同一个时刻); 到点之后 8 小时内都算这一格。
+  daily-sync.yml 02:17, features-sync.yml 12:47, first-image-sync.yml 15:37 (2026-12-22 加; 都和 workflow 的 cron 同一个
+  时刻); 到点之后 8 小时内都算这一格。
 nightly 那一趟和定时那一趟跑的一模一样。GitHub 自己的定时留着兜底: 晚到时它的闸 (scripts/nightly_gate.py) 看到 nightly
 入了库就不跑。不花钱: 公开仓的 Actions 不计费, 这个服务本来就在跑。
 
@@ -101,15 +102,18 @@ class NightlyTimer:
     def tick(self) -> None:
         now = self._now()
         self._done = {k for k in self._done if now - k[1] < timedelta(days=2)}
+        words = []
         for wf, (hh, mm) in self._ng.SLOT.items():           # 时刻在闸那边 (守卫核过和 cron 一致)
             start = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
             if not start <= now < start + WINDOW:
                 continue
             word = self._slot(wf, start, now)
-            self.status = f"{wf} {word}"
+            words.append(f"{wf} {word}")
             if self._last.get(wf) != word:              # 只在变了的时候打一行; 只有状态词
                 logger.info("nightly timer: %s %s", wf, word)
                 self._last[wf] = word
+        if words:                                        # 两格会重叠 (特征层到 20:47, 首图从 15:37 起): 都报, 不许后一个盖掉前一个
+            self.status = " · ".join(words)
 
     def _slot(self, wf: str, start: datetime, now: datetime) -> str:
         ng, key = self._ng, (wf, start)
@@ -154,7 +158,7 @@ _timer: Optional[NightlyTimer] = None
 
 
 def status() -> str:
-    """/health 用: off (没配令牌) / on (刚起, 还没进过格子) / 「<workflow> <状态词>」(最近一次的结果)。"""
+    """/health 用: off (没配令牌) / on (刚起, 还没进过格子) / 「<workflow> <状态词>」(最近一次的结果; 两格重叠时用 · 隔开)。"""
     return "off" if _timer is None else _timer.status
 
 

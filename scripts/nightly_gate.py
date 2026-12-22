@@ -2,8 +2,8 @@
 """nightly_gate.py —— 夜跑这一趟要不要真跑 (S-26, D-198)。
 
 GitHub 的定时 12 月起晚 20–26 小时才起跑, 还在越来越晚。tv-worker 里有个小定时器 (worker/nightly_timer.py)
-按点派 daily-sync / features-sync, 带输入 nightly=true; GitHub 自己的定时留着兜底。两路都会起一趟,
-daily-sync.yml / features-sync.yml 最前面那个轻 job (gate) 跑本脚本, 定这一趟要不要真跑:
+按点派 daily-sync / features-sync / first-image-sync (首图, 2026-12-22 加), 带输入 nightly=true; GitHub 自己的定时
+留着兜底。两路都会起一趟, 这三个 workflow 最前面那个轻 job (gate) 跑本脚本, 定这一趟要不要真跑:
   · 手动点的 (nightly 没勾): 照跑, 和以前一样。
   · nightly=true 又改了别的输入 (项目、dry run、跳过 essence、放行开关、上限……): 判红, 什么都不跑。
     nightly 那一趟要和定时那一趟一模一样 (D-179「12-01 补」: 夜跑各步的上限按趟算)。
@@ -38,17 +38,22 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
-NIGHTLY_SUFFIX = " (nightly)"                  # run-name 在 nightly=true 时的结尾 (两个 workflow 守卫钉着)
+NIGHTLY_SUFFIX = " (nightly)"                  # run-name 在 nightly=true 时的结尾 (几个 workflow 守卫都钉着)
 # 每个 workflow 的入库那一步 (步骤名, 守卫核过和 workflow 里同名): 它跑了, 这一趟才算真跑过
 INGEST_STEP = {
     "daily-sync.yml": "feishu → TV (per project from mappings/)",
     "features-sync.yml": "内容特征层增量抽取 (docs/28 §5, D-070) via Railway worker",
+    # 首图那一步自己带 continue-on-error: 跑过了就是 success, 做没做成看它的 Summary; 没做成的帖第二晚再做, 这一格不重派
+    "first-image-sync.yml": "首图步骤 (只用便宜档 · 有上限 · 不会让 job 变红)",
 }
 STEP_DONE = ("success", "failure")             # 入库那一步这两种结论算跑了
-SLOT = {"daily-sync.yml": (2, 17), "features-sync.yml": (12, 47)}   # 每一格的起点 (UTC 时, 分) = cron 时刻; 定时器也用它
+# 每一格的起点 (UTC 时, 分) = cron 时刻; 定时器也用它
+SLOT = {"daily-sync.yml": (2, 17), "features-sync.yml": (12, 47), "first-image-sync.yml": (15, 37)}
 SLOT_MARGIN = timedelta(minutes=2)             # 两边的钟差: 格子起点之前这么久以内起的, 也算这一格
 RETRY_SLEEPS = (5, 15, 30)                     # 读 GitHub 出错时重试 3 次, 每次等这么多秒
 DEFAULTS = ("", None, False, "false")          # 输入的缺省值: nightly=true 时别的输入只许是这些
+# 缺省值不在上面那几样里的, 按 workflow 单列 (守卫核过和 workflow 里声明的一样): GitHub 派的时候会把它们原样填上
+INPUT_DEFAULTS = {"first-image-sync.yml": {"mode": "nightly", "dry_run": "true", "max_images": "0"}}
 
 
 def parse_ts(raw: Any) -> Optional[datetime]:
@@ -113,9 +118,10 @@ def slot_start(wf: str, when: datetime) -> datetime:
     return start if when >= start - SLOT_MARGIN else start - timedelta(days=1)
 
 
-def odd_inputs(inputs: dict) -> list:
+def odd_inputs(inputs: dict, wf: str) -> list:
     """nightly=true 时改了的别的输入 (不是缺省值的)。"""
-    return sorted(k for k, v in inputs.items() if k != "nightly" and v not in DEFAULTS)
+    own = INPUT_DEFAULTS.get(wf, {})
+    return sorted(k for k, v in inputs.items() if k != "nightly" and v not in DEFAULTS and v != own.get(k))
 
 
 def _own_slot(wf: str, runs: list, own_id: Any, now: datetime) -> datetime:
@@ -131,7 +137,7 @@ def decide(event: str, inputs: dict, wf: str, own_id: Any, now: datetime,
     if event == "workflow_dispatch" and not nightly:
         return "run", "手动点的, 照跑 (和以前一样)"
     if nightly:
-        odd = odd_inputs(inputs)
+        odd = odd_inputs(inputs, wf)
         if odd:
             return "fail", ("nightly=true 只给 tv-worker 的定时器用, 要和定时那一趟一模一样, 不能同时改别的输入: "
                             + ", ".join(odd) + "。手动跑别勾 nightly")
