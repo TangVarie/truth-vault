@@ -185,7 +185,7 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-function Unlock({ bad }: { bad: boolean }) {
+function Unlock({ msg }: { msg: string | null }) {
   return (
     <Shell>
       <section className="wb-sec" style={{ maxWidth: 420 }}>
@@ -196,7 +196,7 @@ function Unlock({ bad }: { bad: boolean }) {
             style={{ borderRadius: 12, border: `1px solid ${BORD}`, background: "rgba(0,0,0,0.3)", color: "#fff", padding: "10px 12px", fontSize: 14 }} />
           <button type="submit" style={{ borderRadius: 12, border: 0, background: CORAL, color: INKC, padding: "10px 12px", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>进入</button>
         </form>
-        {bad && <p className="wb-mute" style={{ color: CORAL }}>口令不对。</p>}
+        {msg && <p className="wb-mute" style={{ color: CORAL }}>{msg}</p>}
       </section>
     </Shell>
   );
@@ -668,7 +668,7 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
   if (!isWorkbenchConfigured()) notFound();
   if (!(await verifyWorkbenchToken(jar.get(WB_COOKIE)?.value))) {
     const sp = await props.searchParams;
-    return <Unlock bad={sp?.wb === "bad"} />;
+    return <Unlock msg={sp?.wb === "bad" ? "口令不对。" : sp?.wb === "wait" ? "连错太多次，5 分钟后再试（同一个网络的人一起算）。" : null} />;
   }
 
   const d = await getWorkbenchData();

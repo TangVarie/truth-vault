@@ -1,4 +1,4 @@
-import { getPublicSupabase, getSupabase } from "@/lib/supabase";
+import { getConsoleSupabase, getPublicSupabase } from "@/lib/supabase";
 import { AMPLIFY, type Overview } from "@/config/showcase";
 
 /**
@@ -342,7 +342,7 @@ export async function getBoardDashboardData(sbOverride?: any): Promise<BoardDash
 
 /** `/console` 内部座舱专用: 只取 13 组内部验收与挖掘视图 (18 → 13, -27.8%), 绝不混入对外合成层。 */
 export async function getConsoleDashboardData(sbOverride?: any): Promise<ConsoleDashboardData> {
-  const sb = sbOverride === undefined ? getSupabase() : sbOverride;
+  const sb = sbOverride === undefined ? getConsoleSupabase() : sbOverride;
   if (!sb) return EMPTY_CONSOLE_DATA;
   try {
     const [ov, pj, mx, lp, vm, ar, it, tf, pp, aud, fp, rc, ps] = await Promise.all([
@@ -384,7 +384,7 @@ export async function getConsoleDashboardData(sbOverride?: any): Promise<Console
 
 /** 全量 18 组读取: 页面都不调它, 只给 scripts/dashboard-routes.test.mjs 做「按路由裁剪后逐字段 0 差异」的对照。 */
 export async function getDashboardData(sbOverride?: any): Promise<DashboardData> {
-  const sb = sbOverride === undefined ? getSupabase() : sbOverride;
+  const sb = sbOverride === undefined ? getConsoleSupabase() : sbOverride;
   if (!sb) return EMPTY_DATA;
   try {
     const [ov, lv, pj, mx, th, lp, vm, ar, it, tf, pp, pt, aud, fp, rc, ps, mo, ac] = await Promise.all([

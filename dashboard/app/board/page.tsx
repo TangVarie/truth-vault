@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { AMPLIFY, cnNum, comma, frontLabel, frontShort } from "@/config/showcase";
 import { getBoardDashboardData } from "@/lib/dashboard-data";
-import { applyPublicBoardAdjustments } from "@/lib/public-board-adjustments";
+import { applyPublicBoardAdjustments, publicFrontKeys } from "@/lib/public-board-adjustments";
 import { ageHours, bjShort } from "@/lib/time";
 import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
@@ -114,12 +114,14 @@ export default async function BoardPage() {
   const dow = [1, 2, 3, 4, 5, 6, 7].map((dw) => activity.filter((a) => a.dow === dw).reduce((s, a) => s + a.n, 0));
   const dowMax = Math.max(...dow, 1);
   const totalAct = dow.reduce((a, b) => a + b, 0) || 1;
+  // 传给客户端组件的属性会原样进网页源码: 只给 f1、f2 这类键, 不给真实项目代号
+  const keyOf = publicFrontKeys([...fronts, ...hits].map((x) => x.project_id));
   const frontProps = fronts.map((p, i) => ({
-    project_id: p.project_id, label: frontLabel(p), short: frontShort(p), color: FRONT[i % FRONT.length],
+    id: keyOf.get(p.project_id)!, label: frontLabel(p), short: frontShort(p), color: FRONT[i % FRONT.length],
     dImp: p.dImp, dBk: p.dBk, notes: p.notes, pct: (p.dImp / pctDenom) * 100,
   }));
   const hitProps = hits.map((h) => ({
-    rank: h.rank, project_id: h.project_id, label: flabel(h.project_id),
+    rank: h.rank, id: keyOf.get(h.project_id)!, label: flabel(h.project_id),
     interactions: h.interactions, impressions: h.impressions,
   }));
   const AMBER = "#E8A83C";

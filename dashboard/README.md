@@ -1,7 +1,7 @@
 # 飞轮总看板 · Flywheel Dashboard
 
 帆谷飞轮生态(**Truth Vault / autowriter / sanshengliubu** + 未来去中心化)的在线状态看板。
-两个用途:**对外装逼**(让人一眼看到飞轮活着、在转、有护城河)+ **对内自监测**(哪条管道卡了/红了)。
+两个用途:**对外展示**(让人一眼看到飞轮活着、在转、有护城河)+ **对内自监测**(哪条管道卡了/红了)。
 
 > 早期的设计与分阶段计划见 **[`../docs/24-dashboard-plan.md`](../docs/24-dashboard-plan.md)**(组件和页面设计已被 D-226~228 取代,现役路由和组件以本文件为准)。
 
@@ -34,7 +34,7 @@ npm run dev                  # http://localhost:3000
 ## 部署到 Vercel(Phase 1)
 1. Vercel → **New Project** → 连 GitHub repo `TangVarie/truth-vault`。
 2. **Root Directory** 设为 `dashboard`(关键:从子目录部署)。
-3. **Environment Variables** 配 `SUPABASE_URL` + `SUPABASE_ANON_KEY`(`lib/supabase.ts` 优先读 anon;历史上配过的 `SUPABASE_SERVICE_ROLE_KEY` 仍兼容,但看板不需要它——2026-10-08 审计 B-12:Vercel 上若还挂着 service_role,换成 anon 后把 service_role 从 Vercel 删掉,少一个轮换点)。
+3. **Environment Variables** 配 `SUPABASE_URL` + `SUPABASE_ANON_KEY`(`/` 和 `/board` 只认 anon,没配就显示「同步中」;`/console` 在没配 anon 时还会用历史上配过的 `SUPABASE_SERVICE_ROLE_KEY`,但看板不需要它——2026-10-08 审计 B-12:Vercel 上若还挂着 service_role,换成 anon 后把 service_role 从 Vercel 删掉,少一个轮换点)。
 4. Deploy → 得到 `*.vercel.app` 网址。
 
 ## 自定义域名(Phase 4)

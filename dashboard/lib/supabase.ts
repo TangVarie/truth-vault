@@ -21,10 +21,8 @@ export function resolveSupabaseKeyRole(
   return "unconfigured";
 }
 
-export function getSupabase() {
+function connect(key: string | undefined) {
   const url = process.env.SUPABASE_URL;
-  // 优先最小权限 anon key;兼容历史上配过的 service_role(D-153:不新增必填环境变量)。
-  const key = process.env.SUPABASE_ANON_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -39,7 +37,15 @@ export function getSupabase() {
   });
 }
 
-/** 公开路由(`/` 与 `/board`)专用只读入口:显式走最小权限 anon 优先策略,绝不接触工作台凭据。 */
+/** 公开路由(`/` 与 `/board`)专用只读入口:只认 anon key。只配了 service_role 时返回 null(页面走「同步中」兜底),日志记一行,不带钥匙。 */
 export function getPublicSupabase() {
-  return getSupabase();
+  if (resolveSupabaseKeyRole() === "service_role_fallback") {
+    console.error("[dash] 没配 SUPABASE_ANON_KEY, 公开页不用 service_role 读库");
+  }
+  return connect(process.env.SUPABASE_ANON_KEY);
+}
+
+/** 团队登录后的 `/console` 专用:anon 优先;历史上只配过 service_role 的环境照旧能读(不新增必填环境变量)。 */
+export function getConsoleSupabase() {
+  return connect(process.env.SUPABASE_ANON_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY);
 }

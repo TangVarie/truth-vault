@@ -373,7 +373,8 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 
 **owner 闸**
 
-- 新变量 `WORKBENCH_PASSWORD`。没配，这一页 `notFound()`，不提示它存在。用 20 位以上的随机串：收口令的路由没有限次，靠长度挡猜（现有的团队登录也没有限次）。
+- 新变量 `WORKBENCH_PASSWORD`。没配，这一页 `notFound()`，不提示它存在。用 20 位以上的随机串：限次只挡单机连着猜，主要还是靠长度。
+- 两个收口令的路由（这个和团队登录 `/api/auth/login`）都限次，在 `dashboard/lib/rate-limit.ts`：同一来源 IP 5 分钟内错 10 次就先等，对的口令也不放，页面写「连错太多次，5 分钟后再试」；输对一次清零。两处各数各的。次数记在函数实例的内存里：多个实例各记各的，冷启动清零，要跨实例得在 Vercel Firewall 加规则。同一个办公室出口 IP 共用一份次数：有人连错，他停手后同事最多等 5 分钟；已经登录的人不受影响。
 - 单独的 cookie `tv_wb`：path 是 `/console`（不然 `/console` 首页读不到它，没法只给 owner 显示入口；第 9 节），httpOnly、secure、lax，7 天。签名的消息带 `wb:` 前缀，钥匙里有 `WORKBENCH_PASSWORD`：团队会话的签名拿过来用不了，知道团队口令也签不出来。
 - 收这个口令的是 `/console/workbench` 下面的一个 POST 路由。`/api/auth/logout` 顺带清掉 `tv_wb`。
 - `tv_session` 的格式不动，没人被踢下线。
@@ -493,7 +494,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
    - 也可以用 psql 的 `\password tv_workbench_ro`，它也是在本机算好校验串再发。
    - 密码只用字母和数字，32 位以上。别的字符（`/ # ? @ % :`）放进连接串要编码，漏了页面就写「连接串读不了」。
 2. 在 Supabase 的 Connect 面板拿连接池（事务模式，端口 6543）的连接串，用户名换成 `tv_workbench_ro.<项目 ref>`，填进 Vercel 的 `WORKBENCH_DATABASE_URL`，只配 Production。顺带看一下：连接池认不认自建角色（库里有 `pgbouncer.get_auth`，应该认）；数据库有没有开网络限制（开了的话 Vercel 的出口 IP 不固定，会连不上）。
-3. 在 Vercel 加 `WORKBENCH_PASSWORD`，只配 Production，只有 owner 知道。用 20 位以上的随机串（收口令的路由没有限次）。
+3. 在 Vercel 加 `WORKBENCH_PASSWORD`，只配 Production，只有 owner 知道。用 20 位以上的随机串（限次只挡单机连着猜，见 3.2 节）。
 4. 第一次直接打开 `/console/workbench`：先过团队口令，再输 owner 口令。之后座舱首页 `/console` 才有「工作台」入口。
 
 **每天谁调快照**（D-185）
@@ -607,7 +608,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 2. **团队口令今天在谁手里。** 不止 owner 一个人的话，owner 闸必须先于账号名单上线。这份设计就是这么排的。
 3. 新变量只配 Production，行不行。
 4. 连接池认不认自建角色、数据库有没有开网络限制：SQL 看不到，要 owner 在 Supabase 后台看。
-5. Vercel 上 `SUPABASE_SERVICE_ROLE_KEY` 还在不在（D-101 请删）。仓里没有记录，工程列不了 Vercel 的变量（回 403）。还在的话，`lib/supabase.ts` 在没配 anon 时会回落到它。
+5. Vercel 上 `SUPABASE_SERVICE_ROLE_KEY` 还在不在（D-101 请删）。仓里没有记录，工程列不了 Vercel 的变量（回 403）。还在的话，`/console` 在没配 anon 时会回落到它（`lib/supabase.ts` 的 `getConsoleSupabase`）；公开页只认 anon。
 6. PostgREST 实际暴露了哪些 schema：SQL 看不到，按文档推断是 `public`、`truth_vault`、`autowriter`。`workbench` 不能加进去。
 7. **块 3a 的线改了 W-64 定的规则。** W-64 写「24h 评论数 ≥ 本项目第 90 百分位」；这里用「在本项目更早的帖里排进前 10%，并列的算一半」（`mid_rank ≥ 0.9`）。回测里进清单 86 篇对 112 篇，抓的爆一样多（17 个），理由在 2.3 节。影子期先按 `mid_rank`，页面上两条线都写；用哪一条 owner 定。
 8. **块 6 和监控面板的差别**（2.6「要知道的」）：没有「流量状态」那一列的表，TV 认的是「状态」那一列；面板按表数，这里按项目数；表里没有「是否巡查」这一列，面板整张表都数，这里一行不数；列在、巡查行都没填，面板写 0，这里写「待核实」。要不要对齐，owner 定。

@@ -6,7 +6,7 @@ import CountUp from "@/components/CountUp";
 import { cnNum, comma } from "@/config/showcase";
 
 type Front = {
-  project_id: string;
+  id: string;
   label: string;
   short: string;
   color: string;
@@ -17,7 +17,7 @@ type Front = {
 };
 type Hit = {
   rank: number;
-  project_id: string;
+  id: string;
   label: string;
   interactions: number;
   impressions: number;
@@ -95,8 +95,8 @@ function Pill({ children }: { children: ReactNode }) {
 
 export function BoardHeroCard({ span }: { span: string }) {
   const { fronts, totalImp, active, setActive, projects, oOk } = useScope();
-  const current = fronts.find((f) => f.project_id === active) ?? null;
-  const activeIndex = active === null ? 0 : Math.max(0, fronts.findIndex((f) => f.project_id === active) + 1);
+  const current = fronts.find((f) => f.id === active) ?? null;
+  const activeIndex = active === null ? 0 : Math.max(0, fronts.findIndex((f) => f.id === active) + 1);
   const legendRef = useRef<HTMLDivElement | null>(null);
   const pillRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [ind, setInd] = useState({ x: 0, y: 0, w: 0, h: 0 });
@@ -153,17 +153,17 @@ export function BoardHeroCard({ span }: { span: string }) {
           {fronts.map((p, i) => (
             <button
               type="button"
-              key={p.project_id}
+              key={p.id}
               className="bb-seg bf-seg"
               aria-label={`${p.label} 曝光占比 ${Math.round(p.pct)}%`}
-              aria-pressed={active === p.project_id}
+              aria-pressed={active === p.id}
               data-tip={`${p.label} · 曝光 ${cnNum(p.dImp)}（${Math.round(p.pct)}%）· 点击聚焦`}
-              onClick={() => setActive(active === p.project_id ? null : p.project_id)}
+              onClick={() => setActive(active === p.id ? null : p.id)}
               style={{
                 width: `${Math.max(2, p.pct)}%`,
                 background: p.color,
                 animationDelay: `${i * 0.12}s`,
-                opacity: active && active !== p.project_id ? 0.25 : 1,
+                opacity: active && active !== p.id ? 0.25 : 1,
                 border: 0,
                 padding: 0,
                 height: "100%",
@@ -196,11 +196,11 @@ export function BoardHeroCard({ span }: { span: string }) {
           {fronts.map((p, i) => (
             <button
               type="button"
-              key={p.project_id}
+              key={p.id}
               ref={(el) => { pillRefs.current[i + 1] = el; }}
-              className={`bf-pill${active === p.project_id ? " on" : ""}`}
-              aria-pressed={active === p.project_id}
-              onClick={() => setActive(active === p.project_id ? null : p.project_id)}
+              className={`bf-pill${active === p.id ? " on" : ""}`}
+              aria-pressed={active === p.id}
+              onClick={() => setActive(active === p.id ? null : p.id)}
             >
               <span className="bf-dot" style={{ background: p.color }} />
               {p.label}<span className="bf-pill-pct">{Math.round(p.pct)}%</span>
@@ -217,21 +217,21 @@ export function BoardFrontCards() {
   return (
     <>
       {fronts.map((p) => {
-        const on = active === p.project_id;
+        const on = active === p.id;
         const dim = !!active && !on;
         return (
           <section
-            key={p.project_id}
+            key={p.id}
             className={`s3 bb-card bf-front-card${on ? " on" : ""}`}
             role="button"
             tabIndex={0}
             aria-pressed={on}
             aria-label={`聚焦战线 ${p.label}`}
-            onClick={() => setActive(on ? null : p.project_id)}
+            onClick={() => setActive(on ? null : p.id)}
             onKeyDown={(ev) => {
               if (ev.key === "Enter" || ev.key === " ") {
                 ev.preventDefault();
-                setActive(on ? null : p.project_id);
+                setActive(on ? null : p.id);
               }
             }}
             style={{
@@ -277,8 +277,8 @@ function ScopeEmptyIcon() {
 
 export function BoardTopHitsCard() {
   const { fronts, hits, active, setActive, oOk, oBaokuan, topInteractions } = useScope();
-  const current = fronts.find((f) => f.project_id === active) ?? null;
-  const filtered = active ? hits.filter((h) => h.project_id === active) : hits;
+  const current = fronts.find((f) => f.id === active) ?? null;
+  const filtered = active ? hits.filter((h) => h.id === active) : hits;
   const shown = filtered.slice(0, 8);
   const emptyFront = !!current && filtered.length === 0 && hits.length > 0;
   const emptyGlobal = hits.length === 0;
@@ -310,7 +310,7 @@ export function BoardTopHitsCard() {
       ) : (
         shown.map((h, i) => (
           <div
-            key={`${active ?? "all"}-${h.rank}-${h.project_id}-${i}`}
+            key={`${active ?? "all"}-${h.rank}-${h.id}-${i}`}
             className="bf-hits-grid bf-hit-row"
             style={{
               alignItems: "center",

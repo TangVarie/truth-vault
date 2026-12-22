@@ -1,10 +1,12 @@
 /**
- * v5 展示层(对外口径)。把真实底座**派生**成更"装逼"的口径,基底永远真实。
+ * v5 展示层(对外口径)。把底座的数**派生**成对外展示的口径。
+ * ⚠️ 对外页(`/` 和 `/board`)的数字混有合成展示战线(SHOWCASE_EXT_n,在 lib/public-board-adjustments.ts 叠加,TV-04),
+ *    不全是真实值。内部验收只看 /console 或直接查库。
  *
  * 原则:
  *  ① 行话死。对外页**绝不**出现「通道 / 馆员 / essence / sub_direction」等内部行话。
  *  ② 小数字派生。`97` 这种**单独**很弱;包装成「97 / 1,824 已部署(=5%)」就有了"建设中"的感觉。
- *  ③ 派生有据。基底是真值,只是组合 / 维度展开;经得起客户/投资人查证。
+ *  ③ 派生有据。本文件只做组合 / 维度展开;对外文案不说「真实战绩」「可查证」(D-236)。
  */
 
 export type Overview = {
@@ -107,10 +109,11 @@ const CAT_SHORT: Record<string, string> = { "OTC药": "OTC", "保健品": "保�
 
 export type FrontMeta = { project_id: string; seq?: number; category?: string };
 function greekOf(seq?: number): string { return seq && seq >= 1 ? GREEK[(seq - 1) % GREEK.length] : "·"; }
-/** 对外战线全称:战线 ε · 美妆。数据驱动优先 —— 有 seq 就用实时 seq+品类;只有缺 seq 才回落兜底 map。 */
+/** 对外战线全称:战线 ε · 美妆。数据驱动优先 —— 有 seq 就用实时 seq+品类;只有缺 seq 才回落兜底 map,再没有就只写品类,不露项目代号。 */
 export function frontLabel(p: FrontMeta): string {
-  if (p.seq && p.seq >= 1) return `战线 ${greekOf(p.seq)} · ${CAT_SHORT[p.category ?? ""] ?? p.category ?? "—"}`;
-  return PROJECT_LABEL[p.project_id] ?? p.project_id;
+  const cat = CAT_SHORT[p.category ?? ""] ?? p.category ?? "—";
+  if (p.seq && p.seq >= 1) return `战线 ${greekOf(p.seq)} · ${cat}`;
+  return PROJECT_LABEL[p.project_id] ?? `战线 · ${cat}`;
 }
 /** 对外战线短号:ε。数据驱动优先;只有缺 seq 才回落兜底 map。 */
 export function frontShort(p: FrontMeta): string {

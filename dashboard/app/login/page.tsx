@@ -40,7 +40,7 @@ export default async function LoginPage(props: { searchParams: Promise<{ next?: 
 
         <div className="min-h-[20px] mt-3" aria-live="polite">
           {searchParams?.error ? (
-            <p className="mini" style={{ color: "#E8765A" }}>口令不正确,请重试。</p>
+            <p className="mini" style={{ color: "#E8765A" }}>{searchParams.error === "wait" ? "连错太多次,5 分钟后再试(同一个网络的人一起算)。" : "口令不正确,请重试。"}</p>
           ) : null}
         </div>
         {!configured ? (

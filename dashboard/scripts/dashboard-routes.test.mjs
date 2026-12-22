@@ -445,7 +445,7 @@ test("滑动胶囊 (座舱分区导航 / 看板图例): 宽高直接设成按钮
   const Nav = loadTs("components/ConsoleNav.tsx").default;
   const scope = loadTs("components/BoardFrontScope.tsx");
   const nav = renderToStaticMarkup(React.createElement(Nav, { sections: [{ id: "a", label: "甲" }, { id: "b", label: "乙" }] }));
-  const front = { project_id: "P01_phase1", label: "P01", short: "P01", color: "#F2542D", dImp: 1, dBk: 1, notes: 1, pct: 100 };
+  const front = { id: "f1", label: "P01", short: "P01", color: "#F2542D", dImp: 1, dBk: 1, notes: 1, pct: 100 };
   const hero = renderToStaticMarkup(React.createElement(scope.default, { fronts: [front], totalImp: 1, hits: [], oOk: true, oBaokuan: 1, topInteractions: 1, projects: 1 },
     React.createElement(scope.BoardHeroCard, { span: "" })));
   for (const [name, html, cls] of [["ConsoleNav", nav, "cn-pill"], ["BoardHeroCard", hero, "bf-pill-indicator"]]) {
@@ -620,4 +620,253 @@ test("看板 / 座舱的时间按北京显示: 带 +00:00、不带时区 (按 UT
   const stale = await render({ ...views, v_dash_system_pulse: [{ ...pulse, server_now: "2026-12-16T12:00:00Z" }] });
   assert.ok(!stale.includes("LIVE · 更新于"), "最近一次更新是 3 天前, 还写着 LIVE");
   assert.match(stale, /快照 12-13/);
+});
+
+test("只配了 service_role: 公开页不拿它读库 (返回 null, 日志记一行、不带钥匙), /console 照旧能读; 有 anon 时两边都用 anon", () => {
+  const used = [];
+  const supa = loadTs("lib/supabase.ts", { "@supabase/supabase-js": { createClient: (_url, key) => { used.push(key); return {}; } } });
+  const names = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"];
+  const prev = names.map((k) => process.env[k]);
+  const logged = [];
+  const origError = console.error;
+  console.error = (...args) => { logged.push(args.join(" ")); };
+  try {
+    process.env.SUPABASE_URL = "https://example.invalid";
+    delete process.env.SUPABASE_ANON_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "srv-token-synthetic";
+    assert.equal(supa.getPublicSupabase(), null);
+    assert.deepEqual(used, []);
+    assert.equal(logged.length, 1);
+    assert.match(logged[0], /SUPABASE_ANON_KEY/);
+    assert.ok(!logged[0].includes("srv-token-synthetic"), "日志带了钥匙");
+    assert.ok(supa.getConsoleSupabase());
+    assert.deepEqual(used, ["srv-token-synthetic"]);
+
+    process.env.SUPABASE_ANON_KEY = "anon-token-synthetic";
+    assert.ok(supa.getPublicSupabase() && supa.getConsoleSupabase());
+    assert.deepEqual(used.slice(1), ["anon-token-synthetic", "anon-token-synthetic"]);
+    assert.equal(logged.length, 1);
+  } finally {
+    console.error = origError;
+    names.forEach((k, i) => { if (prev[i] === undefined) delete process.env[k]; else process.env[k] = prev[i]; });
+  }
+});
+
+// 收集元素树里所有的 key 和属性值: 传给客户端组件的属性会进网页源码 (Flight 数据), 只查静态 HTML 看不到
+function collectProps(node, out = []) {
+  if (Array.isArray(node)) node.forEach((n) => collectProps(n, out));
+  else if (node && typeof node === "object") {
+    if (node.$$typeof) out.push(String(node.key));
+    for (const [k, v] of Object.entries(node.$$typeof ? node.props : node)) { out.push(k); collectProps(v, out); }
+  } else if (typeof node !== "function") out.push(String(node));
+  return out;
+}
+
+test("公开页不带真实项目代号: / 和 /board 的 HTML、组件属性里都没有; 合成战线的 id 原样还在; 战线和爆款用同一套键", async () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const dash = loadTs("lib/dashboard-data.ts");
+  const pub = loadTs("lib/public-board-adjustments.ts");
+  const base = makeFixtureViews();
+  const ghost = { rank: 2, project_id: "GHOST_phase9", lever: "认同感建立", tier: "爆", interactions: 9800, reads: 140000, impressions: 380000 };
+  const showcase = ["SHOWCASE_EXT_1", "SHOWCASE_EXT_2", "SHOWCASE_EXT_3"];
+  const cases = [
+    ["正常", base, [], showcase],
+    ["爆款的项目不在战线表", { ...base, v_dash_top_hits: [...base.v_dash_top_hits, ghost] }, [], showcase],
+    ["缺 seq 和品类", { ...base, v_dash_projects: base.v_dash_projects.map((p) => ({ ...p, seq: null, category: null })) }, [], showcase],
+    ["v_dash_projects 报错", base, ["v_dash_projects"], []],   // 没有战线可参照, 合成层不叠 (原来就这样)
+  ];
+  const codes = [...base.v_dash_projects.map((p) => p.project_id), ghost.project_id];
+  const link = { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) };
+  const origError = console.error;
+  console.error = () => {};
+  try {
+    for (const [name, views, errorViews, wantShowcase] of cases) {
+      const sb = () => createFakeSb(views, null, errorViews);
+      const mocks = {
+        "next/link": link,
+        "@/lib/dashboard-data": { ...dash, getBoardDashboardData: () => dash.getBoardDashboardData(sb()), getHomeDashboardData: () => dash.getHomeDashboardData(sb()) },
+      };
+      for (const file of ["app/page.tsx", "app/board/page.tsx"]) {
+        const tree = await loadTs(file, mocks).default();
+        const props = collectProps(tree).join("\n");
+        const html = renderToStaticMarkup(tree);
+        for (const c of codes) {
+          assert.ok(!props.includes(c), `${name} / ${file}: 属性里有 ${c}`);
+          assert.ok(!html.includes(c), `${name} / ${file}: HTML 里有 ${c}`);
+        }
+        if (file === "app/page.tsx") continue;
+
+        const scope = [];
+        (function find(n) {
+          if (Array.isArray(n)) n.forEach(find);
+          else if (n?.$$typeof) { if (n.props.fronts) scope.push(n.props); find(n.props.children); }
+        })(tree);
+        assert.equal(scope.length, 1);
+        const { fronts, hits } = scope[0];
+        const ids = fronts.map((f) => f.id);
+        assert.equal(new Set(ids).size, ids.length, `${name}: 战线的键重复了`);
+        assert.deepEqual(ids.filter((id) => id.startsWith("SHOWCASE_EXT_")).sort(), wantShowcase, `${name}: 合成战线要认得出`);
+        for (const id of [...ids, ...hits.map((h) => h.id)]) assert.match(id, /^(f\d+|SHOWCASE_EXT_[123])$/, name);
+        // 点一条战线照样筛得出它的爆款: 爆款的键 = 同一个项目那条战线的键
+        const data = pub.applyPublicBoardAdjustments(await dash.getBoardDashboardData(sb()));
+        assert.equal(hits.length, data.hits.length);
+        const keyByCode = new Map(data.hits.map((h, i) => [h.project_id, hits[i].id]));
+        assert.equal(new Set(keyByCode.values()).size, keyByCode.size, `${name}: 两个项目的爆款共用了一个键`);
+        for (const p of data.projects) {
+          const front = fronts.find((f) => f.id === keyByCode.get(p.project_id));
+          if (keyByCode.has(p.project_id)) assert.deepEqual([front?.notes, front?.dBk], [p.notes, p.baokuan], `${name}: 爆款对不上战线`);
+        }
+        if (keyByCode.has(ghost.project_id)) assert.ok(!ids.includes(keyByCode.get(ghost.project_id)), "没登记的项目不该对上别的战线");
+      }
+    }
+  } finally {
+    console.error = origError;
+  }
+});
+
+// 口令限次的两个路由共用一份模块缓存 (同一个函数实例); 时钟和口令都是假的
+async function withThrottleRoutes(fn) {
+  const names = ["DASHBOARD_PASSWORD", "WORKBENCH_PASSWORD", "AUTH_SECRET"];
+  const prev = names.map((k) => process.env[k]);
+  const realNow = Date.now;
+  const clock = { t: 1_800_000_000_000 };
+  Date.now = () => clock.t;
+  process.env.DASHBOARD_PASSWORD = "team-synthetic";
+  process.env.WORKBENCH_PASSWORD = "owner-synthetic";
+  delete process.env.AUTH_SECRET;
+  try {
+    const cache = new Map();
+    const session = await loadTs("lib/auth.ts", {}, cache).createSessionToken();
+    const team = { in: true };   // 有没有团队会话
+    const mocks = { "next/headers": { cookies: async () => ({ get: () => (team.in ? { value: session } : undefined) }) } };
+    const login = loadTs("app/api/auth/login/route.ts", mocks, cache);
+    const unlock = loadTs("app/console/workbench/unlock/route.ts", mocks, cache);
+    const send = (route, path) => async (password, ip, extra = {}) => {
+      const res = await route.POST(new Request(`https://dash.example.invalid${path}`, {
+        method: "POST",
+        body: new URLSearchParams({ password, next: "/console/workbench" }),
+        headers: { ...(ip ? { "x-vercel-forwarded-for": ip } : {}), ...extra },
+      }));
+      return { status: res.status, to: res.headers.get("location") ?? "", cookie: res.headers.get("set-cookie"), retry: res.headers.get("retry-after") };
+    };
+    await fn({ clock, login: send(login, "/api/auth/login"), unlock: send(unlock, "/console/workbench/unlock"), team });
+  } finally {
+    Date.now = realNow;
+    names.forEach((k, i) => { if (prev[i] === undefined) delete process.env[k]; else process.env[k] = prev[i]; });
+  }
+}
+
+test("团队登录限次: 5 分钟内错 10 次就先等, 对的口令也不放; 换伪造头绕不过; 挡着时再试不加时; 一起发来的一批也只放 10 个", async () => {
+  await withThrottleRoutes(async ({ clock, login }) => {
+    const forged = (i) => ({ "x-forwarded-for": `198.51.100.${i}`, "x-real-ip": `198.51.100.${i}`, forwarded: `for=198.51.100.${i}` });
+    for (let i = 0; i < 10; i++) assert.match((await login("bad", "203.0.113.1", forged(i))).to, /error=1&/, `第 ${i + 1} 次`);
+    const blocked = await login("team-synthetic", "203.0.113.1", forged(99));
+    assert.equal(blocked.status, 303);
+    assert.match(blocked.to, /\/login\?error=wait&next=%2Fconsole%2Fworkbench$/);
+    assert.equal(blocked.cookie, null);
+    assert.equal(blocked.retry, "300");
+    // 别的来源不受影响
+    assert.match((await login("team-synthetic", "203.0.113.2")).cookie ?? "", /^tv_session=/);
+    // 挡着的时候一直试, 不会越等越久: 第一次错满 5 分钟就放开
+    clock.t += 200_000;
+    for (let i = 0; i < 30; i++) assert.match((await login("bad", "203.0.113.1")).to, /error=wait/);
+    clock.t += 100_000;
+    assert.match((await login("team-synthetic", "203.0.113.1")).cookie ?? "", /^tv_session=/);
+
+    // 没有 x-vercel-forwarded-for 时看 x-real-ip; 两个都没有的算一个来源, 不看 x-forwarded-for
+    for (let i = 0; i < 10; i++) await login("bad", null, { "x-real-ip": "203.0.113.9", "x-forwarded-for": `198.51.100.${i}` });
+    assert.match((await login("team-synthetic", null, { "x-real-ip": "203.0.113.9" })).to, /error=wait/);
+    for (let i = 0; i < 10; i++) await login("bad", null, { "x-forwarded-for": `198.51.100.${i}` });
+    assert.match((await login("team-synthetic", null, { "x-forwarded-for": "198.51.100.200" })).to, /error=wait/);
+
+    const burst = await Promise.all(Array.from({ length: 30 }, () => login("bad", "203.0.113.5")));
+    assert.equal(burst.filter((r) => /error=1&/.test(r.to)).length, 10);
+    assert.equal(burst.filter((r) => /error=wait/.test(r.to)).length, 20);
+  });
+});
+
+test("同一个出口 IP 的几个人共用一份次数: 有人登进去就清零; 有人错满 10 次, 他停手后同事最多等 5 分钟", async () => {
+  await withThrottleRoutes(async ({ clock, login }) => {
+    const office = "203.0.113.20";
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < 9; i++) await login("bad", office);
+      assert.match((await login("team-synthetic", office)).cookie ?? "", /^tv_session=/, `第 ${round + 1} 轮: 前面几轮的错攒下来了`);
+    }
+    for (let i = 0; i < 10; i++) { await login("bad", office); clock.t += 20_000; }   // 200 秒里错满 10 次
+    const wait = await login("team-synthetic", office);
+    assert.match(wait.to, /error=wait/);
+    assert.equal(wait.retry, "100");   // 从第一次错算起 5 分钟
+    clock.t += 100_000;
+    assert.match((await login("team-synthetic", office)).cookie ?? "", /^tv_session=/);
+  });
+});
+
+test("工作台解锁限次: 错 10 次回 ?wb=wait, 对的口令也不放; 和团队登录各数各的; 没有团队会话的不算次数", async () => {
+  await withThrottleRoutes(async ({ clock, login, unlock, team }) => {
+    const ip = "203.0.113.30";
+    for (let i = 0; i < 10; i++) assert.match((await unlock("bad", ip)).to, /\?wb=bad$/, `第 ${i + 1} 次`);
+    const blocked = await unlock("owner-synthetic", ip);
+    assert.equal(blocked.status, 303);
+    assert.match(blocked.to, /\/console\/workbench\?wb=wait$/);
+    assert.equal(blocked.cookie, null);
+    assert.equal(blocked.retry, "300");
+    // 团队登录照常, 而且登录成功不会替工作台清零 (知道团队口令的人不能靠它接着猜 owner 口令)
+    assert.match((await login("team-synthetic", ip)).cookie ?? "", /^tv_session=/);
+    assert.match((await unlock("owner-synthetic", ip)).to, /\?wb=wait$/);
+    clock.t += 300_000;
+    assert.match((await unlock("owner-synthetic", ip)).cookie ?? "", /^tv_wb=/);
+    for (let i = 0; i < 9; i++) await unlock("bad", ip);
+    assert.match((await unlock("owner-synthetic", ip)).cookie ?? "", /^tv_wb=/);
+
+    // 没有团队会话 → 跳登录; 没配 owner 口令 → 404。都不算次数
+    team.in = false;
+    for (let i = 0; i < 12; i++) assert.match((await unlock("bad", ip)).to, /\/login\?next=/);
+    team.in = true;
+    delete process.env.WORKBENCH_PASSWORD;
+    for (let i = 0; i < 12; i++) assert.equal((await unlock("bad", ip)).status, 404);
+    process.env.WORKBENCH_PASSWORD = "owner-synthetic";
+    assert.match((await unlock("owner-synthetic", ip)).cookie ?? "", /^tv_wb=/);
+  });
+});
+
+test("限次的内存有上限: 最多记 MAX_KEYS 个来源, 满了丢最久没动的", () => {
+  const { MAX_FAILURES, MAX_KEYS, takeAttempt } = loadTs("lib/rate-limit.ts");
+  const t = 1_800_000_000_000;
+  const fill = (key) => { for (let i = 0; i < MAX_FAILURES; i++) assert.equal(takeAttempt(key, t), 0); };
+  fill("a");
+  fill("b");
+  for (let i = 0; i < MAX_KEYS - 2; i++) takeAttempt(`x${i}`, t);
+  assert.equal(takeAttempt("a", t), 300);   // 正好满, 一个没丢
+  assert.equal(takeAttempt("b", t), 300);
+  takeAttempt("one-more", t);
+  assert.equal(takeAttempt("b", t), 300);   // 只丢了最早的 a, 没有整个清空
+  assert.equal(takeAttempt("a", t), 0);
+});
+
+test("连错太多次的提示: 登录页和工作台口令框各有单独一句, 不再说成「口令不正确」", async () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  await withThrottleRoutes(async () => {
+    const text = (el) => renderToStaticMarkup(el).replace(/<style[\s\S]*?<\/style>/g, " ").replace(/<[^>]+>/g, " ");
+    const loginPage = loadTs("app/login/page.tsx");
+    const loginText = async (error) => text(await loginPage.default({ searchParams: Promise.resolve({ error }) }));
+    assert.match(await loginText("wait"), /连错太多次,5 分钟后再试/);
+    assert.ok(!(await loginText("wait")).includes("口令不正确"));
+    assert.match(await loginText("1"), /口令不正确/);
+    assert.ok(!/连错太多次|口令不正确/.test(await loginText(undefined)));
+
+    const session = await loadTs("lib/auth.ts").createSessionToken();
+    const wbPage = loadTs("app/console/workbench/page.tsx", {
+      "server-only": {},
+      "./_components/ui": loadTs("app/console/workbench/_components/ui.tsx"),
+      "next/link": { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) },
+      "next/headers": { cookies: async () => ({ get: (k) => (k === "tv_session" ? { value: session } : undefined) }) },
+    });
+    const wbText = async (wb) => text(await wbPage.default({ searchParams: Promise.resolve({ wb }) }));
+    assert.match(await wbText("wait"), /连错太多次，5 分钟后再试/);
+    assert.ok(!(await wbText("wait")).includes("口令不对"));
+    assert.match(await wbText("bad"), /口令不对/);
+    assert.ok(!/连错太多次|口令不对/.test(await wbText(undefined)));
+  });
 });

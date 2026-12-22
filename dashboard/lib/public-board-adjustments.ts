@@ -45,6 +45,18 @@ const SYNTHETIC_PROJECTS = [
   { project_id: "SHOWCASE_EXT_3", category: "家居" },
 ];
 
+/**
+ * 公开页发给浏览器的战线键: 真实项目代号按传进来的次序换成 f1、f2…。
+ * 合成展示战线的 id 原样保留 SHOWCASE_EXT_n, 源码里照样认得出是合成的 (TV-04)。
+ */
+export function publicFrontKeys(ids: string[]): Map<string, string> {
+  const synthetic = new Set(SYNTHETIC_PROJECTS.map((p) => p.project_id));
+  const keys = new Map<string, string>();
+  let n = 0;
+  for (const id of ids) if (!keys.has(id)) keys.set(id, synthetic.has(id) ? id : `f${++n}`);
+  return keys;
+}
+
 const sum = <T>(items: T[], fn: (item: T) => number) => items.reduce((s, item) => s + fn(item), 0);
 const safeDiv = (a: number, b: number, fallback = 0) => (b > 0 ? a / b : fallback);
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
