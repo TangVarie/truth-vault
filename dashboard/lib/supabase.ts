@@ -45,7 +45,7 @@ export function getPublicSupabase() {
   return connect(process.env.SUPABASE_ANON_KEY);
 }
 
-/** 团队登录后的 `/console` 专用:anon 优先;历史上只配过 service_role 的环境照旧能读(不新增必填环境变量)。 */
+/** 团队登录后的 `/console` 没配 CONSOLE_DATABASE_URL(只读角色,见 lib/console-db.ts)时用:anon 优先;历史上只配过 service_role 的环境照旧能读(不新增必填环境变量)。 */
 export function getConsoleSupabase() {
   return connect(process.env.SUPABASE_ANON_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY);
 }

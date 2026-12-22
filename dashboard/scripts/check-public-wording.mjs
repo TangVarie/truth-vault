@@ -11,8 +11,8 @@
  *  2. 成品层(有 .next 构建产物时跑；加 --rendered 则没有构建产物就算失败)：起一个本机临时服务，
  *     取 `/` 和 `/board` 实际发给浏览器的 HTML，以及这两页引用的全部脚本，逐个查。
  *     不配数据库时页面走空数据兜底，照样能查到所有写死的字和组件脚本。
- *  3. 钥匙层(和成品层一起跑)：.next/static 下的全部文件里不许有工作台的取数钥匙和身份
- *     (WORKBENCH_DATABASE_URL、WORKBENCH_PASSWORD、tv_workbench_ro、postgres://、sb_secret_；docs/35 第 3.4 节)。
+ *  3. 钥匙层(和成品层一起跑)：.next/static 下的全部文件里不许有工作台和座舱的取数钥匙和身份
+ *     (名单见 SECRET_MARKERS；docs/35 第 3.4 节、L-21)。
  *     只在本机 build 之后手动跑 npm run check:public 时跑：CI 没有看板构建的 job，Vercel 的 prebuild 用 --source-only，都不跑这一层。
  *
  * 用法：npm run check:public          (先 npm run build 才有成品层)
@@ -50,8 +50,8 @@ const BANNED = [
   // 再到 config/showcase.ts 的 PLATFORM_NAME 加一行
   "播客", "知乎", "今日头条", "微博", "5 阵地",
 ];
-/** 不许出现在任何浏览器脚本 (.next/static) 里的钥匙和取数身份 (工作台, docs/35 第 3.4 节)。区分大小写。 */
-const SECRET_MARKERS = ["WORKBENCH_DATABASE_URL", "WORKBENCH_PASSWORD", "tv_workbench_ro", "postgres://", "postgresql://", "sb_secret_"];
+/** 不许出现在任何浏览器脚本 (.next/static) 里的钥匙和取数身份 (工作台, docs/35 第 3.4 节; 座舱, L-21)。区分大小写。 */
+const SECRET_MARKERS = ["WORKBENCH_DATABASE_URL", "WORKBENCH_PASSWORD", "tv_workbench_ro", "CONSOLE_DATABASE_URL", "tv_console_ro", "postgres://", "postgresql://", "sb_secret_"];
 const PUBLIC_ENTRIES = ["app/layout.tsx", "app/page.tsx", "app/board/page.tsx"];
 const PUBLIC_ROUTES = ["/", "/board"];
 const SOURCE_DIRS = ["app/", "components/", "config/"];
@@ -124,7 +124,7 @@ async function checkRendered() {
   const port = await freePort();
   const nextBin = require.resolve("next/dist/bin/next");
   // 故意把数据库地址清空：检查不连任何库，页面走空数据兜底
-  const env = { ...process.env, PORT: String(port), SUPABASE_URL: "", SUPABASE_ANON_KEY: "", SUPABASE_SERVICE_ROLE_KEY: "", NEXT_TELEMETRY_DISABLED: "1" };
+  const env = { ...process.env, PORT: String(port), SUPABASE_URL: "", SUPABASE_ANON_KEY: "", SUPABASE_SERVICE_ROLE_KEY: "", CONSOLE_DATABASE_URL: "", NEXT_TELEMETRY_DISABLED: "1" };
   const child = spawn(process.execPath, [nextBin, "start", "-H", "127.0.0.1", "-p", String(port)], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   child.stdout.on("data", (b) => { log += b; });

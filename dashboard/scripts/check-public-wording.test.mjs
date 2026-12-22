@@ -75,6 +75,12 @@ test("公开页 import 进来的配置文件里的显示标签也查(已删的 c
   assert.ok(r.out.includes("truth vault") && r.out.includes("三生六部"), r.out);
 });
 
+test("浏览器脚本里带了座舱的取数身份或变量名 → 钥匙层报出来", () => {
+  const r = run({ ".next/BUILD_ID": "x", ".next/static/a.js": `const u="CONSOLE_DATABASE_URL",r="tv_console_ro";\n` }, []);
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.out, /钥匙层：2 处/);
+});
+
 test("没被公开页用到的文件、注释、内部页不算", () => {
   const r = run({
     "config/unused.ts": `export const X = "Truth Vault";\n`,

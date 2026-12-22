@@ -1,3 +1,4 @@
+import { getConsoleDb } from "@/lib/console-db";
 import { getConsoleSupabase, getPublicSupabase } from "@/lib/supabase";
 import { AMPLIFY, PLATFORMS_FALLBACK, platformNames, type Overview } from "@/config/showcase";
 
@@ -343,7 +344,8 @@ export async function getBoardDashboardData(sbOverride?: any): Promise<BoardDash
 
 /** `/console` 内部座舱专用: 只取 13 组内部验收与挖掘视图 (18 → 13, -27.8%), 绝不混入对外合成层。 */
 export async function getConsoleDashboardData(sbOverride?: any): Promise<ConsoleDashboardData> {
-  const sb = sbOverride === undefined ? getConsoleSupabase() : sbOverride;
+  // 配了 CONSOLE_DATABASE_URL 就用只读角色 tv_console_ro (L-21), 没配照旧用 anon
+  const sb = sbOverride === undefined ? getConsoleDb() ?? getConsoleSupabase() : sbOverride;
   if (!sb) return EMPTY_CONSOLE_DATA;
   try {
     const [ov, pj, mx, lp, vm, ar, it, tf, pp, aud, fp, rc, ps] = await Promise.all([

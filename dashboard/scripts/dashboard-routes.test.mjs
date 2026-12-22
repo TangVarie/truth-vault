@@ -35,6 +35,7 @@ function loadTs(relPath, mocks = {}, cache = new Map()) {
   cache.set(absPath, mod);
   const localRequire = (spec) => {
     if (mocks[spec]) return mocks[spec];
+    if (spec === "server-only") return {};   // Next 构建时才有的标记, 本机没有这个包
     if (spec.startsWith("@/")) {
       const targetRel = spec.slice(2);
       if (mocks[targetRel]) return mocks[targetRel];
@@ -1009,6 +1010,99 @@ test("工作台解锁限次: 错 10 次回 ?wb=wait, 对的口令也不放; 和�
     process.env.WORKBENCH_PASSWORD = "owner-synthetic";
     assert.match((await unlock("owner-synthetic", ip)).cookie ?? "", /^tv_wb=/);
   });
+});
+
+test("L-21 两份 SQL 的名单和代码实际读的视图逐个一样; 收权那份不碰公开页要的 7 个, 也不自带放权", () => {
+  const dash = loadTs("lib/dashboard-data.ts");
+  const read = (f) => fs.readFileSync(path.join(DASH_ROOT, "../schemas", f), "utf8").replace(/--.*$/gm, "");
+  const list = (sql, name) => {
+    const m = sql.match(new RegExp(`${name} text\\[\\] := array\\[([^\\]]*)\\]`));
+    assert.ok(m, `SQL 里找不到 ${name}`);
+    return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]).sort();
+  };
+  const role = read("security_console_readonly_role.sql");
+  const revoke = read("security_revoke_anon_read_internal_dash_views.sql");
+  const publicViews = [...new Set([...dash.HOME_QUERY_VIEWS, ...dash.BOARD_QUERY_VIEWS])].sort();
+  assert.equal(publicViews.length, 7);
+  assert.deepEqual(list(role, "console_views"), [...dash.CONSOLE_QUERY_VIEWS].sort());
+  assert.deepEqual(list(revoke, "console_views"), [...dash.CONSOLE_QUERY_VIEWS].sort());
+  assert.deepEqual(list(revoke, "public_views"), publicViews);
+  // 收掉的 = 全部 18 个减去公开页的 7 个: /console 独用的 10 个 + 没有页面读的 v_dash_levers
+  const taken = dash.ALL_DASHBOARD_VIEWS.filter((v) => !publicViews.includes(v));
+  assert.equal(taken.length, 11);
+  assert.equal(taken.filter((v) => dash.CONSOLE_QUERY_VIEWS.includes(v)).length, 10);
+  assert.ok(!/\bgrant\b/i.test(revoke), "收权那份的正文里不该有 grant");
+  for (const sql of [role, revoke]) assert.ok(!/service_role|password/i.test(sql), "正文不碰 service_role、不带密码");
+});
+
+test("/console 配了 CONSOLE_DATABASE_URL 就用只读角色: 取回的数和原来逐字段一样; 连不上不退回公开钥匙; 日志不带连接串; 没配照旧", async () => {
+  const names = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "CONSOLE_DATABASE_URL"];
+  const prev = names.map((k) => process.env[k]);
+  const views = makeFixtureViews();
+  const rowsOf = (v) => (Array.isArray(views[v]) ? views[v] : [views[v]]);
+  const logged = [];
+  const origError = console.error;
+  console.error = (...args) => { logged.push(args.map(String).join(" ")); };
+  // 假的 postgres.js: 记下发了哪些句子; mode 决定连得上、连不上、某个视图没权限、连接串读不了
+  const load = (mode) => {
+    const seen = { sql: [], opts: null, anon: 0 };
+    const postgres = (url, opts) => {
+      if (mode === "bad_url") throw Object.assign(new TypeError("Invalid URL"), { input: url });
+      seen.opts = opts;
+      return {
+        unsafe: async (q) => {
+          seen.sql.push(q);
+          if (mode === "down") throw Object.assign(new Error("password authentication failed for secret-user"), { code: "28P01" });
+          if (q === "select 1") return [{}];
+          const view = q.match(/ from public\.(v_dash_\w+) dash_row$/)[1];
+          if (mode === "denied" && view === "v_dash_lever_perf") throw Object.assign(new Error("denied"), { code: "42501" });
+          return [{ data: structuredClone(rowsOf(view)) }];
+        },
+      };
+    };
+    const dash = loadTs("lib/dashboard-data.ts", {
+      postgres: { __esModule: true, default: postgres },
+      "@supabase/supabase-js": { createClient: () => { seen.anon++; return createFakeSb(views); } },
+    });
+    return { dash, seen };
+  };
+  try {
+    process.env.SUPABASE_URL = "https://example.invalid";
+    process.env.SUPABASE_ANON_KEY = "anon-token-synthetic";
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    delete process.env.CONSOLE_DATABASE_URL;
+    const old = load("ok");
+    const want = await old.dash.getConsoleDashboardData();
+    assert.deepEqual([want.o.ok, old.seen.anon, old.seen.sql.length], [true, 1, 0], "没配时要照旧用公开钥匙");
+
+    process.env.CONSOLE_DATABASE_URL = "postgres://tv_console_ro.x:synthetic-pw@db.example.invalid:6543/postgres";
+    const now = load("ok");
+    assert.deepEqual(await now.dash.getConsoleDashboardData(), want);
+    assert.equal(now.seen.anon, 0);
+    assert.equal(now.seen.sql[0], "select 1");
+    assert.deepEqual(now.seen.sql.slice(1).map((q) => q.match(/public\.(\w+)/)[1]), [...now.dash.CONSOLE_QUERY_VIEWS]);
+    assert.deepEqual([now.seen.opts.prepare, now.seen.opts.max_pipeline, now.seen.opts.ssl], [false, 0, "require"]);
+    // 公开页不碰这个身份
+    await now.dash.getHomeDashboardData();
+    await now.dash.getBoardDashboardData();
+    assert.deepEqual([now.seen.anon, now.seen.sql.length], [2, 14]);
+    assert.deepEqual(logged, []);
+
+    const denied = await load("denied").dash.getConsoleDashboardData();   // 一个视图没权限: 只空那一块
+    assert.deepEqual([denied.o.ok, denied.leverPerf, denied.audience], [true, [], want.audience]);
+    assert.deepEqual(logged.splice(0), ["[dash] view failed v_dash_lever_perf 42501"]);
+
+    for (const [mode, code, asked] of [["down", "28P01", 1], ["bad_url", "bad_url", 0]]) {
+      const broken = load(mode);
+      assert.equal((await broken.dash.getConsoleDashboardData()).o.ok, false, mode);
+      assert.deepEqual([broken.seen.anon, broken.seen.sql.length], [0, asked], `${mode}: 退回公开钥匙了, 或者连不上还挨个去试`);
+      assert.deepEqual(logged.splice(0), [`[dash] view failed v_dash_overview ${code}`]);
+    }
+  } finally {
+    console.error = origError;
+    names.forEach((k, i) => { if (prev[i] === undefined) delete process.env[k]; else process.env[k] = prev[i]; });
+  }
 });
 
 test("限次的内存有上限: 最多记 MAX_KEYS 个来源, 满了丢最久没动的", () => {

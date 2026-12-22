@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/auth";
 import { WB_COOKIE, isWorkbenchConfigured, verifyWorkbenchToken } from "@/lib/workbench-auth";
 import { getConsoleDashboardData } from "@/lib/dashboard-data";
+import { usesConsoleRole } from "@/lib/console-db";
 import { cnNum, comma, consoleLabel } from "@/config/showcase";
 import CountUp from "@/components/CountUp";
 import LiveMonitor from "@/components/LiveMonitor";
@@ -324,6 +325,8 @@ export default async function ConsolePage() {
             );
           })}
         </div>
+        {/* 收回公开钥匙的读权限之前, 先在这里看到「只读角色」(L-21) */}
+        <div style={{ marginTop: 18, fontSize: 11, color: MUTE, fontFamily: mono }}>读库身份 · {usesConsoleRole() ? "只读角色" : "公开钥匙"}</div>
       </div>
       <HoverTip />
     </main>

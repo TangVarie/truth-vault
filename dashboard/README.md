@@ -43,6 +43,12 @@ Vercel 项目 → **Settings → Domains** → 加域名 → 按提示配一条 
 
 ## 安全
 - key(anon 或兼容的 service_role)**只在服务端**(Server Components)使用,**绝不进浏览器、绝不提交进 git**。看板只 `select` GRANT 给 anon 的 `public.v_dash_*` 聚合视图,**anon key 就够**;service_role 能读写三个 schema 的一切,放在看板上是多余的爆炸半径。谁持有哪把 key 见 `RISKS.md` R-032 矩阵。
+- `/console` 可以换成自己的只读身份(L-21):配了 `CONSOLE_DATABASE_URL` 就走只读角色 `tv_console_ro`(`lib/console-db.ts`),没配照旧用 anon;页面最底下写着「读库身份 · 只读角色 / 公开钥匙」。
+  换过去之后才能收回 anon 对内部视图的读权限。两份 SQL 按这个先后跑,次序反了 `/console` 会变空:
+  1. 看板代码先部署;跑 `schemas/security_console_readonly_role.sql`,设密码,在 Vercel 加 `CONSOLE_DATABASE_URL`(只配 Production),重新部署。
+  2. 打开 `/console`,看到「读库身份 · 只读角色」、各块都有数。
+  3. 再跑 `schemas/security_revoke_anon_read_internal_dash_views.sql`,跑完看 `/`、`/board`、`/console` 三页。
+  收回之后,Vercel 预览里的 `/console`(没配这个变量)大部分块会是空的,看座舱要看正式网址。给 `/console` 或公开页加、减视图时,两份 SQL 里的名单要一起改(`npm run test:routes` 会比)。
 - 公开页只渲染安全聚合数;内部口径只在要登录的 `/console`(两道登录闸见上「路由」),工作台 `/console/workbench` 另有 owner 口令(docs/35)。
 
 ## 对外页面的规矩(2026-11-15)
