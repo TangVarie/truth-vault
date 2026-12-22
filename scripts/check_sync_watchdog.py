@@ -293,7 +293,39 @@ code, out = watch(at(22, 4, 10), [ok21, (at(22, 2, 20), 80, "success", {})],
                   workbench_snapshot=[run_at(at(21, 5), 2, "failure", at(22, 4, 10)), run_at(at(21, 13), 2, "success", at(22, 4, 10))])
 assert code == 0 and "(workbench-snapshot.yml): OK" in out, f"⑯i 别的定时照旧: 窗口里有一趟成功就行: {code} {out}"
 
+# ⑰ 从外面打开一次工作台 (D-274): 那段 shell 原样抠出来, 用假的 curl 跑。
+import subprocess, tempfile
+ping = next(s for s in steps if "WORKBENCH_URL" in s["run"])
+assert steps.index(ping) == len(steps) - 1 and "cancelled()" in str(ping.get("if")), "⑰ 上面那步红了, 这一步也要照样跑"
+assert ping["env"] == {"WORKBENCH_URL": "${{ secrets.WORKBENCH_URL }}"}, "⑰ 地址只能放 secret: 公开仓的日志谁都能看, 变量的值不打码"
+def open_bench(answers, url="https://bench.example/"):
+    """answers: 每次 curl 回的 (退出码, 正文)。返回 (退出码, 输出, curl 收到的参数)。"""
+    with tempfile.TemporaryDirectory() as d:
+        box = pathlib.Path(d)
+        for i, (rc, body) in enumerate(answers, 1):
+            (box / f"a{i}").write_text(f"printf '%s' '{body}'; exit {rc}\n", encoding="utf-8")
+        (box / "curl").write_text('#!/bin/bash\necho "$*" >> "$BOX/calls"\n. "$BOX/a$(wc -l < "$BOX/calls")"\n', encoding="utf-8")
+        (box / "sleep").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+        for f in ("curl", "sleep"):
+            (box / f).chmod(0o755)
+        r = subprocess.run(["bash", "-e", "-c", ping["run"]], capture_output=True, text=True,
+                           env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "BOX": d, "WORKBENCH_URL": url})
+        calls = box / "calls"
+        return r.returncode, r.stdout + r.stderr, calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+code, out, calls = open_bench([(0, "ok")])
+assert code == 0 and len(calls) == 1 and calls[0].endswith(" https://bench.example/healthz") and "--max-time 15" in calls[0], f"⑰a 打得开→绿: {code} {out} {calls}"
+code, out, calls = open_bench([(28, ""), (22, ""), (0, "ok")])
+assert code == 0 and len(calls) == 3, f"⑰b 第三次打开了→绿: {code} {out}"
+code, out, calls = open_bench([(28, "")] * 3)
+assert code == 1 and len(calls) == 3 and "::error title=工作台打不开::" in out, f"⑰c 三次都没打开→红: {code} {out}"
+code, out, calls = open_bench([(0, "<html>别的网页</html>")] * 3)
+assert code == 1, f"⑰d 打开的不是工作台 (域名被别人占了、跳转了) →红: {code} {out}"
+code, out, calls = open_bench([], url="")
+assert code == 0 and not calls and "跳过" in out, f"⑰e 没配地址→说一声, 不红: {code} {out}"
+assert "bench.example" not in "".join(open_bench([(28, "")] * 3)[1]), "⑰f 日志里不印地址"
+
 print("  ✓ 看门狗自检: 都成功→绿 / 全失败或取消→红 / cron 没触发→红 / 新上线→放行 /"
       " API 查不动→红 / 还在跑→放行 / 一个都没验成→红 / 在跑+失败→照报失败 /"
       " pending→当没跑完 / 单个 403 不被别人验成掩盖 / 在跑的不算验过 / 季度过了日子没跑→红 / 首图、工作台快照手动停用→放行 /"
-      " nightly 算、闸说不跑的不算 (D-198) / 夜跑按格看, 哪一晚红了点名哪一晚 (12-22)")
+      " nightly 算、闸说不跑的不算 (D-198) / 夜跑按格看, 哪一晚红了点名哪一晚 (12-22) /"
+      " 工作台从外面打得开→绿, 三次打不开或打开的是别的→红, 没配地址→跳过 (D-274)")

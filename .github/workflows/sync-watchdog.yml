@@ -20,6 +20,9 @@
 # 2026-12-22 (D-269): 这三个改成按「格」看 (一格 = 一晚, cron 时刻起的 24 小时, 和闸同一个算法): 哪一晚跑完了却没有一趟跑成,
 #   就点名那一晚。以前是「26 小时里有一趟成功就算好」: 12-22 02:20 的夜跑红了, 04:10 看门狗起来, 前一晚 02:20 那趟成功的
 #   还在 26 小时里, 就报了正常。
+#
+# 2026-12-22 (D-274): 末尾多一步, 从外面打开一次工作台 (linkcheck 面板的 /healthz)。工作台首页那张工作流图盯着后台每一环,
+#   只有一样它自己看不见: 工作台整个挂了, 图和群提醒会一起没掉。一天一次, 所以最多晚一天知道。
 name: Sync watchdog (昨天的定时任务成了没有 · D-073)
 
 on:
@@ -227,3 +230,26 @@ jobs:
               sys.exit(1)
           print("\n✅ 盯的每一趟最近都有成功的 schedule 跑。")
           PY
+
+      - name: 从外面打开一次工作台
+        # 上面那步红了也照样看: 两件事互不相干。地址放 secret 不放变量: 本仓公开, 变量的值会原样印在日志里
+        if: ${{ !cancelled() }}
+        env:
+          WORKBENCH_URL: ${{ secrets.WORKBENCH_URL }}
+        run: |
+          if [ -z "$WORKBENCH_URL" ]; then
+            echo "· 没配 WORKBENCH_URL, 这一步跳过 (要开: 仓库 Settings → Secrets and variables → Actions, 填工作台首页的网址)"
+            exit 0
+          fi
+          for i in 1 2 3; do
+            rc=0
+            body=$(curl -sS --fail --proto '=https' --max-time 15 "${WORKBENCH_URL%/}/healthz" 2>/dev/null) || rc=$?
+            if [ "$rc" = 0 ] && [ "$body" = "ok" ]; then
+              echo "✅ 工作台打得开 (第 $i 次)"
+              exit 0
+            fi
+            echo "· 第 $i 次没打开 (curl 退出码 $rc)"
+            if [ "$i" != 3 ]; then sleep 30; fi
+          done
+          echo "::error title=工作台打不开::从外面试了 3 次都没打开。去 Railway 看 linkcheck 面板那个服务; 它挂着的时候首页那张图和群提醒都不会响"
+          exit 1

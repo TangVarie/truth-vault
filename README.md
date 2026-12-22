@@ -170,7 +170,7 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 |---|---|---|
 | `daily-sync.yml` | cron `17 2 * * *`（**实际起跑会漂到 06:30~08:00 UTC**，GitHub 排队） | 飞书→TV / 评论 / essence / 策展 / 回流（通道 1 已由 D-217 停推，不在夜跑里） |
 | `features-sync.yml` | cron `47 12 * * *` | 内容特征层增量抽取（D-073 从 daily-sync 拆出来） |
-| `sync-watchdog.yml` | cron `41 23 * * *` | 站在 job 外面查「昨天那几趟定时任务成了没有」（D-073） |
+| `sync-watchdog.yml` | cron `41 23 * * *` | 站在 job 外面查「昨天那几趟定时任务成了没有」（D-073）；再从外面打开一次工作台（D-274） |
 | `ci.yml` | push + PR | python 79 步 + SQL 50 步 + yaml 7 步（2026-10-08） |
 | `preflight.yml` | 手动 | 接新表前的只读体检 |
 | `onboard-table.yml` | 手动 | 批量接表 |

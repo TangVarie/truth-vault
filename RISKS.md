@@ -595,6 +595,7 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 | `GITHUB_TOKEN` (自动) | ✓ sync-watchdog · workbench-snapshot (只读夜跑和本 workflow 的运行记录) · daily-sync · features-sync (最前面的 gate job, 只读本 workflow 的运行记录, D-198) · phrase-dryrun (写成 `github.token`, 只在下一行那把没配时给检出 aw 用) | — | — | — | — | — | — | — | — | — |
 | `TV_NIGHTLY_DISPATCH_TOKEN` (**可选**, 12-04 加, S-26 / D-198; fine-grained, 只对 truth-vault、只给 Actions 读写; 配了 tv-worker 才按点派夜跑, 没配一切照旧) | — (不进 Actions) | ✓ Railway 变量 (启动时读一次就从进程环境里删掉, 子进程不继承; `/health` 只回状态词。**留着的风险**: 进程启动时的原始环境块删不掉, 同一个用户的进程 (含 `_run` 起的脚本) 读 `/proc/<worker 的 pid>/environ` 还读得到) | — | — | — | — | — | — | — | — |
 | `AW_READ_TOKEN` (**可选**, 12-02 加, 转私有的前置, OPEN-ITEMS S-25; 只读 (Contents: Read-only)、只对 autowriter 一个库; 没配时退回本仓自带的 `github.token`, aw 还公开就照旧拉得到; aw 转私有之前要配上) | ✓ phrase-dryrun (只在检出 aw 那一步的 `with.token`, 不留凭证, 后面的步骤拿不到; 守卫 `scripts/check_phrase_dryrun_workflow.py` §2 钉死写法) | — | — | — | — | — | — | — | — | — |
+| `WORKBENCH_URL` (**可选**, 12-22 加, D-274; 不是钥匙, 是工作台首页的网址。放 secret 只因为本仓公开、变量的值会印在日志里; 没配这一步就跳过) | ✓ sync-watchdog (从外面打开一次工作台) | — | — | — | — | — | — | — | — | — |
 
 - **轮换 SOP (照矩阵走, 一行一行勾)**: ① Supabase 控制台生成新 service_role → ② 按列更新 TV Actions 14 个
   workflow 共用的 repo secret (1 处)、TV Railway 3 服务、aw Railway 2 服务、Jev Railway 1 服务、Jev Actions
