@@ -18,7 +18,7 @@ const css = `
 .hm-login{display:inline-flex;align-items:center;min-height:44px;padding:0 4px;font-size:15px;font-weight:600;color:#cfd3da;text-decoration:none}
 .hm-login:hover{color:#fff}
 .hm-hero{background:${SAGE};color:${INKC};border-radius:32px;padding:clamp(28px,4.4vw,56px)}
-.hm-hero h1{margin:0;font-size:clamp(34px,11vw,136px);font-weight:800;letter-spacing:-.05em;line-height:1}
+.hm-hero h1{margin:0;font-size:clamp(28px,8.4vw,106px);font-weight:800;letter-spacing:-.05em;line-height:1.06}
 .hm-disclose{display:inline-block;margin-top:clamp(32px,5.4vw,76px);border:1.5px solid rgba(14,14,14,.45);border-radius:999px;padding:7px 16px;font-size:15px;font-weight:700}
 .hm-proof{display:flex;flex-wrap:wrap;align-items:flex-end;gap:28px clamp(28px,4vw,56px);margin:20px 0 0}
 .hm-proof dl{display:flex;flex-wrap:wrap;align-items:flex-end;gap:20px clamp(24px,3.6vw,52px);margin:0}
@@ -27,7 +27,10 @@ const css = `
 .hm-proof dd{margin:0;font-size:clamp(28px,3.2vw,42px);font-weight:800;letter-spacing:-.035em;line-height:1;font-variant-numeric:tabular-nums}
 .hm-proof dl>div:first-child dd{font-size:clamp(56px,6.6vw,88px);line-height:.86}
 .hm-go{margin-left:auto;display:inline-flex;align-items:center;min-height:52px;padding:0 28px;border-radius:999px;background:${INKC};color:#fff;font-size:16px;font-weight:700;text-decoration:none;white-space:nowrap}
-.hm-end{margin:clamp(48px,7vw,96px) 0 0;font-size:clamp(32px,6.2vw,84px);font-weight:800;letter-spacing:-.04em;line-height:1.04}
+.hm-end{margin-top:clamp(48px,7vw,96px)}
+.hm-end h2{margin:0;font-size:clamp(34px,6.8vw,90px);font-weight:800;letter-spacing:-.04em;line-height:1.04}
+.hm-end span{display:inline-block}
+.hm-end p{margin:20px 0 0;font-size:clamp(17px,1.8vw,24px);font-weight:600;color:#cfd3da}
 @media(max-width:560px){.hm-hero{border-radius:26px;padding:26px 22px}.hm-proof dl>div:first-child{flex-basis:100%}.hm-go{margin-left:0;width:100%;justify-content:center}}
 `;
 
@@ -45,7 +48,7 @@ export default async function Page() {
   ];
 
   return (
-    <main style={{ minHeight: "100vh", background: BG, color: "#fff", fontFamily: "var(--font-geist-sans)" }}>
+    <main style={{ minHeight: "100vh", background: BG, color: "#fff", fontFamily: "var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif" }}>
       <style dangerouslySetInnerHTML={{ __html: css }} />
       <div className="hm">
         <header className="hm-nav">
@@ -54,7 +57,7 @@ export default async function Page() {
         </header>
 
         <section className="hm-hero">
-          <h1>不是堆人头,<br /><span style={{ color: CORAL }}>是结构性复利。</span></h1>
+          <h1>从策略到执行到效果,<br />一站式<span style={{ color: CORAL }}>增长服务</span>。</h1>
           {/* 下面四个数含合成展示战线, 和 /board 一样要说, 只说一次 */}
           <span className="hm-disclose">公开展示口径</span>
           <div className="hm-proof">
@@ -73,7 +76,10 @@ export default async function Page() {
 
         <GrowthLoop />
 
-        <h2 className="hm-end">每轮独立验收,<span style={{ color: CORAL }}>写进合同。</span></h2>
+        <section className="hm-end">
+          <h2><span>不是堆人头,</span><span style={{ color: CORAL }}>是结构性复利。</span></h2>
+          <p><span>每轮独立交付验收,</span><span>效果指标 + 资产指标双口径,</span><span>写进合同。</span></p>
+        </section>
       </div>
       <PublicNavBusy />
     </main>
