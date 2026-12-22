@@ -627,7 +627,7 @@ _ECHO_ERR = ("Traceback (most recent call last):\n"
              f"    write_answers(sb, rows)  # {_NID}\n"
              f"postgrest.exceptions.APIError: {{'details': 'Failing row contains ({_NID}, {CELL})'}}\n"
              "没接住的异常: APIError code=23514 (公开日志不打正文和 traceback; 本地重跑看全)\n")
-_ECHO_TIMEOUT = "timeout after 900s (调小 daily-sync 的 limit 或调大 WORKER_RUN_TIMEOUT_S)"
+_ECHO_TIMEOUT = "timeout after 900s (调小 features-sync 的 limit 或调大 WORKER_RUN_TIMEOUT_S)"
 
 
 def _echo_lines(wf: str, src: str = _ECHO_SRC) -> list[str]:

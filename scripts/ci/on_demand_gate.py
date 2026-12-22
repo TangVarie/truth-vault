@@ -66,13 +66,13 @@ cbody = cur[0]["run"]
 cgate = [l for l in cbody.splitlines()
          if "skip_on_cron.py" in l and not l.strip().startswith("#")]
 assert cgate, "curate 步骤没接 on_demand 闸(D-047 回归) —— 只有注释提到它不算接上"
-# 判据钉在【真正发请求那一行】上, 不是任何出现 "/curate" 的地方 ——
-# 注释里也会提到 /curate, 拿它比位置会把守卫变成在考注释怎么写。
+# 判据钉在【真正跑策展那一行】上, 不是任何出现 "curate" 的地方 ——
+# 注释里也会提到它, 拿它比位置会把守卫变成在考注释怎么写。
 POST = 'python curate_flywheel_lessons.py --project "$p"'
 assert POST in cbody, "找不到 curate 的调用行(D-100 起直跑脚本, 不再 curl worker; 改了写法就同步改这条守卫)"
 assert cbody.index(cgate[0]) < cbody.index(POST), \
     "闸必须在真正发起 curate 请求之前"
-# 必须是【按项目循环】: 全局单次调用没法排除某些项目(/curate 只收单个 project)
+# 必须是【按项目循环】: 全局单次调用没法排除某些项目(--project 只收一个)
 assert 'for f in ../mappings/*.yaml' in cbody, "curate 必须按项目循环, 否则闸无处可插"
 assert '--project "$p"' in cbody, "循环里必须把当前项目传给 curate_flywheel_lessons.py"
 # 预算必须【共享】而不是每项目各给一份 —— 加闸门不该顺手把账单乘以项目数

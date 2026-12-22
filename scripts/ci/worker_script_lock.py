@@ -23,7 +23,7 @@ assert h["auth"]["required"] is False, h["auth"]
 assert h["auth"]["anonymous_allowed"] is False, h["auth"]
 assert "locked" in h["auth"]["mode"], h["auth"]["mode"]
 # 而且真的要拒 —— 光在 /health 里说"锁了"不算
-r = c.post("/annotate-essence", json={"project_id": "p"})
+r = c.post("/annotate-features", json={"project_id": "p"})
 assert r.status_code == 401, f"没配 key 却放行了: {r.status_code}"
 print("  ✓ 未配 key: 业务请求 401(不是静默放行)")
 
@@ -39,6 +39,12 @@ for half in ("0", "false", "no", ""):
 os.environ.pop("WORKER_ALLOW_ANONYMOUS", None)
 print("  ✓ 匿名必须显式开, 且 0/false/no/空 都不算开")
 
+# 没人调的两个端点删干净了 (S-08): 业务入口只有特征层这一个。多一个入口就多一处能拿 service-role 跑脚本的地方,
+# 要加新端点先改这张单子。
+_posts = sorted(r.path for r in w.app.routes if "POST" in (getattr(r, "methods", None) or ()))
+assert _posts == ["/annotate-features"], f"tv-worker 的业务端点应只有 /annotate-features, 实际 {_posts}"
+print("  ✓ 业务端点只有 /annotate-features")
+
 assert h["config"]["run_timeout_s"] == w._RUN_TIMEOUT_S
 # config 只报"有没有配"的布尔, 不报值(base_url/model 除外, 那俩不是密钥)
 for k in ("supabase_service_role_key", "anthropic_api_key", "supabase_url"):
@@ -49,7 +55,7 @@ os.environ["WORKER_API_KEY"] = "s3cret"
 h = c.get("/health").json()
 assert h["auth"]["ok"] is True and h["auth"]["required"] is True, h["auth"]
 assert "s3cret" not in str(h), "key 泄进了 /health 响应体"
-assert c.post("/annotate-essence", json={"project_id": "p"},
+assert c.post("/annotate-features", json={"project_id": "p"},
               headers={"X-Worker-Key": "wrong"}).status_code == 401, "错 key 放行了"
 print("  ✓ 配了 key: auth.ok=True · key 不回显 · 错 key 401")
 del os.environ["WORKER_API_KEY"]

@@ -2,24 +2,21 @@
 
 为什么在 Railway:当初(D-038 收尾)GitHub Actions 海外 runner 连不上旧中转站(connect=0),essence / 策展搬到这里跑。
 D-100(10-09)起换了新中转站, GitHub 直连得上: daily-sync 的 essence、策展, recurate-lessons, D-233 的馆员预热都回到
-GitHub 直跑(GitHub 仍要 ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL)。本服务现在只剩特征层 /annotate-features 有调用方
-(features-sync / backfill-features, 保留 GitHub 的失败→邮件告警); /annotate-essence、/curate 保留可用但没有调用方 (S-08)。
+GitHub 直跑(GitHub 仍要 ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL)。本服务现在只跑特征层 /annotate-features
+(features-sync / backfill-features 调它, 保留 GitHub 的失败→邮件告警), 再加一个按点派夜跑的定时器 (S-26)。
+essence / 策展那两个端点没人调, 2026-12-22 删了 (S-08); 哪天 GitHub 又连不上中转站, 从 git 历史里找回来。
 
-  POST /annotate-essence  body={project, limit?, dry_run?, reannotate?}
   POST /annotate-features body={project, limit?, dry_run?, reannotate?, run_tag?, single?, code_only?, model?, note_ids?, done_by?, bank?, code_extractor?}
                           bank (D-128) 只收 feature_bank.BANKS 的键 (primary / reader); 响应永远回显 bank
-  POST /curate            body={project?, limit?, dry_run?, recurate?: "stale"|"all"}
   GET  /health            → {ok, service, auth{ok,required,mode}, config{...}, running[], relay{...}, nightly_timer}
 
 并发: 每个脚本同一时刻只跑一个(_script_lock)。抢不到锁 → **409** + detail 说明,
      调用方当【幂等瞬时失败】处理、下轮再来(见 _script_lock docstring)。
 
-实现:subprocess 跑【现有的、已验证的】scripts/annotate_essence_pass.py /
-     curate_flywheel_lessons.py —— 不重写标注逻辑,只换运行环境(Railway 连得上网关)。
-     脚本本就读 ANTHROPIC_BASE_URL/KEY + ESSENCE_MODEL,按 essence_annotated_at IS NULL
-     续作、幂等;跑不完下一轮 cron 接着跑。
+实现:subprocess 跑【现有的、已验证的】scripts/annotate_feature_pass.py —— 不重写标注逻辑,只换运行环境。
+     脚本自己读 ANTHROPIC_BASE_URL/KEY + FEATURE_MODEL, 答过的不再问 (done_by), 幂等;跑不完下一轮接着跑。
 返回 200 + {ok, returncode, stdout_tail, stderr_tail};returncode!=0 时 ok=false,
-由 daily-sync 判该步失败(聚合 → 整 workflow 红 → GitHub 发邮件)。
+由 features-sync 判该步失败(聚合 → 整 workflow 红 → GitHub 发邮件)。
 
 鉴权:请求须带 header `X-Worker-Key: <key>`,和环境变量 WORKER_API_KEY 比;没配 WORKER_API_KEY 一律 401
      (仓库根 service_auth, SUP-001),不再静默放行;本地开发要免钥匙,显式设 WORKER_ALLOW_ANONYMOUS=1。
@@ -31,7 +28,7 @@ GitHub 直跑(GitHub 仍要 ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL)。本服务�
   healthcheck: /health
   env:  SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY /
         ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL(用【能跑通的那条通道】)/
-        ESSENCE_MODEL(可选,默认 claude-sonnet-5-5)/ WORKER_API_KEY(鉴权,必配:没配一律 401)/
+        FEATURE_MODEL(可选,不设跟 ESSENCE_MODEL,再没有用 claude-sonnet-5-5)/ WORKER_API_KEY(鉴权,必配:没配一律 401)/
         WORKER_RUN_TIMEOUT_S(可选,单次 subprocess 硬超时,默认 900)/
         ANTHROPIC_BASE_URL_BACKUP + ANTHROPIC_API_KEY_BACKUP(可选,备用中转站,两个都配才启用, D-148)/
         RELAY_FORCE(可选,backup / primary / 空=自动)。子进程继承这些 env; 运行手册见
@@ -80,23 +77,20 @@ app = FastAPI(title="Truth Vault Worker", version="1", lifespan=_lifespan)
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SCRIPTS_DIR = _REPO_ROOT / "scripts"
 
-# 单次 subprocess 的硬超时(秒)。essence 默认 --limit 50,约几分钟内完成;
-# 跑不完下一轮 cron 接着跑(脚本按 essence_annotated_at IS NULL 续作,幂等)。
-# 若 Railway HTTP 边缘超时(部分套餐 ~5min),把 daily-sync 的 limit 调小即可。
+# 单次 subprocess 的硬超时(秒)。跑不完下一轮接着跑(脚本跳过答过的, 幂等)。
+# 若 Railway HTTP 边缘超时(部分套餐 ~5min),把 features-sync 的 limit 调小即可。
 _RUN_TIMEOUT_S = int(os.environ.get("WORKER_RUN_TIMEOUT_S", "900"))
 _TAIL = 4000  # 回传给调用方的 stdout/stderr 末尾字节数(控响应体)
 
 # 每脚本互斥锁 —— 同一个脚本同一时刻只准跑一个进程。
 #
-# 为什么需要: daily-sync.yml:181 和 backfill-essence.yml:118 打的是【同一个】
-# /annotate-essence。annotate_essence_pass.py 开工时 SELECT `essence_annotated_at
-# IS NULL` 拿一批, 两个 run 同时跑就会各自快照【同一批】笔记 → 重复烧 LLM、且
-# 非确定性地互相覆盖 essence。backfill-essence.yml:30 的 concurrency group 只挡
-# backfill 自己(而且是 per-project), 挡不住跨 workflow 相撞 —— 那道闸只在 GitHub
-# 侧, 而真正被共享的资源是 worker 这一个进程, 所以锁必须落在这里。
+# 为什么需要: features-sync 和 backfill-features 打的是【同一个】/annotate-features。
+# annotate_feature_pass.py 开工时拿一批没答过的笔记, 两个 run 同时跑就会各自拿到【同一批】
+# → 重复烧 LLM、互相覆盖答案。GitHub 的 concurrency group 只挡同一个 workflow, 挡不住
+# 跨 workflow 相撞, 而真正被共享的资源是 worker 这一个进程, 所以锁必须落在这里。
 #
 # 语义: 非阻塞。抢不到 → 409 + busy=true, 调用方按【幂等瞬时失败】处理下轮再来
-# (daily-sync.yml worker_fail_kind() 已把 409 归入 transient; backfill 本就对
+# (features-sync.yml worker_fail_kind() 已把 409 归入 transient; backfill 本就对
 # 非 200 退避重试)。绝不阻塞等待 —— 一等就撞 Railway 边缘 ~5min 超时, 白占连接。
 #
 # ⚠️ 边界: 这是【进程内】锁, 只在 Railway 单实例下成立(当前部署即单实例)。
@@ -166,7 +160,7 @@ def _run(script: str, args: list[str]) -> dict:
             "ok": False, "returncode": 124, "timed_out": True,
             "stdout_tail": partial[-_TAIL:],
             "stderr_tail": f"timeout after {_RUN_TIMEOUT_S}s "
-                           f"(调小 daily-sync 的 limit 或调大 WORKER_RUN_TIMEOUT_S)",
+                           f"(调小 features-sync 的 limit 或调大 WORKER_RUN_TIMEOUT_S)",
         }
     if proc.returncode != 0:
         logger.warning("non-zero exit %s: %s %s", proc.returncode, script, args)
@@ -283,15 +277,11 @@ def health() -> dict:
             # 特征层 (docs/28, D-070): 没设就跟 essence 同一个模型。
             "feature_model": (os.environ.get("FEATURE_MODEL") or os.environ.get("ESSENCE_MODEL")
                               or "claude-sonnet-5-5 (default)"),
-            # /curate 的子进程读 FLYWHEEL_CURATOR_MODEL (curate_flywheel_lessons.py), 与上面两个
-            # 不是同一个变量; 之前 /health 不报它, 中转站不服务默认模型时 curate 整晚 systemic 红、
-            # 看 /health 却一切正常 (D-090)。
-            "curator_model": os.environ.get("FLYWHEEL_CURATOR_MODEL") or "claude-sonnet-5-5 (default)",
         },
         "running": _running_scripts(),
         # D-148: 模式 / 是否配了备用站 / RELAY_FORCE / 熔断。调用都在子进程里, 计数见各脚本的 Done 行, 这里不带。
         "relay": _relay_health(False),
-        # S-26 / D-198: off = 没配令牌 / on = 刚起 / 「<workflow> <状态词>」= 最近一次的结果。只有状态词。
+        # S-26 / D-198: off = 没配令牌 / on = 刚起 / 「<workflow> <状态词>」= 最近一次的结果 (两格重叠时都报)。只有状态词。
         "nightly_timer": nightly_timer.status(),
     }
 
@@ -307,28 +297,6 @@ def _validate_project(raw, *, required: bool = True) -> str | None:
     if not isinstance(raw, str) or not _PROJECT_RE.match(raw):
         raise HTTPException(status_code=400, detail="project must match [A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
     return raw
-
-
-@app.post("/annotate-essence")
-async def annotate_essence(
-    request: Request,
-    x_worker_key: str | None = Header(default=None),
-) -> dict:
-    _check_auth(x_worker_key)
-    body = await _json_body(request)
-    project = _validate_project(body.get("project"), required=True)
-    args = [project, "--limit", _limit_arg(body)]
-    if body.get("dry_run"):
-        args.append("--dry-run")
-    if body.get("reannotate"):
-        args.append("--reannotate")
-    if body.get("only_missing_subtype"):      # 审计 C-03: 只补 direction_subtype 空的篇 (收敛, 可多轮)
-        args.append("--only-missing-subtype")
-    # 线程池跑阻塞 subprocess,别堵事件循环(见 _run docstring)。
-    res = await run_in_threadpool(_run, "annotate_essence_pass.py", args)
-    res["action"] = "annotate-essence"
-    res["project"] = project
-    return res
 
 
 _RUN_TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$")
@@ -353,8 +321,7 @@ async def annotate_features(
     request: Request,
     x_worker_key: str | None = Header(default=None),
 ) -> dict:
-    """内容特征层抽取 pass (docs/28 §5, D-070)。与 /annotate-essence 同一套鉴权、同一个
-    每脚本互斥锁 (锁按脚本名分, 所以 essence 和 features 可以同时跑, 各自不重入)。
+    """内容特征层抽取 pass (docs/28 §5, D-070)。一次只跑一个 (每脚本互斥锁, 抢不到 → 409)。
 
     run_tag / single / model 是闸一用的旋钮 (每题单问 vs 分组、换模型对比); 默认
     primary + 分组 + FEATURE_MODEL。done_by 是续跑判据 (D-085, 默认 llm:%)。这些值都只在
@@ -374,7 +341,8 @@ async def annotate_features(
             args.append("--" + flag.replace("_", "-"))
     if not body.get("code_only"):
         # 模型接口全挂时少打白打的请求: 一篇里有一组问到底 (重试 / 换备用站之后) 还是 api_error, 就不再问这一篇其余的组。
-        # 结果和不带它一样 —— 有一组 api_error 的篇本来就整篇不落行、不带完成标记、不吃重试次数 (_is_systemic), 下一趟照常重抽。
+        # 单篇的结果和不带它一样 —— 有一组 api_error 的篇本来就整篇不落行、不带完成标记、不吃重试次数 (_is_systemic), 下一趟照常重抽。
+        # 同一批的下一篇会更早开始: 主备两站同时断一小会儿时, 整批更容易一起失败, 这个项目当晚就停 (首批失败整趟判红), 下一趟补。
         # 单篇的内容问题 (敏感词拦截 D-125、回复解析不出、答案不合格) 不算系统性故障, 照旧把每一组都问完。
         args.append("--early-stop-systemic")
     run_tag = body.get("run_tag")
@@ -465,33 +433,3 @@ def _secondary_bank_refusal(body: dict, run_tag, model, note_ids, done_by) -> st
     if done_by is not None:
         return "done_by is a primary-bank resume rule"
     return None
-
-
-@app.post("/curate")
-async def curate(
-    request: Request,
-    x_worker_key: str | None = Header(default=None),
-) -> dict:
-    _check_auth(x_worker_key)
-    body = await _json_body(request)
-    project = _validate_project(body.get("project"), required=False)
-    args = ["--limit", _limit_arg(body)]
-    if project:
-        args += ["--project", project]
-    if body.get("dry_run"):
-        args.append("--dry-run")
-    # recurate: "stale" = 只重策展 essence 比卡新的已有卡 (D-096, 审计 B-02); "all" / true = 全部重策展
-    # (注意 all 不收敛: 每次都从 rank 最高的 limit 张开始, 只给手工 / 测试用)。其它值 400。
-    rec = body.get("recurate")
-    if rec in (True, "all"):
-        args.append("--recurate")
-    elif rec == "stale":
-        args.append("--recurate-stale")
-    elif rec not in (None, False, ""):
-        raise HTTPException(status_code=400, detail='recurate must be "stale", "all" or omitted')
-    # 线程池跑阻塞 subprocess,别堵事件循环(见 _run docstring)。
-    res = await run_in_threadpool(_run, "curate_flywheel_lessons.py", args)
-    res["action"] = "curate"
-    res["project"] = body.get("project")
-    res["recurate"] = "all" if rec in (True, "all") else (rec or None)
-    return res

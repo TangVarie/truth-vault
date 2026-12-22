@@ -5,7 +5,7 @@
   §2 时区: 带偏移的 essence 时间与 naive UTC 的 curated_at 比得对 (+08:00 的 10:00 = UTC 02:00)
   §3 fetch_uncurated_cards(stale_only=True): 只取 is_curated=true, 再按 notes.essence_annotated_at 过滤;
      默认路径仍是 is_curated=false (daily-sync 的行为一字不变)
-  §4 worker /curate: recurate="stale" → --recurate-stale; "all"/true → --recurate; 省略 → 都不带; 别的 → 400
+  (§4 原来查 worker /curate 的参数映射, 2026-12-22 随端点一起删了, S-08)
   §5 收敛前提: 重策展写回的 curated_at 是现在 (写回路径没改也要钉住: 否则 stale 永远 stale, 工作流空转烧钱)
   §6 夜跑模式 (外部审计 11-02 F02 第一期, D-137): 不带 --recurate / --recurate-stale / --note-ids 时, 先没策展过的,
      预算有剩再接上 essence 比卡新的已策展卡 (同 §3 的 stale_only 那一路); 没策展过的占满预算就不去查 essence 时间;
@@ -27,7 +27,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import curate_flywheel_lessons as cur  # noqa: E402
-from secret_mask import mask_secrets  # noqa: E402
 
 
 class _Q:
@@ -108,32 +107,6 @@ def main() -> int:
         fails.append(f"§3 默认路径仍该只取 is_curated=false → n3, 实际 {got_default}")
     if any(("in", "note_id", ["n3"]) in f for f in sb2.log):
         fails.append("§3 默认路径不该去查 notes.essence_annotated_at")
-
-    # §4
-    try:
-        import worker.app as w
-        from fastapi.testclient import TestClient
-    except ImportError as exc:                       # 本地 venv 没装 fastapi: CI 装了, 这里说清而不是假装过
-        print(f"  ⚠️ §4 跳过 (import 失败: {mask_secrets(str(exc))}); CI 的 python job 装了 worker 依赖, 那里会跑")
-        w = None
-    if w is not None:
-        seen: list[list[str]] = []
-        w._run = lambda script, args: seen.append(list(args)) or {"ok": True, "returncode": 0, "stdout_tail": "", "stderr_tail": ""}
-        w._check_auth = lambda *_a, **_k: None
-        c = TestClient(w.app)
-        for body, want in [({"limit": 3, "recurate": "stale"}, ["--recurate-stale"]),
-                           ({"limit": 3, "recurate": "all"}, ["--recurate"]),
-                           ({"limit": 3, "recurate": True}, ["--recurate"]),
-                           ({"limit": 3}, [])]:
-            r = c.post("/curate", json=body)
-            if r.status_code != 200:
-                fails.append(f"§4 {body} → HTTP {r.status_code}: {r.text[:120]}"); continue
-            flags = [a for a in seen[-1] if a.startswith("--recurate")]
-            if flags != want:
-                fails.append(f"§4 {body} → 期望 {want}, 实际 {flags}")
-        r = c.post("/curate", json={"limit": 3, "recurate": "yes"})
-        if r.status_code != 400:
-            fails.append(f"§4 recurate='yes' 该 400, 实际 {r.status_code}")
 
     # §5
     import inspect
@@ -229,7 +202,7 @@ def main() -> int:
     if fails:
         print(f"❌ curate stale: {len(fails)} 条不过")
         return 1
-    print("✅ curate stale: §1 挑选 · §2 时区 · §3 取数 · §4 worker 映射 · §5 收敛前提 · §6 夜跑先新卡再重策展过期卡"
+    print("✅ curate stale: §1 挑选 · §2 时区 · §3 取数 · §5 收敛前提 · §6 夜跑先新卡再重策展过期卡"
           "(没迁移照旧) · §7 daily-sync 两遍 (全局先新卡) · §8 整库收尾预热默认关 全过")
     return 0
 

@@ -15,7 +15,7 @@ import worker.app as W
 CASES = [
     ("librarian", L, "LIBRARIAN", "X-Librarian-Key", "/librarian"),
     ("onboarder", O, "ONBOARDER", "X-Onboarder-Key", "/onboard"),
-    ("worker",    W, "WORKER",    "X-Worker-Key",    "/annotate-essence"),
+    ("worker",    W, "WORKER",    "X-Worker-Key",    "/annotate-features"),
 ]
 
 for name, mod, prefix, header, endpoint in CASES:
@@ -102,10 +102,10 @@ print("  ✓ 密钥比对是恒定时间的(源码里没有对 provided 的裸 =
 #    为了这个。
 os.environ["WORKER_API_KEY"] = "钥匙-¥€"
 cw = TestClient(W.app)
-r = cw.post("/annotate-essence", json={}, headers={"X-Worker-Key": "wrong"})
+r = cw.post("/annotate-features", json={}, headers={"X-Worker-Key": "wrong"})
 assert r.status_code == 401, f"非 ASCII key 把拒绝变成了 {r.status_code}"
 # 完全不带头(provided=None)也要 401, 不能是 AttributeError → 500
-assert cw.post("/annotate-essence", json={}).status_code == 401
+assert cw.post("/annotate-features", json={}).status_code == 401
 del os.environ["WORKER_API_KEY"]
 print("  ✓ 环境里的 key 是非 ASCII 时照常 401(不是 500)")
 
@@ -136,7 +136,7 @@ assert h["anonymous_allowed"] is False, \
 assert h["anonymous_flag_set"] is True, "失效的匿名开关被完全藏起来了"
 assert "ALLOW_ANONYMOUS" in h["mode"], f"mode 没提醒这个开关还留着: {h['mode']}"
 # 行为要和它说的一致: 不带 key 照样 401
-assert TestClient(W.app).post("/annotate-essence", json={}).status_code == 401
+assert TestClient(W.app).post("/annotate-features", json={}).status_code == 401
 for _v in ("WORKER_API_KEY", "WORKER_ALLOW_ANONYMOUS"):
     os.environ.pop(_v, None)
 print("  ✓ key+匿名开关同时在: anonymous_allowed=False, 但 mode 点名提醒")

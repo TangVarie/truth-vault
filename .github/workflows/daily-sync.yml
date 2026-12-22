@@ -78,8 +78,8 @@ on:
 # cancel-in-progress: false = 不打断在飞的批次(sync/标注都幂等)。但 GitHub 同组最多 1 个在跑、1 个排队:
 #   再来一个会挤掉排队中的那个 (结论 cancelled; docs/28 发 backfill-features 那段、D-100 记过)。nightly 被挤掉时由
 #   worker/nightly_timer.py 重派 (每格最多 3 趟); 别的 (手动点的、定时那一趟) 被挤掉不会自己重来, 看门狗看得到。
-# ⚠️ 本 group 只挡 daily-sync 自己; 与 backfill-essence 的跨 workflow 相撞由
-#    worker 侧的每脚本互斥锁兜底(worker/app.py _script_lock → 409 busy)。
+# ⚠️ 本 group 只挡 daily-sync 自己。backfill-essence 是手动的, 也在 GitHub 直跑 (D-100 起不经 worker, 没有锁兜底):
+#    别在夜跑还没跑完时点它。
 concurrency:
   group: daily-sync
   cancel-in-progress: false
