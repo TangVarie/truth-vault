@@ -41,6 +41,7 @@ const MUTE = "#8A8F98";
 const CORAL = "#F2542D";
 const LIME = "#C6F24E";
 const mono = "var(--font-geist-mono)";
+const NO_IMP = "曝光未回收"; // 库里这条战线的曝光是 0: 不估, 直说没有
 
 function useScope(): Scope {
   const value = useContext(Ctx);
@@ -126,7 +127,7 @@ export function BoardHeroCard({ span }: { span: string }) {
 
   // 取数失败 (oOk=false, 全 0) 时数字显示「—」, 不对外显示「0 曝光 · 0 条战线」
   const sub = current
-    ? `${current.label} · 累计曝光（占全域 ${Math.round(current.pct)}% · ${comma(current.notes)} 资产 / ${comma(current.dBk)} 爆款）`
+    ? `${current.label} · ${current.dImp > 0 ? `累计曝光（占全域 ${Math.round(current.pct)}% · ` : `${NO_IMP}（`}${comma(current.notes)} 资产 / ${comma(current.dBk)} 爆款）`
     : oOk ? `累计内容曝光 · 由 ${projects} 条战线共同构成` : "公开战绩快照同步中 · 稍后刷新";
 
   return (
@@ -138,7 +139,7 @@ export function BoardHeroCard({ span }: { span: string }) {
       <div style={{ marginTop: 18 }}>
         <div className="bf-num-wrap" style={{ fontWeight: 800, letterSpacing: "-0.045em", lineHeight: 0.84, fontSize: "clamp(50px,8vw,120px)" }}>
           <span key={active ?? "all"} className="bf-num-swap">
-            {current ? cnNum(current.dImp) : oOk ? <CountUp value={totalImp} format="cn" /> : "—"}
+            {current ? (current.dImp > 0 ? cnNum(current.dImp) : "—") : oOk ? <CountUp value={totalImp} format="cn" /> : "—"}
           </span>
         </div>
         <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.62, marginTop: 6 }}>{sub}</div>
@@ -150,7 +151,7 @@ export function BoardHeroCard({ span }: { span: string }) {
       </div>
       <div style={{ marginTop: 20 }}>
         <div className="bf-stack" style={{ display: "flex", height: 16, borderRadius: 999, overflow: "hidden", gap: 2 }}>
-          {fronts.map((p, i) => (
+          {fronts.filter((p) => p.dImp > 0).map((p, i) => (
             <button
               type="button"
               key={p.id}
@@ -203,7 +204,7 @@ export function BoardHeroCard({ span }: { span: string }) {
               onClick={() => setActive(active === p.id ? null : p.id)}
             >
               <span className="bf-dot" style={{ background: p.color }} />
-              {p.label}<span className="bf-pill-pct">{Math.round(p.pct)}%</span>
+              {p.label}<span className="bf-pill-pct">{p.dImp > 0 ? `${Math.round(p.pct)}%` : "—"}</span>
             </button>
           ))}
         </div>
@@ -250,8 +251,8 @@ export function BoardFrontCards() {
               <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.6 }}>{p.short}</span>
             </div>
             <div style={{ marginTop: 14 }}>
-              <div style={{ fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 0.9, fontSize: "clamp(32px,3.4vw,48px)" }}>{cnNum(p.dImp)}</div>
-              <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.6, marginTop: 4 }}>累计曝光</div>
+              <div style={{ fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 0.9, fontSize: "clamp(32px,3.4vw,48px)" }}>{p.dImp > 0 ? cnNum(p.dImp) : "—"}</div>
+              <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.6, marginTop: 4 }}>{p.dImp > 0 ? "累计曝光" : NO_IMP}</div>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, fontWeight: 600, marginTop: 14 }}>
               <span>{comma(p.notes)} 资产</span><span>{comma(p.dBk)} 爆款</span>

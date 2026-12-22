@@ -68,6 +68,10 @@ function tierHits(projectTier: ProjectTier[], projectId: string) {
     .reduce((s, t) => s + t.n, 0);
 }
 
+/**
+ * 只用来定合成战线放多大, 不显示。没回收曝光的项目在这里还按爆款数估一笔, 是有意留着的: 真实曝光不到下限时,
+ * 这笔估算越大、补的合成量越小; 拿掉它, 首页和看板的累计曝光反而会变高 (12-22 的数算过: 1.38 亿会变成 1.40 亿)。
+ */
 function displayedProjectImpressions(projects: Project[], projectTier: ProjectTier[]) {
   const amp = (x: number) => Math.round(x * AMPLIFY.impressions);
   const realImpr = sum(projects, (p) => amp(p.impressions));

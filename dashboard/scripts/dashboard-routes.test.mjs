@@ -178,6 +178,34 @@ function createFakeSb(views, failView = null, errorViews = []) {
   };
 }
 
+// 用假视图渲染公开页: text = 去掉标签的字 (相邻的块用空格隔开), tree = 元素树 (查传给客户端组件的属性用)
+async function renderPublic(file, views, errorViews = []) {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const dash = loadTs("lib/dashboard-data.ts");
+  const sb = () => createFakeSb(views, null, errorViews);
+  const tree = await loadTs(file, {
+    "next/link": { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) },
+    "@/lib/dashboard-data": { ...dash, getBoardDashboardData: () => dash.getBoardDashboardData(sb()), getHomeDashboardData: () => dash.getHomeDashboardData(sb()) },
+  }).default();
+  const html = renderToStaticMarkup(tree);
+  const text = html.replace(/<style[\s\S]*?<\/style>/g, " ").replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  return { tree, html, text };
+}
+// 元素树里第一个带某个属性的组件的属性
+function propsWith(node, name) {
+  if (Array.isArray(node)) { for (const n of node) { const got = propsWith(n, name); if (got) return got; } return null; }
+  if (!node?.$$typeof) return null;
+  return name in node.props ? node.props : propsWith(node.props.children, name);
+}
+// 一条战线 (P04) 没回收曝光, 它的爆款全是按数值推断的 (没有人工状态)
+function viewsWithDarkFront() {
+  const views = makeFixtureViews();
+  views.v_dash_projects = views.v_dash_projects.map((p) => (p.project_id === "P04_phase1" ? { ...p, baokuan: 0 } : p));
+  views.v_dash_overview.baokuan_real = 117;   // 48 + 39 + 30 + 0
+  return views;
+}
+
 test("各路由查询组数精确裁剪: / 为 3 组, /board 为 7 组, /console 为 13 组 (回退入口保留 18 组)", async () => {
   const dash = loadTs("lib/dashboard-data.ts");
   const views = makeFixtureViews();
@@ -488,6 +516,40 @@ test("/board 手机宽度: Top 爆款表列宽走 .bf-hits-grid (≤560px 收窄
   assert.ok(list && !/style="[^"]*display:/.test(list[0].slice(0, list[0].indexOf(">"))), "sd-list 上不许写 inline display");
   assert.equal((list[1].match(/<li /g) ?? []).length, 5);
   for (const t of ["解构", "大书库 · 经验卡库", "AI 管理员", "去中心化 · 全国真人网络", "新爆款 · 复利回流"]) assert.ok(list[1].includes(t), t);
+});
+
+test("累计曝光: 首页、/board 大数、跑马灯、各战线加起来是同一个数; 没回收曝光的战线不估、写「曝光未回收」; 对外总数没有因此变高", async () => {
+  const { cnNum } = loadTs("config/showcase.ts");
+  const views = viewsWithDarkFront();
+  const home = await renderPublic("app/page.tsx", views);
+  const board = await renderPublic("app/board/page.tsx", views);
+  const { fronts, totalImp } = propsWith(board.tree, "fronts");
+  assert.equal(fronts.reduce((s, f) => s + f.dImp, 0), totalImp);
+  assert.ok(home.text.includes(`${cnNum(totalImp)} 累计内容曝光`), `首页不是 ${cnNum(totalImp)}`);
+  assert.ok(board.text.includes(`累计曝光 ${cnNum(totalImp)}`), "跑马灯不是这个数");
+  assert.ok(board.text.includes(`${cnNum(totalImp)} 累计内容曝光`), "/board 大数不是这个数");
+
+  const dark = fronts.filter((f) => f.dImp === 0);
+  assert.equal(dark.length, 1);
+  assert.equal(dark[0].notes, 520);
+  assert.equal(board.text.split("— 曝光未回收 520 资产").length - 1, 1, "没回收曝光的战线卡要写「—」和「曝光未回收」");
+  assert.ok(!/ 0 累计曝光/.test(board.text));
+  assert.ok(board.text.includes("战线 δ · 食饮 — "), "图例里没曝光的战线要写「—」, 不写 0%");
+  assert.equal((board.html.match(/class="bb-seg bf-seg"/g) ?? []).length, fronts.length - 1, "堆叠条里不该有 0 曝光的那一段");
+  // 点开这条战线: 大数写「—」, 不写「0」
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const realUseState = React.useState;
+  const scope = loadTs("components/BoardFrontScope.tsx", { react: { ...React, useState: (init) => (init === null ? [dark[0].id, () => {}] : realUseState(init)) } });
+  const picked = renderToStaticMarkup(React.createElement(scope.default, { fronts, totalImp, hits: [], oOk: true, oBaokuan: 1, topInteractions: 1, projects: 1 },
+    React.createElement(scope.BoardHeroCard, { span: "" }))).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  assert.match(picked, /— .*曝光未回收（520 资产/);
+
+  // 合成量的算法没动: 总数 = 真实 + 补到 1 亿 + 真实 × 0.6, 其中「真实」按原来的估法算 (拿掉估算, 对外总数会变高)
+  const est = Math.round(25 * (18_500_000 / 117));
+  const cur = 18_500_000 + est;
+  assert.equal(totalImp, 18_500_000 + (100_000_000 - cur) + Math.round(cur * 0.6));
+  assert.ok(totalImp < 18_500_000 + (100_000_000 - 18_500_000) + 18_500_000 * 0.6);
 });
 
 test("登录 next 参数: 制表符 / 换行 / 回车、// 和反斜杠都回 /console, 跳转不离开本站 origin", () => {

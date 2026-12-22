@@ -93,20 +93,18 @@ export default async function BoardPage() {
   // 也能露出它真实的高赞帖,而不是 0。注:严格「展示爆款」(o.baokuanReal,= tier_source 状态字段)
   // 仍只在 totals/跑马灯 那块显示,口径不变;这里的战线卡/汇聚走更宽的「全部爆款」。
   const bkOf = (id: string) => projectTier.filter((t) => t.project_id === id && (t.tier === "爆" || t.tier === "大爆")).reduce((s, t) => s + t.n, 0);
-  // 早期表没回收曝光(如 TGV,曝光=0)→ 按【该战线真实爆款数 × 全域平均每爆款曝光】估一个展示值。
-  // 纯展示、不入库;基底真实(用真有曝光的战线的 曝光/爆款 实测比例 × 本战线真实爆款数)。
+
+  // 曝光没回收的战线(曝光=0)不估, 页面写「曝光未回收」; 累计曝光直接用 o.impressions, 和首页是同一个数。
   // 曝光统一乘 AMPLIFY.impressions(对外放大旋钮)—— projects[].impressions 是未放大原值,
   // 而 o.impressions 在 dashboard-data 已乘过;不在这里乘会让 Hero 绕过该旋钮(PR#87 review)。
   const amp = (x: number) => Math.round(x * AMPLIFY.impressions);
-  const realImpr = projects.reduce((s, p) => s + amp(p.impressions), 0);
-  // 校准基 = 有真实曝光的战线贡献的爆款数;为 0(无可校准基底)则不估算、保持 0,不凭空造曝光(PR#87 review)。
-  const realBk = projects.reduce((s, p) => s + (p.impressions > 0 ? bkOf(p.project_id) : 0), 0);
-  const reachPerBk = realBk > 0 ? realImpr / realBk : 0;
-  const imprOf = (p: { project_id: string; impressions: number }) => (p.impressions > 0 ? amp(p.impressions) : Math.round(bkOf(p.project_id) * reachPerBk));
+  const imprOf = (p: { impressions: number }) => amp(p.impressions);
+
   const fronts = projects.map((p) => ({ ...p, dImp: imprOf(p), dBk: bkOf(p.project_id) })).sort((a, b) => b.dImp - a.dImp);
   const flabel = (id: string) => frontLabel(projects.find((p) => p.project_id === id) ?? { project_id: id });
-  const totalImp = fronts.reduce((s, p) => s + p.dImp, 0);  // 真·展示总和(可为 0,EMPTY_DATA 时不再显示 1;给 Hero/跑马灯)
-  const pctDenom = totalImp || 1;                           // 仅堆叠条/图例百分比的非零分母(不进任何展示数字)
+  const totalImp = o.impressions;                                 // 给 Hero/跑马灯, 首页也是它
+  const pctDenom = fronts.reduce((s, p) => s + p.dImp, 0) || 1;   // 仅堆叠条/图例百分比的非零分母(不进任何展示数字)
+
   const dispBaokuan = fronts.reduce((s, p) => s + p.dBk, 0);
   const zero = { ym: "", impressions: 0, hits: 0, notes: 0, cum_impressions: 0 };
   const peakImp = monthly.reduce((m, x) => (x.impressions > m.impressions ? x : m), monthly[0] ?? zero);
