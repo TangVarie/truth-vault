@@ -16,7 +16,7 @@ owner 11-16 同意的小的那一版:
 钱 (硬的, 写死在代码里, 命令行只能调低):
   · 只许调便宜档: 每次调用之前再核一遍模型名 (不是 TIERS["cheap"]、或它不是价格表里最便宜的那个, 就不发)。
     这个文件没有换模型的参数, 也不读任何环境变量来定模型。
-  · 每晚 (mode=nightly): 最多 NIGHTLY_MAX_IMAGES 张图、NIGHTLY_MAX_WEIGHTED 输入当量 token (按价格表约 0.97 元, 不到 1 元)
+  · 每晚 (mode=nightly): 最多 NIGHTLY_MAX_IMAGES 张图、NIGHTLY_MAX_WEIGHTED 输入当量 token (按价格表约 3.9 元, 不到 4 元)
   · 一次性做经验卡的帖 (mode=cards, 只能手动): 最多 CARDS_MAX_IMAGES 张、CARDS_MAX_WEIGHTED token (约 1.94 元, 不到 2 元)
   · token 上限 = min(写死的数, 按 scripts/model_prices.py 折出来的数): 价格表涨价, 上限自动跟着降; 降价不会把上限抬过写死的数
   · 每次调用【之前】查 (first_image.Budget): 已花的 + 在路上的预留 + 这一次的预留会越线, 这一次就不发, 之后也都不发
@@ -82,9 +82,9 @@ SURFACE_TRIALS = ("pass", "pass_ask_alone", "paired_pass")  # 往外给的题: �
 TRIAL_VERDICTS = ("pass", "pass_ask_alone", "paired_pass", "too_few", "kappa_undefined", "reworded_unverified")
 
 # ── 钱: 写死的上限 (命令行只能调低) ──
-NIGHTLY_YUAN = 1.0
+NIGHTLY_YUAN = 4.0                           # 12-23 owner 点头从 1 元加上来 (D-280): 中转站回报的输入涨了十倍多, 1 元一晚只够六七张, 每晚新来约 12 张
 CARDS_YUAN = 2.0
-NIGHTLY_MAX_WEIGHTED = 750_000               # 输入当量 token (输入 + 5 × 输出); 便宜档按价格表约 0.97 元
+NIGHTLY_MAX_WEIGHTED = 3_000_000             # 输入当量 token (输入 + 5 × 输出); 便宜档按价格表约 3.9 元
 CARDS_MAX_WEIGHTED = 1_500_000               # 约 1.94 元
 NIGHTLY_MAX_IMAGES = 40                      # 设计量过: 每晚新来的带图帖约 13 张
 CARDS_MAX_IMAGES = 60                        # 设计时经验卡背后带图的帖 45 篇
