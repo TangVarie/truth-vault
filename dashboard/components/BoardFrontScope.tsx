@@ -161,7 +161,7 @@ export function BoardFrontMap() {
       >
         <span className="bf-in">
           <span className="bf-name">{nameOf(p.label)}</span>
-          <span className="bf-val">{p.dImp > 0 ? cnNum(p.dImp) : <>—<span className="bf-none">{NO_IMP}</span></>}</span>
+          <span className="bf-val">{p.dImp > 0 ? cnNum(p.dImp) : <span className="bf-none">{NO_IMP}</span>}</span>
           {p.dImp > 0 && <span className="bf-facts">{facts}</span>}
         </span>
       </button>

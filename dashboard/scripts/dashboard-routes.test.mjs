@@ -548,7 +548,7 @@ test("累计曝光: 首页、/board 大数、各战线加起来是同一个数, 
   const dark = fronts.filter((f) => f.dImp === 0);
   assert.equal(dark.length, 1);
   assert.equal(dark[0].notes, 520);
-  assert.equal(board.text.split("δ · 食饮 — 曝光未回收").length - 1, 1, "没回收曝光的战线要写「—」和「曝光未回收」");
+  assert.equal(board.text.split("δ · 食饮 曝光未回收").length - 1, 1, "没回收曝光的战线写「曝光未回收」; 前面再放一个「—」, 小块里放不下");
   assert.ok(!/ 0 累计曝光/.test(board.text));
   const blocks = [...board.html.matchAll(/<button[^>]*class="(bf-block[^"]*)"[^>]*>/g)].map((m) => m[1]);
   assert.equal(blocks.length, fronts.length, "一条战线一块, 没曝光的也要在");

@@ -61,7 +61,7 @@ const css = `
 .bf-name{font-size:clamp(13.5px,5.4cqmin,17px);font-weight:700;white-space:nowrap}
 .bf-val{margin-top:auto;font-size:clamp(20px,min(27cqw,40cqh),84px);font-weight:800;letter-spacing:-.045em;line-height:1;white-space:nowrap}
 .bf-facts{display:none;margin-top:8px;font-size:14.5px;font-weight:600;opacity:.88;white-space:nowrap}
-.bf-none{margin-left:8px;font-size:14px;font-weight:600;letter-spacing:0;opacity:.75}
+.bf-none{font-size:14px;font-weight:600;letter-spacing:0;opacity:.75}
 @container (min-width:180px) and (min-height:130px){.bf-facts{display:block}}
 /* 没选中的压暗底色, 字换成白的: 还要点得到、看得清是哪条 */
 .bf-block.dim .bf-in{box-shadow:inset 0 0 0 999px rgba(10,10,11,.72);color:#fff}
