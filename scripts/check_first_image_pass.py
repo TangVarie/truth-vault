@@ -5,7 +5,7 @@
   §1  题库 fi-v0.3 (D-162 换上): 没有 img_colour; 13 题 (11 道模型题 + 2 道代码题); 七个调用组, 先问 A_kind; 四道单独问的题各占一组;
       往外给的题只能是试跑里过线的闭集题 (五道; 改了问法的两道和两道代码题是 reworded_unverified, 不往外给);
       status 不许写 validated; fi-v0.1 那份文件一个字没动, 和它比只有改了问法的两道问句、版本不一样
-  §2  钱: 每晚 ≤ 约 1 元、一次性 ≤ 约 2 元 (按价格表); 上限只能调低; 涨价上限跟着降、降价抬不过写死的数;
+  §2  钱: 每晚 ≤ 4 元 (12-23 从 1 元抬上来, D-280)、一次性 ≤ 约 2 元 (按价格表); 上限只能调低; 涨价上限跟着降、降价抬不过写死的数;
       只许便宜档 —— TIERS["cheap"] 被指到贵的模型上、或有人改了 Pass 里的模型名, 一个请求都不发; 没有换模型的参数;
       一次预留对一个真发出去的请求: default_ask 只试一次、SDK 不重试、只走主中转站 (配了备用站又没定成 primary → 一个请求都不发)
   §3  走一遍 (假库 / 假下载 / 假缩图 / 假模型): 是封面 7 次调用、不是封面 1 次且只写 img_kind 那一行; 视频和太大的文件不下载不问;
@@ -357,11 +357,11 @@ def check_bank() -> None:
 def check_money() -> None:
     assert P.cheap_model() == CHEAP == FI.TIERS["cheap"]
     n, c = P.caps("nightly"), P.caps("cards")
-    assert (n["weighted"], n["images"]) == (750_000, 40) and (c["weighted"], c["images"]) == (1_500_000, 60)
-    assert 0.9 < MP.yuan_of_weighted(CHEAP, n["weighted"]) <= 1.0, "每晚的 token 上限按价格表不超过 1 元"
+    assert (n["weighted"], n["images"]) == (3_000_000, 40) and (c["weighted"], c["images"]) == (1_500_000, 60)
+    assert 3.8 < MP.yuan_of_weighted(CHEAP, n["weighted"]) <= 4.0, "每晚的 token 上限按价格表不超过 4 元"
     assert 1.8 < MP.yuan_of_weighted(CHEAP, c["weighted"]) <= 2.0, "一次性的 token 上限按价格表不超过 2 元"
     b = P.PassBudget("nightly", 7, max_weighted=10 ** 12, max_images=10 ** 6)
-    assert (b.max_weighted, b.max_images, b.max_calls) == (750_000, 40, 280), "上限只能调低"
+    assert (b.max_weighted, b.max_images, b.max_calls) == (3_000_000, 40, 280), "上限只能调低"
     b = P.PassBudget("nightly", 7, max_weighted=1000, max_images=3)
     assert (b.max_weighted, b.max_images, b.max_calls) == (1000, 3, 21)
     b = P.PassBudget("cards", 7)
@@ -372,11 +372,11 @@ def check_money() -> None:
 
     old = dict(MP.PRICES)
     try:
-        MP.PRICES[CHEAP] = (0.30, 1.50)                      # 涨到 3 倍: 上限跟着降到三分之一
+        MP.PRICES[CHEAP] = (0.30, 1.50)                      # 涨到 3 倍: 上限跟着降 (4 元折出来的数)
         up = P.caps("nightly")["weighted"]
-        assert up < 300_000 and MP.yuan_of_weighted(CHEAP, up) <= 1.0, up
+        assert up < 1_100_000 and MP.yuan_of_weighted(CHEAP, up) <= 4.0, up
         MP.PRICES[CHEAP] = (0.01, 0.05)                      # 降价: 抬不过写死的数
-        assert P.caps("nightly")["weighted"] == 750_000
+        assert P.caps("nightly")["weighted"] == 3_000_000
         MP.PRICES[CHEAP] = (5.00, 25.00)                     # 便宜档不再是最便宜的 → 拒绝
         try:
             P.caps("nightly")
@@ -706,15 +706,15 @@ def check_caps() -> None:
     assert res["ended"] == "cap_max_tokens" and fk.downloads == [] and fk.asks == [] and store.writes == []
     # 中转站不回报用量: 每次按预留记, 更早停, 但写进去的都是完整的
     fk, store = Fakes(usage=False), FakeStore(many)
-    res, _ = _run(store, fk)
+    res, _ = _run(store, fk, max_weighted=750_000)
     assert res["ended"] == "cap_max_tokens" and 0 < len(store.writes) < 40 and res["budget"]["usage_missing"] == len(fk.asks)
-    assert res["budget"]["spent"] <= res["caps"]["weighted"] and all(s["status"] == "answered" for s, _ in store.writes)
+    assert res["budget"]["spent"] <= 750_000 and all(s["status"] == "answered" for s, _ in store.writes)
     # 一张图问到一半撞了 token 上限 (中转站回报的用量比预留大得多): 这一篇不写 —— 写了就是缺着题的「答完了」, 以后不会再问
     class Greedy(Fakes):
         def ask(self, model, prompt, block):
             text, usage = super().ask(model, prompt, block)
             if "GREEDY" in base64.b64decode(block[1]).decode() and "img_layout" in prompt:
-                usage = dict(usage, input=900_000)
+                usage = dict(usage, input=3_600_000)
             return text, usage
     fk, store = Greedy(), FakeStore([_cand("g1"), _cand("GREEDY1"), _cand("g2")])
     res, _ = _run(store, fk, workers=1)
@@ -763,7 +763,7 @@ def check_never_blocks() -> None:
     rc, out = main_out(["--strict"], {})
     assert rc == 2 and "SUPABASE_URL" in out
     rc, out = main_out(["--dry-run"], {})
-    assert rc == 0 and "750,000" in out and CHEAP in out, out
+    assert rc == 0 and "3,000,000" in out and CHEAP in out, out
     rc, out = main_out(["--max-images", "-1"], {})
     assert rc == 0 and "参数不对" in out
     probs = P.preflight(False, env={k: "x" for k in P.REQUIRED_ENV})
@@ -994,7 +994,7 @@ def check_wiring() -> None:
     assert f"'{P.RUN_TAG}'" in sql and P.RUN_TAG.startswith(BANK["run_tag_prefix"]) and P.RUN_TAG != "primary"
 
     for doc, needles in (("docs/34-first-image-pass.md", ("notes_v1_28_first_image.sql", "v_first_image_features", "cover_unconfirmed",
-                                                          "没有人对着图核过", "750,000", "1,500,000", "first-image-sync.yml",
+                                                          "没有人对着图核过", "3,000,000", "1,500,000", "first-image-sync.yml",
                                                           "cover_confirmed_projects", "RIO")),
                          ("DECISIONS.md", ("D-158", "40/48", "0.87")), ("scripts/README.md", ("notes_v1_28_first_image.sql",)),
                          ("docs/00-START-HERE.md", ("34-first-image-pass",))):

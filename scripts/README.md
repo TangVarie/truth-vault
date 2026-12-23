@@ -143,7 +143,7 @@ CI 和 daily-sync workflow 都优先读 `.lock`; `.txt` 仅作为 "high-level in
 #         结果、重试) + 表 first_image_bank_state (题库三张名单的镜像, 一行) + 三个函数 (该做哪些帖 / 一张图的结果一次写完 /
 #         同步名单) + 视图 v_note_first_image_source (取列规则) 和 v_first_image_features (给下游读的那一面)。全是加法。
 #         不是同步的前置: 没跑之前每晚的首图步骤 (first-image-sync.yml) 打一行说明就结束、不花钱, 别的夜跑不受影响;
-#         跑了之后下一晚开始做 (每晚最多 40 张图、约 1 元)。可重跑, 先合代码还是先跑都行 (在 v1_4 / v1_13 / v1_25 之后;
+#         跑了之后下一晚开始做 (每晚最多 40 张图、约 4 元)。可重跑, 先合代码还是先跑都行 (在 v1_4 / v1_13 / v1_25 之后;
 #         docs/34-first-image-pass.md; 夹具 check_first_image_pg.py)。
 #   - schemas/notes_v1_29_content_scores_input_sha.sql → content_scores 加可空的 input_sha: 闸三每打一条分记下那篇当时的
 #         essence_content_sha (打分用的标签来自哪份正文; AU-F02b ②, D-137)。全是加法, 已有的分不回填、不重打。
