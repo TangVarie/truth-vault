@@ -2,7 +2,8 @@
 
 GitHub 的定时 12 月起晚 20–26 小时才起跑, 还在越来越晚。tv-worker 本来就一直开着 (1 个副本), 这里加一个后台线程:
 每 5 分钟看一眼, 到点 (UTC) 就经 GitHub 的接口派一趟 workflow_dispatch, 只带 nightly=true (别的输入全用缺省):
-  daily-sync.yml 02:17, features-sync.yml 12:47 (和两个 workflow 的 cron 同一个时刻); 到点之后 8 小时内都算这一格。
+  daily-sync.yml 02:17, features-sync.yml 12:47, first-image-sync.yml 15:37 (2026-12-22 加; 都和 workflow 的 cron 同一个
+  时刻); 到点之后 8 小时内都算这一格。
 nightly 那一趟和定时那一趟跑的一模一样。GitHub 自己的定时留着兜底: 晚到时它的闸 (scripts/nightly_gate.py) 看到 nightly
 入了库就不跑。不花钱: 公开仓的 Actions 不计费, 这个服务本来就在跑。
 
@@ -11,6 +12,10 @@ nightly 那一趟和定时那一趟跑的一模一样。GitHub 自己的定时�
   配了: 启动时读一次, 立刻从进程环境里删掉 (_run 起的脚本不继承它, _run 自己也再删一遍); 日志和 /health 只有状态词,
   不出令牌、不出请求头、不出报错正文。删不掉的一份: 进程启动时的原始环境块 (/proc/<pid>/environ) 里还有它,
   同一个用户的进程 (_run 起的脚本也是) 去读 /proc/<worker 的 pid>/environ 还读得到。这是留着的风险 (RISKS R-032)。
+/health 的状态词 (每个 workflow 一个; 只说最近一格): dispatched 派出去了 / running 在跑 / done 跑成了 (整趟绿) /
+  failed 跑完了但是红的 (12-22 加: 以前跑红也写 done, 12-22 02:20 那趟 5 个项目没入库, 这里照样是 done) / waiting 等着 /
+  gave_up 这一格不再派了 / error、token_rejected 派不出去。failed 之后不自动重派 (入库那一步已经跑过了), 要人看那一趟的日志、
+  手动补跑; 补跑成了它也不改口, 到下一格才变。
 每一格怎么判 (只在格子里, 每 5 分钟一次; 格子和闸同一个口径, scripts/nightly_gate.py 的 SLOT / slot_start):
   · 读这个 workflow 最近 30 趟。这一格里 (创建在这一格的起点之后) 有一趟定时或 nightly 还没跑完, 或者跑完了、
     入库那一步跑了 → 不派。和 nightly 那一趟自己的闸同一个口径: 不会派出去一趟、被闸挡掉、再派一趟地转圈。
@@ -89,7 +94,7 @@ class NightlyTimer:
         self._http = http
         self._ng = gate or _gate_module()
         self._now = now or (lambda: datetime.now(timezone.utc))
-        self._done: set = set()               # (workflow, 格子起点): 看到入库了, 这一格不用再读
+        self._done: dict = {}                 # (workflow, 格子起点) → done / failed: 看到入库了, 这一格不用再读
         self._posted: dict = {}               # (workflow, 格子起点) → 这个进程派成的时刻
         self._rejected_until: Optional[datetime] = None
         self._last: dict = {}
@@ -100,30 +105,33 @@ class NightlyTimer:
 
     def tick(self) -> None:
         now = self._now()
-        self._done = {k for k in self._done if now - k[1] < timedelta(days=2)}
+        self._done = {k: v for k, v in self._done.items() if now - k[1] < timedelta(days=2)}
+        words = []
         for wf, (hh, mm) in self._ng.SLOT.items():           # 时刻在闸那边 (守卫核过和 cron 一致)
             start = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
             if not start <= now < start + WINDOW:
                 continue
             word = self._slot(wf, start, now)
-            self.status = f"{wf} {word}"
+            words.append(f"{wf} {word}")
             if self._last.get(wf) != word:              # 只在变了的时候打一行; 只有状态词
                 logger.info("nightly timer: %s %s", wf, word)
                 self._last[wf] = word
+        if words:                                        # 两格会重叠 (特征层到 20:47, 首图从 15:37 起): 都报, 不许后一个盖掉前一个
+            self.status = " · ".join(words)
 
     def _slot(self, wf: str, start: datetime, now: datetime) -> str:
         ng, key = self._ng, (wf, start)
         if key in self._done:
-            return "done"
+            return self._done[key]
         if self._rejected_until is not None and now < self._rejected_until:
             return "token_rejected"
         try:
             runs = ng.list_runs(self._api, wf)
             since = start - ng.SLOT_MARGIN                   # 这一格: 和闸的 slot_start 同一个起点
-            hit = ng.cover(self._api, wf, runs, since=since, kinds=("schedule", "nightly"))
-            if hit == "ingested":
-                self._done.add(key)
-                return "done"
+            hit, run = ng.cover_run(self._api, wf, runs, since=since, kinds=("schedule", "nightly"))
+            if hit == "ingested":                            # 入库那一步跑过了, 不再派; 整趟是绿是红分开说
+                self._done[key] = "done" if run.get("conclusion") == "success" else "failed"
+                return self._done[key]
             if hit == "active":
                 return "running"
             mine = [c for c in (ng.parse_ts(r.get("created_at")) for r in runs if ng.is_nightly(r))
@@ -154,7 +162,7 @@ _timer: Optional[NightlyTimer] = None
 
 
 def status() -> str:
-    """/health 用: off (没配令牌) / on (刚起, 还没进过格子) / 「<workflow> <状态词>」(最近一次的结果)。"""
+    """/health 用: off (没配令牌) / on (刚起, 还没进过格子) / 「<workflow> <状态词>」(最近一次的结果; 两格重叠时用 · 隔开)。"""
     return "off" if _timer is None else _timer.status
 
 

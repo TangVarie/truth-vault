@@ -16,9 +16,10 @@
 #   三种都一样: 离北京零点不到 2 分钟就不拍 (函数按库里的钟定哪一天, 调晚了会记到第二天)。
 # 开关: owner 跑过 schemas/workbench_v1.sql 之后才真的拍; 没跑之前打一行「还没建」就结束。
 #       要停: 在 Actions 里把这个 workflow 停用 (Disable workflow)。看门狗认得「手动停用」, 不会因此报红。
-# 不拦任何夜跑: 单独的 workflow, 和 daily-sync / features-sync / 首图那一步不共用 job、锁和行; 自己也不会让 job 变红
-#     (缺 secret、SQL 没跑、调失败, 都只打一行说明, 退出码 0; 步骤另带 continue-on-error)。拍没拍成看这次运行的 Summary,
-#     里面只有计数和状态词。
+# 不拦任何夜跑: 单独的 workflow, 和 daily-sync / features-sync / 首图那一步不共用 job、锁和行。
+# 没拍成就红 (D-269, 12-22 起): 缺 secret、SQL 没跑、调失败、读不到夜跑的运行记录, 拍快照那一步红, GitHub 发邮件; 以前一律绿,
+#     没拍成的那天没人知道。该跳过的 (今天拍过了、夜跑没跑完、过了零点) 照旧绿。为什么没拍成看这次运行的 Summary, 里面只有计数和
+#     状态词。
 # 只用已有的 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY, 不加新 secret; GITHUB_TOKEN 只读本 workflow 和夜跑的运行记录。
 #     三把都只给拍快照那一步, 别的步骤 (checkout、装依赖) 拿不到 (同 phrase-dryrun)。
 name: Workbench snapshot
@@ -63,9 +64,8 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: pip install -r scripts/requirements.lock
-      - name: 拍快照 (一次 PostgREST 调用 · 不会让 job 变红)
+      - name: 拍快照 (一次 PostgREST 调用 · 没拍成就红)
         id: snap
-        continue-on-error: true
         timeout-minutes: 3
         working-directory: scripts
         env:
@@ -81,10 +81,15 @@ jobs:
           # 手动点时勾没勾 force; 别的起法下是空的
           FORCE: ${{ inputs.force }}
         run: |
-          # 打出来的只有计数和状态词 (scripts/check_workbench_snapshot.py 钉着); 同一份进这次运行的 Summary
-          python workbench_snapshot.py --event "$GITHUB_EVENT_NAME" > "$RUNNER_TEMP/workbench-snapshot.txt" || echo "::warning::工作台快照这一步没有正常结束 (不影响别的夜跑)"
+          # 打出来的只有计数和状态词 (scripts/check_workbench_snapshot.py 钉着); 同一份进这次运行的 Summary。先印出来, 再按退出码红
+          rc=0
+          python workbench_snapshot.py --event "$GITHUB_EVENT_NAME" --strict > "$RUNNER_TEMP/workbench-snapshot.txt" || rc=$?
           cat "$RUNNER_TEMP/workbench-snapshot.txt"
           cat "$RUNNER_TEMP/workbench-snapshot.txt" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" != "0" ]; then
+            echo "::error title=工作台快照没拍成::为什么看上面那一行 (Summary 里也有)。不影响夜跑; 今天后面的兜底定时拍成了就不用管, 不然在北京零点前手动点一次 Workbench snapshot"
+            exit "$rc"
+          fi
       # 这一步只在这一趟真拍成了才跑。兜底定时靠它认「今天拍过了」: 改名要和 workbench_snapshot.py 的 MARKER_STEP 一起改
       - name: 拍好了
         if: steps.snap.outputs.taken == 'true'

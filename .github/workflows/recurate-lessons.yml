@@ -1,6 +1,6 @@
 # 重策展: 把 essence 比经验卡新的卡重新提炼一遍 (审计 B-02, D-096)。手动触发, 幂等 (一张卡重策展后 curated_at
 # 更新, 下一轮就不再选中), 到顶没收敛会 ::warning, 再触发一次接着跑。
-# 2026-10-09 D-100: 直跑 curate_flywheel_lessons.py --recurate-stale (直连中转站), 不再经 Railway worker 的 /curate。
+# 2026-10-09 D-100: 直跑 curate_flywheel_lessons.py --recurate-stale (直连中转站), 不再经 Railway worker。
 # daily-sync 的夜间策展行为不变 (它只策展没策展过的卡); 本 workflow 是唯一的重策展入口。
 # ⚠️ 花钱: 一张卡 ≤2 次 LLM 调用。先小 limit 看一轮再放大。
 # 2026-10-20 (D-122 修复计划第 5 条 / D-123): 加 note_ids —— 只重策展点名的几张 (curate_flywheel_lessons.py --note-ids)。

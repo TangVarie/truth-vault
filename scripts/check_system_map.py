@@ -10,7 +10,8 @@ check_system_map.py
   G4  features-sync 的每请求篇数与它注释里那句实测记录必须对得上
   G5  投流/维护三列和 G-26 的 10 列不得映进指标列(金额两列不进 .sql)
   G6  ci.yml 的字节数不得超过上限(体积棘轮)
-  G7  每个 scripts/check_*.py 都得有一个 workflow 步骤用 python 跑它(不跑的要登记理由)
+  G7  每个 scripts/check_*.py 都得有一个 workflow 步骤用 python 跑它(不跑的要登记理由);
+      scripts/ci/ 下每个 .py / .sql 都得有一个步骤把它喂给 python - / psql
   G8  三个 Railway 服务的路径过滤(watchPatterns)先全包含、只排除运行时不读的路径;
       仓库根及 worker/、onboarder/ 下不许再有 railway.json / railway.toml
 
@@ -32,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import itertools
 import json
 import re
 import sys
@@ -50,7 +52,9 @@ FEATURES_WF = ROOT / ".github" / "workflows" / "features-sync.yml"
 # ⚠️ 这个数【只许往下调】。要加新守卫就写成 scripts/ 里的脚本, ci.yml 里只留调用
 #    —— 那样不增加 heredoc 块数, 这条闸不会挡你。
 # 2026-09-24 (D-085): 78 → 76, 评论解析单测与特征层编排自检两块挪进 scripts/check_*.py。
-CI_HEREDOC_CAP = 66   # 2026-12-01 给 G6 腾地方 (D-075): TV-01 / D-056 两块逐字挪进 scripts/check_eval_provenance.py、check_core_fields_absent.py: 68 → 66; 2026-11-25 S-09: README Step 0 清单检查挪进 scripts/check_schema_deploy_list.py: 69 → 68; 2026-11-14 audit: SQL text invariants extracted;  2026-10-08 D-090 退饱和灯: 75 → 74; 2026-10-19 看门狗自检挪进 scripts/check_sync_watchdog.py: 74 → 72; 2026-10-29 D-132 发帖对账灯自检全进 --selftest: 72 → 71
+# 2026-12-22 (ROC-11): 66 → 3, 通道 1 那块随脚本删掉 (D-276), 别的 61 个内联 python 块逐字搬进 scripts/ci/。剩的 3 处都在「每个内联 python 块都有结束符」那一步:
+#    它自己这一块, 加正文里两处提到这个写法的地方。
+CI_HEREDOC_CAP = 3   # 2026-12-01 给 G6 腾地方 (D-075): TV-01 / D-056 两块逐字挪进 scripts/check_eval_provenance.py、check_core_fields_absent.py: 68 → 66; 2026-11-25 S-09: README Step 0 清单检查挪进 scripts/check_schema_deploy_list.py: 69 → 68; 2026-11-14 audit: SQL text invariants extracted;  2026-10-08 D-090 退饱和灯: 75 → 74; 2026-10-19 看门狗自检挪进 scripts/check_sync_watchdog.py: 74 → 72; 2026-10-29 D-132 发帖对账灯自检全进 --selftest: 72 → 71
 HEREDOC = "<<'PY'"
 
 
@@ -168,7 +172,7 @@ def check_ci_ratchet(verbose: bool = True) -> list[str]:
     if n > CI_HEREDOC_CAP:
         return [
             f"ci.yml 的内联 heredoc 从 {CI_HEREDOC_CAP} 涨到了 {n} 块。"
-            "新守卫请写成 scripts/ 里的脚本, ci.yml 里只留一行调用 —— "
+            "新守卫请写成 scripts/check_*.py, ci.yml 里只留一行调用 —— "
             "那样块数不变, 这条闸不会挡你。"
             "真要内联(比如它就是在测 YAML 本身), 把本文件的 CI_HEREDOC_CAP 调上去, "
             "并在 DECISIONS.md 里说清为什么这一块必须内联。"]
@@ -466,9 +470,14 @@ def check_ci_size(verbose: bool = True) -> list[str]:
 #   不算: echo python check_x.py / echo ';' python check_x.py / true  # ; python check_x.py /
 #         test -f scripts/check_x.py / python -V check_x.py / python -m py_compile scripts/check_x.py /
 #         python - <<'PY' 正文里出现的 python check_x.py
+# scripts/ci/ (2026-12-22, ROC-11: 从 ci.yml 逐字搬出来的内联块) 同一条规矩, 认的是喂给 stdin 的写法:
+#   算: python - < ci/x.py / python - < scripts/ci/x.py / psql -v ON_ERROR_STOP=1 < scripts/ci/x.sql
+#   不算: python ci/x.py(sys.path[0] 会变成 scripts/ci, 里面 import _common 之类就断了, 不是搬之前的跑法) /
+#         cat … / 命令和扩展名对不上 / psql 带了 -c 或 -f(那样它不读 stdin)
 # 反证每次都跑(_g7_selftest, CI 只调一行): 上面每种写法按预期算 / 不算; 把真 workflow 里某个只被一行
 #   调用跑的 check_*.py 改成 echo skipped、或者只留在注释里 → 红; NOT_RUN 里登记一个不存在的文件 → 红;
-#   一个已经在跑的写进 NOT_RUN → 红; RUN_BY 的带跑脚本不跑了、或者源码里只剩注释 / print 里的文件名 → 红。
+#   一个已经在跑的写进 NOT_RUN → 红; RUN_BY 的带跑脚本不跑了、或者源码里只剩注释 / print 里的文件名 → 红;
+#   把跑某个 scripts/ci/ 文件的那一行改成 echo skipped → 红。
 #
 # 挡【不】住(下面这些会【误绿】):
 #   · 死代码。它只认「这条命令是 python 跑 check_x.py」, 不推 shell 的控制流: false && python check_x.py、
@@ -489,6 +498,7 @@ _G7_PY = re.compile(r"python(?:3(?:\.\d+)?)?")
 _G7_ARG = re.compile(r"(?:\./|\./scripts/|\.\./scripts/|scripts/)?(check_[^/\s]+\.py)")
 _G7_FLAG = re.compile(r"-[bBdEiIOPqRsSuv]+")
 _G7_FLAG_ARG = re.compile(r"-[bBdEiIOPqRsSuv]*[WX](.*)")      # 组 1 空 = 参数是下一个词
+_G7_STDIN = re.compile(r"(?:\./|\./scripts/|\.\./scripts/|scripts/)?(ci/[^/\s]+\.(py|sql))")   # 喂给 stdin 的 scripts/ci/ 文件
 _G7_PREFIX = {"if", "then", "elif", "else", "do", "while", "until", "!", "{", "time", "exec", "env"}
 _G7_OPS = "();<>|&"
 
@@ -539,7 +549,8 @@ def _g7_words(text: str) -> list[tuple[str, bool]]:
 
 
 def _g7_scripts_run(run: str) -> set[str]:
-    """一段 run: 里被 python 当脚本跑的 check_*.py。认不出来的写法一律算没跑(误红);
+    """一段 run: 里被 python 当脚本跑的 check_*.py, 加上喂给 python - / psql 的 ci/*.py、ci/*.sql(带 ci/ 前缀)。
+    认不出来的写法一律算没跑(误红);
     但它不推 shell 的控制流, 死代码里的调用照样算跑了(误绿), 见 G7 头注释「挡【不】住」。"""
     lines, out, i = run.split("\n"), set(), 0
     while i < len(lines):
@@ -559,7 +570,7 @@ def _g7_scripts_run(run: str) -> set[str]:
                     break
                 chunk += "\n" + lines[i]
                 i += 1
-        at_cmd, k, tags = True, 0, []
+        at_cmd, k, tags, reads = True, 0, [], ""                        # reads: 当前这条命令从 stdin 吃哪种文件
         while k < len(words):
             w, is_op = words[k]
             k += 1
@@ -567,15 +578,21 @@ def _g7_scripts_run(run: str) -> set[str]:
                 if "<" in w or ">" in w:                               # 重定向: 连同后面那个词一起跳过
                     if w == "<<" and k < len(words):
                         tags.append(words[k][0].lstrip("-"))
+                    fed = _G7_STDIN.fullmatch(words[k][0]) if w == "<" and k < len(words) else None
+                    if fed and fed.group(2) == reads:
+                        out.add(fed.group(1))
                     k += 1
                 else:
-                    at_cmd = True
+                    at_cmd, reads = True, ""
                 continue
             if not at_cmd:
                 continue
             if w in _G7_PREFIX or re.match(r"[A-Za-z_][A-Za-z0-9_]*=", w):
                 continue
             at_cmd = False
+            if w == "psql":
+                args = [a for a, _ in itertools.takewhile(lambda x: not x[1], words[k:])]
+                reads = "" if any(re.match(r"-[A-Za-z]*[cf]|--(command|file)\b", a) for a in args) else "sql"
             if not _G7_PY.fullmatch(w.rsplit("/", 1)[-1]):
                 continue
             j = k
@@ -587,6 +604,7 @@ def _g7_scripts_run(run: str) -> set[str]:
                     j += 1 if fa.group(1) else 2
                 else:
                     break
+            reads = "py" if j < len(words) and words[j] == ("-", False) else ""
             m = _G7_ARG.fullmatch(words[j][0]) if j < len(words) and not words[j][1] else None
             if m:
                 out.add(m.group(1))
@@ -609,7 +627,8 @@ def _g7_subprocess_names(src: str) -> set[str]:
 
 def _g7_problems(per_run: list[set[str]], have: set[str], not_run: dict[str, str]) -> list[str]:
     called = set().union(*per_run)
-    problems = [f"scripts/{n} 没有任何 workflow 步骤用 python 跑它(只进 py_compile 清单不算)。"
+    how = {True: "把它喂给 python - / psql(写法见 scripts/ci/README.md)", False: "用 python 跑它(只进 py_compile 清单不算)"}
+    problems = [f"scripts/{n} 没有任何 workflow 步骤{how[n.startswith('ci/')]}。"
                 "要么接进 ci.yml(一行调用), 要么写进 check_system_map.py 的 NOT_RUN 并写明理由。"
                 for n in sorted(have - called - set(not_run))]
     problems += [f"NOT_RUN 里的 {n} 已经不在 scripts/ 了, 把它从 NOT_RUN 删掉。"
@@ -665,6 +684,30 @@ _G7_IGNORES = [
     'echo "a\npython check_x.py\n"',
     "python worker/check_x.py",
 ]
+_G7_STDIN_COUNTS = [
+    ("python - < ci/x.py", "ci/x.py"),
+    ("python - < scripts/ci/x.py", "ci/x.py"),
+    ("pip install -q fastapi 'starlette' >/dev/null\npython - < scripts/ci/x.py", "ci/x.py"),
+    ("psql -v ON_ERROR_STOP=1 < scripts/ci/x.sql", "ci/x.sql"),
+    ('psql -v ON_ERROR_STOP=1 -v cases="$(cat a.json)" < scripts/ci/x.sql', "ci/x.sql"),
+]
+_G7_STDIN_IGNORES = [
+    "echo skipped",
+    "true  # python - < ci/x.py",
+    "echo python - < ci/x.py",
+    "cat < ci/x.py",
+    "python ci/x.py",
+    "python -m py_compile - < ci/x.py",
+    "python check_x.py < ci/x.py",
+    "python - > ci/x.py",
+    "python -; cat < ci/x.py",
+    "python - < ci/x.sql",
+    "psql -v ON_ERROR_STOP=1 < scripts/ci/x.py",
+    'psql -c "SELECT 1" < scripts/ci/x.sql',
+    "psql -f a.sql < scripts/ci/x.sql",
+    "psql -qf a.sql < scripts/ci/x.sql",
+    "python - <<'PY'\npython - < ci/x.py\nPY",
+]
 _G7_SUBPROC_YES = 'import subprocess, sys\nsubprocess.run([sys.executable, str(HERE / "check_x.py")], cwd=str(HERE))\n'
 _G7_SUBPROC_NO = ['import subprocess\n# subprocess.run(["check_x.py"])\nprint("check_x.py")\n',
                   'import subprocess\nsubprocess.run(["true"])\nNEXT = "check_x.py"\n']
@@ -675,6 +718,10 @@ def _g7_selftest(runs: list[str], per_run: list[set[str]], have: set[str]) -> li
            for s in _G7_COUNTS if _g7_scripts_run(s) != {"check_x.py"}]
     bad += [f"G7 反证: 这种写法不该算跑了 check_x.py, 却算了: {s!r}"
             for s in _G7_IGNORES if "check_x.py" in _g7_scripts_run(s)]
+    bad += [f"G7 反证: 这种写法应该算跑了 {want}, 却没认出来: {s!r}"
+            for s, want in _G7_STDIN_COUNTS if _g7_scripts_run(s) != {want}]
+    bad += [f"G7 反证: 这种写法不该算跑了 scripts/ci/ 的文件, 却算了: {s!r}"
+            for s in _G7_STDIN_IGNORES if any(n.startswith("ci/") for n in _g7_scripts_run(s))]
     # 在真 workflow 上动手: 挑一个只被一行调用跑、只跑这一处的 check_*.py
     called_by: dict[str, list[int]] = {}
     for idx, names in enumerate(per_run):
@@ -686,6 +733,13 @@ def _g7_selftest(runs: list[str], per_run: list[set[str]], have: set[str]) -> li
     if victim is None:
         return bad + ["G7 反证插不进去: 找不到一个只被一行调用跑的 scripts/check_*.py"]
     idx, n = victim
+    fed = next(((i, c) for i, names in enumerate(per_run) for c in sorted(names)
+                if c.startswith("ci/") and c in have and called_by[c] == [i]), None)
+    if fed is None:
+        bad.append("G7 反证插不进去: 没有一步在跑 scripts/ci/ 下的文件")
+    elif not any(f"scripts/{fed[1]} " in p
+                 for p in _g7_problems(per_run[:fed[0]] + [_g7_scripts_run("echo skipped")] + per_run[fed[0] + 1:], have, NOT_RUN)):
+        bad.append(f"G7 反证没红: 把跑 {fed[1]} 的那一步改成 echo skipped 之后, G7 还是绿的")
     for label, new_run in (("改成 echo skipped", "echo skipped"),
                            ("只留在注释里", f"true  # python {n}")):
         mutated = per_run[:idx] + [_g7_scripts_run(new_run)] + per_run[idx + 1:]
@@ -718,15 +772,17 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
                     runs.append(st["run"])
     per_run = [_g7_scripts_run(r) for r in runs]
     have = {p.name for p in (ROOT / "scripts").glob("check_*.py")}
+    moved = {f"ci/{p.name}" for p in (ROOT / "scripts" / "ci").glob("*") if p.suffix in (".py", ".sql")}
     called = set().union(*per_run)
-    problems = _g7_problems(per_run, have, NOT_RUN)
+    problems = _g7_problems(per_run, have | moved, NOT_RUN)
     problems += _g7_run_by_problems(called, have, RUN_BY,
                                     lambda name: (ROOT / "scripts" / name).read_text(encoding="utf-8"))
-    bad = _g7_selftest(runs, per_run, have)
+    bad = _g7_selftest(runs, per_run, have | moved)
     if verbose:
-        n_cases = len(_G7_COUNTS) + len(_G7_IGNORES) + 4 + 2 + len(_G7_SUBPROC_NO)
+        n_cases = len(_G7_COUNTS) + len(_G7_IGNORES) + len(_G7_STDIN_COUNTS) + len(_G7_STDIN_IGNORES) + 5 + 2 + len(_G7_SUBPROC_NO)
         print(f"  G7 {len(have)} 个 check_*.py, {len(have & called)} 个有步骤在跑, "
-              f"{len(NOT_RUN)} 个登记为不在 CI 跑(其中 {len(RUN_BY)} 个由别的脚本带着跑); 反证 {n_cases} 条"
+              f"{len(NOT_RUN)} 个登记为不在 CI 跑(其中 {len(RUN_BY)} 个由别的脚本带着跑); "
+              f"scripts/ci/ {len(moved)} 份, {len(moved & called)} 份有步骤在跑; 反证 {n_cases} 条"
               + ("都按预期" if not bad else f"有 {len(bad)} 条不对"))
     return problems + bad
 
@@ -763,9 +819,8 @@ def check_guards_invoked(verbose: bool = True) -> list[str]:
 #     只写 !/x 时逐个文件匹配的实现不认, 所以每个目录两条都写。上线后照 OPEN-ITEMS S-24 的三步核。
 #   · 哪天服务开始读被排除的路径(docs/、data-analysis/、dashboard/、.github/、仓库根的 .md): 这条不看代码。
 #     给三个服务或 worker 跑的脚本加读文件的代码时, 这几处不能读; 要读就先把那条排除删掉。
-#     已知例外 (D-207, 2026-12-09): annotate_essence_pass 读 data-analysis/gate3/ 的闸三冻结文件, worker 的
-#     /annotate-essence 也跑它。没删 data-analysis/ 的排除: 没有工作流调这个端点 (夜跑、补标都是直跑), 冻结文件只在
-#     另冻一版时改; 那时要用这个端点, 先手动 redeploy worker。
+#     D-207 (2026-12-09) 记过一个例外: annotate_essence_pass 读 data-analysis/gate3/ 的闸三冻结文件, worker 那时也有端点
+#     能跑它。2026-12-22 那个端点删了 (S-08), 它只在 GitHub 上跑, 例外没了。
 #   · 新加一个运行时目录、又有人把它排除: 不在 WATCH_RUNTIME 里的名字它不认识, 加目录时把名字补进来。
 #   · 排除少了(文档改动照旧触发部署)不红; 每个目录是不是两条都写了也不查(少一条最多是排除不生效)。
 #   · 抄本和 Railway 线上设置对不对得上: 这条不联网, 只看抄本。改设置先改 Railway(update-service 或网页后台),

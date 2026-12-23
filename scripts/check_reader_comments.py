@@ -13,7 +13,7 @@
   §4 入库 (main + 假库): 第一次写入、重跑零写; 快照变了只换这一篇的快照行; 运营贴的行一行不动、巡查来的行不被报成
      「源里找不到了」; 一篇两格都有 → 只用明细、原来的快照行删掉; 明细行掉出第一页不删。
   §5 没跑 v1.27 的库 (没有 source 这一列): 运营那条路的写入和以前逐行一样, 巡查来的行一行不写, 只喊一次。
-  §6 昵称和 IP 属地不落库; 命中关键词的行 is_scripted = true, 没命中的是空; 推给三省六部的样本评论和楼层重建不带巡查来的行。
+  §6 昵称和 IP 属地不落库; 命中关键词的行 is_scripted = true, 没命中的是空; 巡查来的评论 id 和运营贴的分得开 (is_linkcheck_comment_id)。
 反证 (改坏之后必须变红; 每条都真的试过):
   ① plan_linkcheck_rows 里去掉 status == STATUS_OK 那个条件 → §3 红
   ② parse_digest 不剥昵称 (去掉 _NICK_RE 那一步) → §1 / §6 红
@@ -548,7 +548,7 @@ def check_unmigrated() -> None:
     print("  §5 没跑 v1.27: 运营那条路逐行不变, 巡查来的行不写, 只喊一次; 连不上照抛 ✓")
 
 
-# ── §6 昵称不落库 / 下游不带巡查来的行 ───────────────────────────────────────────
+# ── §6 昵称不落库 / 巡查来的行认得出来 ───────────────────────────────────────────
 def check_privacy_and_consumers() -> None:
     sb = _SB([_note("n1", 评论区快照=DIGEST_A, 评论关键词=["测试词"], 最近检查时间=T1, 巡查状态="正常")], [])
     rc, st, _ = _drive(sb)
@@ -560,23 +560,9 @@ def check_privacy_and_consumers() -> None:
     assert scripted == ["用了测试词之后感觉还行"] and all(
         r["is_scripted"] in (True, None) for r in sb.tables["comments"]), "§6 命中 → true, 没命中 → 空 (不写 false)"
 
-    # 推给三省六部的样本评论: 只取运营贴的
-    import sync_truth_vault_baokuan_to_sanshengliubu as S
-    sb.tables["comments"].append({**_op_row("n1", 1, "运营贴的一"), "is_pinned": False})
-    S._COMMENT_SOURCE_COL[:] = []
-    got = [c["content"] for c in S.fetch_top_comments(sb, "n1", limit=5)]
-    assert got == ["运营贴的一"], f"§6 样本评论里混进了读者评论: {got}"
-    old = _SB([], [{**_op_row("n1", 1, "运营贴的一"), "is_pinned": False}], lineage=False)
-    S._COMMENT_SOURCE_COL[:] = []
-    assert [c["content"] for c in S.fetch_top_comments(old, "n1")] == ["运营贴的一"] and S._COMMENT_SOURCE_COL == [False], \
-        "§6 没有 source 这一列的库: 照原样取"
-    n_sel = len(old.log)
-    S.fetch_top_comments(old, "n1")
-    assert len(old.log) == n_sel + 1, "§6 「没有这一列」只探一次, 之后每篇一次读"
-    S._COMMENT_SOURCE_COL[:] = []
     assert M.is_linkcheck_comment_id("n1_lcd0123456789ab_1", "n1") and M.is_linkcheck_comment_id("n1_lcraa01", "n1") \
         and not M.is_linkcheck_comment_id("n1_h0123456789ab_1", "n1") and not M.is_linkcheck_comment_id("n1_c3", "n1")
-    print("  §6 昵称 / IP 属地不落库; 命中标 is_scripted; 样本评论只取运营贴的, 没迁移照原样 ✓")
+    print("  §6 昵称 / IP 属地不落库; 命中标 is_scripted; 巡查来的评论 id 认得出来 ✓")
 
 
 def main() -> int:

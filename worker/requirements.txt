@@ -1,6 +1,12 @@
 # Railway worker 依赖。subprocess 跑 scripts/annotate_essence_pass.py /
 # curate_flywheel_lessons.py,所以要装 scripts 的依赖(supabase/pyyaml/requests/anthropic)。
 -r ../scripts/requirements.txt
+# 上面那份只写下限,这里照 2026-12-22 04:23 UTC tv-worker 那次成功构建实际装的版本钉死(Python 3.12)。
+# 要升级:三份一起改(worker / onboarder / librarian,同一个包写同一个版本,scripts/check_audit_hardening.py 会查)。
+supabase==2.34.3
+pyyaml==6.0.5
+requests==2.34.2
+anthropic==0.125.0
 # Railway 服务端点(worker/app.py)用:
-fastapi>=0.110
-uvicorn>=0.29
+fastapi==0.168.4
+uvicorn==0.58.0

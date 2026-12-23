@@ -343,6 +343,8 @@ CREATE TABLE truth_vault.metric_snapshots (
 
 **⚠️ 这张表不是观测历史（2026-11-15 补，D-155）**：`collected_at` 是夜跑同步写这一行的时刻，`window_label` 是按「发布时间到同步时刻」算出来的档，都不是这些数被量到的时刻；同一档后写的盖掉先写的。评论数是巡查工具更早量的，曝光 / 阅读 / 互动是运营更早截的图（截图时刻没有记录）。逐次的变化在 `audit_log`（D-078），按天看用视图 `truth_vault.v_note_observations`（`schemas/notes_v1_27_reader_comments_observations.sql`，说明在 `docs/09-system-integration.md` linkcheck 一节）。今天没有任何分析读 `metric_snapshots`。
 
+**哪天读到过哪一篇（2026-12-22 补，D-261）**：看小表 `truth_vault.note_seen_days`（一篇一个月一行，31 个格子），平时读视图 `v_note_seen_days`（一篇一天一行，带项目、北京日、那天最后一次读到的时刻）。`notes_v1_48` 跑过之后，`audit_log` 只记真有变化的更新，「今天读到了、什么都没变」只在这张小表里有，所以它不能清。`note_sync_presence` 不是这个：它每篇只留最后一次。
+
 ---
 
 ## 五、posthoc_analyses（D-017 · 复盘独立存）

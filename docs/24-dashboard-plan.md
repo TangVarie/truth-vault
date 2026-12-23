@@ -3,7 +3,7 @@
 > ⚠️ **已被 D-226~228 取代**(2026-12):本文的组件清单和页面设计是早期计划,现役路由、组件和取数见 [`dashboard/README.md`](../dashboard/README.md);文中的 LivePresence、`/api/live/presence`、Flywheel 等组件已在 D-235 删除。
 
 > **一句话**:做一个**在线网站**(不是本地脚本),实时照见 **autowriter / Truth Vault / sanshengliubu(及未来去中心化)
-> 各板块、各通道、各环节的状态**。两个用途:**对外装逼**(让人一眼看到"这套飞轮活着、在转、有护城河")+
+> 各板块、各通道、各环节的状态**。两个用途:**对外展示**(让人一眼看到"这套飞轮活着、在转、有护城河")+
 > **对内自监测**(哪条管道卡了、什么在流、哪里红了)。
 >
 > 本文 = 愿景 + 技术选型 + 数据来源 + 看板内容设计 + 安全 + 分阶段落地 + 部署/域名。配套当前状态见 [docs/22](archive/22-handover-2026-06-05-onboarding-hardened.md)。
@@ -14,7 +14,7 @@
 
 | 用途 | 受众 | 内容取向 | 访问 |
 |---|---|---|---|
-| **对外装逼** | 客户 / 投资人 / 合作方 | 漂亮、动感、聚合大数 + "飞轮活着"的可视化;**不露敏感运营细节** | **公开**(自定义域名) |
+| **对外展示** | 客户 / 投资人 / 合作方 | 漂亮、动感、聚合大数 + "飞轮活着"的可视化;**不露敏感运营细节** | **公开**(自定义域名) |
 | **对内自监测** | 你 / 运营 / 维护者 | 各系统/通道/环节的健康、待办队列、最近失败、drill-down | **登录后**(auth-gate) |
 
 → 同一个站,**两层视图**:公开"态势 hero"页(安全聚合数)+ 登录后"运维"页(细节)。
@@ -68,7 +68,7 @@
 - **现状(Phase 0 已落)**:`app/page.tsx`(开篇视效)+ `app/console/page.tsx`(公众看板)+ `config/brand.ts`。动效是 v1,新窗口可在 `npm run dev` 下实时打磨到"很厉害"。
 
 
-### A. 全局态势 / Hero(公开 · 装逼核心 · **更动态 / 更多数据**)
+### A. 全局态势 / Hero(公开 · 展示核心 · **更动态 / 更多数据**)
 - **飞轮活体图(动态)**:节点=系统&服务,边=数据流;**数据流沿边流动的脉冲动画**(每发生一次 sync/借卡/生成 → 一道光沿对应边跑),节点按"最近活动"明暗呼吸。一眼"它在转、在流"。用 framer-motion / SVG path 动画。
 - **大数 + 计数动画 + 趋势**:不只是静态总数,还有**速度/近况**——今日新增笔记、本周新爆款、今日馆员借阅、生成吞吐;每个大数配 **sparkline 迷你趋势**(count-up 动画)。
 - **实时活动流(ticker / feed)**:滚动播报最近事件——"刚刚 · aw 为某项目借了 5 张经验卡"、"NRT_3 同步 25 爆款"、"daily-sync 绿"。让人感觉**活的、在动**。
@@ -129,7 +129,7 @@
 | **0 · 骨架(本 PR)** | 仓里有个能部署的 Next.js 站 + **扩展性接口先留好** | `dashboard/`(overview 页查 TV 真实大数 + **adapter 类型 / 飞轮 config / stub 实时接口 `/api/live/presence`**)+ 本计划 | — |
 | **1 · 上线 MVP** | **有一个能打开的网址** | 部署到 Vercel + 配 Supabase env;overview 页跑通 | Vercel 账号接入 + Supabase URL/key |
 | **2 · 各系统面板** | TV/通道/aw/ssll 详细卡 + 图表 + 聚合视图 | `schemas/dashboard_views_*.sql` + 各面板 | — |
-| **3 · 装逼级(动态)** | 飞轮活体图**流动动画** + 计数动画 + sparkline 趋势 + **实时活动 ticker** + 实时在线卡接真数据 + 公开/内部分离 + 美化 | framer-motion hero + activity feed + 接 Realtime/heartbeat + auth-gate | 选 auth + 实时源 |
+| **3 · 展示级(动态)** | 飞轮活体图**流动动画** + 计数动画 + sparkline 趋势 + **实时活动 ticker** + 实时在线卡接真数据 + 公开/内部分离 + 美化 | framer-motion hero + activity feed + 接 Realtime/heartbeat + auth-gate | 选 auth + 实时源 |
 | **4 · 域名 + 去中心化位** | 自定义域名 + 未来模块占位 + 告警/趋势 | Vercel 加域名 + 占位 + 历史趋势表 | 你的域名 |
 
 ---
@@ -187,9 +187,9 @@
 **下一步三选一**(历史):
 1. **部署上线 MVP**(最快见网址)→ 需:接入 Vercel 账号 + `SUPABASE_ANON_KEY` 与 `DASHBOARD_PASSWORD`(配进 Vercel env)。有 Vercel MCP 可代部署。
 2. **写 Phase 2 聚合视图**(`truth-vault/schemas/dashboard_views_*.sql`:aw/ssll/通道真实数据)→ 部署后满屏数据。
-3. **Phase 3 装逼级动效**(飞轮流动动画 framer-motion + 活动 ticker + 实时卡接真数据)。
+3. **Phase 3 展示级动效**(飞轮流动动画 framer-motion + 活动 ticker + 实时卡接真数据)。
 
-**装逼级动效(framer-motion / SVG path 动画)= Phase 3**,Phase 0 骨架先把数据接口和结构搭好、部署 MVP 保持轻。
+**展示级动效(framer-motion / SVG path 动画)= Phase 3**,Phase 0 骨架先把数据接口和结构搭好、部署 MVP 保持轻。
 
 ---
 

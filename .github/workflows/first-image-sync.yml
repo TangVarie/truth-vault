@@ -7,11 +7,19 @@
 # 钱: 上限写死在 scripts/first_image_pass.py —— 每晚最多 40 张图、750,000 输入当量 token (按假设价约 0.97 元);
 #     手动的 mode=cards (一次性做经验卡背后的帖) 最多 60 张、1,500,000 token (约 1.94 元)。每次调用之前查, 输入只能把上限调低。
 #     只调便宜档模型, 没有换模型的输入。只走主中转站 (RELAY_FORCE=primary, 不传备用站的钥匙): 备用站那条路一次调用会发
-#     两个请求, 第二个不在账上; 主站不通的那一晚就不做。定时一天只起一趟 (上限是按一趟算的, check_first_image_pass.py 钉着 cron)。
+#     两个请求, 第二个不在账上; 主站不通的那一晚就不做。每晚只真跑一趟 (上限是按一趟算的, check_first_image_pass.py 钉着 cron,
+#     tv-worker 派的和 GitHub 定时的由下面的 gate 二选一)。
 # 不拦任何夜跑: 这是单独的 workflow, 和 daily-sync / features-sync 不共用 job、锁和行; 首图那一步自己也不会让 job 变红
 #     (脚本没做成也退出 0, 步骤另带 continue-on-error)。它做没做成看这次运行的 Summary。
 # 图片只在内存里: 不写盘、不进 artifact (这里没有上传步骤)、不进日志; 打出来的只有计数和状态词。
+# 2026-12-22 (S-26, D-198): GitHub 的定时起跑晚 4–20 小时, 差的那几天结果到第二天下午才有 (最晚一次晚上 8 点)。和 daily-sync / features-sync 一样,
+#     tv-worker 里的定时器 (worker/nightly_timer.py) 按点 (15:37 UTC) 派一趟 workflow_dispatch, 只带 nightly=true, 和定时那一趟
+#     一模一样 (真做, 不是干跑)。下面的 cron 留着兜底: 最前面的 gate job (scripts/nightly_gate.py) 看到 nightly 已经跑过,
+#     晚到的定时那一趟就不跑。没配令牌时没有 nightly, 一切照旧。手动点别勾 nightly。
+#     在 Actions 里取消正在跑的 nightly 拦不住它 (会再派, 一格最多 3 趟); 要停就停用 workflow, 停用之后也派不出去。
 name: First image sync (nightly · cheap tier only · capped)
+# nightly 那一趟的标题是「First image sync (nightly)」, 别的照旧是 workflow 的名字 (scripts/nightly_gate.py 的 NIGHTLY_SUFFIX)。
+run-name: ${{ inputs.nightly && 'First image sync (nightly)' || github.workflow }}
 
 on:
   workflow_dispatch:
@@ -28,9 +36,13 @@ on:
         description: "这一趟最多做几张图; 0 = 用写死的上限 (nightly 40 / cards 60)。只能调低"
         required: false
         default: "0"
+      nightly:
+        description: "只给 tv-worker 的夜跑定时器用 (S-26 / D-198), 手动别勾: 勾了就按定时那一趟真做, 带了别的输入直接判红"
+        type: boolean
+        default: false
   schedule:
-    # 15:37 UTC = 23:37 北京时间。排在夜跑同步 (实际 09–14 点 UTC) 之后; 起跑会漂, 漂了也不要紧: 它和别的夜跑不共用任何东西,
-    # 今晚没赶上的帖明晚做。非整点分钟同 D-064。
+    # 15:37 UTC = 23:37 北京时间。排在夜跑同步之后; 起跑会漂, 漂了也不要紧: 它和别的夜跑不共用任何东西,
+    # 今晚没赶上的帖明晚做。非整点分钟同 D-064。改时刻要连 scripts/nightly_gate.py 的 SLOT 一起改。
     - cron: '37 15 * * *'
 
 concurrency:
@@ -38,7 +50,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # S-26 / D-198: 先定这一趟要不要真跑 (判法在 scripts/nightly_gate.py, 和 daily-sync / features-sync 同一个)。手动点的照跑;
+  # 按格子认 (15:37 UTC 起的 24 小时): 定时那一趟, 同一格的 nightly 已经跑过或还没跑完就不跑; nightly 那一趟, 同一格的
+  # 定时或 nightly 已经跑过就不跑。
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read      # 只读本 workflow 的运行记录
+      contents: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/nightly_gate.py
+          sparse-checkout-cone-mode: false
+      - name: 这一趟要不要真跑 (S-26 / D-198)
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATE_INPUTS: ${{ toJSON(inputs) }}
+        run: python3 scripts/nightly_gate.py first-image-sync.yml
+
   first-image:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
@@ -53,8 +90,8 @@ jobs:
       # 只走主中转站 (D-148 的备用站这一步不用, 钥匙也不传): 一次预留对一个真发出去的请求, 上限才是实的
       RELAY_FORCE: primary
       IN_MODE: ${{ github.event.inputs.mode || 'nightly' }}
-      # 定时触发没有输入 → 真做; 手动触发缺省是干跑
-      IN_DRY_RUN: ${{ github.event.inputs.dry_run || (github.event_name == 'schedule' && 'false' || 'true') }}
+      # 定时那一趟和 tv-worker 派的 nightly 那一趟 → 真做; 手动触发缺省是干跑
+      IN_DRY_RUN: ${{ (github.event_name == 'schedule' || inputs.nightly == true) && 'false' || github.event.inputs.dry_run || 'true' }}
       IN_MAX_IMAGES: ${{ github.event.inputs.max_images || '0' }}
     steps:
       - uses: actions/checkout@v4

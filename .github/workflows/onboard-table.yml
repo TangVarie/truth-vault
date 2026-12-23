@@ -41,6 +41,7 @@ on:
 jobs:
   onboard:
     runs-on: ubuntu-latest
+    timeout-minutes: 120   # 到 12-22 为止最长一趟 29 分钟 (26 趟)。单张最多等 20 分钟 (onboarder/batch.py DEFAULT_TIMEOUT); 被砍时草稿还没推, 所以给得宽
     permissions:
       contents: write
     steps:

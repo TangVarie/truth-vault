@@ -1,10 +1,12 @@
 /**
- * v5 展示层(对外口径)。把真实底座**派生**成更"装逼"的口径,基底永远真实。
+ * v5 展示层(对外口径)。把底座的数**派生**成对外展示的口径。
+ * ⚠️ 对外页(`/` 和 `/board`)的数字混有合成展示战线(SHOWCASE_EXT_n,在 lib/public-board-adjustments.ts 叠加,TV-04),
+ *    不全是真实值。内部验收只看 /console 或直接查库。
  *
  * 原则:
  *  ① 行话死。对外页**绝不**出现「通道 / 馆员 / essence / sub_direction」等内部行话。
  *  ② 小数字派生。`97` 这种**单独**很弱;包装成「97 / 1,824 已部署(=5%)」就有了"建设中"的感觉。
- *  ③ 派生有据。基底是真值,只是组合 / 维度展开;经得起客户/投资人查证。
+ *  ③ 派生有据。本文件只做组合 / 维度展开;对外文案不说「真实战绩」「可查证」(D-236)。
  */
 
 export type Overview = {
@@ -20,6 +22,7 @@ export type Overview = {
   topInteractions: number;
   levers: number;
   audiences: number;
+  platforms: string[];
   ok: boolean;
 };
 
@@ -40,8 +43,17 @@ export const AI_DIMS = 14;
 /** 人性原型受控词表(D-009),固定 19 个。 */
 export const ARCHETYPES = 19;
 
-/** 全域阵地(品牌名片来源)。 */
-export const PLATFORMS = ["小红书", "播客", "知乎", "今日头条", "微博"] as const;
+/**
+ * 全域阵地: 只列库里真有笔记的平台, 不写打算接的。名单从库里来 (v_dash_overview.platforms, dashboard_views_v8_platforms.sql),
+ * 这里只管换成中文叫法; 库里出现了新平台, 在这里加一行才会上页面 (没登记的平台名不对外露)。
+ */
+const PLATFORM_NAME: Record<string, string> = { xiaohongshu: "小红书", douyin: "抖音" };
+/** 那份 SQL 还没跑、或者这次没读到库时用 (2026-12-22 查过: 库里只有这两个平台有笔记)。 */
+export const PLATFORMS_FALLBACK = ["小红书", "抖音"];
+export function platformNames(keys: unknown): string[] {
+  const names = Array.isArray(keys) ? keys.map((k) => PLATFORM_NAME[String(k)]).filter((n) => typeof n === "string") : [];
+  return names.length ? names : PLATFORMS_FALLBACK;
+}
 
 /** 派生:AI 推理调用 = 内容资产 × 维度。2,478 × 14 ≈ 35K 次推理 */
 export const derivedAiInferences = (notes: number) => notes * AI_DIMS;
@@ -107,10 +119,11 @@ const CAT_SHORT: Record<string, string> = { "OTC药": "OTC", "保健品": "保�
 
 export type FrontMeta = { project_id: string; seq?: number; category?: string };
 function greekOf(seq?: number): string { return seq && seq >= 1 ? GREEK[(seq - 1) % GREEK.length] : "·"; }
-/** 对外战线全称:战线 ε · 美妆。数据驱动优先 —— 有 seq 就用实时 seq+品类;只有缺 seq 才回落兜底 map。 */
+/** 对外战线全称:战线 ε · 美妆。数据驱动优先 —— 有 seq 就用实时 seq+品类;只有缺 seq 才回落兜底 map,再没有就只写品类,不露项目代号。 */
 export function frontLabel(p: FrontMeta): string {
-  if (p.seq && p.seq >= 1) return `战线 ${greekOf(p.seq)} · ${CAT_SHORT[p.category ?? ""] ?? p.category ?? "—"}`;
-  return PROJECT_LABEL[p.project_id] ?? p.project_id;
+  const cat = CAT_SHORT[p.category ?? ""] ?? p.category ?? "—";
+  if (p.seq && p.seq >= 1) return `战线 ${greekOf(p.seq)} · ${cat}`;
+  return PROJECT_LABEL[p.project_id] ?? `战线 · ${cat}`;
 }
 /** 对外战线短号:ε。数据驱动优先;只有缺 seq 才回落兜底 map。 */
 export function frontShort(p: FrontMeta): string {
@@ -139,7 +152,7 @@ export function consoleLabel(p: FrontMeta): string {
 
 /** 生态节点对外名(已脱掉"通道/馆员"行话) */
 export const NODE_LABEL: Record<string, { label: string; sub?: string }> = {
-  feishu:        { label: "全域投放数据流", sub: "OMNIDATA · 5 阵地" },
+  feishu:        { label: "全域投放数据流", sub: "OMNIDATA" },
   truth_vault:   { label: "ROC 智能中台",   sub: "结构化策略库" },
   channel1:      { label: "跨域审美注入",   sub: "VIBE INJECTION" },
   channel2:      { label: "AI 决策回流",    sub: "STRATEGY RECALL" },

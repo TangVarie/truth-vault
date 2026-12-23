@@ -1,13 +1,13 @@
 import { AMPLIFY, type Overview } from "@/config/showcase";
-import type {
-  Activity,
-  BoardDashboardData,
-  HomeDashboardData,
-  Monthly,
-  Project,
-  ProjectTier,
-  PublicSystemPulse,
-  TopHit,
+import {
+  EMPTY,
+  type Activity,
+  type BoardDashboardData,
+  type HomeDashboardData,
+  type Monthly,
+  type Project,
+  type ProjectTier,
+  type PublicSystemPulse,
 } from "@/lib/dashboard-data";
 
 /**
@@ -45,6 +45,18 @@ const SYNTHETIC_PROJECTS = [
   { project_id: "SHOWCASE_EXT_3", category: "家居" },
 ];
 
+/**
+ * 公开页发给浏览器的战线键: 真实项目代号按传进来的次序换成 f1、f2…。
+ * 合成展示战线的 id 原样保留 SHOWCASE_EXT_n, 源码里照样认得出是合成的 (TV-04)。
+ */
+export function publicFrontKeys(ids: string[]): Map<string, string> {
+  const synthetic = new Set(SYNTHETIC_PROJECTS.map((p) => p.project_id));
+  const keys = new Map<string, string>();
+  let n = 0;
+  for (const id of ids) if (!keys.has(id)) keys.set(id, synthetic.has(id) ? id : `f${++n}`);
+  return keys;
+}
+
 const sum = <T>(items: T[], fn: (item: T) => number) => items.reduce((s, item) => s + fn(item), 0);
 const safeDiv = (a: number, b: number, fallback = 0) => (b > 0 ? a / b : fallback);
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
@@ -56,6 +68,10 @@ function tierHits(projectTier: ProjectTier[], projectId: string) {
     .reduce((s, t) => s + t.n, 0);
 }
 
+/**
+ * 只用来定合成战线放多大, 不显示。没回收曝光的项目在这里还按爆款数估一笔, 是有意留着的: 真实曝光不到下限时,
+ * 这笔估算越大、补的合成量越小; 拿掉它, 首页和看板的累计曝光反而会变高 (12-22 的数算过: 1.38 亿会变成 1.40 亿)。
+ */
 function displayedProjectImpressions(projects: Project[], projectTier: ProjectTier[]) {
   const amp = (x: number) => Math.round(x * AMPLIFY.impressions);
   const realImpr = sum(projects, (p) => amp(p.impressions));
@@ -140,37 +156,10 @@ function addPulse<P extends PublicSystemPulse>(pulse: P | null, notes: number, e
   };
 }
 
-function addHits(hits: TopHit[], syntheticProjects: Project[], syntheticHitTotal: number, impressionsByProject: number[], interactionRate: number): TopHit[] {
-  const syntheticHits = syntheticProjects.flatMap((p, i) => {
-    const n = Math.max(1, Math.round(syntheticHitTotal * (impressionsByProject[i] / Math.max(1, sum(impressionsByProject, (x) => x)))));
-    const visibleRows = Math.min(2, n);
-    return Array.from({ length: visibleRows }, (_, k): TopHit => {
-      const impressions = Math.round((impressionsByProject[i] * (0.18 - k * 0.045)) / visibleRows);
-      const interactions = Math.max(1, Math.round(impressions * interactionRate * (1.15 - k * 0.12)));
-      return {
-        rank: 0,
-        project_id: p.project_id,
-        lever: k === 0 ? "认同感建立" : "焦虑撬动",
-        tier: k === 0 ? "大爆" : "爆",
-        interactions,
-        reads: Math.round(impressions * 0.42),
-        impressions,
-      };
-    });
-  });
-
-  return [...hits, ...syntheticHits]
-    .sort((a, b) => b.interactions - a.interactions)
-    .slice(0, 8)
-    .map((h, i) => ({ ...h, rank: i + 1 }));
-}
-
 type PublicAdjustmentPlan = {
   o: Overview;
   syntheticProjects: Project[];
   syntheticTier: ProjectTier[];
-  impressionsByProject: number[];
-  interactionsPerImpression: number;
   addedDisplayImpressions: number;
   addedNotes: number;
   addedHits: number;
@@ -179,6 +168,8 @@ type PublicAdjustmentPlan = {
 
 function computePublicAdjustmentPlan(data: HomeDashboardData): PublicAdjustmentPlan | null {
   if (!data.o.ok || !data.projects.length || data.o.notes <= 0) return null;
+  // 总览里有爆款、分档却一行都没有 = 分档那份没读到: 照算的话爆款会少掉一大半, 还当正常数写
+  if (!data.projectTier.length && data.o.baokuanReal > 0) return null;
 
   const currentDisplayImpressions = displayedProjectImpressions(data.projects, data.projectTier);
   // 下限补足(令总展示恒 > FLOOR) + 随真实体量成比例的展示叠加(不锚定固定数字, 随真实增长而增长)。
@@ -237,15 +228,9 @@ function computePublicAdjustmentPlan(data: HomeDashboardData): PublicAdjustmentP
       impressions: data.o.impressions + addedDisplayImpressions,
       reads: data.o.reads + addedReads,
       interactions: data.o.interactions + addedInteractions,
-      topInteractions: Math.max(
-        data.o.topInteractions,
-        round((addedDisplayImpressions / Math.max(1, addedHits)) * interactionsPerImpression * 1.35),
-      ),
     },
     syntheticProjects,
     syntheticTier,
-    impressionsByProject,
-    interactionsPerImpression,
     addedDisplayImpressions,
     addedNotes,
     addedHits,
@@ -254,25 +239,31 @@ function computePublicAdjustmentPlan(data: HomeDashboardData): PublicAdjustmentP
 }
 
 /**
+ * 展示层算不出来 (战线或分档那份没读到、是空的, 或者没有一条战线能当参照) 时对外给的总览: 和整页没读到一样, 页面写「—」「同步中」。
+ * 这时手里只有真实那部分, 当总量写出去等于换了口径, 还露出两部分的比例; 光把 ok 改掉也不行, 数会跟着组件属性进网页源码。
+ */
+const withheldOverview = (o: Overview): Overview => ({ ...EMPTY, platforms: o.platforms });
+
+/**
  * 公开首页 `/` 独立汇总投影: 仅依赖 `o` + `projects` + `projectTier` (3 组查询),
  * 与 `applyPublicBoardAdjustments(data).o` 保持 100% 数值等价。
  */
 export function applyPublicOverviewAdjustments(data: HomeDashboardData): Overview {
   const plan = computePublicAdjustmentPlan(data);
-  return plan ? plan.o : data.o;
+  return plan ? plan.o : withheldOverview(data.o);
 }
 
-/** 公开看板 `/board` 展示投影: 依赖 7 组公开查询 (兼容全量 18 组输入)。 */
+/** 公开看板 `/board` 展示投影: 依赖 7 组公开查询 (兼容全量 18 组输入)。爆款榜 (hits) 原样返回: 单篇的数只放真实帖, 不编。 */
 export function applyPublicBoardAdjustments<T extends BoardDashboardData>(data: T): T {
   const plan = computePublicAdjustmentPlan(data);
-  if (!plan) return data;
+  // 战线、按月、按天、脉搏也是叠过才对外的, 叠不了就一起不给
+  if (!plan) return { ...data, o: withheldOverview(data.o), projects: [], projectTier: [], monthly: [], activity: [], pulse: null };
   const adjustedMonthly = addMonthly(data.monthly, plan.addedDisplayImpressions, plan.addedNotes, plan.addedHits);
   return {
     ...data,
     o: plan.o,
     projects: [...data.projects, ...plan.syntheticProjects],
     projectTier: [...data.projectTier, ...plan.syntheticTier],
-    hits: addHits(data.hits, plan.syntheticProjects, plan.addedHits, plan.impressionsByProject, plan.interactionsPerImpression),
     monthly: adjustedMonthly,
     activity: addActivity({ activity: data.activity, monthly: adjustedMonthly }, plan.addedNotes),
     pulse: addPulse(data.pulse, plan.addedNotes, plan.addedEssence, plan.addedHits, plan.syntheticProjects.length),

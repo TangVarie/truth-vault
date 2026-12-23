@@ -28,6 +28,7 @@ on:
 jobs:
   preflight:
     runs-on: ubuntu-latest
+    timeout-minutes: 15   # 到 12-22 为止最长一趟 1.1 分钟 (51 趟); 只读飞书, 不调模型
     permissions:
       contents: read      # 只 checkout; 这一 job 拿着 service_role 钥匙, GITHUB_TOKEN 不给写权限
     env:

@@ -27,6 +27,8 @@ check_orchestration() 是原块逐字搬过来的 (只把顶层 import 提到文
     主题库的请求体不带 bank。worker 的 _BANKS 与 fb.BANKS 的键一致; --worker 时 bank 闭集、副题库的 400、回显。
   · backfill-features 的 batch 上限 (主题库 3 / 副题库 8, D-077) 和边缘 502 / 409 (假 curl 按序回码): 带 reannotate 的批撞 502 /
     请求发出后断开只发 1 次、记「待核」不算失败; 409 等锁不占 6 次重试; 整项目模式 502→409→200 不判红、连着 3 批 502 才停。
+  · --worker 时: worker 给模型跑都带 --early-stop-systemic (code_only 不带)。接口全挂: 每篇只打第一组那几次就停, 不落行、不带完成标记、
+    不吃重试次数, 下一趟照样重抽; 单篇的内容问题 (被拦 / 解析不出) 照旧把每一组问完。
 挡不住什么:
   · 真库上 PostgREST 的 like / eq 语义 —— 这里的假库按 SQL LIKE 自己实现了一遍 (% 任意串, _ 单字)。
   · 调用方 (features-sync / backfill-features) 有没有真的给 worker 和计数脚本传同一个 done_by ——
@@ -963,13 +965,14 @@ def check_worker_endpoint_bank() -> None:
         good = {"bank": "reader", "run_tag": R_TAG, "model": R_MODEL, "note_ids": ["R_recA", "R_recB"]}
         r = post(**good)
         assert r.status_code == 200 and r.json()["bank"] == "reader", (r.status_code, r.json())
-        assert seen == [["R", "--limit", "50", "--run-tag", R_TAG, "--model", R_MODEL, "--note-ids", "R_recA,R_recB",
-                         "--bank", "reader"]], seen
+        assert seen == [["R", "--limit", "50", "--early-stop-systemic", "--run-tag", R_TAG, "--model", R_MODEL,
+                         "--note-ids", "R_recA,R_recB", "--bank", "reader"]], seen
         # 不带 bank: 参数与 D-128 之前一模一样 (没有 --bank), 响应回显 primary
         r = post(model=R_MODEL)
-        assert r.status_code == 200 and seen == [["R", "--limit", "50", "--model", R_MODEL]] and r.json()["bank"] == "primary", seen
+        assert r.status_code == 200 and seen == [["R", "--limit", "50", "--early-stop-systemic", "--model", R_MODEL]] \
+            and r.json()["bank"] == "primary", seen
         r = post()
-        assert seen == [["R", "--limit", "50"]] and r.json()["bank"] == "primary", seen
+        assert seen == [["R", "--limit", "50", "--early-stop-systemic"]] and r.json()["bank"] == "primary", seen
         r = post(bank="primary", run_tag="primary")
         assert r.status_code == 200 and seen[0][-2:] == ["--bank", "primary"] and r.json()["bank"] == "primary", seen
         for bad in ("Reader", "secondary", "../prompts/feature_questions_v0_2_cand_reader.yaml", "", 1, ["reader"]):
@@ -989,6 +992,81 @@ def check_worker_endpoint_bank() -> None:
 
 
 
+def check_worker_early_stop() -> None:
+    """--worker: 拿 worker 真拼出来的参数跑 pass 的真 main (库在内存里, 见 check_feature_failure_recovery.Store)。
+    模型接口全挂 → 每篇只问一组就停, 不落行、不算已完成、不吃重试次数; 接口好了同样的参数再跑一趟就补上。
+    单篇的内容问题 (敏感词拦截 / 回复解析不出) 照旧每组都问完。code_only 不带这个开关 (不调模型)。"""
+    import tempfile
+    from unittest.mock import patch
+    from fastapi.testclient import TestClient
+    import worker.app as w
+    import count_unannotated_features as cnt
+    from check_feature_failure_recovery import Store, good_llm
+    seen: list[list[str]] = []
+
+    def fake_run(script, args):
+        seen.append(list(args))
+        return {"ok": True, "returncode": 0, "stdout_tail": "", "stderr_tail": ""}
+    with patch.dict(os.environ, {"WORKER_ALLOW_ANONYMOUS": "1"}), patch.object(w, "_run", fake_run):
+        os.environ.pop("WORKER_API_KEY", None)
+        c = TestClient(w.app)
+        assert c.post("/annotate-features", json={"project": "AUDIT", "limit": 2}).status_code == 200    # 夜跑发的就是这几个键
+        assert c.post("/annotate-features", json={"project": "AUDIT", "limit": 2, "code_only": True}).status_code == 200
+    nightly, code_only = seen
+    assert "--early-stop-systemic" not in code_only, code_only
+
+    calls: list = []
+
+    def down(*_a):
+        calls.append(1)
+        raise RuntimeError("503 upstream unavailable")
+
+    def filtered(*_a):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("Error code: 500 - {'error': {'message': 'sensitive_words_detected'}}")
+        return good_llm([])(*_a)
+
+    def two_notes() -> Store:
+        db = Store()
+        db.rows["notes"].append(dict(db.rows["notes"][0], note_id="AUDIT_2"))
+        return db
+
+    def run(db, llm) -> int:
+        calls.clear()
+        with patch.object(afp, "get_supabase_client", return_value=db), patch.object(cnt, "get_supabase_client", return_value=db), \
+                patch.object(afp, "load_mapping", return_value={"title_extraction": "column"}), patch.object(afp, "_llm", llm), \
+                patch.dict(os.environ, {"ANTHROPIC_API_KEY": "synthetic", "FEATURE_MODEL": "synthetic"}), \
+                tempfile.TemporaryDirectory() as td:
+            rc = afp.main([*nightly, "--qps", "0", "--failed-queue", f"{td}/fq.jsonl"])
+            left.append(cnt.count_remaining("AUDIT"))
+        return rc
+    left: list = []
+    level = afp.logger.level
+    afp.logger.setLevel("CRITICAL")
+    try:
+        db = two_notes()
+        rc = run(db, down)
+        queue = db.rows["feature_annotation_failures"]
+        assert rc == 1 and len(calls) == 2, f"接口全挂: 两篇各问一组就停 (不带开关是 12 次): rc={rc} 调用 {len(calls)}"
+        assert not db.rows["note_feature_answers"] and not db.rows["note_features"], "停下的篇一行都不落 (不会误记成已完成)"
+        assert left[-1] == 2 and [(r["attempts"], r["last_error"], afp.retry_state(r)) for r in queue] == [(0, "systemic", "ready")] * 2, \
+            f"停下的篇仍算没抽、不吃重试次数、下一趟就能重抽: 剩 {left[-1]} 队列 {queue}"
+        rc = run(db, lambda *a: (calls.append(1), good_llm([])(*a))[1])
+        assert rc == 0 and len(calls) == 12 and left[-1] == 0 and not queue, \
+            f"接口好了同样的参数再跑一趟: 两篇各 6 组补齐、队列清空: rc={rc} 调用 {len(calls)} 剩 {left[-1]} 队列 {queue}"
+        # 单篇的内容问题不触发: 头一组被敏感词拦 → 其余 5 组照问, 这篇照旧落库; 回复解析不出 → 照旧每组重问 + 单题兜底
+        db = Store()
+        assert run(db, filtered) == 0 and len(calls) == 6 and left[-1] == 0, (len(calls), left[-1])
+        db = Store()
+        assert run(db, lambda *_a: (calls.append(1), "not JSON")[1]) == 1 and len(calls) == 32, len(calls)
+        assert [r["last_error"] for r in db.rows["feature_annotation_failures"]] == [afp.ERR_MODEL_INVALID], db.rows["feature_annotation_failures"]
+    finally:
+        afp.logger.setLevel(level)
+    print("  ✓ worker 带 --early-stop-systemic (code_only 不带): 接口全挂时每篇只问一组, 不落行、仍算没抽、不吃重试次数, 接口好了下一趟补齐;"
+          " 敏感词拦截 / 解析不出照旧每组问完")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--worker", action="store_true", help="只跑 worker 端点那一节 (要 fastapi)")
@@ -996,6 +1074,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.worker:
         check_worker_endpoint()
         check_worker_endpoint_bank()
+        check_worker_early_stop()
         return 0
     # Existing orchestration fixtures replace all storage I/O. The independent recovery
     # regression exercises real main, queue reads and atomic write RPC calls.

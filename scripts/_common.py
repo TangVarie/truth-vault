@@ -19,7 +19,7 @@ import os
 import re
 import sys
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -170,9 +170,8 @@ _REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
         "audience_inferred_at",   # 批 4 ⑩c: write_essence_back 和人群画像一起写 (notes_v1_2 就有这一列, 一直没人写)
         "source_autowriter_item_id", "source_autowriter_version_id",
         "synced_autowriter_item_id", "synced_to_aw_at",
-        # ssll 那对孪生列 —— sync_truth_vault_baokuan_to_sanshengliubu.mark_synced()
-        # 每条推成功的爆款都写, retract 分支再置 NULL。手工列清单时漏过一次
-        # (只记了 autowriter 那对), 靠 2026-08-30 那轮对抗盘点抓回来。
+        # ssll 那对孪生列 —— 通道 1 的推送脚本以前写, D-217 停推、D-276 删了脚本; 列和里面的旧值都留着,
+        # v_notes_vanished / v_flywheel_sync_status 和撤样本的一次性 SQL 还读它们。
         "synced_to_ssll_at", "synced_ssll_reference_sample_id",
     ),
     "accounts": ("account_id", "platform", "owner_type", "first_seen_at"),
@@ -1455,6 +1454,32 @@ def fetch_acknowledged_quarantine(
     }
 
 
+def fetch_quarantined_keys(client: Client, project_id: str) -> set[tuple[str, str]]:
+    """本项目隔离表里已经有的 {(feishu_record_id, reason)} (什么 status 都算), 和 quarantine_record 的去重键同一套。
+
+    给 _QuarantineWriter 用: 每晚重复冒出来的隔离行 (12-21 那晚 331 行) 早就在表里, 一行一个请求去写也是「冲突就不动」。
+    先读一次, 在里面的就不用再写。读不到就返回空集 = 照旧一行一行写, 结果一样, 只是慢。
+    """
+    try:
+        rows = fetch_all_pages(
+            client.schema("truth_vault")
+            .table("undeclared_fields_quarantine")
+            .select("quarantine_id, feishu_record_id, reason")
+            .eq("project_id", project_id),
+            order_by="quarantine_id",
+        )
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "读取 %s 已有的隔离行失败(%s) —— 这一轮照旧一行一行写, 结果一样, 只是慢。",
+            project_id, exc_for_log(exc),
+        )
+        return set()
+    return {
+        (r["feishu_record_id"], r["reason"])
+        for r in rows if r.get("feishu_record_id")
+    }
+
+
 def ensure_account_exists(
     client: Client,
     account_id: Optional[str],
@@ -1769,7 +1794,7 @@ class SecretMaskingFormatter(logging.Formatter):
 # ── 公开日志只打项目代号和个数 (W-69 接新表前, 12-08) ─────────────────────────────────────────────
 # TV 仓库是公开的, Actions 日志也公开。mask_secrets 只盖密钥, 盖不住 note_id / record_id / 客户表里没声明的列名 / 格子里的字,
 # 也盖不住 PostgREST 的报错正文: 23514 / 23502 的 details 是「Failing row contains (…)」= 整行 (正文、账号、链接)。
-# 夜跑三个脚本 (入库 / 评论 / 通道 1) 在 Actions 里只打代号、个数、异常类名和 code; 名单在库里私下查, 或本地跑 (本地照旧全打)。
+# 夜跑两个脚本 (入库 / 评论) 在 Actions 里只打代号、个数、异常类名和 code; 名单在库里私下查, 或本地跑 (本地照旧全打)。
 _EXC_CODE_RE = re.compile(r"[A-Za-z0-9_.-]{1,16}")
 
 
@@ -1835,63 +1860,17 @@ def warn_missing_migration_once(key: str, message: str, *, log: Optional[logging
 
 
 def fetch_vanished_note_ids(sb, project_id: Optional[str] = None) -> set[str]:
-    """飞书里已经删掉的篇 (审计 B-21, D-103): 读 v_notes_vanished。三个新生产路径 (新策展 / 通道 1 推送 / 闸二取数)
+    """飞书里已经删掉的篇 (审计 B-21, D-103): 读 v_notes_vanished。新策展、闸二取数这些新生产路径
     用它排除; 只报不删, 删不删是 owner 的事。
     视图的定义看库里跑到哪一版, 这里不探、不挑:
       · 只跑到 v1_21: 盖过 last_seen 戳、但【本项目最近一次完整同步】没见到的 note_id;
       · 跑过 v1_25 (D-153): 【本项目最近一次已完成的整轮扫描】没见到的 note_id, 空表也算一轮, 没写全的不算。
     两版都是: 从没被整轮扫描见过的 (on_demand 项目) 不算; 比的是本项目自己的最近一轮, 不是固定天数。
-    视图不存在就直接抛 —— 三条路一起红好过静默把删了的篇继续喂下游 (B-10 的道理)。"""
+    视图不存在就直接抛 —— 几条路一起红好过静默把删了的篇继续喂下游 (B-10 的道理)。"""
     q = sb.schema("truth_vault").table("v_notes_vanished").select("note_id")
     if project_id:
         q = q.eq("project_id", project_id)
     return {r["note_id"] for r in fetch_all_pages(q, order_by="note_id")}
-
-
-# 飞书里删了的篇缺席多久才算「真删了」(D-154 第 8 条): 本项目最近一轮扫描的时刻比这篇最后被看到的时刻晚至少这么久。
-# 和写作台 (aw deskcore TV_VANISHED_GRACE)、馆员 (librarian/core.py VANISHED_GRACE_S) 是同一条: TV 一次同步写坏,
-# 活着的篇只会短暂进视图。check_vanished_notes.py §2b 钉着 TV 这两处是同一个数。
-VANISHED_GRACE = timedelta(hours=36)
-
-
-def _vanished_ts(val: Any) -> Optional[datetime]:
-    """v_notes_vanished 里的时刻 → 带时区的 datetime; 读不懂回 None。小数秒位数不定、空格分隔、+00 时区都认。"""
-    if not isinstance(val, str) or not val.strip():
-        return None
-    raw = val.strip().replace(" ", "T", 1)
-    if raw.endswith(("Z", "z")):
-        raw = raw[:-1] + "+00:00"
-    m = re.match(r"^(.*?T\d{2}:\d{2}:\d{2})(\.\d+)?(.*)$", raw)
-    if m:
-        tz = m.group(3)
-        if re.fullmatch(r"[+-]\d{2}", tz):
-            tz += ":00"
-        raw = m.group(1) + (m.group(2) or ".0")[:7].ljust(7, "0") + tz
-    try:
-        out = datetime.fromisoformat(raw)
-    except ValueError:
-        return None
-    return out if out.tzinfo is not None else out.replace(tzinfo=timezone.utc)
-
-
-def fetch_long_vanished(sb, project_id: Optional[str] = None,
-                        min_gap: timedelta = VANISHED_GRACE) -> tuple[dict[str, dict], set[str]]:
-    """v_notes_vanished 里的篇分两堆: ({缺席满 min_gap 的 note_id: 视图那一行}, 还在宽限里的 note_id)。
-    D-154 第 8 条: 已经推去三省六部的样本只撤前一堆。缺席 = latest_seen_at - last_seen_at (v1.21 和 v1.25 的视图都有
-    这两列和 synced_to_ssll_at, 读法一样); 有一个时刻读不懂的算还在宽限里 (不撤)。视图读不到直接抛, 调用方自己决定怎么退。"""
-    q = (sb.schema("truth_vault").table("v_notes_vanished")
-         .select("note_id, project_id, last_seen_at, latest_seen_at, synced_to_ssll_at"))
-    if project_id:
-        q = q.eq("project_id", project_id)
-    gone: dict[str, dict] = {}
-    grace: set[str] = set()
-    for r in fetch_all_pages(q, order_by="note_id"):
-        seen, latest = _vanished_ts(r.get("last_seen_at")), _vanished_ts(r.get("latest_seen_at"))
-        if seen is not None and latest is not None and latest - seen >= min_gap:
-            gone[r["note_id"]] = r
-        else:
-            grace.add(r["note_id"])
-    return gone, grace
 
 
 # D-129 挪表的 id 映射 (old_id → new_id, 9 行废稿 new_id 为空)。发现半 / 留出半按 old_id 定 (D-128 补记)。

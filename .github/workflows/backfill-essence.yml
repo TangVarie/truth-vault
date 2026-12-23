@@ -20,7 +20,7 @@ on:
         required: false
         default: "12"
       max_batches:
-        description: "最多循环几轮。一轮上限≈batch×max_batches 条,且受 GitHub 6h job 上限(batch=12 时一轮约能灌 ~1400 条)。更大的表灌不完会在末尾警告→再触发一次接着灌(幂等)。"
+        description: "最多循环几轮。一轮上限≈batch×max_batches 条,且受本 job 的 4 小时上限(timeout-minutes: 240; 10-09 实测 70 篇约 30 分钟, 4 小时约 550 篇)。更大的表灌不完会在末尾警告→再触发一次接着灌(幂等)。"
         required: false
         default: "120"
       mode:
@@ -44,6 +44,7 @@ permissions:
 jobs:
   backfill:
     runs-on: ubuntu-latest
+    timeout-minutes: 240   # 不写就是 GitHub 默认的 360。到 12-22 为止最长一趟 79 分钟 (11 趟)。被砍不丢数: 已写回的篇不会重标, 再触发一次接着灌
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

@@ -1,5 +1,6 @@
-import { getPublicSupabase, getSupabase } from "@/lib/supabase";
-import { AMPLIFY, type Overview } from "@/config/showcase";
+import { getConsoleDb } from "@/lib/console-db";
+import { getConsoleSupabase, getPublicSupabase } from "@/lib/supabase";
+import { AMPLIFY, PLATFORMS_FALLBACK, platformNames, type Overview } from "@/config/showcase";
 
 /**
  * 看板数据源(docs/24 §3):服务端只读 public 安全聚合视图(只吐大数/类别+rate,不吐明细)。
@@ -149,9 +150,10 @@ export const ALL_DASHBOARD_VIEWS = [
   "v_dash_pub_activity",
 ] as const;
 
-const EMPTY: Overview = {
+/** 一个数都没有的总览 (ok=false): 页面见了它就写「—」「同步中」。 */
+export const EMPTY: Overview = {
   projects: 0, notes: 0, baokuanReal: 0, cards: 0, librarian: 0, essence: 0,
-  impressions: 0, reads: 0, interactions: 0, topInteractions: 0, levers: 0, audiences: 0, ok: false,
+  impressions: 0, reads: 0, interactions: 0, topInteractions: 0, levers: 0, audiences: 0, platforms: PLATFORMS_FALLBACK, ok: false,
 };
 const EMPTY_HOME_DATA: HomeDashboardData = { o: EMPTY, projects: [], projectTier: [] };
 const EMPTY_BOARD_DATA: BoardDashboardData = {
@@ -195,6 +197,7 @@ function parseOverview(d: any): Overview | null {
     topInteractions: d.top_interactions ?? 0,
     levers: d.levers ?? 0,
     audiences: d.audiences ?? 0,
+    platforms: platformNames(d.platforms),
     ok: true,
   };
 }
@@ -342,7 +345,8 @@ export async function getBoardDashboardData(sbOverride?: any): Promise<BoardDash
 
 /** `/console` 内部座舱专用: 只取 13 组内部验收与挖掘视图 (18 → 13, -27.8%), 绝不混入对外合成层。 */
 export async function getConsoleDashboardData(sbOverride?: any): Promise<ConsoleDashboardData> {
-  const sb = sbOverride === undefined ? getSupabase() : sbOverride;
+  // 配了 CONSOLE_DATABASE_URL 就用只读角色 tv_console_ro (L-21), 没配照旧用 anon
+  const sb = sbOverride === undefined ? getConsoleDb() ?? getConsoleSupabase() : sbOverride;
   if (!sb) return EMPTY_CONSOLE_DATA;
   try {
     const [ov, pj, mx, lp, vm, ar, it, tf, pp, aud, fp, rc, ps] = await Promise.all([
@@ -384,7 +388,7 @@ export async function getConsoleDashboardData(sbOverride?: any): Promise<Console
 
 /** 全量 18 组读取: 页面都不调它, 只给 scripts/dashboard-routes.test.mjs 做「按路由裁剪后逐字段 0 差异」的对照。 */
 export async function getDashboardData(sbOverride?: any): Promise<DashboardData> {
-  const sb = sbOverride === undefined ? getSupabase() : sbOverride;
+  const sb = sbOverride === undefined ? getConsoleSupabase() : sbOverride;
   if (!sb) return EMPTY_DATA;
   try {
     const [ov, lv, pj, mx, th, lp, vm, ar, it, tf, pp, pt, aud, fp, rc, ps, mo, ac] = await Promise.all([

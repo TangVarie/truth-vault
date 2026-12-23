@@ -11,11 +11,15 @@
 才是实数。花费的硬上限因此按 token 算 (first_image_trial.py), 不按元。
 只用标准库, 不 import 别的脚本。
 
-别处还有几份价目表, 各管各的, 互不 import (D-235 复审记下, 只记来源, 不动数):
+别处还有几份价目表, 各管各的, 互不 import (D-235 复审记下, 只记来源, 不动数; 2026-12-22 五个仓又对了一遍, 补齐名单:
+同一个 Claude 模型的官方价和倍数各处都一样)。改 Claude 的价或倍数时, 下面标「要一起改」的都要改:
   · autowriter/config.py 的 MODEL_PRICING / RELAY_PRICE_MULTIPLIER: 本文件倍数的出处。那边只给旧 Streamlit 链路
-    (telemetry.add_tokens) 用, 写作台 deskcore 生产不读; 停服旧入口的清理见 OPEN-ITEMS W-74, 这份价表删不删没定。truth-vault 的估算以本文件为准。
-  · sanshengliubu context_card/settings.py 的 PRICE_PER_M: 背景卡自己的价表, 背景卡预算按它算。
-  · JevforCoentent config/external_corpus.yaml: 外部语料按次计价, 和 token 价不是一个口径。
+    (telemetry.add_tokens) 用, 写作台 deskcore 生产不读; 停服旧入口的清理见 OPEN-ITEMS W-74, 这份价表删不删没定。truth-vault 的估算以本文件为准。(要一起改)
+  · sanshengliubu knowledge_draft/settings.py 的 _OFFICIAL_PER_M / RELAY_PRICE_MULTIPLIER: 知识起草的预算按它算, Claude 官方价 × 同一个倍数。(要一起改)
+  · sanshengliubu context_card/settings.py 的 PRICE_PER_M: 背景卡自己的价表, 背景卡预算按它算; 里面没有 Claude。
+  · sanshengliubu pipeline/config.py 的 COST_PER_1M_INPUT / COST_PER_1M_OUTPUT: 主流水线的成本显示。和背景卡那份的 DeepSeek 价不一样是知道的
+    (那边写了为什么), 不是漂了。
+  · JevforCoentent config/external_corpus.yaml、linkcheck tools/probe_vendors.py: 外部数据按次计价, 和 token 价不是一个口径。
 中转站倍数以中转站账单为准, 对账之后改这里并记日期 (只记日期和来源, 不记金额)。上次对账: 未对过 (中转站 2026-10-09
 换过一次, 之后没人对过)。
 """

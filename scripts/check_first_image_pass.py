@@ -885,11 +885,20 @@ def check_wiring() -> None:
     assert re.fullmatch(r"[0-5]?\d (?:[01]?\d|2[0-3]) \* \* \*", on["schedule"][0]["cron"]), \
         "定时只许一天一趟 (固定的分和时): 钱的上限是按一趟算的, 一天多起几趟就是几份上限"
     inputs = on["workflow_dispatch"]["inputs"]
-    assert set(inputs) == {"mode", "dry_run", "max_images"} and inputs["dry_run"]["default"] == "true", "手动触发默认干跑"
-    assert len(wf["jobs"]) == 1
+    assert set(inputs) == {"mode", "dry_run", "max_images", "nightly"} and inputs["dry_run"]["default"] == "true", "手动触发默认干跑"
+    assert list(wf["jobs"]) == ["gate", "first-image"]      # gate 那个 job 的样子在 check_nightly_timer.py §3 钉
     job = wf["jobs"]["first-image"]
     assert job.get("permissions") == {"contents": "read"} and job["timeout-minutes"] <= 90
-    assert "'schedule'" in job["env"]["IN_DRY_RUN"] and "'true'" in job["env"]["IN_DRY_RUN"]
+    # 什么时候真做: 定时那一趟和 tv-worker 派的 nightly 那一趟 (它的 dry_run 是 GitHub 填的缺省值 "true"); 手动的照输入, 缺省干跑。
+    # 把那句表达式原样算一遍 (&& / || 和 python 的 and / or 一样回操作数)
+    m = re.fullmatch(r"\$\{\{ (.+) \}\}", job["env"]["IN_DRY_RUN"])
+    py = m.group(1).replace("&&", "and").replace("||", "or").replace("== true", "is True")
+    py = py.replace("github.event_name", "ev").replace("github.event.inputs.dry_run", "dry").replace("inputs.nightly", "nt")
+    for ev, nt, dry, want in (("schedule", None, None, "false"), ("workflow_dispatch", True, "true", "false"),
+                              ("workflow_dispatch", False, "true", "true"), ("workflow_dispatch", False, "false", "false"),
+                              ("workflow_dispatch", False, "", "true")):
+        got = eval(py, {"__builtins__": {}}, {"ev": ev, "nt": nt, "dry": dry})  # noqa: S307 — 只算仓里自己那一句
+        assert got == want, f"IN_DRY_RUN: {ev} nightly={nt} dry_run={dry!r} 该是 {want}, 算出来 {got}"
     assert not any("upload-artifact" in str(s.get("uses")) for s in job["steps"]), "图片和报告都不进 artifact"
     run_steps = [s for s in job["steps"] if s.get("run")]
     assert run_steps and all(s.get("continue-on-error") is True for s in run_steps), "每个 run 步骤都不许让 job 变红"

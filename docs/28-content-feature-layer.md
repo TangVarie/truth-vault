@@ -195,7 +195,7 @@ truth_vault.note_feature_answers（Layer 1 事实）
    └─→ 打分器（Layer 2，独立模块）→ content_scores → 闸三 / 写作台影子打分
 ```
 
-运行环境同 essence：GitHub 海外 runner 连不上网关，所以 LLM 调用放 Railway worker，加一个端点 `/annotate-features`（和 `/annotate-essence` 同一套鉴权、同一个每脚本互斥锁）。增量抽取有自己的定时 workflow `features-sync.yml`（12:47 UTC，D-073 从 daily-sync 拆出来——特征层跟飞轮主干没有依赖关系，不该跟它抢同一个 120 min 预算）；全库回填走手动 workflow `backfill-features.yml`（仿 `backfill-essence.yml`）。
+运行环境同 essence：GitHub 海外 runner 连不上网关，所以 LLM 调用放 Railway worker，加一个端点 `/annotate-features`（要钥匙、一次只跑一个）。增量抽取有自己的定时 workflow `features-sync.yml`（12:47 UTC，D-073 从 daily-sync 拆出来——特征层跟飞轮主干没有依赖关系，不该跟它抢同一个 120 min 预算）；全库回填走手动 workflow `backfill-features.yml`（仿 `backfill-essence.yml`）。
 
 ### 5.2 防泄漏
 

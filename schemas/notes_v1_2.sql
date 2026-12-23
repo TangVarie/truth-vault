@@ -684,6 +684,8 @@ CREATE INDEX IF NOT EXISTS idx_tv_audit_row
 -- SET search_path = '': Supabase advisor "Function Search Path Mutable" 修法.
 -- 函数体所有表引用都 fully qualified (truth_vault.audit_log), 系统函数
 -- (COALESCE/to_jsonb/jsonb_*) 来自 pg_catalog 永远隐式可用. 安全清晰.
+-- ⚠️ 这个函数后来由 notes_v1_45 / notes_v1_48 换成新版 (盖戳记进小表 note_seen_days, 只盖了戳的不再写 audit_log; D-261)。
+--    它们跑过之后又整份重跑了本文件的话, 再依次跑一遍 v1_45、v1_46、v1_48。
 CREATE OR REPLACE FUNCTION truth_vault.audit_row_change() RETURNS TRIGGER
     LANGUAGE plpgsql
     SET search_path = ''

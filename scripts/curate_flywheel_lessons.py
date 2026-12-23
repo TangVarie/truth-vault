@@ -323,7 +323,7 @@ def write_lesson_back(sb, note_id: str, model: str, parsed: dict, dry_run: bool)
 def _warm_active_librarian_cache(sb) -> None:
     """D-232 W1: 策展收尾给近 30 天活跃映射项目预热空 delta 馆员缓存(规律臂 explore=False)。
     失败只记日志, 绝不把策展夜跑拖红。默认关 (D-235), 设 FLYWHEEL_WARM_ON_CURATE=1 才预热: 不带 --project 的重策展
-    (recurate-lessons 最多 20 轮的循环、worker /curate) 每一轮都把 curated_at 置成现在, 整架的 library_version 跟着变,
+    (recurate-lessons 最多 20 轮的循环) 每一轮都把 curated_at 置成现在, 整架的 library_version 跟着变,
     上一轮收尾付钱写进去的缓存行马上作废。定时预热只走 daily-sync 那一步 (D-233)。"""
     if (os.environ.get("FLYWHEEL_WARM_ON_CURATE") or "0").strip().lower() not in ("1", "true", "on", "yes"):
         return

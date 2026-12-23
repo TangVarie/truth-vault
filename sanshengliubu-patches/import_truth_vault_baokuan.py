@@ -5,6 +5,7 @@ sanshengliubu-patches/import_truth_vault_baokuan.py
 可选 helper, 给 sanshengliubu 自有 codebase 用. **生产飞轮闭环不依赖此 helper
 存在**——sync 由 truth-vault/scripts/sync_truth_vault_baokuan_to_sanshengliubu.py
 通过共享 Supabase + service_role 跨 schema INSERT 完成.
+(那个脚本 D-217 停推、D-276 已删, 下文提到它的地方都指 git 历史里的最后一版.)
 
 这个 helper 的存在意义:
 1. sanshengliubu 自己的 ETL / 重导工具想读 Truth Vault 数据时复用列名 +

@@ -67,7 +67,7 @@ TV 把合格爆款回流到两个现存系统:
 - **通道 1 · 三生六部(ssll)· push**:TV 直接 INSERT 进 `public.reference_samples`(证据包),
   ssll 的 `vibe_rewriter` 按 `platform+category` 检索注入。**喂的是仿写"审美"= surface。**
   **⚠️ 已退役(D-217,12-14 起停推)**:夜跑不再推,表里已有的不删;那张表只有停着的老提示词工具读,写作台不读。
-  脚本留着供测试 / 考古,不带 `--dry-run` 真跑会被拒绝。
+  推送脚本已删(D-276)。
 - **通道 2 · autowriter · pull(D-038)**:TV **不再** push 写 `autowriter.items`;改为把爆款策展成
   **经验卡**放进图书馆视图 `v_flywheel_lesson_cards`,autowriter 写稿时带 brief 调 **LLM 馆员服务**
   (`librarian/`,Railway)按相关性借阅,注入 prompt。**喂的是可迁移的钩子/结构/手法 = essence。**
@@ -119,13 +119,12 @@ flowchart TD
     CU --> FLA[(tv:flywheel_lesson_annotations<br/>书架)]
     FLA --> CARDS[/tv:v_flywheel_lesson_cards<br/>经验卡/]
 
-    N -.通道 1 · D-217 停 · 历史.-> SSLL[script:sync_truth_vault_baokuan_to_sanshengliubu.py]
-    SSLL --> RS[(public.reference_samples<br/>三生六部)]
+    N -.通道 1 · D-217 停推 · D-276 删脚本 · 历史.-> RS[(public.reference_samples<br/>三生六部)]
 
     N -->|只读 raw_extra 白名单五列 · D-133| PM[/tv:v_paid_marker_elements<br/>投流标记逐元素/]
     PM --> PE[/tv:v_paid_boost_events<br/>投流事件/]
     PM --> PQ[/tv:v_paid_boost_quarantine<br/>定不了日子 · 认不出/]
-    PE -->|tv:audit_log 逐夜读数| PR[/tv:v_paid_boost_readings<br/>基线 · 当天 · D+1 · D+3 · D+7/]
+    PE -->|tv:audit_log 逐夜读数 + tv:note_seen_days 哪天读到过| PR[/tv:v_paid_boost_readings<br/>基线 · 当天 · D+1 · D+3 · D+7/]
     PR --> PV[/tv:v_paid_boost_evidence<br/>一个事件一行/]
     PB[script:check_paid_boost.py] -.CI 守 Python 与 SQL 判据逐字一致.-> PM
 ```
@@ -269,7 +268,7 @@ flowchart TD
 | 你可能看到的旧说法 | 真相 |
 |---|---|
 | "三系统调用 TV 的 HTTP REST API"(D-023) | **废**。改为双通道直插(D-024)+ 通道2 pull(D-038)。 |
-| "通道2 push 写 `autowriter.items`"(D-024) | **退役**(D-038)。只剩通道1(ssll)是 push;通道2 是 pull/馆员。 |
+| "通道2 push 写 `autowriter.items`"(D-024) | **退役**(D-038)。通道1(ssll)的 push 也停了(D-217 / D-276);通道2 是 pull/馆员。 |
 | "书架按 `publish_time > now()-1年` 硬切 / 线性衰减" | **已改**。书架 = essence 半衰期 5 年指数衰减、**无硬切**(本轮回归 D-001)。 |
 | "sub_directions LLM 子分类未实施"(R-006 旧文) | **已实施**(`annotate_essence_pass`)。 |
 | "essence_annotation_mode 必填"(D-017) | 实际 schema **nullable**(sync 先插入、后标注;合理放宽)。 |
@@ -320,7 +319,7 @@ flowchart TD
 | `06-essence-annotation` | essence 标注协议(Mode A/B label-leakage 隔离) |
 | `07-audience-data` | 受众层设计(蒲公英接入 + 校准闭环) |
 | **`23-L3-audience-layer-plan`** | ⭐ **L3 落地方案**(现状 vs 07 设计的差距 + 分阶段;Phase 1 不符检测现在可跑) |
-| **`24-dashboard-plan`** | ⭐ **飞轮总看板**(在线网站:对外装逼 + 对内自监测;Vercel+Next.js+共享 Supabase;§9 接力) |
+| **`24-dashboard-plan`** | ⭐ **飞轮总看板**(在线网站:对外展示 + 对内自监测;Vercel+Next.js+共享 Supabase;§9 接力) |
 | `08-evolution-roadmap` | 演进路线图 |
 | `09-system-integration` | 与 ssll/autowriter 的集成 |
 | `10-sister-repo-followups` | 跨仓待办(R-031 等) |

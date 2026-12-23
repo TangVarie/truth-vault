@@ -56,6 +56,7 @@ for (const [name, word] of [
   ["内部代号", "SSLL"],
   ["内部角色名", "馆员"],
   ["库表名", "lesson_cards"],
+  ["没有数据的平台", "知乎"],
 ]) {
   test(`公开页文字里有${name}「${word}」→ 失败`, () => {
     const r = run({ "app/board/page.tsx": `export default function B() { return <main>来自 ${word} 的数据</main>; }\n` });
@@ -72,6 +73,12 @@ test("公开页 import 进来的配置文件里的显示标签也查(已删的 c
   assert.equal(r.code, 1, r.out);
   assert.ok(r.out.includes("config/nodes.ts:1"), r.out);
   assert.ok(r.out.includes("truth vault") && r.out.includes("三生六部"), r.out);
+});
+
+test("浏览器脚本里带了座舱的取数身份或变量名 → 钥匙层报出来", () => {
+  const r = run({ ".next/BUILD_ID": "x", ".next/static/a.js": `const u="CONSOLE_DATABASE_URL",r="tv_console_ro";\n` }, []);
+  assert.notEqual(r.code, 0, r.out);
+  assert.match(r.out, /钥匙层：2 处/);
 });
 
 test("没被公开页用到的文件、注释、内部页不算", () => {

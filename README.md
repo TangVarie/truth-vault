@@ -26,7 +26,7 @@ Truth Vault 是帆谷的私有数据基础设施 —— 把每一次小红书种
 
 具体来说，Truth Vault 把真实爆款回流到两个现存系统的飞轮注入点 —— 通道 1 直接 INSERT（push，D-024；**D-217 起已停推**），通道 2 改为写稿时 pull（D-038）；都不是 HTTP RPC：
 
-1. **sanshengliubu（三省六部）** —— **已退役（D-217，12-14 起停推）**：夜跑不再推，那张参考表只有三省六部停着的老提示词工具读，写作台不读；表里已有的不删，脚本留着供测试 / 考古，不带 `--dry-run` 真跑会被拒绝。〔原来是：〕Truth Vault 写入 `public.reference_samples`（v2 "证据包" 列：`post_title` / `post_body` / `top_comments` / `ai_analysis` / `quality_score`），sanshengliubu 的 `vibe_rewriter` 按 `platform + category` 检索并注入到 prompt 高权重位
+1. **sanshengliubu（三省六部）** —— **已退役（D-217，12-14 起停推）**：夜跑不再推，那张参考表只有三省六部停着的老提示词工具读，写作台不读；表里已有的不删，推送脚本已删（D-276）。〔原来是：〕Truth Vault 写入 `public.reference_samples`（v2 "证据包" 列：`post_title` / `post_body` / `top_comments` / `ai_analysis` / `quality_score`），sanshengliubu 的 `vibe_rewriter` 按 `platform + category` 检索并注入到 prompt 高权重位
 2. **autowriter（内容工作台）** —— **通道 2 已由 push 改为 pull（D-038）**：TV 不再写 `autowriter.items`，而是把合格爆款策展成"经验卡"放进图书馆视图 `truth_vault.v_flywheel_lesson_cards`；autowriter 写稿时带 brief 调 **LLM 馆员服务**（`librarian/`，Railway）按相关性借阅，注入 system prompt 的 P2 会话层。〔历史 push 路径（写 `autowriter.items`，`example_label='positive'`）已退役，脚本保留备查〕
 3. **去中心化写手网络（未来阶段）** —— 写手网络 codebase 尚未启动；规划是写手提交时由 TV 提供"这条相比历史爆款的差异点"诊断（具体集成模式待设计）
 
@@ -125,29 +125,8 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 | 已推三生六部 | 306（D-086 清掉 285 条误标后） |
 | 有真实受众数据 | 1,104 |
 
-### 按项目
-
-| 项目 | 品牌 | 品类 | 笔记 | 爆款 | 夜间 cron |
-|---|---|---|---|---|---|
-| RIO_phase1 | RIO | 酒类 | 802 | 32 | ✅ |
-| WTG_phase1 | WTG | 个护 | 724 | 3 | ✅ |
-| NUC_phase1 | NUC | 保健品 | 657 | 85 | on_demand（已停更） |
-| NRT_phase3 | NRT | OTC药 | 598 | 44 | on_demand（已停更） |
-| NRT_phase2 | NRT | OTC药 | 499 | 42 | on_demand（已停更） |
-| SPX_phase1 | SPX | 保健品 | 488 | 29 | ✅ |
-| LNKT_phase1 | LNKT | OTC药 | 374 | 1 | ✅（唯一抖音表） |
-| OKMAN_phase1 | OKMAN | 处方药 | 346 | 37 | ✅ |
-| XIWU_phase1 | XIWU | 家居家电 | 301 | 11 | ✅ |
-| HXZ_QD | HXZ | 美妆 | 202 | 6 | on_demand |
-| ANSHEN_phase1 | ANSHEN | 个护 | 199 | 2 | ✅ |
-| HXZ_FB | HXZ | 美妆 | 192 | 15 | on_demand |
-| BJS_phase1 | BJS | 保健品 | 182 | 4 | ✅ |
-| TGV_phase1 | TGV | 保健品 | 144 | 14 | on_demand（已停更） |
-| TXQ_phase1 | TXQ | 食品饮料 | 127 | 9 | on_demand |
-| TUGE_phase1 | TUGE | 教育 | 114 | 39 | ✅ |
-
 > `on_demand` = 夜间 cron 跳过（D-047），要手动 `workflow_dispatch` 才跑。
-> "已停更" = 源表最后一条笔记超过 3 个月，不再指望有新数据。
+> 分项目数字在内部看板（`/console`，要登录）看。
 
 ## 入库闸 —— 读代码前先读这一段
 
@@ -174,7 +153,7 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 
 ## CI 与守卫
 
-`.github/workflows/ci.yml` 里有 **52 个纯 Python 守卫块**，多数直接驱动真的 `main()` 循环。
+`.github/workflows/ci.yml` 里只写「跑哪个文件」，守卫本身在 `scripts/check_*.py` 和 `scripts/ci/`（跑法见那里的 README），多数直接驱动真的 `main()` 循环。
 
 本仓的守卫纪律（来自 D-051 的教训）：
 
@@ -191,7 +170,7 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 |---|---|---|
 | `daily-sync.yml` | cron `17 2 * * *`（**实际起跑会漂到 06:30~08:00 UTC**，GitHub 排队） | 飞书→TV / 评论 / essence / 策展 / 回流（通道 1 已由 D-217 停推，不在夜跑里） |
 | `features-sync.yml` | cron `47 12 * * *` | 内容特征层增量抽取（D-073 从 daily-sync 拆出来） |
-| `sync-watchdog.yml` | cron `41 23 * * *` | 站在 job 外面查「昨天那几趟定时任务成了没有」（D-073） |
+| `sync-watchdog.yml` | cron `41 23 * * *` | 站在 job 外面查「昨天那几趟定时任务成了没有」（D-073）；再从外面打开一次工作台（D-274） |
 | `ci.yml` | push + PR | python 79 步 + SQL 50 步 + yaml 7 步（2026-10-08） |
 | `preflight.yml` | 手动 | 接新表前的只读体检 |
 | `onboard-table.yml` | 手动 | 批量接表 |
@@ -225,8 +204,7 @@ truth-vault/
 │   ├── _common.py                            ← 共享工具（client / mapping / 分页 / 隔离表）
 │   ├── preflight_mapping.py                  ← 接表前只读体检（投影真 sync 行为）
 │   ├── annotate_essence_pass.py              ← LLM 标注独立 pass（D-028）
-│   ├── curate_flywheel_lessons.py            ← 策展经验卡上架（通道 2）
-│   └── sync_truth_vault_baokuan_to_sanshengliubu.py  ← 通道 1（已退役 D-217，只留供测试 / 考古）
+│   └── curate_flywheel_lessons.py            ← 策展经验卡上架（通道 2）
 │
 ├── librarian/               ← Railway · LLM 馆员服务（通道 2 pull）
 ├── worker/                  ← Railway · 特征层 + 夜跑准时派发（夜跑的 essence、策展 D-100 起在 runner 上跑）

@@ -308,13 +308,10 @@ source .env  # 把环境变量加载进当前 shell
 # 第一步: feishu → TV 主数据
 python sync_feishu_notes_to_truth_vault.py NUC_phase1 --dry-run --limit 5
 
-# 第二步: TV → ssll (已退役 D-217, 只看名单; 没爆款的话会直接 "Found 0 pending", 那也算对)
-python sync_truth_vault_baokuan_to_sanshengliubu.py --dry-run
-
-# 第三步: TV → autowriter
+# 第二步: TV → autowriter
 python sync_truth_vault_baokuan_to_autowriter_items.py --dry-run
 
-# 第四步: preview (核对 injection 候选)
+# 第三步: preview (核对 injection 候选)
 python preview_injection_candidates.py --project NUC_phase1
 ```
 
@@ -443,7 +440,7 @@ SELECT id, name FROM autowriter.projects WHERE name LIKE '%NUC%';
 |---|---|---|
 | 部署前 | 确认 ssll 自身的 `db/migrations/005_reference_samples_v2.sql` 跑过 | Step 3 的 SQL 查询应该返回 5 行 |
 | 部署前 | 在共享 Supabase 实例上跑 `sanshengliubu-patches/001_add_source_tv_note_id.sql` | Step 3 验证 |
-| 长期 | 如果将来 ssll 改 reference_samples schema (重命名列 / 加新列 / 删列), **必须**通知 TV 这边. 三个地方要同步更新: `scripts/sync_truth_vault_baokuan_to_sanshengliubu.py:build_reference_sample`, `:preflight_check`, `docs/09-system-integration.md` | CI 的 `sanshengliubu sync shape self-check` step 红 |
+| 长期 | 不用通知 TV 了: 通道 1 停推、推送脚本已删 (D-217 / D-276), ssll 改 reference_samples schema 碰不到 TV 的夜跑 | — |
 
 ### 4.2 给 autowriter 维护者的指令
 

@@ -1,16 +1,31 @@
 # 飞轮总看板 · Flywheel Dashboard
 
 帆谷飞轮生态(**Truth Vault / autowriter / sanshengliubu** + 未来去中心化)的在线状态看板。
-两个用途:**对外装逼**(让人一眼看到飞轮活着、在转、有护城河)+ **对内自监测**(哪条管道卡了/红了)。
+两个用途:**对外展示**(让人一眼看到飞轮活着、在转、有护城河)+ **对内自监测**(哪条管道卡了/红了)。
 
 > 早期的设计与分阶段计划见 **[`../docs/24-dashboard-plan.md`](../docs/24-dashboard-plan.md)**(组件和页面设计已被 D-226~228 取代,现役路由和组件以本文件为准)。
 
 ## 路由
-- `/` — **公开首页**:BYWOOD 芭梧 品牌与方法论 + 极简战绩 + 两个入口(数据看板免登录 / 团队登录)。
-- `/board` — **对外数据看板**(免登录):公开展示口径的聚合数。
+- `/` — **公开首页**:一句主张、四个战绩数、一张「心智 → 决策 → 复利」绕回来的图(每一步点开看怎么做)、一个看板入口和一个团队登录。
+  `/` 和 `/board` 的数同一层(真实底座 + 合成展示战线,`lib/public-board-adjustments.ts`),各在大数上面写一次「公开展示口径」,不能删。
+- `/board` — **对外数据看板**(免登录):公开展示口径的聚合数。同一个数只出现一次,标在它自己的图上;战线那张图面积 = 曝光,点一块,大数、爆款榜、漏斗一起换。
+  收尾按钮看环境变量 `PUBLIC_CONTACT_URL`(`lib/contact.ts`):填了联系方式就写「预约策略咨询」并指过去,没填就写「返回首页」。
 - `/console` — **内部座舱**(要登录):真实口径 + 策略机理。登录闸有两道:`proxy.ts`(Next 16 之前叫 `middleware.ts`,2026-11-17 改名,逻辑没动)拦一次,`app/console/page.tsx` 在页面自己的服务端代码里再验一次会话(2026-11-15 加,不再只靠这一层)。
 - `/login`、`/api/auth/*` — 团队口令登录 / 退出。
 - `/robots.txt` — 全站 Disallow(见下「对外页面的规矩」)。
+
+## 界面的规矩(TV D-277)
+不必要的小标签和说明字不写,让排版自己说话:没有眉题、没有标题下的解释句;有事的大、没事的安静;没取到写「—」不写 0;真口径每页只有一个「口径」入口;内部页打印时页眉印「内部,勿外发」。加东西之前先想能不能用位置、大小、图形说。
+
+对外两页的总量要先读到各条战线才算得出来。战线(`v_dash_projects`)或分档(`v_dash_project_tier`)那份单独没读到(或者读到是空的)时,`/` 和 `/board` 都照整页没读到处理:写「—」和「同步中」,不拿只剩真实那部分的数顶上。`/console` 不经过这一层,照旧出数。
+
+### 座舱口径(`/console` 页尾「口径」那张抽屉写的就是这些)
+- **爆**:最终评论过线,含我方铺评。命中率高只说明更容易过评论线(W-64)。
+- **人工确认(验证级爆款)**:运营在飞书人工标「爆贴/大爆」(状态字段,已剔伪爆贴)。
+- **数值推断**:运营没标状态、评论数到 50 条推出来的爆(D-062),没经人工确认,不进飞轮、不对外。
+- **命中率**:最上面那个只算人工确认的;各榜和战线表把数值推断也算进去。都是跨项目合计,没分稿件角色(W-64)。
+- **四个榜列谁**:情绪杠杆、人性原型满 5 篇才列,受众、内容形态满 10 篇才列,各列前 7。最上面那句比的是用得最多的和满 20 篇里命中率最高的。
+- **端口在线**:只判写作台、飞书投放表、指标快照三个每晚都写的:36 小时内在线,36–72 小时陈旧,更久掉线。essence 解析、ssll 资产库有新帖才动,不判。
 
 ## 技术栈
 Next.js 16(App Router,构建默认 Turbopack)· React 19 · TypeScript · Tailwind 3 · `@supabase/supabase-js`(**服务端**查库)· 部署 Vercel。
@@ -34,14 +49,20 @@ npm run dev                  # http://localhost:3000
 ## 部署到 Vercel(Phase 1)
 1. Vercel → **New Project** → 连 GitHub repo `TangVarie/truth-vault`。
 2. **Root Directory** 设为 `dashboard`(关键:从子目录部署)。
-3. **Environment Variables** 配 `SUPABASE_URL` + `SUPABASE_ANON_KEY`(`lib/supabase.ts` 优先读 anon;历史上配过的 `SUPABASE_SERVICE_ROLE_KEY` 仍兼容,但看板不需要它——2026-10-08 审计 B-12:Vercel 上若还挂着 service_role,换成 anon 后把 service_role 从 Vercel 删掉,少一个轮换点)。
-4. Deploy → 得到 `*.vercel.app` 网址。
+3. **Environment Variables** 配 `SUPABASE_URL` + `SUPABASE_ANON_KEY`(`/` 和 `/board` 只认 anon,没配就显示「同步中」;`/console` 在没配 anon 时还会用历史上配过的 `SUPABASE_SERVICE_ROLE_KEY`,但看板不需要它——2026-10-08 审计 B-12:Vercel 上若还挂着 service_role,换成 anon 后把 service_role 从 Vercel 删掉,少一个轮换点)。
+4. Deploy → 得到 `*.vercel.app` 网址。现在线上的是 `https://truth-vault-ten.vercel.app`(12-22 核过);不带 `-ten` 的那个是别人的网站,别抄错。
 
 ## 自定义域名(Phase 4)
 Vercel 项目 → **Settings → Domains** → 加域名 → 按提示配一条 DNS(CNAME)。后期随时换/加。
 
 ## 安全
 - key(anon 或兼容的 service_role)**只在服务端**(Server Components)使用,**绝不进浏览器、绝不提交进 git**。看板只 `select` GRANT 给 anon 的 `public.v_dash_*` 聚合视图,**anon key 就够**;service_role 能读写三个 schema 的一切,放在看板上是多余的爆炸半径。谁持有哪把 key 见 `RISKS.md` R-032 矩阵。
+- `/console` 可以换成自己的只读身份(L-21):配了 `CONSOLE_DATABASE_URL` 就走只读角色 `tv_console_ro`(`lib/console-db.ts`),没配照旧用 anon;页面最底下写着「读库身份 · 只读角色 / 公开钥匙」。
+  换过去之后才能收回 anon 对内部视图的读权限。两份 SQL 按这个先后跑,次序反了 `/console` 会变空:
+  1. 看板代码先部署;跑 `schemas/security_console_readonly_role.sql`;设密码(本机跑 `python3 scripts/workbench_role_password.py --role tv_console_ro`,把打出的那句原样贴进 SQL Editor);在 Vercel 加 `CONSOLE_DATABASE_URL`(只配 Production),重新部署。
+  2. 打开 `/console`,看到「读库身份 · 只读角色」、各块都有数。
+  3. 再跑 `schemas/security_revoke_anon_read_internal_dash_views.sql`,跑完看 `/`、`/board`、`/console` 三页。
+  收回之后,Vercel 预览里的 `/console`(没配这个变量)大部分块会是空的,看座舱要看正式网址。给 `/console` 或公开页加、减视图时,两份 SQL 里的名单要一起改(`npm run test:routes` 会比)。
 - 公开页只渲染安全聚合数;内部口径只在要登录的 `/console`(两道登录闸见上「路由」),工作台 `/console/workbench` 另有 owner 口令(docs/35)。
 
 ## 对外页面的规矩(2026-11-15)
@@ -49,6 +70,7 @@ Vercel 项目 → **Settings → Domains** → 加域名 → 按提示配一条 
    `components/LiveMonitor.tsx` 两边共用且是客户端组件,文件里写的字会进公开页的脚本包,所以它自带的是对外说法,内部叫法由 `/console` 页面传进去。
    检查:`npm run build && npm run check:public`(脚本 `scripts/check-public-wording.mjs`;不联网、不连库。先查源码里会显示的字,再起一个本机临时服务,查 `/`、`/board` 实际发出的 HTML 和脚本)。要加禁用词,改脚本里的 `BANNED`。
    不用记得手动跑:`package.json` 里的 `prebuild` 会在每次 `npm run build` 之前先跑源码那一层(Vercel 部署走的也是 `npm run build`),查到内部叫法构建就失败、不会发出去。成品那一层(HTML 和脚本)仍要构建完手动跑上面那条命令。检查自己的测试:`npm run test:check`。
+   「全域阵地」只列库里真有笔记的平台:名单来自 `v_dash_overview.platforms`(`schemas/dashboard_views_v8_platforms.sql`,没跑之前用代码里写的小红书、抖音),中文名在 `config/showcase.ts` 的 `PLATFORM_NAME`。库里没有数据的平台(播客、知乎、今日头条、微博)也在 `BANNED` 里,真接了再放开。
 2. **不进搜索引擎。** 三处同一个决定:`app/layout.tsx` 的 robots 元信息(每条路由都有 noindex, nofollow)、`app/robots.ts`(robots.txt 全站 Disallow)、`next.config.mjs` 的 `X-Robots-Tag` 响应头(Vercel 预览域名也带)。
 3. **依赖。** 2026-11-17 升到 Next 16.4.6 + React 19.3.1(S-17)。升完 `npm audit --omit=dev` 0 条,`npm audit`(连开发依赖)也是 0 条。升之前(11-15 那次 `npm audit fix` 之后)还剩两条,都挂在 Next 14 上:`next` 那条(critical,11-17 升级前实跑底下 25 个公告,14.2.35 是 14 这条线的最后一版、没有补丁)和 Next 自己带的旧 `postcss` 那条(high,4 个公告,受影响的是 8.5.22 及以下;Next 16.4.6 带的是 8.5.23)。
    升级照 Next 15、16 的官方升级指南做,改的地方:`cookies()`、`searchParams` 改成先 `await`(官方 codemod `next-async-request-api`);`middleware.ts` 改名 `proxy.ts`、函数改名 `proxy`(codemod `middleware-to-proxy`),运行时从 Edge 变成 Node(proxy 不能选 Edge;`lib/auth.ts` 只用 Web Crypto,两边都能跑,升级前后签的会话互认);`app/layout.tsx` 的 `<html>` 加 `data-scroll-behavior="smooth"`(Next 16 换页时默认不再临时关掉平滑滚动,加这个才和以前一样直接跳到顶);`tsconfig.json` 两处是 Next 16 构建时要求的(`jsx: react-jsx`、多 include `.next/dev/types`)。另加了 `app/not-found.tsx`(404 页),页面上的字和样式照抄 Next 自带的那一版,只为把升级带来的两处变化改回去:浏览器标签上的标题(Next 16 下自带 404 页的标题排到了站点标题后面,标签显示成站点标题,现在改回 `404: This page could not be found.`);直接访问 `/_not-found` 或 `/%62oard` 这种编码过的地址时 404 页带 `Cache-Control: s-maxage=31536000`(Next 16 把 404 页做成了静态页,前面要是有共享缓存能存一年,现在改回每次现做、`private, no-store`;代价是 404 页不再是构建好的静态页,每次由服务端现做,看板访问量小,不在意)。

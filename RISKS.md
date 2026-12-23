@@ -35,8 +35,8 @@
 - **缓解**: ssll 改列时必须同步五处（同 docs/09 末尾的"重命名 checklist"）。
   生产 dry-run 前先在 staging 上对账一次 ssll 真实 schema。
 - **Owner**: 工程师 (CI 守住 drift) + owner (协调 ssll 改 schema 时的通知)
-- **现状 (D-217, 2026-12-14)**: 通道 1 已停推, 夜跑不再写 `reference_samples`, 脚本不带 `--dry-run` 默认拒绝。
-  ssll 改 schema 现在碰不到生产; 这条只在有人重新启用通道 1 时才回来。
+- **现状 (D-217, 2026-12-14)**: 通道 1 已停推, 夜跑不再写 `reference_samples`; 推送脚本、它的
+  `preflight_check` 和 CI 的 shape 自检 2026-12-22 一起删了 (D-276)。ssll 改 schema 现在碰不到生产; 这条只在有人重做通道 1 时才回来。
 
 ### R-002 · autowriter schema 迁移需要停机窗口 ✅ 已关闭 2026-05-22
 
@@ -573,7 +573,8 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 |---|---|---|---|---|---|---|---|---|---|---|
 | `SUPABASE_SERVICE_ROLE_KEY` | ✓ daily-sync · features-sync · backfill-features · backfill-essence · feature-discovery · first-image-sync · first-image-trial · gate2-run · recurate-lessons · workbench-snapshot · phrase-dryrun · cover-match · audience-dryrun · preflight (14 个 workflow, 仍是 1 个 repo secret; phrase-dryrun 是 W-62 干跑, cover-match 是多图帖封面比对 (D-187), audience-dryrun 是 B 族观众分析空跑解析 (批 4 ⑩b), preflight 只读新表的坐标表 truth_vault.feishu_sources (W-69), 都是手动点、只读, 钥匙只给跑脚本那一步) | ✓ | ✓ | ✓ | ✓ (`db.py` / `deskcore/app.py`) | ✓ (write=true 写账本) | ✓ external-corpus · backfill-comments · comment-gate-eval · cover-pilot | — | ⚠️ 历史配置, 应换 anon 后删 | — |
 | `SUPABASE_ANON_KEY` | — | — | — | — | — | — | — | — | ✓ 只读 `v_dash_*` | — |
-| `ANTHROPIC_API_KEY` + `ANTHROPIC_BASE_URL` (中转站) | ✓ gateway-probe · **daily-sync / backfill-essence / recurate-lessons (D-100 起 essence / curate 直跑)** · feature-discovery · first-image-sync · first-image-trial | ✓ features (essence / curate 端点 D-100 起没有调用方) | ✓ 冷路径馆员 | ✓ | ✓ deskcore (蒸馏 / 校准) | ✓ `loop.py` 修改单 (另有 `MOONSHOT_API_KEY`) | — | — | — | — |
+| `WORKBENCH_DATABASE_URL` (工作台的库连接串, 角色 `tv_workbench_ro`) · `CONSOLE_DATABASE_URL` (座舱的, 角色 `tv_console_ro`, **可选**, D-251 / L-21, 12-22 还没配; 两把都只读, 换的时候用 `scripts/workbench_role_password.py`) | — | — | — | — | — | — | — | — | ✓ | — |
+| `ANTHROPIC_API_KEY` + `ANTHROPIC_BASE_URL` (中转站) | ✓ gateway-probe · **daily-sync / backfill-essence / recurate-lessons (D-100 起 essence / curate 直跑)** · feature-discovery · first-image-sync · first-image-trial | ✓ features (essence / curate 端点 2026-12-22 删了) | ✓ 冷路径馆员 | ✓ | ✓ deskcore (蒸馏 / 校准) | ✓ `loop.py` 修改单 (另有 `MOONSHOT_API_KEY`) | — | — | — | — |
 | `ANTHROPIC_BASE_URL_BACKUP` + `ANTHROPIC_API_KEY_BACKUP` (备用中转站, **可选**, D-148; 两个都配才启用, 地址也放 secret) | ✓ gateway-probe (`target`) · daily-sync / backfill-essence / recurate-lessons / feature-discovery / first-image-trial | ✓ features (子进程继承) | ✓ | ✓ | — (deskcore 不调中转站; Streamlit / `worker.py` 重新开时加) | ✓ `loop.py` 规则编译 | — | — | — | — |
 | `ANTHROPIC_API_KEY_BACKUP_HAIKU` (备用中转站上 haiku 专用的 key, **可选**; 模型名带 haiku 时用, 地址同 `ANTHROPIC_BASE_URL_BACKUP`; 代码只在 `annotate_essence_pass.py` 读) | ✓ daily-sync · first-image-trial · gateway-probe | 没配 (11-29 S-21 ③: judge、tv-worker、librarian、写作台每日对账这几个服务都没有这个变量名; 只 GitHub 夜跑用) | — | — | — | — | — | — | — | — |
 | `RELAY_FORCE` (repo **variable**, 不是 secret; 可选, D-148: `backup` / `primary` / 空) | ✓ 同上 4 个 workflow | 可选 | 可选 | 可选 | — | 可选 | — | — | — | — |
@@ -594,6 +595,7 @@ sync 脚本只查 `_status_raw`, 不查 `_note_for_tier` (备注字段). TGV_1 �
 | `GITHUB_TOKEN` (自动) | ✓ sync-watchdog · workbench-snapshot (只读夜跑和本 workflow 的运行记录) · daily-sync · features-sync (最前面的 gate job, 只读本 workflow 的运行记录, D-198) · phrase-dryrun (写成 `github.token`, 只在下一行那把没配时给检出 aw 用) | — | — | — | — | — | — | — | — | — |
 | `TV_NIGHTLY_DISPATCH_TOKEN` (**可选**, 12-04 加, S-26 / D-198; fine-grained, 只对 truth-vault、只给 Actions 读写; 配了 tv-worker 才按点派夜跑, 没配一切照旧) | — (不进 Actions) | ✓ Railway 变量 (启动时读一次就从进程环境里删掉, 子进程不继承; `/health` 只回状态词。**留着的风险**: 进程启动时的原始环境块删不掉, 同一个用户的进程 (含 `_run` 起的脚本) 读 `/proc/<worker 的 pid>/environ` 还读得到) | — | — | — | — | — | — | — | — |
 | `AW_READ_TOKEN` (**可选**, 12-02 加, 转私有的前置, OPEN-ITEMS S-25; 只读 (Contents: Read-only)、只对 autowriter 一个库; 没配时退回本仓自带的 `github.token`, aw 还公开就照旧拉得到; aw 转私有之前要配上) | ✓ phrase-dryrun (只在检出 aw 那一步的 `with.token`, 不留凭证, 后面的步骤拿不到; 守卫 `scripts/check_phrase_dryrun_workflow.py` §2 钉死写法) | — | — | — | — | — | — | — | — | — |
+| `WORKBENCH_URL` (**可选**, 12-22 加, D-274; 不是钥匙, 是工作台首页的网址。放 secret 只因为本仓公开、变量的值会印在日志里; 没配这一步就跳过) | ✓ sync-watchdog (从外面打开一次工作台) | — | — | — | — | — | — | — | — | — |
 
 - **轮换 SOP (照矩阵走, 一行一行勾)**: ① Supabase 控制台生成新 service_role → ② 按列更新 TV Actions 14 个
   workflow 共用的 repo secret (1 处)、TV Railway 3 服务、aw Railway 2 服务、Jev Railway 1 服务、Jev Actions

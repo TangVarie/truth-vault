@@ -251,7 +251,7 @@ SELECT '52', 'F · 数据状态',
     COALESCE(pg_temp.safe_count(
         $q$SELECT COUNT(*) FROM truth_vault.notes WHERE synced_to_ssll_at IS NOT NULL$q$
     )::TEXT, 'N/A'),
-    '> 0', 'python scripts/sync_truth_vault_baokuan_to_sanshengliubu.py'
+    '任意 (只是个数)', '不用修: 通道 1 停推 (D-217)、推送脚本已删 (D-276); 这个数不再涨是对的'
 UNION ALL
 SELECT '53', 'F · 数据状态',
     'TV notes 已 sync 到 autowriter (synced_to_aw_at NOT NULL)',
@@ -535,7 +535,7 @@ SELECT '93', 'I · 数据一致性',
     'v_notes_vanished 行数: 盖过 last_seen 戳、但本项目最近一次完整同步没见到的篇 (飞书里删了; 审计 B-21 / D-103)',
     COALESCE(pg_temp.safe_count($q$SELECT COUNT(*) FROM truth_vault.v_notes_vanished$q$)::TEXT, 'N/A'),
     '0',
-    '> 0 = 飞书里删了但 TV 还留着 (10-09 实查 HATHERINE 6 · TUGE 4, 全已标 essence、0 在 ssll、0 有经验卡). 新策展 / 通道 1 推送 / 闸二取数 10-09 起自动排除; 11-15 起 (D-154 第 8 条) 缺席满 36 小时的: 馆员不再借它的经验卡, 已推去 ssll 的样本每晚自动撤几篇 (一轮最多 5 篇); note 本身不删, 删不删还是 owner 定.'
+    '> 0 = 飞书里删了但 TV 还留着 (10-09 实查 HATHERINE 6 · TUGE 4, 全已标 essence、0 在 ssll、0 有经验卡). 新策展 / 闸二取数 10-09 起自动排除; 11-15 起 (D-154 第 8 条) 缺席满 36 小时的, 馆员不再借它的经验卡; 已推去 ssll 的样本不再自动撤 (通道 1 脚本已删, D-276); note 本身不删, 删不删还是 owner 定.'
 
 UNION ALL
 SELECT '94', 'H · 跨 schema 孤儿',
@@ -558,7 +558,7 @@ SELECT '95', 'H · 跨 schema 孤儿',
         WHERE r.source_truth_vault_note_id IS NOT NULL AND n.note_id IS NULL$q$
     )::TEXT, 'N/A'),
     '0',
-    '> 0 = 删 TV 笔记之前没撤它推去三省六部的样本. 通道 1 的回收 (D-087 B 路) 找不到 TV 行只记 missing、不撤, 这些样本会一直留在高权重参考池里. '
+    '> 0 = 删 TV 笔记之前没撤它推去三省六部的样本. 没有脚本会自动撤它们 (通道 1 已删, D-276), 会一直留在参考池里. '
     '修法同 D-129: 先备份这些样本行 (存 truth_vault, 别存 public), 再按 id 删; 没有 TV 来源的原生样本 (列为空) 不算.'
 
 UNION ALL
@@ -819,7 +819,7 @@ SELECT '110', 'H · 跨 schema 孤儿',
     )::TEXT, 'N/A'),
     '0',
     '11-25 生产 29 (全在 OKMAN_phase1)。会动外部下游, 要 owner 先看: scripts/withdraw_repointed_stale_ssll_samples_au_f02b.sql '
-    '(先清标记、再删样本, 下一晚通道 1 按现在的帖重推仍是爆 / 大爆的; 能重跑)。它要求 #109 先清到 0; '
+    '(先清标记、再删样本; 能重跑。通道 1 已停, 撤了不会再重推, D-217 / D-276)。它要求 #109 先清到 0; '
     'owner 定了不删旧帖评论或不撤的话, 把期望改成当时的读数。'
 
 -- ── 2026-11-25 batch 3 (G-06 / W-64 ①) 追加的行 ─────────────────────────────
@@ -921,6 +921,26 @@ SELECT '117', 'I · 数据一致性',
     'schemas/notes_v1_40_audience_inferred_at_backfill.sql 跑之前约 7.5k (12-01 生产 7,491: 存量全没盖戳, 看板 audience_tracked 因此一直是 0). '
     '跑完应为 0; 之后 essence 每写一次人群画像都和 essence_annotated_at 同一刻盖戳 (annotate_essence_pass.write_essence_back). '
     '跑完还 > 0 = 合并之前那几晚标的漏了 (再跑一遍 v1_40, 能重跑), 或者有别的路径写了人群画像 / essence 时间却没写这一列, 要查是哪条路径.'
+
+-- ── D-261 (notes_v1_45 – v1_48) 追加的行 ───────────────────────────────────
+UNION ALL
+SELECT '118', 'I · 数据一致性',
+    '小表 note_seen_days 漏了几个 帖×天 (audit_log 里有盖戳、小表里没有或记得更早)',
+    COALESCE(pg_temp.safe_count($q$SELECT COUNT(*) FROM truth_vault.v_note_seen_gaps$q$)::TEXT, 'N/A'),
+    '0',
+    'N/A = notes_v1_45 还没跑. > 0 = v1_46 还没补历史, 或者有人整份重跑了 notes_v1_2 把触发器函数换回老的 (小表停在那天, 投流前后读数跟着缺): '
+    '依次重跑 notes_v1_45、notes_v1_46, 原来跑到 v1_48 的话再跑 notes_v1_48; 都可以重跑, 什么都不丢 (这条要把 audit_log 过一遍, 几秒).'
+
+UNION ALL
+SELECT '119', 'I · 数据一致性',
+    '触发器已经不记「只盖了戳」的更新、投流读数视图却还从 audit_log 读「哪天读到过」的 (0 = 没有这种错配)',
+    COALESCE(pg_temp.safe_count(
+        $q$SELECT COUNT(*) FROM pg_proc WHERE oid = 'truth_vault.audit_row_change'::regproc AND prosrc LIKE '%v1.48:%'
+        AND pg_get_viewdef('truth_vault.v_paid_boost_readings'::regclass) NOT LIKE '%v_note_seen_days%'$q$
+    )::TEXT, 'N/A'),
+    '0',
+    '1 = 有人重跑了 notes_v1_22 (它把视图换回老的), 投流前后读数会把很多天写成「那天没有完整同步」: '
+    '依次重跑 notes_v1_32、v1_42、v1_43、v1_44、v1_47. 数据没丢, 都在小表里.'
 
 )
 SELECT

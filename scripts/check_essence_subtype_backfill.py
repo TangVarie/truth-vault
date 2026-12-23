@@ -9,8 +9,7 @@ NUC 10-08 实查 206 篇 essence_annotated_at 非空、direction_subtype 空、r
      永远判不出 direction_subtype, 不筛就每轮重标、remaining 不收敛); 默认路径不变; --reannotate 不加 essence 过滤
   §2 count_unannotated_essence.count_remaining(only_missing_subtype=True) 走 subtype_backfill_candidates —— 和抽取
      同一个函数 (两边不一致就不收敛); 默认 count 路径不变
-  §3 worker /annotate-essence: only_missing_subtype → --only-missing-subtype
-  §4 backfill-essence.yml: mode 输入存在、missing_subtype 时 remaining 与 pass 吃同一个 $COUNT_FLAG (D-100 直跑)
+  §3 backfill-essence.yml: mode 输入存在、missing_subtype 时 remaining 与 pass 吃同一个 $COUNT_FLAG (D-100 直跑)
 """
 from __future__ import annotations
 
@@ -20,7 +19,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
-from secret_mask import mask_secrets  # noqa: E402
 
 
 class _Q:
@@ -117,43 +115,24 @@ def main() -> int:
         fails.append(f"§2 默认 count 判据变了 (应走 count=exact 的 7): n={n} {sb.log}")
 
     # §3
-    try:
-        import worker.app as w
-        from fastapi.testclient import TestClient
-    except ImportError as exc:
-        print(f"  ⚠️ §3 跳过 (import 失败: {mask_secrets(str(exc))}); CI 的 python job 装了 worker 依赖, 那里会跑")
-        w = None
-    if w is not None:
-        seen: list[list[str]] = []
-        w._run = lambda script, args: seen.append(list(args)) or {"ok": True, "returncode": 0, "stdout_tail": "", "stderr_tail": ""}
-        w._check_auth = lambda *_a, **_k: None
-        c = TestClient(w.app)
-        c.post("/annotate-essence", json={"project": "P", "limit": 3, "only_missing_subtype": True})
-        if "--only-missing-subtype" not in seen[-1]:
-            fails.append(f"§3 worker 没把 only_missing_subtype 映成 --only-missing-subtype: {seen[-1]}")
-        c.post("/annotate-essence", json={"project": "P", "limit": 3})
-        if "--only-missing-subtype" in seen[-1]:
-            fails.append("§3 不传 only_missing_subtype 不该带 flag")
-
-    # §4
     import yaml
     wf = yaml.safe_load((HERE.parent / ".github" / "workflows" / "backfill-essence.yml").read_text(encoding="utf-8"))
     inputs = (wf.get("on") or wf.get(True) or {}).get("workflow_dispatch", {}).get("inputs", {})
     mode = inputs.get("mode") or {}
     if sorted(mode.get("options") or []) != ["missing_subtype", "pending"] or mode.get("default") != "pending":
-        fails.append(f"§4 backfill-essence.yml 的 mode 输入形状不对: {mode}")
+        fails.append(f"§3 backfill-essence.yml 的 mode 输入形状不对: {mode}")
     runs = "\n".join(st.get("run") or "" for st in wf["jobs"]["backfill"]["steps"])
     # D-100 之后 pass 直跑 (不再 curl worker): remaining 与 pass 必须吃【同一个】$COUNT_FLAG, 否则两边判据不一致就不收敛
     for needle in ("count_unannotated_essence.py \"$PROJECT\" $COUNT_FLAG", "annotate_essence_pass.py \"$PROJECT\" --limit \"$BATCH\" $COUNT_FLAG", '"missing_subtype" ]; then COUNT_FLAG="--only-missing-subtype"'):
         if needle not in runs:
-            fails.append(f"§4 workflow 里缺: {needle}")
+            fails.append(f"§3 workflow 里缺: {needle}")
 
     for f in fails:
         print("  ❌", f)
     if fails:
         print(f"❌ essence subtype backfill: {len(fails)} 条不过")
         return 1
-    print("✅ essence subtype backfill: §1 fetch 判据 · §2 count 同判据 · §3 worker 映射 · §4 workflow 接线 全过")
+    print("✅ essence subtype backfill: §1 fetch 判据 · §2 count 同判据 · §3 workflow 接线 全过")
     return 0
 
 

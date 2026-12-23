@@ -1,7 +1,9 @@
 # 飞轮馆员服务 (FastAPI on Railway) 依赖。
-# 上限锁到下一个 major (与 R-017 同理念: 防一次 fresh install 拉到 breaking major)。
-# 真要升 major 前: 看 changelog → staging smoke test → 一次升一个。
-fastapi>=0.110,<1.0
-uvicorn[standard]>=0.29,<1.0
-supabase>=2.0,<3.0
-anthropic>=0.40,<1.0
+# 仓根 requirements.txt 转引这一份, Railway 三个服务构建时都先装它, 再装自己那份。
+# 版本照 2026-12-22 04:23 UTC librarian 那次成功构建实际装的钉死 (Python 3.12)。
+# 要升级: 看 changelog → staging smoke test → 一次升一个; 三份一起改 (worker / onboarder / librarian, 同一个包写同一个版本,
+# scripts/check_audit_hardening.py 会查)。
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
+supabase==2.34.3
+anthropic==0.125.0

@@ -22,6 +22,7 @@ ci_move_proof.py —— 把 ci.yml 的内联 heredoc 块【逐字】搬进 scrip
 另外把正文里【读】__file__ / sys.argv / sys.path、调 chdir、import subprocess 的地方列出来要人看一眼(不判红):
   这几样在「stdin 喂 heredoc」和「跑文件」两种跑法下不一样。
 
+只认「搬成 scripts/check_x.py」这一种搬法; 2026-12-22 (ROC-11) 那批搬进 scripts/ci/、用 python - < 喂的不归它管, 拿它比那次会红。
 挡【不】住: 合并以后脚本照样会被改 —— 这只是 PR 时的证明。基线换了(别人先合了改这两块的 PR)就对新基线重跑,
   漏搬的改动会在 (d) 红。
 

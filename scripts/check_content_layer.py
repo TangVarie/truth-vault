@@ -232,8 +232,6 @@ def s5_other_writers() -> None:
     subs = [{"name": "s1", "content_format": "x", "target_audience": ["通用"], "layer": "P"}]
     E.write_essence_back(SB(), "n1", "m", parsed, ("s1", subs), dry_run=False, content_sha="abc")
     assert captured and "content_layer" not in captured[0] and "layer" not in captured[0], captured
-    src = (Path(__file__).resolve().parent / "sync_truth_vault_baokuan_to_sanshengliubu.py").read_text(encoding="utf-8")
-    assert "content_layer" not in src
     print("  §5 别的写入方不碰: essence 写回 (含子方向配置里多写的 layer) 没有 content_layer ✓")
 
 
