@@ -13019,3 +13019,21 @@ owner：「先出名单」→ 看过逐条对照的名单后回「备份后删�
 - 按最初点头的数删满 315 条：给 owner 看名单时说的是「新的一份身份也改对了」，那 1 条不符合。
 - 顺手清掉其余 `source_removed`（约 515 行）：是运营改稿前的旧版，不是重复，要不要处理由 owner 另定（同 D-085「续」）。
 - 趁这次给新插的评论补判：要花钱，和其余没判的一起定。
+
+---
+
+## D-287 · 工作台快照函数的时限单独放宽到 30 秒；中转站余额用现有钥匙问不到，流程图拿掉那一格（2026-12-24，owner「两件都做」；接 D-263、D-274）
+
+**1. 快照时限**：每天给效果工作台拍快照的 `truth_vault.workbench_take_snapshot(date)`，以前跟着 PostgREST 每条请求的 8 秒走。记录里 37 次调用平均 4.4 秒、最慢 7.2 秒（之前文档写的 5.9 秒过时了），离上限不到 1 秒。
+- 2026-12-24 09:14 UTC 在生产库跑：`ALTER FUNCTION truth_vault.workbench_take_snapshot(DATE) SET statement_timeout = '30s';` 加 `NOTIFY pgrst, 'reload schema';`。读回核过：函数体没变（和仓里 `schemas/workbench_v1.sql` 一样），SECURITY DEFINER 和授权没变，别的请求照旧 8 秒，PostgREST 日志里看到重新读了一遍结构。
+- 仓里的 SQL 写进函数头，整份重跑不会退回 8 秒；`check_workbench_snapshot.py`、`check_workbench_pg.sql` 钉着。撞了上限照旧隔 20 秒再试一次，两次加起来 80 秒，不到留给跨零点的 2 分钟。
+- 退回：`ALTER FUNCTION truth_vault.workbench_take_snapshot(DATE) RESET statement_timeout;` 再 `NOTIFY pgrst, 'reload schema';`。
+
+**2. 中转站余额**（L-24）：gateway-probe 加了 `balance` 选项（`scripts/probe_relay_balance.py`），用夜跑那两把钥匙向主站、备用站各问 7 个常见的免费接口，只发 GET，不发模型请求。公开日志里只有接口、http 码和字段是哪一类，没有数字。
+- 两家回的一样：钥匙是「不限额」的，额度接口给的是占位数，用量接口只有用了多少；账户还剩多少要登进后台、或者用账户令牌才看得到。
+- 所以按 L-24 写好的第二条路走：流程图把「中转站余额」那一格拿掉，51 格变 50 格（linkcheck）。以后仍由 owner 每周登进后台看，或在后台开余额提醒。
+
+**Rejected**：
+- 向 owner 要账户令牌接到后台服务上：它不只能看余额，新版软件里还能建、改、删钥匙，为一个数字放一把这么大的权限不值。
+- 拿「用了多少」倒推还剩多少：充值要人手工记，漏记一次就错，错的「够用」比没有更糟。
+- 整个 API 都放宽到 30 秒：慢查询会占着连接，写作台和面板也走这条路。
