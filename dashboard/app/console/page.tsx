@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
@@ -11,108 +12,132 @@ import LiveMonitor from "@/components/LiveMonitor";
 import type { PortState } from "@/lib/dashboard-data";
 import { ageHours, bjShort } from "@/lib/time";
 import HoverTip from "@/components/HoverTip";
+import ConsoleMatrix from "@/components/ConsoleMatrix";
 import ConsoleNav from "@/components/ConsoleNav";
 
-/** /console = 内部座舱(登录后)· BOLD BLOCKS · 含策略机理。数据全来自真库聚合视图。 */
+/**
+ * /console = 内部座舱(登录后), 含策略机理。数据全来自真库聚合视图。固定深色。
+ * 这一屏最大的是「策略 × 受众」那张矩阵和旁边青色面板里的篇数, 因为做策略的人来就是为了看哪种说法对谁写了多少、哪一格还是空的。
+ * 总量收成一条细的; 只有心跳停了的端口能排到它前面。
+ */
 export const metadata: Metadata = { robots: { index: false, follow: false }, title: "内部座舱 · BYWOOD" };
 export const dynamic = "force-dynamic";
 
-const BG = "#0A0A0B", PANEL = "#141416", BORD = "rgba(255,255,255,0.08)";
-const SAGE = "#DDE6D6", OLIVE = "#B0A41C", LAV = "#BFB9E6", CORAL = "#F2542D", LIME = "#C6F24E", INKC = "#0E0E0E", MUTE = "#8A8F98", AMBER = "#E8A83C";
-const sans = "var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif";
+// 端口的状态色, 和 components/LiveMonitor.tsx 里的逐字一样 (那边拿它判断圆点实心还是空心)。名字还是老的, 因为 scripts/check_console_pulse.py 逐字核下面用到它们的几行:
+// LIME 在线 (现在是深青) · OLIVE 陈旧 (橘) · CORAL 掉线 (红) · MUTE 不判 (灰); LAV 只在旧灯里用, 和在线同色。
+const LIME = "#1F9D96", OLIVE = "#C2470F", CORAL = "#D92B3C", MUTE = "#8A8F98", LAV = LIME;
 const VAL: Record<string, string> = { negative: "负向", positive: "正向", neutral: "中性", mixed: "复合" };
 const INT: Record<string, string> = { high: "强", medium: "中", mid: "中", low: "弱" };
 
-const MATRIX_HOVER_CSS =
-  Array.from({ length: 7 }, (_, i) => `.mgrid:has(.mcell[data-col="${i}"]:hover) .mcol[data-col="${i}"]{color:#fff}`).join("") +
-  Array.from({ length: 8 }, (_, i) => `.mgrid:has(.mcell[data-row="${i}"]:hover) .mrow-l[data-row="${i}"]{color:#fff}`).join("");
-
 const css = `
-.cw{max-width:1280px;margin:0 auto;padding:0 20px 64px}
-.cg{display:grid;grid-template-columns:repeat(12,1fr);gap:16px;align-items:stretch}
-.cg>*{min-width:0}
-.s12{grid-column:span 12}.s8{grid-column:span 8}.s6{grid-column:span 6}.s4{grid-column:span 4}
-.cc{border-radius:24px;padding:26px 28px}
-.ct{background:${PANEL};border:1px solid ${BORD};border-radius:20px;padding:20px 24px}
-.ct h2,.ct h3{margin:0;font-weight:800;letter-spacing:-.01em}
-.ct h2{font-size:22px}.ct h3{font-size:16px}
-.canchor{scroll-margin-top:84px}
-.cbar{position:sticky;top:0;z-index:40;background:rgba(10,10,11,.88);backdrop-filter:blur(8px);border-bottom:1px solid ${BORD};margin-bottom:16px}
-.cbar>div{max-width:1280px;margin:0 auto;padding:8px 20px;display:flex;align-items:center;justify-content:space-between;gap:0 16px;flex-wrap:wrap}
-.cbar .g{display:flex;align-items:center;gap:4px 18px;flex-wrap:wrap}
-.cnav{display:inline-flex;align-items:center;gap:7px;min-height:44px;border:0;background:none;padding:0;color:#cfd3da;font:600 14px ${sans};text-decoration:none;white-space:nowrap;cursor:pointer}
-.cnav:hover{color:#fff}
-.cv{display:flex;flex-wrap:wrap;align-items:flex-end;gap:22px clamp(28px,5vw,72px);margin:0}
-.cv>div{display:flex;flex-direction:column-reverse}
-.cv dt{margin-top:6px;font-size:14px;font-weight:600;opacity:.66}
-.cv dd{margin:0;font-size:clamp(28px,3vw,42px);font-weight:800;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
-.cv>div:first-child{margin-right:auto}
-.cv>div:first-child dd{font-size:clamp(56px,8vw,112px);letter-spacing:-.05em;line-height:.9}
-.csay{margin:0;font-size:clamp(20px,2.7vw,36px);font-weight:700;letter-spacing:-.015em;line-height:1.35}
+.cw{max-width:1392px;margin:0 auto;padding:0 clamp(16px,2.8vw,40px) 64px}
+.cw>section{margin-top:clamp(40px,4.4vw,64px)}
+.cw>section.tight{margin-top:24px}
+.cw h2{font-size:20px;font-weight:700;line-height:1.4;color:var(--t1)}
+.cw h3{font-size:16px;font-weight:700;color:var(--t1)}
+.canchor{scroll-margin-top:80px}
+.cbar{position:sticky;top:0;z-index:40;background:var(--bg);border-bottom:1px solid var(--border)}
+.cbar>div{max-width:1392px;margin:0 auto;padding:6px clamp(16px,2.8vw,40px);display:flex;align-items:center;justify-content:space-between;gap:0 16px;flex-wrap:wrap}
+.cbar .g{display:flex;align-items:center;gap:4px 24px;flex-wrap:wrap}
+.cbar .g:last-child{gap:0;margin-right:-12px}
+.cbar .logo{gap:10px;color:var(--t1);font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}
+.cbar .navk{color:var(--t2);font-variant-numeric:tabular-nums}
+.cbar .navk:hover{color:var(--t1)}
+.cbar .navk.late{color:var(--accent)}
+.cn-seg{position:relative;display:flex;align-items:center}
+.cn-pill{position:absolute;left:0;top:0;border-radius:var(--radius-control);background:var(--field);pointer-events:none;transition:transform 200ms var(--ease-io),opacity 150ms var(--ease-out);will-change:transform}
+.cn-sec{position:relative;z-index:1;display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border-radius:var(--radius-control);font-size:14px;font-weight:600;color:var(--t2);text-decoration:none;white-space:nowrap;transition:color 200ms var(--ease-out)}
+.cn-sec::before{content:"";position:absolute;inset:-4px 0}
+.cn-sec:hover{color:var(--t1)}
+/* 选中那一格自己也是青底: 滑块没量出来 (脚本还没跑) 时就靠它; 有滑块时等它滑到了再盖上 */
+.cn-sec.on{color:var(--ink);background-color:var(--field);transition:color 200ms var(--ease-out),background-color 0s 200ms}
+.cv{display:flex;flex-wrap:wrap;align-items:baseline;gap:16px clamp(28px,4.4vw,64px)}
+.cv>div{display:flex;flex-direction:row-reverse;align-items:baseline;gap:10px}
+.cv dt{font-size:14px;color:var(--t3)}
+.cv dd{margin:0;font-family:var(--f-num);font-size:26px;font-weight:700;font-stretch:108%;line-height:1.1;color:var(--t1);font-variant-numeric:tabular-nums lining-nums;white-space:nowrap}
+.csay{max-width:22em;font-size:clamp(24px,2.7vw,38px);font-weight:700;line-height:1.4;color:var(--t1)}
 .csay span{display:inline-block}
-.clists{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px clamp(20px,2.6vw,36px);margin-top:18px}
-.clists h3 span{margin-left:6px;font-weight:600;color:${MUTE}}
-.crow{display:grid;grid-template-columns:84px minmax(0,1fr) 46px;gap:10px;align-items:center;min-height:32px;font-size:14px}
-.crow>span:first-child{color:#cfd3da;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.crow b{text-align:right;font-variant-numeric:tabular-nums}
-.ctrack{height:8px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden}
-.ctrack i{display:block;height:100%;border-radius:99px}
-@keyframes c-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-.c-bar{transform-origin:left;animation:c-grow .9s var(--ease-out-strong) both}
-.ctab{width:100%;margin-top:10px;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
-.ctab th{padding:6px 0;font-size:14px;font-weight:600;color:${MUTE};text-align:right}
-.ctab td{padding:9px 0;border-top:1px solid ${BORD};text-align:right}
+.mx-h{margin:0 0 16px}
+.csay+.mx-h{margin-top:32px}
+.mx{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,340px);gap:24px}
+.mx-scroll{order:1;min-width:0;overflow-x:auto;scrollbar-width:thin}
+.mx-grid{display:grid;grid-template-columns:88px repeat(var(--cols),minmax(64px,1fr));min-width:560px;font-size:14px}
+.mx-grid>[role=row]{display:contents}
+.mx-c{padding:0 4px 8px;text-align:center;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-r{position:sticky;left:0;z-index:1;display:flex;align-items:center;padding-right:8px;background:var(--bg);color:var(--t2);white-space:nowrap}
+.mx-c.on,.mx-r.on{color:var(--t1);font-weight:700}
+.mx-cell{display:flex;align-items:center;justify-content:center;gap:6px;height:68px;border:0;border-top:1px solid var(--border);background:none;color:var(--t2);font:600 14px/1 var(--f-num);font-variant-numeric:tabular-nums;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.mx-cell i{flex:none;display:grid;place-items:center;border-radius:50%;background:#2E5F5C;color:#fff;font-style:normal;transition:transform 150ms var(--ease-out),background-color 150ms var(--ease-out)}
+.mx-cell .none{width:14px;height:14px;border:1.5px dashed var(--t4);background:none}
+.mx-cell:hover i:not(.none){background:#3F827E}
+.mx-cell:active i{transform:scale(.92)}
+.mx-cell:focus-visible{outline-offset:-3px;border-radius:var(--radius-control)}
+.mx-cell[aria-selected=true]{color:var(--t1);background:var(--tint)}
+.mx-cell[aria-selected=true] i:not(.none){background:var(--field);color:var(--ink)}
+.mx-cell[aria-selected=true] .none{border-color:var(--field)}
+.mx-pick{order:2;display:flex;flex-direction:column;min-width:0;padding:28px;border-radius:var(--radius-container);background:var(--field);color:var(--ink)}
+.mx-who{font-size:20px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.mx-n{display:flex;align-items:baseline;gap:8px;margin:auto 0;padding:24px 0;font-size:24px;font-weight:700}
+.mx-n b{font-family:var(--f-num);font-size:clamp(96px,10vw,148px);font-weight:800;font-stretch:112%;letter-spacing:-.05em;line-height:.8;font-variant-numeric:lining-nums}
+.mx-n span{font-size:40px;line-height:1.2}
+.mx-pick dl{border-top:2px solid var(--ink)}
+.mx-pick dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid rgba(20,20,20,.2)}
+.mx-pick dl>div:last-child{border:0;padding-bottom:0}
+.mx-pick dt{min-width:0;font-size:14px;overflow-wrap:anywhere}
+.mx-pick dd{margin:0;font-family:var(--f-num);font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.clists{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px clamp(24px,3vw,48px);margin-top:16px}
+.clists h3{padding-bottom:8px;border-bottom:1px solid var(--rule)}
+.clists h3 span{margin-left:8px;font-size:14px;font-weight:400;color:var(--t3)}
+.crow{display:grid;grid-template-columns:88px minmax(0,1fr) 48px;gap:12px;align-items:center;min-height:36px;font-size:14px;color:var(--t2)}
+.crow>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crow b{text-align:right;font-family:var(--f-num);font-variant-numeric:tabular-nums;color:var(--t2)}
+.crow.top>span:first-child,.crow.top b{color:var(--t1);font-weight:700}
+.ctrack{height:10px}
+.ctrack i{display:block;height:100%;border-radius:3px;background:var(--border-strong)}
+.top .ctrack i{background:var(--field)}
+.cpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(40px,4vw,56px) clamp(32px,5vw,80px)}
+.ctab{width:100%;margin-top:12px;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.ctab th{padding:4px 0 8px;font-size:14px;font-weight:400;color:var(--t3);text-align:right}
+.ctab td{height:44px;padding:4px 0;border-top:1px solid var(--border);text-align:right}
 .ctab :is(th,td):first-child{text-align:left}
-.ctab td:first-child{font-weight:700}
-.cf{width:100%;margin-top:6px;font-size:15px;font-variant-numeric:tabular-nums}
-.cf tr{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(0,4fr) 72px 72px 84px;grid-template-areas:"n b r c e";gap:0 18px;align-items:center;min-height:52px;border-top:1px solid ${BORD}}
-.cf thead tr{border-top:0;min-height:40px}
-.cf th{font-size:14px;font-weight:600;color:${MUTE};text-align:right}
+.ctab td:first-child{font-weight:600;color:var(--t1)}
+.cval{display:grid;gap:4px;margin-top:12px;font-size:14px}
+.cval>span{display:flex;align-items:center;justify-content:center;color:var(--t3)}
+.cval>.l{justify-content:flex-start;color:var(--t2)}
+.cval>.v{min-height:44px;border-radius:var(--radius-control);background:var(--fill);color:var(--t1);font:600 14px/1 var(--f-num);font-variant-numeric:tabular-nums}
+.cval>.v.top{background:var(--field);color:var(--ink);font-weight:800}
+.cf{width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+.cf tr{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(0,4fr) 72px 72px 84px;grid-template-areas:"n b r c e";gap:0 20px;align-items:center;min-height:56px;border-top:1px solid var(--border)}
+.cf thead tr{border-top:0;min-height:44px;border-bottom:1px solid var(--rule)}
+.cf tbody tr:first-child{border-top:0}
+.cf th{font-size:14px;font-weight:400;color:var(--t3);text-align:right}
+.cf th:first-child{font-size:20px;font-weight:700;color:var(--t1)}
 .cf :is(th,td){padding:0}
 .cf td{text-align:right}
 .cf :is(th,td):nth-child(1){grid-area:n;text-align:left}.cf :is(th,td):nth-child(2){grid-area:b;text-align:left}.cf :is(th,td):nth-child(3){grid-area:r}.cf :is(th,td):nth-child(4){grid-area:c}.cf :is(th,td):nth-child(5){grid-area:e}
-.cf td:first-child{font-weight:700;overflow-wrap:anywhere}
-.cf td:first-child span{margin-left:8px;font-weight:500;color:${MUTE}}
-.cfb{display:flex;align-items:center;gap:3px}
-.cfb i{height:20px;border-radius:5px;flex:none;width:calc((100% - 96px)*var(--r))}
-.cfb b{margin-left:8px;font-weight:800;white-space:nowrap}
-.cfb b span{font-weight:600;color:#aeb4bd}
-.csure{background:${CORAL}}
-.cguess{border:1px solid ${CORAL};background:repeating-linear-gradient(135deg,rgba(242,84,45,.55) 0 3px,transparent 3px 7px)}
+.cf td:first-child{font-weight:700;color:var(--t1);overflow-wrap:anywhere}
+.cf td:first-child span{margin-left:8px;font-weight:400;color:var(--t3)}
+.cfb{display:flex;align-items:center;gap:2px}
+.cfb i{height:24px;border-radius:4px;flex:none;width:calc((100% - 104px)*var(--r))}
+.cfb b{margin-left:10px;font-family:var(--f-num);font-size:18px;font-weight:700;color:var(--t1);white-space:nowrap}
+.cfb b span{font-size:14px;font-weight:500;color:var(--t2)}
+.csure{background:var(--field)}
+.cguess{border:1px solid var(--field);background:repeating-linear-gradient(135deg,rgba(126,209,205,.6) 0 2px,transparent 2px 7px)}
+.call{background:var(--border-strong)}
+.cwarn{margin-left:16px;color:var(--accent);font-weight:600}
 .ckey{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin:0 6px 0 16px}
-.cend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;margin-top:14px;font-size:14px;color:${MUTE}}
-.ccal{min-height:44px;padding:0 20px;border:1px solid rgba(255,255,255,.24);border-radius:999px;background:none;color:#fff;font:600 15px ${sans};cursor:pointer}
-.cdraw{position:fixed;inset:0 0 0 auto;width:min(460px,100vw);height:100dvh;max-height:none;margin:0;padding:20px 28px 40px;overflow:auto;border:0;border-left:1px solid ${BORD};background:#17171A;color:#e5e7eb;font-size:15px;line-height:1.65}
-.cdraw::backdrop{background:rgba(0,0,0,.6)}
-.cdraw h2{margin:0;font-size:22px;font-weight:800}
-.cdraw dt{margin-top:18px;font-weight:700;color:#fff}
-.cdraw dd{margin:2px 0 0;color:#cfd3da}
+.cend{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-top:40px;font-size:14px;color:var(--t3)}
 .cprint{display:none}
 @media print{.cprint{display:block;position:fixed;top:0;right:0;font-size:12px;color:#000}.cbar{position:static}}
 @media(max-width:1100px){.clists{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:920px){.s8,.s6,.s4{grid-column:span 12}}
-@media(max-width:560px){.cbar{top:-52px}.cbar .g{display:contents}.cbar .cn-seg{order:1}.cbar .g:last-child>:not(:first-child){order:2}.cbar>div{gap:0 10px}.cbar .cn-sec{padding:0 9px}.canchor{scroll-margin-top:68px}.cg{gap:12px}.ct{padding:18px}.cc{padding:22px}.clists{grid-template-columns:minmax(0,1fr)}.cv>div:first-child{flex-basis:100%}.cv>div:not(:first-child){flex:1 1 40%}.cf td:first-child span{display:block;margin:0}.cf tr{grid-template-columns:minmax(0,1fr) 52px 48px 62px;grid-template-areas:"n r c e" "b b b b";gap:6px 8px;padding:10px 0}}
-@media(max-width:380px){.cbar>div{gap:0 7px;padding:8px 14px}.cbar .cn-seg{gap:2px}.cbar .cn-sec{padding:0 7px}}
-.cn-seg{position:relative;display:flex;gap:6px;align-items:center}
-.cn-pill{position:absolute;left:0;top:0;border-radius:999px;background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.16);box-sizing:border-box;pointer-events:none;transition:transform 260ms var(--ease-out-strong),opacity 120ms var(--ease-out);will-change:transform}
-.cn-sec{position:relative;z-index:1;display:inline-flex;align-items:center;min-height:40px;font-size:14px;font-weight:600;color:${MUTE};text-decoration:none;padding:0 14px;white-space:nowrap;transition:color 160ms var(--ease-out)}
-.cn-sec.on{color:#fff}
-.cwide:focus-visible{outline:2px solid rgba(255,255,255,.6);outline-offset:4px;border-radius:8px}
-.cn-sec:focus-visible{outline:2px solid rgba(255,255,255,0.6);outline-offset:2px;border-radius:999px}
-@keyframes cn-busy-pulse{0%,100%{opacity:.72}50%{opacity:.45}}
-.cn-busy{animation:cn-busy-pulse 1s var(--ease-in-out) infinite;pointer-events:none}
-@media(prefers-reduced-motion:reduce){.cn-pill{transition:none}.cn-busy{animation:none;opacity:.72}}
-.mgrid{display:grid;gap:4px;margin-top:12px;font-size:14px;font-variant-numeric:tabular-nums}
-.mrow{display:contents}
-.mcol{color:${MUTE};text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color 140ms var(--ease-out)}
-.mrow-l{position:sticky;left:0;z-index:1;background:${PANEL};color:#cfd3da;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;transition:color 140ms var(--ease-out)}
-.mcell{display:flex;align-items:center;justify-content:center;min-height:42px;border-radius:8px;font-weight:700}
-.mcell:hover{outline:1px solid rgba(255,255,255,0.55);outline-offset:-1px}
-${MATRIX_HOVER_CSS}
-.cw-empty{margin:14px 0 4px;color:${MUTE};font-size:15px}
-.cw-fail{display:flex;flex-wrap:wrap;align-items:center;gap:16px 24px;background:${CORAL};color:${INKC};padding:28px}
-.cw-fail b{font-size:clamp(26px,3.4vw,44px);font-weight:800;letter-spacing:-.02em;line-height:1.1}
-.cw-fail a{display:inline-flex;align-items:center;min-height:48px;margin-left:auto;padding:0 24px;border-radius:999px;background:${INKC};color:#fff;font-size:16px;font-weight:700;text-decoration:none}
+@media(max-width:920px){.mx{grid-template-columns:minmax(0,1fr)}.mx-scroll{order:3}.mx-pick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 20px;padding:20px}.mx-who{align-self:center}.mx-n{margin:0;padding:0;font-size:18px}.mx-n b{font-size:64px}.mx-n span{font-size:24px}.mx-pick dl{grid-column:1/-1;border-top-width:1px}.mx-pick dl>div{padding:8px 0}.cpair{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.cbar{top:-50px}.cbar .g{display:contents}.cbar .cn-seg{order:1;margin-left:-14px}.cbar .g:last-child>:not(:first-child){order:2}.cbar>div{gap:0 8px}.cbar .cn-sec{padding:0 12px}.cbar .navk{padding:0 8px}.canchor{scroll-margin-top:72px}.cv{gap:16px 24px}.cv>div{flex:1 1 40%;flex-direction:column-reverse;gap:4px}.clists{grid-template-columns:minmax(0,1fr)}.cf td:first-child span{display:block;margin:0}.cf tr{grid-template-columns:minmax(0,1fr) 52px 48px 62px;grid-template-areas:"n r c e" "b b b b";gap:8px;padding:12px 0}.cf thead tr{padding-top:0}.cf thead th:nth-child(2){grid-column:1/-1}.ckey:first-of-type{margin-left:12px}}
+@media(max-width:380px){.cbar>div{gap:0 4px;padding:6px 12px}.cbar .cn-sec{padding:0 9px}.cbar .navk{padding:0 5px}}
+.cw-empty{margin:12px 0 4px;color:var(--t3);font-size:14px}
+.cw-warn{display:flex;align-items:center;gap:12px;padding:18px 22px;border-radius:var(--radius-container);background:var(--tint-accent);color:var(--t1);font-size:18px;font-weight:700}
+.cw-warn::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--accent-mark)}
+.cw-fail{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:32px;min-height:60svh}
+.cw-fail b{font-size:clamp(32px,4.8vw,64px);font-weight:700;line-height:1.3;color:var(--t1)}
 `;
 
 // 实时监测条里事件流的内部叫法(对外看板用组件自带的对外说法, 见 components/LiveMonitor.tsx)
@@ -131,22 +156,19 @@ type Row = { label: string; n: number; rate: number };
 function QuietEmpty() {
   return <p className="cw-empty">没读到,或样本不够</p>;
 }
-function HitList({ title, kinds, items, color }: { title: string; kinds?: number; items: Row[]; color: string }) {
+/** 一张榜: 命中率最高的那条是青的, 别的灰。items 已经按命中率排好 */
+function HitList({ title, kinds, items }: { title: string; kinds?: number; items: Row[] }) {
   const max = Math.max(...items.map((i) => i.rate), 1);
   return (
     <div>
       <h3>{title}{kinds ? <span>{kinds} 种</span> : null}</h3>
-      {items.length === 0 ? <QuietEmpty /> : (
-        <div style={{ marginTop: 8 }}>
-          {items.slice(0, 7).map((it, i) => (
-            <div key={it.label} className="crow">
-              <span title={it.label}>{it.label}</span>
-              <span className="ctrack"><i className="c-bar" style={{ width: `${Math.max(3, (it.rate / max) * 100)}%`, background: color, animationDelay: `${i * 0.05}s` }} /></span>
-              <b>{it.rate}%</b>
-            </div>
-          ))}
+      {items.length === 0 ? <QuietEmpty /> : items.slice(0, 7).map((it) => (
+        <div key={it.label} className={`crow${it.rate === max ? " top" : ""}`}>
+          <span title={it.label}>{it.label}</span>
+          <span className="ctrack"><i style={{ width: `${Math.max(3, (it.rate / max) * 100)}%` }} /></span>
+          <b>{it.rate}%</b>
         </div>
-      )}
+      ))}
     </div>
   );
 }
@@ -180,7 +202,6 @@ export default async function ConsolePage() {
   const levOrder = Array.from(new Set(matrix.map((m) => m.lever))).sort((a, b) => tot("lever", b) - tot("lever", a)).slice(0, 8);
   const audOrder = Array.from(new Set(matrix.map((m) => m.audience))).sort((a, b) => tot("audience", b) - tot("audience", a)).slice(0, 7);
   const mIdx = new Map(matrix.map((m) => [`${m.lever}|${m.audience}`, m.n]));
-  const mMax = Math.max(...matrix.map((m) => m.n), 1);
   const valOrder = Array.from(new Set(valence.map((v) => v.valence)));
   const intOrder = Array.from(new Set(valence.map((v) => v.intensity)));
   const vIdx = new Map(valence.map((v) => [`${v.valence}|${v.intensity}`, v]));
@@ -227,7 +248,7 @@ export default async function ConsolePage() {
   const alerts = v7Ports.filter((_, i) => i < heartbeat.length && heartbeat[i] !== "online").map((p) => p.name);
   // 端口那份没读到时不画旧灯: 那几个计数会写成 0、灯还是绿的
   const trouble = !pulse || alerts.length > 0;
-  // 顶栏的读数时刻 = 库里最近一次更新; 今天的只写几点, 超过 48 小时变琥珀色
+  // 顶栏的读数时刻 = 库里最近一次更新; 今天的只写几点, 超过 48 小时变橘色
   const lastRead = bjShort(pulse?.last_update), nowBj = bjShort(pulse?.server_now ?? new Date().toISOString());
   const readAge = ageHours(pulse?.last_update, pulse?.server_now);
   const readAt = lastRead.split(" ")[0] === nowBj.split(" ")[0] ? lastRead.split(" ")[1] : lastRead;
@@ -238,7 +259,7 @@ export default async function ConsolePage() {
   const split = projects.length > 0;
   const intentMax = Math.max(...intent.map((x) => x.hit_rate), 1);
   const totals = (
-    <section id={trouble ? undefined : "态势"} className="s12 cc canchor" style={{ background: SAGE, color: INKC }}>
+    <section id={trouble ? undefined : "态势"} className="tight canchor" aria-label="总量">
       <dl className="cv">
         {vitals.map((v) => <div key={v.k}><dt>{v.k}</dt><dd>{v.v}</dd></div>)}
       </dl>
@@ -247,7 +268,7 @@ export default async function ConsolePage() {
   const frontMax = Math.max(...projectPerf.map((p) => Math.max(p.hits, verifiedOf.get(p.project_id) ?? 0)), 1);
 
   return (
-    <main style={{ minHeight: "100vh", background: BG, color: "#fff", fontFamily: sans }}>
+    <main data-theme="dark">
       <style dangerouslySetInnerHTML={{ __html: css }} />
       <p className="cprint">内部,勿外发</p>
       <h1 className="sr-only">ROC 座舱</h1>
@@ -255,160 +276,155 @@ export default async function ConsolePage() {
       <header className="cbar">
         <div>
           <div className="g">
-            <Link href="/" aria-label="BYWOOD · ROC 座舱,回公开首页" style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 44, fontWeight: 800, fontSize: 18, color: "#fff", textDecoration: "none" }}>BYWOOD <span style={{ color: MUTE }}>· ROC 座舱</span></Link>
+            <Link href="/" aria-label="BYWOOD · ROC 座舱,回公开首页" className="logo"><img src="/brand/bywood-horizontal-white.svg" alt="" width={163} height={20} />ROC 座舱</Link>
             {o.ok && <ConsoleNav sections={[{ id: "态势", label: "态势" }, { id: "挖掘", label: "挖掘" }, { id: "战线", label: "战线" }]} />}
           </div>
           <div className="g">
-            <Link href="/console" data-console-navlink className="cnav" aria-label={`库里最近一次更新 ${lastRead},点一下重读`} title={`库里最近一次更新 ${lastRead},点一下重读`} style={readAge === null || readAge > 48 ? { color: AMBER } : undefined}>{readAt}<RefreshIcon /></Link>
-            {showWorkbench && <Link href="/console/workbench" data-console-navlink className="cnav">工作台</Link>}
-            <Link href="/board" data-console-navlink className="cnav">数据看板</Link>
-            <form action="/api/auth/logout" method="POST"><button type="submit" className="cnav">登出</button></form>
+            <Link href="/console" data-console-navlink className={`navk${readAge === null || readAge > 48 ? " late" : ""}`} aria-label={`库里最近一次更新 ${lastRead},点一下重读`} title={`库里最近一次更新 ${lastRead},点一下重读`}>{readAt}<RefreshIcon /></Link>
+            {showWorkbench && <Link href="/console/workbench" data-console-navlink className="navk">工作台</Link>}
+            <Link href="/board" data-console-navlink className="navk">数据看板</Link>
+            <form action="/api/auth/logout" method="POST"><button type="submit" className="navk">登出</button></form>
           </div>
         </div>
       </header>
 
       <div className="cw">
-        <div className="cg">
-          {/* 整页没读到: 只说这一件事, 不摆一屏 0 */}
-          {!o.ok ? (
-            <section className="s12 cc cw-fail" role="alert">
-              <b>没读到库,数都不显示。</b>
-              <a href="/console">再读一次</a>
-            </section>
-          ) : (
-            <>
-              {/* ── 态势: 有心跳停了 (或者没读到) 先看它; 都在跑就先看总量, 端口那条放后面 ── */}
-              {!trouble && totals}
-              <section id={trouble ? "态势" : undefined} className="s12 ct canchor" aria-label="端口在不在线">{!pulse ? <p className="cw-empty" role="status" style={{ margin: 0, color: AMBER, fontWeight: 600 }}>端口在不在线没读到</p> : <LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={portsTotal} live={false} labels={MONITOR_LABELS} alerts={alerts} />}</section>
-              {trouble && totals}
+        {/* 整页没读到: 只说这一件事, 不摆一屏 0 */}
+        {!o.ok ? (
+          <section className="cw-fail" role="alert">
+            <b>没读到库,数都不显示。</b>
+            <a href="/console" className="btn">再读一次</a>
+          </section>
+        ) : (
+          <>
+            {/* ── 态势: 有心跳停了 (或者没读到) 先看它; 都在跑就先看总量, 端口那条放后面 ── */}
+            {!trouble && totals}
+            <section id={trouble ? "态势" : undefined} className="tight canchor" aria-label="端口在不在线">{!pulse ? <p className="cw-warn" role="status">端口在不在线没读到</p> : <LiveMonitor ports={livePorts} annotated={pulse?.annotated_n ?? o.essence} notes={o.notes} online={onlinePorts} total={portsTotal} live={false} labels={MONITOR_LABELS} alerts={alerts} />}</section>
+            {trouble && totals}
 
-              {/* ── 挖掘 ── */}
-              {say && (
-                <section id="挖掘" className="s12 cc canchor" style={{ background: CORAL, color: INKC }}>
-                  <p className="csay">{say.map((x) => <span key={x}>{x}</span>)}</p>
-                </section>
+            {/* ── 挖掘 ── */}
+            <section id="挖掘" className="canchor">
+              {say && <p className="csay">{say.map((x) => <span key={x}>{x}</span>)}</p>}
+              <h2 className="mx-h">策略 × 受众的篇数</h2>
+              {levOrder.length === 0 || audOrder.length === 0 ? <QuietEmpty /> : (
+                <ConsoleMatrix
+                  levers={levOrder} audiences={audOrder}
+                  counts={levOrder.map((l) => audOrder.map((a) => mIdx.get(`${l}|${a}`) ?? 0))}
+                  leverRate={Object.fromEntries(leverPerf.map((l) => [l.lever, l.hit_rate]))}
+                  audienceRate={Object.fromEntries(audience.map((a) => [a.audience, a.hit_rate]))}
+                />
               )}
-              <section id={say ? undefined : "挖掘"} className="s12 ct canchor">
-                <h2>命中率</h2>
-                <div className="clists">
-                  <HitList title="情绪杠杆" kinds={o.levers} color={CORAL} items={leverPerf.map((l) => ({ label: l.lever, n: l.n, rate: l.hit_rate }))} />
-                  <HitList title="人性原型" color={LAV} items={archetypes.map((a) => ({ label: a.archetype, n: a.n, rate: a.hit_rate }))} />
-                  <HitList title="受众" kinds={o.audiences} color={OLIVE} items={audience.map((a) => ({ label: a.audience, n: a.n, rate: a.hit_rate }))} />
-                  <HitList title="内容形态" color={LIME} items={formats.map((f) => ({ label: f.fmt, n: f.n, rate: f.hit_rate }))} />
-                </div>
-              </section>
-              <section className="s8 ct">
-                <h2>策略 × 受众的篇数</h2>
-                {levOrder.length === 0 || audOrder.length === 0 ? <QuietEmpty /> : (
-                  <div className="cwide" style={{ overflowX: "auto" }} tabIndex={0} role="group" aria-label="策略 × 受众的篇数,可以左右滑">
-                    <div className="mgrid" style={{ minWidth: 520, gridTemplateColumns: `80px repeat(${audOrder.length},1fr)` }}>
-                      <div className="mrow">
-                        <span className="mrow-l" />
-                        {audOrder.map((a, j) => <span key={a} className="mcol" data-col={j} title={a}>{a}</span>)}
-                      </div>
-                      {levOrder.map((lev, i) => (
-                        <Cells key={lev} lev={lev} idx={i} audOrder={audOrder} mIdx={mIdx} mMax={mMax} />
-                      ))}
-                    </div>
+            </section>
+            <section>
+              <h2>命中率</h2>
+              <div className="clists">
+                <HitList title="情绪杠杆" kinds={o.levers} items={leverPerf.map((l) => ({ label: l.lever, n: l.n, rate: l.hit_rate }))} />
+                <HitList title="人性原型" items={archetypes.map((a) => ({ label: a.archetype, n: a.n, rate: a.hit_rate }))} />
+                <HitList title="受众" kinds={o.audiences} items={audience.map((a) => ({ label: a.audience, n: a.n, rate: a.hit_rate }))} />
+                <HitList title="内容形态" items={formats.map((f) => ({ label: f.fmt, n: f.n, rate: f.hit_rate }))} />
+              </div>
+            </section>
+            <section className="cpair">
+              <div>
+                <h2>效价 × 强度的命中率</h2>
+                {valOrder.length === 0 || intOrder.length === 0 ? <QuietEmpty /> : (
+                  <div className="cval" style={{ gridTemplateColumns: `48px repeat(${intOrder.length},1fr)` }}>
+                    <span />
+                    {intOrder.map((it) => <span key={it}>{INT[it] ?? it}</span>)}
+                    {valOrder.map((va) => (
+                      <Fragment key={va}>
+                        <span className="l">{VAL[va] ?? va}</span>
+                        {intOrder.map((it) => {
+                          const rate = vIdx.get(`${va}|${it}`)?.hit_rate ?? 0;
+                          return <span key={it} className={`v${rate === vMax ? " top" : ""}`} aria-label={`${VAL[va] ?? va} · ${INT[it] ?? it}: ${rate}%`}>{rate ? rate + "%" : ""}</span>;
+                        })}
+                      </Fragment>
+                    ))}
                   </div>
                 )}
-              </section>
-              <div className="s4" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                <section className="ct" style={{ flex: 1 }}>
-                  <h2>效价 × 强度的命中率</h2>
-                  {valOrder.length === 0 || intOrder.length === 0 ? <QuietEmpty /> : (
-                    <div className="mgrid" style={{ gridTemplateColumns: `44px repeat(${intOrder.length},1fr)` }}>
-                      <span />
-                      {intOrder.map((it) => <span key={it} className="mcol">{INT[it] ?? it}</span>)}
-                      {valOrder.map((va) => (
-                        <Fragmentish key={va} va={va} intOrder={intOrder} vIdx={vIdx} vMax={vMax} />
-                      ))}
-                    </div>
-                  )}
-                </section>
-                <section className="ct">
-                  <h2>触达集中在谁身上</h2>
-                  {!reach ? <QuietEmpty /> : (
-                    <div style={{ marginTop: 8 }}>
-                      {[{ l: "前 1% 内容", v: reach.top1_share }, { l: "前 5% 内容", v: reach.top5_share }, { l: `${reach.hit_note_pct}% 爆款`, v: reach.hit_reach_share }].map((r) => (
-                        <div key={r.l} className="crow"><span>{r.l}</span><span className="ctrack"><i style={{ width: `${Math.min(100, r.v)}%`, background: CORAL }} /></span><b>{r.v}%</b></div>
-                      ))}
-                    </div>
-                  )}
-                </section>
               </div>
-              <section className="s6 ct">
+              <div>
+                <h2>触达集中在谁身上</h2>
+                {!reach ? <QuietEmpty /> : (
+                  <div style={{ marginTop: 8 }}>
+                    {[{ l: "前 1% 内容", v: reach.top1_share }, { l: "前 5% 内容", v: reach.top5_share }, { l: `${reach.hit_note_pct}% 爆款`, v: reach.hit_reach_share }].map((r, i) => (
+                      <div key={r.l} className={`crow${i === 2 ? " top" : ""}`}><span>{r.l}</span><span className="ctrack"><i style={{ width: `${Math.min(100, r.v)}%` }} /></span><b>{r.v}%</b></div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div>
                 <h2>意图</h2>
                 {intent.length === 0 ? <QuietEmpty /> : (
                   <table className="ctab">
                     <thead><tr><th scope="col"><span className="sr-only">意图</span></th><th scope="col" style={{ width: "50%", textAlign: "left" }}>命中率</th><th scope="col">篇数</th></tr></thead>
                     <tbody>
                       {intent.map((it) => (
-                        <tr key={it.intent}>
+                        <tr key={it.intent} className={it.hit_rate === intentMax ? "top" : undefined}>
                           <td>{it.intent === "traffic" ? "种草" : it.intent === "conversion" ? "转化" : it.intent}</td>
-                          <td><span style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 52px", gap: 10, alignItems: "center" }}><span className="ctrack"><i style={{ width: `${Math.max(2, (it.hit_rate / intentMax) * 100)}%`, background: LIME }} /></span><b>{it.hit_rate}%</b></span></td>
+                          <td><span style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 52px", gap: 12, alignItems: "center" }}><span className="ctrack"><i style={{ width: `${Math.max(2, (it.hit_rate / intentMax) * 100)}%` }} /></span><b>{it.hit_rate}%</b></span></td>
                           <td>{comma(it.n)}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 )}
-              </section>
-              <section className="s6 ct">
+              </div>
+              <div>
                 <h2>爆款分档</h2>
                 {funnel.length === 0 ? <QuietEmpty /> : (
                   <table className="ctab">
                     <thead><tr><th scope="col"><span className="sr-only">档</span></th><th scope="col">篇均曝光</th><th scope="col">读完率</th><th scope="col">互动率</th></tr></thead>
                     <tbody>
-                      {funnel.map((f) => <tr key={f.tier}><td>{f.tier}</td><td style={{ fontWeight: 700 }}>{cnNum(f.avg_imp)}</td><td>{f.read_rate}%</td><td>{f.inter_rate}%</td></tr>)}
+                      {funnel.map((f) => <tr key={f.tier}><td>{f.tier}</td><td style={{ fontWeight: 700, color: "var(--t1)" }}>{cnNum(f.avg_imp)}</td><td>{f.read_rate}%</td><td>{f.inter_rate}%</td></tr>)}
                     </tbody>
                   </table>
                 )}
-              </section>
+              </div>
+            </section>
 
-              {/* ── 战线: 实心 = 人工确认, 斜纹 = 数值推断 ── */}
-              <section id="战线" className="s12 ct canchor">
-                <h2 className="sr-only">战线</h2>
-                {projectPerf.length === 0 ? <QuietEmpty /> : (
-                  <table className="cf">
-                    <thead><tr><th scope="col" style={{ color: "#fff", fontSize: 22, fontWeight: 800 }}>战线</th><th scope="col">爆款{split ? <><span className="ckey csure" />人工确认<span className="ckey cguess" />数值推断</> : <span style={{ marginLeft: 16, color: AMBER }}>没读到哪些是人工确认</span>}</th><th scope="col">命中率</th><th scope="col">内容</th><th scope="col">曝光</th></tr></thead>
-                    <tbody>
-                      {projectPerf.map((p) => {
-                        const verified = verifiedOf.get(p.project_id) ?? 0;
-                        const inferred = Math.max(0, p.hits - verified);
-                        return (
-                          <tr key={p.project_id}>
-                            <td>{flabel(p.project_id)}{p.category && <span>{p.category}</span>}</td>
-                            <td><div className="cfb">
-                              {!split && <><i style={{ "--r": (p.hits / frontMax).toFixed(4), background: MUTE } as React.CSSProperties} /><b>{comma(p.hits)}</b></>}
-                              {verified > 0 && <i className="csure" style={{ "--r": (verified / frontMax).toFixed(4) } as React.CSSProperties} />}
-                              {split && inferred > 0 && <i className="cguess" style={{ "--r": (inferred / frontMax).toFixed(4) } as React.CSSProperties} />}
-                              {split && <b>{comma(verified)}{inferred > 0 && <span title="数值推断,没经人工确认"> +{comma(inferred)}</span>}</b>}
-                            </div></td>
-                            <td>{p.hit_rate}%</td>
-                            <td>{comma(p.notes)}</td>
-                            <td>{p.total_imp > 0 ? cnNum(p.total_imp) : "—"}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                )}
-              </section>
-            </>
-          )}
-        </div>
+            {/* ── 战线: 实心 = 人工确认, 斜纹 = 数值推断 ── */}
+            <section id="战线" className="canchor">
+              <h2 className="sr-only">战线</h2>
+              {projectPerf.length === 0 ? <QuietEmpty /> : (
+                <table className="cf">
+                  <thead><tr><th scope="col">战线</th><th scope="col">爆款{split ? <><span className="ckey csure" />人工确认<span className="ckey cguess" />数值推断</> : <span className="cwarn">没读到哪些是人工确认</span>}</th><th scope="col">命中率</th><th scope="col">内容</th><th scope="col">曝光</th></tr></thead>
+                  <tbody>
+                    {projectPerf.map((p) => {
+                      const verified = verifiedOf.get(p.project_id) ?? 0;
+                      const inferred = Math.max(0, p.hits - verified);
+                      return (
+                        <tr key={p.project_id}>
+                          <td>{flabel(p.project_id)}{p.category && <span>{p.category}</span>}</td>
+                          <td><div className="cfb">
+                            {!split && <><i className="call" style={{ "--r": (p.hits / frontMax).toFixed(4) } as React.CSSProperties} /><b>{comma(p.hits)}</b></>}
+                            {verified > 0 && <i className="csure" style={{ "--r": (verified / frontMax).toFixed(4) } as React.CSSProperties} />}
+                            {split && inferred > 0 && <i className="cguess" style={{ "--r": (inferred / frontMax).toFixed(4) } as React.CSSProperties} />}
+                            {split && <b>{comma(verified)}{inferred > 0 && <span title="数值推断,没经人工确认"> +{comma(inferred)}</span>}</b>}
+                          </div></td>
+                          <td>{p.hit_rate}%</td>
+                          <td>{comma(p.notes)}</td>
+                          <td>{p.total_imp > 0 ? cnNum(p.total_imp) : "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          </>
+        )}
         {/* 收回公开钥匙的读权限之前, 先在这里看到「只读角色」(L-21) */}
         <footer className="cend">
-          <button type="button" className="ccal" popoverTarget="caliber">口径</button>
+          <button type="button" className="btn sec" popoverTarget="caliber">口径</button>
           <span>读库身份 · {usesConsoleRole() ? "只读角色" : "公开钥匙"}</span>
         </footer>
       </div>
       {/* 全页的口径只在这一处 (TV D-277); 同一份也写在 dashboard/README.md「座舱口径」 */}
-      <div id="caliber" popover="auto" className="cdraw" role="dialog" aria-label="口径">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div id="caliber" popover="auto" className="draw" role="dialog" aria-label="口径">
+        <div>
           <h2>口径</h2>
-          <button type="button" className="ccal" popoverTarget="caliber" popoverTargetAction="hide">关上</button>
+          <button type="button" className="btn sec" popoverTarget="caliber" popoverTargetAction="hide">关上</button>
         </div>
         <dl>
           <dt>爆</dt><dd>最终评论过线,含我方铺评。命中率高只说明更容易过评论线 (W-64)。</dd>
@@ -422,31 +438,5 @@ export default async function ConsolePage() {
       </div>
       <HoverTip />
     </main>
-  );
-}
-
-function Cells({ lev, idx, audOrder, mIdx, mMax }: { lev: string; idx: number; audOrder: string[]; mIdx: Map<string, number>; mMax: number }) {
-  return (
-    <div className="mrow">
-      <span className="mrow-l" data-row={idx} title={lev}>{lev}</span>
-      {audOrder.map((a, j) => {
-        const n = mIdx.get(`${lev}|${a}`) ?? 0;
-        const r = n / mMax;
-        return <span key={a} className="mcell" data-row={idx} data-col={j} title={`${lev} × ${a}: ${n}`} style={{ background: n === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, color: r > 0.9 ? INKC : "#fff" }}>{n || ""}</span>;
-      })}
-    </div>
-  );
-}
-function Fragmentish({ va, intOrder, vIdx, vMax }: { va: string; intOrder: string[]; vIdx: Map<string, { hit_rate: number; n: number }>; vMax: number }) {
-  return (
-    <>
-      <span className="mrow-l">{VAL[va] ?? va}</span>
-      {intOrder.map((it) => {
-        const cell = vIdx.get(`${va}|${it}`);
-        const rate = cell?.hit_rate ?? 0;
-        const r = rate / vMax;
-        return <span key={it} title={`${VAL[va] ?? va} · ${INT[it] ?? it}: ${rate}%`} className="mcell" style={{ background: rate === 0 ? "rgba(255,255,255,0.03)" : `rgba(242,84,45,${(0.12 + r * 0.8).toFixed(2)})`, color: r > 0.9 ? INKC : "#fff" }}>{rate ? rate + "%" : ""}</span>;
-      })}
-    </>
   );
 }

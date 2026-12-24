@@ -428,15 +428,15 @@ test("单个视图出错 (supabase-js 回 {data:null,error}, 不抛): 其余视�
   }
 });
 
-test("座舱 LiveMonitor (live=false): 不出算法生成的事件, 只列端口真实计数, 停了的端口放大排在前面; 在线数按比例上色; 不是绿色的端口不动; /board (live=true) 照旧出事件, 只有灰色的端口不动", () => {
+test("座舱 LiveMonitor (live=false): 不出算法生成的事件, 只列端口真实计数, 停了的端口放大排在前面; 在线数按比例上色; 不在跑的端口圆点空心; /board (live=true) 照旧出事件, 只有灰色的端口空心", () => {
   const React = require("react");
   const { renderToStaticMarkup } = require("react-dom/server");
   const LM = loadTs("components/LiveMonitor.tsx").default;
-  const LIME = "#C6F24E", OLIVE = "#B0A41C", CORAL = "#F2542D", MUTE = "#8A8F98";
+  const ON = "#1F9D96", STALE = "#C2470F", DOWN = "#D92B3C", MUTE = "#8A8F98";
   const ports = [
-    { name: "写作台", color: CORAL, val: "掉线 12-13 18:30 · 血缘 55 篇" },
-    { name: "飞书投放表", color: OLIVE, val: "陈旧 12-13 10:29 · 1,850 条" },
-    { name: "指标快照", color: LIME, val: "在线 12-13 10:29 · 6,400 快照" },
+    { name: "写作台", color: DOWN, val: "掉线 12-13 18:30 · 血缘 55 篇" },
+    { name: "飞书投放表", color: STALE, val: "陈旧 12-13 10:29 · 1,850 条" },
+    { name: "指标快照", color: ON, val: "在线 12-13 10:29 · 6,400 快照" },
     { name: "essence 解析", kind: "parse", color: MUTE, val: "已标注 1,420/1,850" },
     { name: "ssll 资产库", color: MUTE, val: "最近 12-13 11:02 · 142 条" },
   ];
@@ -455,18 +455,18 @@ test("座舱 LiveMonitor (live=false): 不出算法生成的事件, 只列端口
   assert.deepEqual([...bad[1].matchAll(/<b>(.*?)<\/b>/g)].map((m) => m[1]), ["写作台", "飞书投放表"]);
   assert.ok(bad.index < inner.indexOf("端口在线"));
   assert.ok(!render({ ports, online: 3, total: 3, live: false }).includes('class="lm-bad"'), "都在线时不该有大块");
-  // 圆点动画只给绿色端口 (这里只有「指标快照」一个)
+  // 实心圆点只给在跑的端口 (这里只有「指标快照」一个)
   assert.equal((inner.match(/class="lm-dot"/g) ?? []).length, 1);
-  // 在线数颜色: 部分在线橄榄、0 个红、全在线绿
-  assert.equal(onlineColor(inner), OLIVE);
-  assert.equal(onlineColor(render({ ports, online: 0, total: 3, live: false })), CORAL);
-  assert.equal(onlineColor(render({ ports, online: 3, total: 3, live: false })), LIME);
+  // 在线数颜色: 部分在线橘、0 个红、全在线青
+  assert.equal(onlineColor(inner), STALE);
+  assert.equal(onlineColor(render({ ports, online: 0, total: 3, live: false })), DOWN);
+  assert.equal(onlineColor(render({ ports, online: 3, total: 3, live: false })), ON);
 
-  // 对外看板 (live=true): 照旧出事件 (一行); 在线数有一个在跑就是绿的, 一个都没有就和端口一样灰 (「0/5」不写成绿的); 灰色 (数据不新) 的两个端口不动, 另外 3 个还在动
+  // 对外看板 (live=true): 照旧出事件 (一行); 在线数有一个在跑就是青的, 一个都没有就和端口一样灰 (「0/5」不写成青的); 灰色 (数据不新) 的两个端口空心, 另外 3 个实心
   const pub = render({ ports, online: 3, total: 7, live: true });
   assert.ok(Object.values(EVENT_LINES).some((re) => re.test(text(pub))), text(pub));
   assert.equal((pub.match(/class="lm-dot"/g) ?? []).length, 3);
-  assert.equal(onlineColor(pub), LIME);
+  assert.equal(onlineColor(pub), ON);
   assert.equal(onlineColor(render({ ports, online: 0, total: 7, live: true })), MUTE);
 });
 
@@ -528,7 +528,7 @@ test("/board 手机宽度: Top 爆款表列宽走 .bf-hits-grid (≤560px 收窄
   assert.ok(svgTag && !/display:/.test(svgTag), svgTag);
   const list = html.match(/<ol class="sd-list"[^>]*>([\s\S]*?)<\/ol>/);
   assert.ok(list && !/style="[^"]*display:/.test(list[0].slice(0, list[0].indexOf(">"))), "sd-list 上不许写 inline display");
-  assert.equal((list[1].match(/<li /g) ?? []).length, 5);
+  assert.equal((list[1].match(/<li\b/g) ?? []).length, 5);
   for (const t of ["解构", "大书库 · 经验卡库", "AI 管理员", "去中心化 · 全国真人网络", "新爆款 · 复利回流"]) assert.ok(list[1].includes(t), t);
 });
 
@@ -540,7 +540,10 @@ test("累计曝光: 首页、/board 大数、各战线加起来是同一个数, 
   const { fronts, totalImp } = propsWith(board.tree, "fronts");
   assert.equal(fronts.reduce((s, f) => s + f.dImp, 0), totalImp);
   assert.ok(fronts.length > 5);
-  assert.equal(new Set(fronts.slice(0, 8).map((f) => f.color)).size, Math.min(8, fronts.length), "两条战线撞了颜色: 爆款榜的条靠颜色对上面积图");
+  // 爆款榜和面积图靠名字对上 (不再一条战线一个颜色): 名字不许重, 榜上的名字都要在图里找得到
+  const labels = fronts.map((f) => f.label), hits = propsWith(board.tree, "hits").hits;
+  assert.equal(new Set(labels).size, labels.length, "两条战线撞了名字: 爆款榜靠名字对上面积图");
+  assert.ok(hits.length > 0 && hits.every((h) => labels.includes(h.label)), JSON.stringify(hits.map((h) => h.label)));
   assert.match(home.html, new RegExp(`<dt>累计内容曝光[\\s\\S]*?</dt><dd>${cnNum(totalImp)}</dd>`), `首页不是 ${cnNum(totalImp)}`);
   assert.ok(board.text.includes(`${cnNum(totalImp)} 累计内容曝光`), "/board 大数不是这个数");
   assert.equal(board.text.split(cnNum(totalImp)).length - 1, 1, "/board 上总曝光只写一遍 (TV D-277)");
@@ -559,7 +562,7 @@ test("累计曝光: 首页、/board 大数、各战线加起来是同一个数, 
   const realUseState = React.useState;
   const scope = loadTs("components/BoardFrontScope.tsx", { react: { ...React, useState: (init) => (init === null ? [dark[0].id, () => {}] : realUseState(init)) } });
   const picked = renderToStaticMarkup(React.createElement(scope.default, { fronts, totalImp, hits: [], oOk: true, oBaokuan: 1, oNotes: 1 },
-    React.createElement(scope.BoardHeroCard, { span: "" }), React.createElement(scope.BoardFunnelCard))).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    React.createElement(scope.BoardHeroCard, { span: "" }), React.createElement(scope.BoardHitRateCard))).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   assert.match(picked, /— .*食饮 · 曝光未回收 .*520 内容资产/);
 
   // 合成量的算法没动: 总数 = 真实 + 补到 1 亿 + 真实 × 0.6, 其中「真实」按原来的估法算 (拿掉估算, 对外总数会变高)
@@ -642,7 +645,7 @@ test("/board 取数失败 (o.ok=false) 不对外显示一屏 0: 数字都是「�
   assert.ok(!live.includes("公开战绩快照同步中"));
 });
 
-test("爆款数只有一个说法: /board 漏斗、各战线加起来、首页都是有人工状态的那个数, /board 上只写一遍", async () => {
+test("爆款数只有一个说法: /board 命中方块、各战线加起来、首页都是有人工状态的那个数, /board 上只写一遍", async () => {
   const { comma } = loadTs("config/showcase.ts");
   const views = viewsWithDarkFront();
   const home = await renderPublic("app/page.tsx", views);
@@ -652,7 +655,7 @@ test("爆款数只有一个说法: /board 漏斗、各战线加起来、首页�
   assert.equal(fronts.reduce((s, f) => s + f.dBk, 0), oBaokuan, "各战线加起来对不上总数");
   assert.equal(fronts.find((f) => f.label.includes("食饮")).dBk, 0, "只有推断爆款的战线又算进来了");
   assert.match(home.html, new RegExp(`<dt>展示爆款</dt><dd>${n}</dd>`), "首页");
-  assert.equal(board.text.split(`${n} 展示爆款`).length - 1, 1, "/board 漏斗口");
+  assert.equal(board.text.split(`${n} 展示爆款`).length - 1, 1, "/board 命中方块里的数");
   assert.equal(board.text.match(new RegExp(`(?<![\\d,.])${n}(?![\\d,.%])`, "g")).length, 1, "/board 上爆款总数只写一遍 (TV D-277)");
 });
 
