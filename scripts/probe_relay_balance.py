@@ -22,10 +22,12 @@ TARGETS = {"primary": ("ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY"),
            "backup": ("ANTHROPIC_BASE_URL_BACKUP", "ANTHROPIC_API_KEY_BACKUP")}
 # new-api / one-api 用 sk- 钥匙能问的三个 + 要账户令牌的一个 (没有就回 success=否) + 别家常见的两个
 FIELDS = {
-    "/api/usage/token/": ("total_available", "total_granted", "total_used", "unlimited_quota", "expires_at"),
+    "/api/usage/token/": ("total_available", "total_granted", "total_used", "unlimited_quota", "expires_at",
+                          "user_quota", "user_quota.total_available", "user_quota.total_used"),
     "/v1/dashboard/billing/subscription": ("hard_limit_usd", "soft_limit_usd", "system_hard_limit_usd", "access_until"),
     "/v1/dashboard/billing/usage": ("total_usage",),
     "/api/user/self": ("success", "quota", "used_quota"),
+    "/api/status": ("success", "version", "quota_per_unit", "display_in_currency", "quota_display_type"),
     "/v1/usage": ("balance", "remaining", "unit"),
     "/user/balance": ("is_available", "balance_infos"),
 }
@@ -62,6 +64,8 @@ def describe(path: str, body) -> str:
     if not isinstance(body, dict):
         return "JSON, 不是一段"
     inner = {**body, **body["data"]} if isinstance(body.get("data"), dict) else body
+    if isinstance(inner.get("user_quota"), dict):          # 新版 new-api: 钥匙允许查账户额度时, 账户余额在这一段里
+        inner = {**inner, **{f"user_quota.{k}": v for k, v in inner["user_quota"].items()}}
     seen = [f"{name}={kind(inner[name])}" for name in FIELDS[path] if name in inner]
     return "、".join(seen) or "JSON, 没有认得的字段"
 
