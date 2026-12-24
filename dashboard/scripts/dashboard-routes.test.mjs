@@ -1434,3 +1434,10 @@ test("工作台: 有事的项目展开、没事的收成一行; 名字只在字�
   const rows = base.status.rows.map((r) => ({ ...r, day: ago(3) }));
   assert.match(plain(await render({ status: ok(rows) })), /快照是 3 天前的/);
 });
+
+test("深色的每一层改了 --primary 就要跟着重写 --focus: 不然键盘焦点框是墨色, 在深底上看不见", () => {
+  const css = fs.readFileSync(path.join(DASH_ROOT, "app/globals.css"), "utf8");
+  const layers = css.match(/--primary: [^\n]*/g) ?? [];
+  assert.equal(layers.length, 3, "浅色、深色、跟系统走的深色");
+  for (const line of layers.slice(1)) assert.match(line, /--focus: var\(--primary\);/);
+});

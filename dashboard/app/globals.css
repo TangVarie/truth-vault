@@ -29,7 +29,7 @@
   --border: rgba(0, 0, 0, .08); --border-strong: #DADEDE;
   --hl: rgba(20, 20, 20, .1); --hl2: rgba(20, 20, 20, .6); --rule: #141414;
   --scrim: rgba(20, 20, 20, .48);
-  --focus: var(--primary);
+  --focus: var(--primary);   /* 变量在哪一层写就在哪一层算好再往下传: 深色那两层改了 --primary, 这一行也得跟着再写一遍 */
 
   --f-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, system-ui, sans-serif;
   --f-dsp: "BW Display", Archivo, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
@@ -46,7 +46,7 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --primary: #7ED1CD; --primary-dark: #5DBBB6; --on-primary: #101212;
+  --primary: #7ED1CD; --primary-dark: #5DBBB6; --on-primary: #101212; --focus: var(--primary);
   --accent: #FF8A57; --tint-accent: #3A2417;
   --danger: #E8575C; --danger-deep: #FF9A9E;
   --tint: #17302F;
@@ -58,7 +58,7 @@
 @media (prefers-color-scheme: dark) {
   [data-theme="auto"] {
     color-scheme: dark;
-    --primary: #7ED1CD; --primary-dark: #5DBBB6; --on-primary: #101212;
+    --primary: #7ED1CD; --primary-dark: #5DBBB6; --on-primary: #101212; --focus: var(--primary);
     --accent: #FF8A57; --tint-accent: #3A2417;
     --danger: #E8575C; --danger-deep: #FF9A9E;
     --tint: #17302F;

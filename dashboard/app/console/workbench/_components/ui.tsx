@@ -139,6 +139,7 @@ export const css = `
 .wb-quiet>details>summary::after{grid-column:2;grid-row:1}
 }
 @media(max-width:640px){.wb-tw td:first-child{white-space:normal;min-width:132px;max-width:190px}.wb-cut a{flex-basis:148px;gap:8px;padding:14px}.wb-lock{grid-template-columns:minmax(0,1fr)}.wb-lock input{height:72px;font-size:24px}.wb-lock .btn{height:60px;font-size:18px}.wb-bar .g{gap:12px}.wb-bar .navk{padding:0 8px}.wb-bar .logo img{height:16px}}
+@media(max-width:480px){.wb-bar .logo{display:none}}
 `;
 
 export function fmt(n: number | null | undefined): string {
