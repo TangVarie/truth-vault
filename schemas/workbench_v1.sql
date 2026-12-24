@@ -134,6 +134,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 SET client_min_messages = warning
+SET statement_timeout = '30s'   -- D-287: PostgREST 每条请求默认 8 秒, 这个函数单独放宽 (它照函数自己的设置执行); 函数体没动
 AS $fn$
 DECLARE
     -- 规则常量 (docs/35 第 2 节)。scripts/check_workbench.py 钉住它们和文档一致; 改了要升 c_rule_version。

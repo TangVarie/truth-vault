@@ -8,14 +8,14 @@ scripts/check_workbench_pg.sql。
      夜跑的运行记录不拍, 读不到「拍没拍」照拍; 手动: 今天定时的夜跑跑完了才拍, 勾了 force 照拍, 但夜跑没跑完时拍的不算「今天
      拍过」; 夜跑结束了、入库那一步没跑完 (入库之前就红了、排队时被挤掉), 三种起法都说「入库那一步没跑完」、不拍, 不说
      「还没跑完」, force 拍的不许诺「夜跑跑完之后替换它」。按本仓实测的起跑时刻 (晚 4 到 11 小时, 夜跑跑 1 到 4 小时) 走一遍; 一天走下来 (北京上午 force → 夜跑之后那一趟
-     撞 8 秒上限 → 兜底补上); 钟往前走 (读 GitHub 要时间): 拍之前离北京零点不到 2 分钟就不拍
+     撞 30 秒上限 → 兜底补上); 钟往前走 (读 GitHub 要时间): 拍之前离北京零点不到 2 分钟就不拍
   §2 「今天拍没拍」: 只认本 workflow 今天 (北京日期) 别的那几趟里「拍好了」那一步跑成了; 自己这一趟、昨天的、跳过的不算;
      「今天的夜跑跑完没有」: 只认 Daily TV sync 今天 (北京日期) 定时起的那一趟或 nightly 那一趟 (D-198) status = completed,
      入库那一步 success / failure (什么结论都一样); 绿了、入库那一步没跑的 (闸说不跑) 当它没有; 别的结论没跑到入库就是
      NOT_SYNCED (今天还有没跑完的那一趟就是 False);
      GitHub 的接口出错 → 查不到; 读夜跑出错先重试 3 次 (5 / 15 / 30 秒), 中途读到了照常拍, 没有 token 不等
-  §3 没拍成看得见、只打计数和状态词: 缺 secret / 没装依赖 / SQL 没跑 / 8 秒上限 / 别的错 / 读不到夜跑, 都是一行、带 --strict 退 2
-     (workflow 带着它, D-269), 该跳过的带了也退 0; 撞 8 秒上限隔 20 秒再调一次, 只一次, 别的错不重调;
+  §3 没拍成看得见、只打计数和状态词: 缺 secret / 没装依赖 / SQL 没跑 / 30 秒上限 / 别的错 / 读不到夜跑, 都是一行、带 --strict 退 2
+     (workflow 带着它, D-269), 该跳过的带了也退 0; 撞 30 秒上限隔 20 秒再调一次, 只一次, 别的错不重调;
      地址、钥匙、报错正文、回包里多出来的键一个字都不出; 拍成了才往 GITHUB_OUTPUT 写 taken=true, 而且只写一次;
      没拍成时不许许诺「兜底会再试一次」
   §4 调用的样子: 走 truth_vault 的 rpc, 不传参数 (p_day 只给 CI); 回包的键、块名和 schemas/workbench_v1.sql 对得上
@@ -34,7 +34,7 @@ scripts/check_workbench_pg.sql。
      nightly_done_today() 认了手动跑的夜跑 / 不认 nightly / 认了还在跑的 / 按 UTC 日期算 / 不看入库那一步 /
      闸说不跑的那一趟当成跑完了或 NOT_SYNCED / 结束了没入库的不回 NOT_SYNCED / 读夜跑出错不重试  → §2
   ③ take() 把报错正文拼进短代码 / taken_lines() 原样打印回包 / 没拍成又写「会再试一次」 / 带 --strict 没拍成还退 0 /
-     读不到夜跑当成该跳过的 / 撞了 8 秒上限不再调、或者调个没完 / 第二次才拍成却不说  → §3
+     读不到夜跑当成该跳过的 / 撞了 30 秒上限不再调、或者调个没完 / 第二次才拍成却不说  → §3
   ④ rpc 传了 p_day / 换了函数名                                              → §4
   ⑤ workflow 的 workflows 写成文件名 / 加 conclusion 过滤 (job 或哪一步的 if) / 停掉、挪走装依赖那一步 /
      兜底排到北京零点之后 / 拍快照那一步加回 continue-on-error 或去掉 --strict / 装依赖那一步去掉 continue-on-error /
@@ -389,7 +389,7 @@ def check_decide() -> None:
             assert ("夜跑跑完之后照常拍、替换它" in out) != ended and ("不会再有" in out) == ended, (what, out)
         _no_leak(what, out)
 
-    # 一天走下来: 北京 09:00 勾 force 拍了一份 (夜跑之前) → 夜跑跑完之后那一趟撞了 8 秒上限 → 兜底在夜跑跑完之后起来,
+    # 一天走下来: 北京 09:00 勾 force 拍了一份 (夜跑之前) → 夜跑跑完之后那一趟撞了 30 秒上限 → 兜底在夜跑跑完之后起来,
     # 要补上: force 那一趟不算「今天拍过」。每一趟「拍好了」跑没跑, 照它自己写进 GITHUB_OUTPUT 的那一行定。
     def marker(outs):
         return MARK_OK if outs == ["taken=true"] else MARK_SKIPPED
@@ -583,7 +583,7 @@ def check_never_red() -> None:
         ("没装依赖", DB_ENV, W.NoDeps(), "没装 supabase", 1),
         ("SQL 没跑 (PGRST202)", DB_ENV, FakeAPIError("PGRST202"), "还没建", 1),
         ("SQL 没跑 (42883)", DB_ENV, FakeAPIError("42883"), "还没建", 1),
-        ("8 秒上限", DB_ENV, FakeAPIError("57014"), "8 秒上限 (57014)", 2),
+        ("30 秒上限", DB_ENV, FakeAPIError("57014"), "30 秒上限 (57014)", 2),
         ("别的库错", DB_ENV, FakeAPIError("XX000"), "调用失败 (FakeAPIError:XX000)", 1),
         ("连不上", DB_ENV, ConnectionError(f"{URL_CANARY} {ERR_CANARY}"), "调用失败 (ConnectionError)", 1),
         ("钥匙格式不对", DB_ENV, RuntimeError(f"{KEY_CANARY} 不是 service_role"), "调用失败 (RuntimeError)", 1),
@@ -598,15 +598,15 @@ def check_never_red() -> None:
             e = dict(env, **NIGHTLY_ENV)
             rc, out, outs, n = run_main(["--event", ev], env=e, api=api, now=now, call=boom)
             assert rc == 0 and want in out and outs == ["taken=false"] and n == ncall, (what, ev, rc, out, outs, n)
-            assert SLEPT == [W.TIMEOUT_RETRY_S] * (n - 1), f"{what}: 只有撞了 8 秒上限才隔一会儿再调一次: {SLEPT}"
+            assert SLEPT == [W.TIMEOUT_RETRY_S] * (n - 1), f"{what}: 只有撞了 30 秒上限才隔一会儿再调一次: {SLEPT}"
             assert len(out.strip().splitlines()) == 1, f"{what}: 只打一行: {out}"
             _no_leak(what, out)
             assert "会再试一次" not in out and "北京约 23 点" not in out, f"{what}: 兜底不一定赶得上, 不许许诺: {out}"
-            if what in ("8 秒上限", "别的库错", "连不上", "钥匙格式不对"):
+            if what in ("30 秒上限", "别的库错", "连不上", "钥匙格式不对"):
                 assert retry[ev] in out, f"{what} ({ev}): 要说怎么再试: {out}"
             rc, _o, _x, _n = run_main(["--event", ev, "--strict"], env=e, api=api, now=now, call=boom)
             assert rc == 2, f"{what}: --strict 才非 0"
-    # 第一次撞了 8 秒上限、隔 20 秒再调成了: 算今天拍过, 多一行照实说; 加起来不到离零点留的 2 分钟
+    # 第一次撞了 30 秒上限、隔 20 秒再调成了: 算今天拍过, 多一行照实说; 加起来不到离零点留的 2 分钟
     tries = [FakeAPIError("57014"), None]
 
     def slow_once():
@@ -617,8 +617,8 @@ def check_never_red() -> None:
     rc, out, outs, n = run_main(["--event", "workflow_run", "--strict"], env=dict(DB_ENV, **NIGHTLY_ENV), now=now,
                                 api=fake_api(nightly=night_done)[0], call=slow_once)
     assert rc == 0 and n == 2 and SLEPT == [20] and outs == ["taken=true"] and "拍好了" in out, (rc, n, SLEPT, out)
-    assert "第一次撞了 8 秒上限, 隔 20 秒再调才拍成" in out.splitlines()[-1], out
-    assert timedelta(seconds=W.TIMEOUT_RETRY_S + 2 * 8) < W.MIDNIGHT_MARGIN
+    assert "第一次撞了 30 秒上限, 隔 20 秒再调才拍成" in out.splitlines()[-1], out
+    assert timedelta(seconds=W.TIMEOUT_RETRY_S + 2 * W.LIMIT_S) < W.MIDNIGHT_MARGIN
     # 不拍的几种: 不调用, taken=false, 只打一行; 该跳过的 --strict 也退 0, 只有「读不到夜跑」退 2 (不知道该不该拍 = 今天可能没有快照)
     api, _ = fake_api([_run(31, "2026-11-28T10:00:00Z", [{"name": W.MARKER_STEP, "conclusion": "success"}])],
                       nightly=night_done)
@@ -671,7 +671,7 @@ def check_never_red() -> None:
     assert W._status_of(FakeAPIError(f"{ERR_CANARY}")) == "FakeAPIError"
     assert W._status_of(ValueError(KEY_CANARY)) == "ValueError"
     print("  §3 缺 secret / 没装依赖 / 没建 / 超时 / 别的错 / 不拍: 一行、不漏地址钥匙正文、不许诺再试; 没拍成带 --strict 退 2、该跳过的退 0;"
-          " 撞 8 秒上限再调一次; 拍成了才写 taken=true ✓")
+          " 撞 30 秒上限再调一次; 拍成了才写 taken=true ✓")
 
 
 # ── §4 ────────────────────────────────────────────────────────────────────────
@@ -712,6 +712,9 @@ def check_call_shape() -> None:
     sql = SQL.read_text(encoding="utf-8")
     assert "CREATE OR REPLACE FUNCTION truth_vault.workbench_take_snapshot(p_day DATE DEFAULT NULL)" in sql, "p_day 有缺省, 不传才行"
     assert "GRANT EXECUTE ON FUNCTION truth_vault.workbench_take_snapshot(DATE) TO service_role;" in sql
+    # D-287: 函数自己带的时限和脚本说的一样 (整份重跑 SQL 也不会退回 8 秒)
+    head = sql[sql.index("CREATE OR REPLACE FUNCTION truth_vault.workbench_take_snapshot"):].split("AS $fn$", 1)[0]
+    assert f"SET statement_timeout = '{W.LIMIT_S}s'" in head, "快照函数头上没有和 LIMIT_S 一样的 statement_timeout"
     m = re.search(r"RETURN jsonb_build_object\((.*?)\);\s*END", sql, re.S)
     assert m, "找不到快照函数的 RETURN"
     keys = set(re.findall(r"'(\w+)',", m.group(1)))

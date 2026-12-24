@@ -36,8 +36,8 @@
 没拍成要看得见 (D-269, 12-22 起): 缺 secret、没装依赖、SQL 没跑、调失败、读不到夜跑的运行记录, 都打一行说明; workflow 带着
   --strict 调, 这几样退出码 2, 那一步红、GitHub 发邮件。以前永远退出 0, 没拍成的那天也是绿的。该跳过的 (今天拍过了、夜跑没跑完、
   过了零点……) 照旧退出 0。不带 --strict 时照旧永远 0。快照自己一个 workflow, 红了不拦夜跑。
-撞了 8 秒上限: 隔 20 秒再调一次 (12-22 起)。11-29 到 12-22 每天用 2.5 到 5.9 秒, 时快时慢, 估计是读盘 (没逐天核); 第二次盘上的页多半
-  已经在内存里。撞上限是整个退回去、一行都没写, 再调和第一次一样。
+撞了 30 秒上限: 隔 20 秒再调一次 (12-22 起)。12-24 之前上限是 PostgREST 每条请求的 8 秒; 实测最慢 7.2 秒, 时快时慢, 估计是读盘 (没逐天核),
+  所以给这一个函数单独放宽到 30 秒 (D-287), 别的请求照旧 8 秒。撞上限是整个退回去、一行都没写, 再调和第一次一样。
 打出来的只有计数和状态词: 没有 note_id、账号、项目代号、库地址、报错正文。
 
 用法:
@@ -73,7 +73,8 @@ NIGHTLY_SYNC_STEP = NG.INGEST_STEP[NIGHTLY_FILE]   # 夜跑的入库那一步 (d
 NOT_SYNCED = "not_synced"                     # nightly_done_today(): 今天定时的夜跑已经结束了, 入库那一步没跑完
 MARKER_STEP = "拍好了"                         # workflow 里拍成了才跑的那一步; 兜底那一趟靠它认今天拍没拍
 BJ = timezone(timedelta(hours=8))             # 北京时间, 没有夏令时
-TIMEOUT_RETRY_S = 20                          # 撞了 8 秒上限, 隔这么多秒再调一次 (只一次; 加起来不到 MIDNIGHT_MARGIN)
+LIMIT_S = 30                                  # 函数自己的 statement_timeout (schemas/workbench_v1.sql, 守卫钉着一样; D-287)
+TIMEOUT_RETRY_S = 20                          # 撞了上限, 隔这么多秒再调一次 (只一次; 两次加起来不到 MIDNIGHT_MARGIN)
 MIDNIGHT_MARGIN = timedelta(minutes=2)        # 拍之前离北京零点不到这么久就不拍: 函数按库里的钟 (now()) 定哪一天
 REQUIRED_ENV = ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
 EVENTS = {"workflow_run": "夜跑跑完之后那一趟", "schedule": "兜底定时", "workflow_dispatch": "手动"}
@@ -88,7 +89,7 @@ BLOCKS = {
     "boost_curves": "投流前后",
     "post_status": "帖子状态",
 }
-TIMEOUT_CODE = "57014"                        # PostgREST 每条请求 8 秒的上限 (authenticator 的 statement_timeout)
+TIMEOUT_CODE = "57014"                        # 撞了 statement_timeout (LIMIT_S)
 _CODE = re.compile(r"[A-Z0-9]{3,10}")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _RULE = re.compile(r"wb-v\d{1,3}")
@@ -347,7 +348,7 @@ def report(event: str, action: str, seen: Optional[bool], status: str, detail: A
     elif status == "missing_sql":
         lines = [head + "还没建 (schemas/workbench_v1.sql 没在库里跑过), 没拍"]
     elif status == "timeout":
-        lines = [head + f"撞了 PostgREST 的 8 秒上限 ({TIMEOUT_CODE}), 隔 {TIMEOUT_RETRY_S} 秒再调还是撞, 没拍成{retry}"]
+        lines = [head + f"撞了 {LIMIT_S} 秒上限 ({TIMEOUT_CODE}), 隔 {TIMEOUT_RETRY_S} 秒再调还是撞, 没拍成{retry}"]
     else:
         lines = [head + f"调用失败 ({detail}), 没拍成, 正文不打印{retry}"]
     if forced and action == "take_early" and unsynced:
@@ -462,7 +463,7 @@ def _run(event: str, *, call: Callable[[], Any], api: Optional[Callable[[str], A
     for line in report(event, action, seen, status, detail, now_bj, forced=forced, unsynced=NOT_SYNCED in night):
         say(line)
     if not missing and retried and status == "taken":
-        say(f"  第一次撞了 8 秒上限, 隔 {TIMEOUT_RETRY_S} 秒再调才拍成: 常看到这一行, 就该给那个函数放宽时限了")
+        say(f"  第一次撞了 {LIMIT_S} 秒上限, 隔 {TIMEOUT_RETRY_S} 秒再调才拍成: 平时只用几秒, 看一眼库是不是慢了")
     return "taken_early" if status == "taken" and action == "take_early" else status
 
 
