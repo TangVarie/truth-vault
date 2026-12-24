@@ -20,12 +20,12 @@ MAX_BYTES = 200_000
 UNLIMITED_USD = 100_000_000        # new-api: 不限额的令牌, 账单接口回这个占位数
 TARGETS = {"primary": ("ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY"),
            "backup": ("ANTHROPIC_BASE_URL_BACKUP", "ANTHROPIC_API_KEY_BACKUP")}
-# new-api / one-api 用 sk- 钥匙能问的三个 + 要网页登录令牌的一个 (多半 401) + 别家常见的两个
+# new-api / one-api 用 sk- 钥匙能问的三个 + 要账户令牌的一个 (没有就回 success=否) + 别家常见的两个
 FIELDS = {
-    "/api/usage/token": ("total_available", "total_granted", "total_used", "unlimited_quota", "expires_at"),
+    "/api/usage/token/": ("total_available", "total_granted", "total_used", "unlimited_quota", "expires_at"),
     "/v1/dashboard/billing/subscription": ("hard_limit_usd", "soft_limit_usd", "system_hard_limit_usd", "access_until"),
     "/v1/dashboard/billing/usage": ("total_usage",),
-    "/api/user/self": ("quota", "used_quota"),
+    "/api/user/self": ("success", "quota", "used_quota"),
     "/v1/usage": ("balance", "remaining", "unit"),
     "/user/balance": ("is_available", "balance_infos"),
 }
@@ -61,7 +61,7 @@ def describe(path: str, body) -> str:
     """认得的字段各是哪一类; new-api 把它们包在 data 里, 拆一层。"""
     if not isinstance(body, dict):
         return "JSON, 不是一段"
-    inner = body["data"] if isinstance(body.get("data"), dict) else body
+    inner = {**body, **body["data"]} if isinstance(body.get("data"), dict) else body
     seen = [f"{name}={kind(inner[name])}" for name in FIELDS[path] if name in inner]
     return "、".join(seen) or "JSON, 没有认得的字段"
 
