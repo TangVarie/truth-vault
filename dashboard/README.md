@@ -8,16 +8,30 @@
 ## 路由
 - `/` — **公开首页**:一句主张、四个战绩数、一张「心智 → 决策 → 复利」绕回来的图(每一步点开看怎么做)、一个看板入口和一个团队登录。
   `/` 和 `/board` 的数同一层(真实底座 + 合成展示战线,`lib/public-board-adjustments.ts`),各在大数上面写一次「公开展示口径」,不能删。
-- `/board` — **对外数据看板**(免登录):公开展示口径的聚合数。同一个数只出现一次,标在它自己的图上;战线那张图面积 = 曝光,点一块,大数、爆款榜、漏斗一起换。
+- `/board` — **对外数据看板**(免登录):公开展示口径的聚合数。同一个数只出现一次,标在它自己的图上;战线那张图面积 = 曝光,点一块,大数、爆款榜、命中方块一起换。命中方块:大方块 = 内容资产,左下角的小方块 = 展示爆款,面积按真实比例画。
   收尾按钮看环境变量 `PUBLIC_CONTACT_URL`(`lib/contact.ts`):填了联系方式就写「预约策略咨询」并指过去,没填就写「返回首页」。
-- `/console` — **内部座舱**(要登录):真实口径 + 策略机理。登录闸有两道:`proxy.ts`(Next 16 之前叫 `middleware.ts`,2026-11-17 改名,逻辑没动)拦一次,`app/console/page.tsx` 在页面自己的服务端代码里再验一次会话(2026-11-15 加,不再只靠这一层)。
+- `/console` — **内部座舱**(要登录):真实口径 + 策略机理。最大的是「策略 × 受众」那张图(`components/ConsoleMatrix.tsx`,圆面积 = 篇数,空圈 = 没写过),点一格或用方向键走,旁边青底那块换成那一格的篇数和两边各自的命中率。登录闸有两道:`proxy.ts`(Next 16 之前叫 `middleware.ts`,2026-11-17 改名,逻辑没动)拦一次,`app/console/page.tsx` 在页面自己的服务端代码里再验一次会话(2026-11-15 加,不再只靠这一层)。
 - `/login`、`/api/auth/*` — 团队口令登录 / 退出。
+- `/console/workbench` — **工作台**(owner 另有口令,docs/35)。最上面一条按项目切开,宽窄 = 今天有几件事,点了跳到那一段;只有一个项目有事时不画。
 - `/robots.txt` — 全站 Disallow(见下「对外页面的规矩」)。
 
 ## 界面的规矩(TV D-277)
 不必要的小标签和说明字不写,让排版自己说话:没有眉题、没有标题下的解释句;有事的大、没事的安静;没取到写「—」不写 0;真口径每页只有一个「口径」入口;内部页打印时页眉印「内部,勿外发」。加东西之前先想能不能用位置、大小、图形说。
 
 对外两页的总量要先读到各条战线才算得出来。战线(`v_dash_projects`)或分档(`v_dash_project_tier`)那份单独没读到(或者读到是空的)时,`/` 和 `/board` 都照整页没读到处理:写「—」和「同步中」,不拿只剩真实那部分的数顶上。`/console` 不经过这一层,照旧出数。
+
+### 样子(2026-12-24 起用 BYWOOD 线上设计 v7.0)
+颜色、字体、动效的取值只写在 `app/globals.css` 的变量里,`tailwind.config.ts` 从变量取;组件里不再自己写一套颜色。
+- **颜色**:标志青 `--field`、墨 `--ink`、白和浅灰底。选中 = 青底墨字;要按的 = 墨底白字(深底上是青底墨字)。亮橘只表示「要去处理」(停了的端口、置顶掉了、快照不是今天的),别拿它当装饰。没有阴影、渐变、发光和循环播放的动画。
+- **深浅**:公开页和登录页是浅色;`/console` 固定深色(`data-theme="dark"`);工作台跟系统走(`data-theme="auto"`)。
+- **每页只有一个最大的东西**:首页是那句主张,`/board` 是累计内容曝光,`/login` 是口令框,`/console` 是策略 × 受众那张图,工作台是今天要看的那几篇现在的评论数。往页面上加东西时别盖过它。
+- **字体**全在 `app/fonts/`,不取外网字体(`geist` 依赖删了)。正文用系统字体;数字和英文用 Archivo;大标题用 BW Display,只切了页面上写死的那些字(61KB)。标题要换字,先把新字加进 `app/fonts/display-chars.txt`,再重切一次,不然新字会掉回系统字体。源文件在 bywood-online 技能包的 `assets/kit/fonts/bw-display.woff2`(1.4MB,不进仓):
+  ```bash
+  pip install fonttools brotli
+  pyftsubset <技能包>/assets/kit/fonts/bw-display.woff2 --text-file=app/fonts/display-chars.txt --flavor=woff2 --layout-features='*' --output-file=app/fonts/bw-display.woff2
+  ```
+- **标志**在 `public/brand/`(墨、白、浅底青三版),`components/Hill.tsx` 是标志里那座山的四条弧带,登录页和 404 用。工作台目录不许引 `@/components`(`scripts/check_workbench.py` 守着),所以没用它。
+- 能点的都至少 44 高、键盘走得到、焦点看得见;系统开了「减少动态效果」就不动。
 
 ### 座舱口径(`/console` 页尾「口径」那张抽屉写的就是这些)
 - **爆**:最终评论过线,含我方铺评。命中率高只说明更容易过评论线(W-64)。
@@ -73,7 +87,7 @@ Vercel 项目 → **Settings → Domains** → 加域名 → 按提示配一条 
    「全域阵地」只列库里真有笔记的平台:名单来自 `v_dash_overview.platforms`(`schemas/dashboard_views_v8_platforms.sql`,没跑之前用代码里写的小红书、抖音),中文名在 `config/showcase.ts` 的 `PLATFORM_NAME`。库里没有数据的平台(播客、知乎、今日头条、微博)也在 `BANNED` 里,真接了再放开。
 2. **不进搜索引擎。** 三处同一个决定:`app/layout.tsx` 的 robots 元信息(每条路由都有 noindex, nofollow)、`app/robots.ts`(robots.txt 全站 Disallow)、`next.config.mjs` 的 `X-Robots-Tag` 响应头(Vercel 预览域名也带)。
 3. **依赖。** 2026-11-17 升到 Next 16.4.6 + React 19.3.1(S-17)。升完 `npm audit --omit=dev` 0 条,`npm audit`(连开发依赖)也是 0 条。升之前(11-15 那次 `npm audit fix` 之后)还剩两条,都挂在 Next 14 上:`next` 那条(critical,11-17 升级前实跑底下 25 个公告,14.2.35 是 14 这条线的最后一版、没有补丁)和 Next 自己带的旧 `postcss` 那条(high,4 个公告,受影响的是 8.5.22 及以下;Next 16.4.6 带的是 8.5.23)。
-   升级照 Next 15、16 的官方升级指南做,改的地方:`cookies()`、`searchParams` 改成先 `await`(官方 codemod `next-async-request-api`);`middleware.ts` 改名 `proxy.ts`、函数改名 `proxy`(codemod `middleware-to-proxy`),运行时从 Edge 变成 Node(proxy 不能选 Edge;`lib/auth.ts` 只用 Web Crypto,两边都能跑,升级前后签的会话互认);`app/layout.tsx` 的 `<html>` 加 `data-scroll-behavior="smooth"`(Next 16 换页时默认不再临时关掉平滑滚动,加这个才和以前一样直接跳到顶);`tsconfig.json` 两处是 Next 16 构建时要求的(`jsx: react-jsx`、多 include `.next/dev/types`)。另加了 `app/not-found.tsx`(404 页),页面上的字和样式照抄 Next 自带的那一版,只为把升级带来的两处变化改回去:浏览器标签上的标题(Next 16 下自带 404 页的标题排到了站点标题后面,标签显示成站点标题,现在改回 `404: This page could not be found.`);直接访问 `/_not-found` 或 `/%62oard` 这种编码过的地址时 404 页带 `Cache-Control: s-maxage=31536000`(Next 16 把 404 页做成了静态页,前面要是有共享缓存能存一年,现在改回每次现做、`private, no-store`;代价是 404 页不再是构建好的静态页,每次由服务端现做,看板访问量小,不在意)。
+   升级照 Next 15、16 的官方升级指南做,改的地方:`cookies()`、`searchParams` 改成先 `await`(官方 codemod `next-async-request-api`);`middleware.ts` 改名 `proxy.ts`、函数改名 `proxy`(codemod `middleware-to-proxy`),运行时从 Edge 变成 Node(proxy 不能选 Edge;`lib/auth.ts` 只用 Web Crypto,两边都能跑,升级前后签的会话互认);`app/layout.tsx` 的 `<html>` 加 `data-scroll-behavior="smooth"`(Next 16 换页时默认不再临时关掉平滑滚动,加这个才和以前一样直接跳到顶);`tsconfig.json` 两处是 Next 16 构建时要求的(`jsx: react-jsx`、多 include `.next/dev/types`)。另加了 `app/not-found.tsx`(404 页;当时页面上的字和样式照抄 Next 自带的那一版,12-24 换成了自己的样子,标签标题和缓存头没动),只为把升级带来的两处变化改回去:浏览器标签上的标题(Next 16 下自带 404 页的标题排到了站点标题后面,标签显示成站点标题,现在改回 `404: This page could not be found.`);直接访问 `/_not-found` 或 `/%62oard` 这种编码过的地址时 404 页带 `Cache-Control: s-maxage=31536000`(Next 16 把 404 页做成了静态页,前面要是有共享缓存能存一年,现在改回每次现做、`private, no-store`;代价是 404 页不再是构建好的静态页,每次由服务端现做,看板访问量小,不在意)。
    升级前后在本机各起一份(`next start`)、不连真库对比过,另用两份假的聚合视图数据(一份低于对外展示的下限、一份高于)各比一次。看板自己的路由:`/`、`/board`、`/login`(各种 `next`、`error`)、登录后的 `/console`、`/api/*`、`/robots.txt`、404 页,状态码、`Cache-Control`、`X-Robots-Tag` 一样,`/`、`/board` 上对外展示层算出来的数一样,页面上的字逐字一样;404 页的 HTML 里少了一个原来就不显示的第二个 `<title>`(站点标题)。截图(1280、390 两种宽度,冻住动画)逐像素一样,只差一个走秒的时钟。
    和升级前不一样的地方,都是 Next 16 自己的,都不带登录后才有的数据和内部叫法,`X-Robots-Tag` 照样在:
    - `/console` 没登录时跳登录页的 `Location` 从带域名的绝对地址变成 `/login?next=…` 这样的相对地址(浏览器照样跳,`Cache-Control: no-store` 还在)。`Vary` 头多了一项。

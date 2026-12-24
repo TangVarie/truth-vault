@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
-    "geist": "^1.7.2",
     "next": "^16.4.6",
     "postgres": "3.4.9",
     "react": "^19.3.1",

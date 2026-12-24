@@ -23,7 +23,7 @@ import {
 } from "@/lib/workbench-data";
 import { consoleLabel } from "@/config/showcase";
 import {
-  AMBER, BG, LAV, LIME, Block, BoostChart, Empty, Facts, Fold, Post, Table, Who, css, fmt, labKey, labelsOf, pct, sans,
+  Block, BoostChart, Empty, Facts, Fold, Post, Table, Who, css, fmt, labKey, labelsOf, pct,
   type Labels,
 } from "./_components/ui";
 
@@ -34,7 +34,8 @@ import {
  * 读不到 (没建 / 收回了) 就照第 1 步只画码, 页头多一行灰字 (两种写法不一样: 收回了不叫人重跑 SQL, 重跑会再授上)。
  * 名字只画成格子里的字和链接: 不进 title=、data-*、localStorage,
  * 不交给浏览器端组件 (Next 内联在页面里的那份页面数据和 HTML 是同一份字, 码也一直在里面)。
- * 样子 (docs/35 第 5 节, TV D-277)：有事的项目一项目一段：先是「今天看」(只从块 3a 已经进清单的行里挑, 不是新规则; 前 5 行直接列, 多的折起来),
+ * 样子 (docs/35 第 5 节, TV D-277)：这一屏最大的是今天要看的那几篇现在的评论数, 因为 owner 每天来就是为了看今天该看哪几篇。
+ * 最上面一条按项目切开 (宽窄 = 有几件事), 点了跳到那一段。有事的项目一项目一段：先是「今天看」(只从块 3a 已经进清单的行里挑, 不是新规则; 前 5 行直接列, 多的折起来),
  * 条的长度是现在的评论数, 虚线是 45 条那条线; 再是「帖子状态」(块 6), 一样事一栏、数就是栏头; 五块收成一排数, 点开才是表。
  * 今天没有要看的项目和一周以上没发帖的收成一行一个放后面。口径全在页尾一个抽屉里。这些只管显示, 不碰规则。
  */
@@ -166,18 +167,19 @@ function postNote(d: WorkbenchData, projects: StatusRow[]): string {
 
 function Shell({ right, children }: { right?: ReactNode; children: ReactNode }) {
   return (
-    <main style={{ minHeight: "100vh", background: BG, color: "#fff", fontFamily: sans }}>
+    <main data-theme="auto">
       <style dangerouslySetInnerHTML={{ __html: css }} />
       <p className="wb-print">内部,勿外发</p>
       <header className="wb-bar">
         <div>
           <div className="g">
-            <Link href="/console" className="wb-nav">‹ 座舱</Link>
+            <span className="logo"><picture><source media="(prefers-color-scheme: dark)" srcSet="/brand/bywood-horizontal-white.svg" /><img src="/brand/bywood-horizontal-teal-on-light.svg" alt="BYWOOD 芭梧" width={163} height={20} /></picture></span>
             <h1>工作台</h1>
           </div>
           <div className="g">
+            <Link href="/console" className="navk">座舱</Link>
             {right}
-            <form action="/api/auth/logout" method="POST"><button type="submit" className="wb-nav">登出</button></form>
+            <form action="/api/auth/logout" method="POST"><button type="submit" className="navk">登出</button></form>
           </div>
         </div>
       </header>
@@ -193,14 +195,14 @@ function Unlock({ msg }: { msg: string | null }) {
         <input type="password" name="password" aria-label="owner 口令" required autoFocus autoComplete="current-password" placeholder="owner 口令"
           aria-invalid={msg ? true : undefined} aria-describedby={msg ? "wb-lock-err" : undefined} />
         {msg && <p id="wb-lock-err" role="alert">{msg}</p>}
-        <button type="submit">进入</button>
+        <button type="submit" className="btn">进入</button>
       </form>
     </Shell>
   );
 }
 
 // ── 今天看 (块 3a) ───────────────────────────────────────────────────
-/** 只从块 3a 已经进清单的行里挑 (不是新规则)，按 24h 评论数从多到少。条 = 现在的评论数，虚线 = 评论线。 */
+/** 只从块 3a 已经进清单的行里挑 (不是新规则)，按 24h 评论数从多到少。大数 = 现在的评论数，条是同一个数、过了评论线变青，虚线 = 评论线。 */
 function TodayTable({ rows, max, nm }: { rows: Watch24Row[]; max: number; nm: Names }) {
   const line = { "--l": (LINE / max).toFixed(4) } as React.CSSProperties;
   return (
@@ -208,7 +210,7 @@ function TodayTable({ rows, max, nm }: { rows: Watch24Row[]; max: number; nm: Na
       <thead>
         <tr>
           <th scope="col"><span className="sr-only">帖子</span></th>
-          <th scope="col"><div className="wt-b" style={line}>评论<span className="sr-only">（现在的），线是</span><span className="wt-l">{LINE}</span></div></th>
+          <th scope="col"><span className="wt-v">评论</span><div className="wt-b" style={line}><span className="sr-only">（现在的），线是</span><span className="wt-l">{LINE}</span></div></th>
           <th scope="col">24h</th><th scope="col">本项目</th><th scope="col">铺评</th><th scope="col">发布</th>
         </tr>
       </thead>
@@ -217,10 +219,10 @@ function TodayTable({ rows, max, nm }: { rows: Watch24Row[]; max: number; nm: Na
           <tr key={r.note_code}>
             <td><PostIn nm={nm} code={r.note_code} day={r.publish_day} bare /><span className="who"><WhoIn nm={nm} code={r.account_code} bare /></span></td>
             <td>
+              <b className={fmt(r.comments_now).length > 3 ? "wt-v long" : "wt-v"}>{fmt(r.comments_now)}</b>
+              <span className="sr-only">{r.over_line_now == null ? `过没过 ${LINE} 条不知道` : r.over_line_now ? `过了 ${LINE} 条` : `还没过 ${LINE} 条`}</span>
               <div className="wt-b" style={line}>
-                {r.comments_now != null && <i style={{ "--r": Math.min(1, r.comments_now / max).toFixed(4), background: r.over_line_now ? LIME : LAV } as React.CSSProperties} />}
-                <b>{fmt(r.comments_now)}</b>
-                <span className="sr-only">{r.over_line_now == null ? `过没过 ${LINE} 条不知道` : r.over_line_now ? `过了 ${LINE} 条` : `还没过 ${LINE} 条`}</span>
+                {r.comments_now != null && <i className={r.over_line_now ? "over" : undefined} style={{ "--r": Math.min(1, r.comments_now / max).toFixed(4) } as React.CSSProperties} />}
               </div>
             </td>
             <td>{fmt(r.comments_24h)}</td>
@@ -415,7 +417,7 @@ function Watch({ st, w24, w72, nm }: { st: StatusRow; w24: Got<Watch24Row>; w72:
               <PostIn key="n" nm={nm} code={r.note_code} day={r.publish_day} />,
               <WhoIn key="a" nm={nm} code={r.account_code} />,
               md(r.publish_day),
-              <span key="i" style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 180 }}><i style={{ height: 14, borderRadius: 4, background: LAV, width: `${(((r.impressions_72h ?? 0) / max) * 110).toFixed(0)}px` }} /><b>{fmt(r.impressions_72h)}</b></span>,
+              <span key="i" className="wt-m"><i style={{ width: `${(((r.impressions_72h ?? 0) / max) * 110).toFixed(0)}px` }} /><b>{fmt(r.impressions_72h)}</b></span>,
               fmt(r.reads_72h), r.ctr_72h == null ? "—" : `${(r.ctr_72h * 100).toFixed(1)}%`, fmt(r.impressions_now), r.hours_72h ?? "—",
             ]) }]}
           />
@@ -605,10 +607,10 @@ function ProjectBody({ p, d, labels }: { p: StatusRow; d: WorkbenchData; labels:
 function Caliber({ run, counts }: { run: StatusRow | undefined; counts: Got<ContentCountRow> }) {
   const w64 = counts.ok ? [...new Map(counts.rows.map((r) => [r.hint, r])).values()].sort((a, b) => a.seq - b.seq) : [];
   return (
-    <div id="wb-caliber" popover="auto" className="wb-draw" role="dialog" aria-label="口径">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <div id="wb-caliber" popover="auto" className="draw" role="dialog" aria-label="口径">
+      <div>
         <h2>口径</h2>
-        <button type="button" className="wb-cal" popoverTarget="wb-caliber" popoverTargetAction="hide">关上</button>
+        <button type="button" className="btn sec" popoverTarget="wb-caliber" popoverTargetAction="hide">关上</button>
       </div>
       <dl>
         <dt>爆</dt>
@@ -687,7 +689,7 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
 
   const shot = run ? bjTime(run.taken_at) : "—";
   const right = (
-    <Link href="/console/workbench" className="wb-nav" aria-label={`快照 ${shot}（北京），点一下重读`} title={`快照 ${shot}（北京），点一下重读`} style={!run || age > 0 ? { color: AMBER } : undefined}>
+    <Link href="/console/workbench" className={`navk${!run || age > 0 ? " late" : ""}`} aria-label={`快照 ${shot}（北京），点一下重读`} title={`快照 ${shot}（北京），点一下重读`}>
       {run && age === 0 ? shot.split(" ")[1] : shot}<RefreshIcon />
     </Link>
   );
@@ -704,6 +706,14 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
         <section className="wb-sec"><Empty>快照里没有活跃项目（近 30 天没有一个项目有帖）。</Empty></section>
       ) : (
         <>
+          {big.length > 1 && d.watch24.ok && (
+            <nav className="wb-cut" aria-label="今天有事的项目">
+              {big.map((p) => {
+                const n = listedN(p) + postsN(p);
+                return <Link key={p.project_id} href={`#p-${p.project_id}`} style={{ "--n": n } as React.CSSProperties}><span>{p.project_id}</span><b>{n}</b></Link>;
+              })}
+            </nav>
+          )}
           {big.map((p) => {
             const pid = p.project_id as string;
             const n = idleOf(p);
@@ -731,7 +741,7 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
                     <span><b>{pid}</b> {label(p)}</span>
                     <span>
                       {isIdle(p) ? `${n} 天没发帖` : `最近 ${md(p.last_post_day)}，${why(p.b3a, "近 5 天没有帖进清单")}`}
-                      {asOf && <> · <span className="wb-nw" style={{ color: AMBER }}>{asOf}</span></>}
+                      {asOf && <> · <span className="wb-nw wb-late">{asOf}</span></>}
                     </span>
                     <span>{(k > 0 || ps > 0) && <em>{[k > 0 ? `今天看 ${k} 篇` : "", ps > 0 ? `帖子状态 ${ps} 篇` : ""].filter(Boolean).join(" · ")}</em>}</span>
                   </>}>
@@ -744,7 +754,7 @@ export default async function WorkbenchPage(props: { searchParams: Promise<{ wb?
           <Shadow got={d.shadow} st={run} />
         </>
       )}
-      <footer className="wb-end"><button type="button" className="wb-cal" popoverTarget="wb-caliber">口径</button></footer>
+      <footer className="wb-end"><button type="button" className="btn sec" popoverTarget="wb-caliber">口径</button></footer>
       <Caliber run={run} counts={d.contentCounts} />
     </Shell>
   );

@@ -2,8 +2,6 @@
 
 import { useEffect, useState } from "react";
 
-const BG = "#0A0A0B", OLIVE = "#B0A41C", LAV = "#BFB9E6", CORAL = "#F2542D", LIME = "#C6F24E", INKC = "#0E0E0E";
-
 export function PublicNavBusy() {
   useEffect(() => {
     const links = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[data-pub-navlink]"));
@@ -67,14 +65,14 @@ export function PublicNavBusy() {
 
 /**
  * 增长回路: 心智 → 决策 → 复利绕回来, 每一圈比上一圈大。这张图替掉了原来的增长链路三格、问题四格、ROC 三张卡、为什么越久越值钱三格 (TV D-277)。
- * 一圈四段 = 四个客户问题各自的解法, 同一个颜色、同一个字母; 点一条问题, 图上只亮它那一段。
+ * 一圈四段 = 四个客户问题各自的解法, 靠同一个字母对上; 平时整条螺旋都是标志青, 点一条问题, 图上只有它那一段还是青的, 其余退成灰。
  */
-type Step = { k: string; c: string; mind: number; ask: string; by: string; how: [string, string] };
+type Step = { k: string; mind: number; ask: string; by: string; how: [string, string] };
 const STEPS: Step[] = [
-  { k: "R", c: CORAL, mind: 0, ask: "新品类没人懂", by: "关键词工程", how: ["高频生活痛点切入", "搜索词矩阵占位"] },
-  { k: "O", c: OLIVE, mind: 0, ask: "敏感品类没法投", by: "场景化引爆", how: ["去中心化素人表达", "规避硬广排斥"] },
-  { k: "C", c: LIME, mind: 1, ask: "被种草不下单", by: "承接转化", how: ["多维口碑交叉印证", "消除临门顾虑"] },
-  { k: "", c: LAV, mind: 2, ask: "投完留不住", by: "数据飞轮", how: ["长尾搜索持续承接", "轮次递进加固"] },
+  { k: "R", mind: 0, ask: "新品类没人懂", by: "关键词工程", how: ["高频生活痛点切入", "搜索词矩阵占位"] },
+  { k: "O", mind: 0, ask: "敏感品类没法投", by: "场景化引爆", how: ["去中心化素人表达", "规避硬广排斥"] },
+  { k: "C", mind: 1, ask: "被种草不下单", by: "承接转化", how: ["多维口碑交叉印证", "消除临门顾虑"] },
+  { k: "", mind: 2, ask: "投完留不住", by: "数据飞轮", how: ["长尾搜索持续承接", "轮次递进加固"] },
 ];
 const MINDS = [
   { t: "心智", x: 0, y: -226, a: "middle" as const },
@@ -115,18 +113,18 @@ function Spiral({ on }: { on: number | null }) {
   return (
     <svg className="gl-svg" viewBox="-345 -290 690 600" role="img" aria-label="增长回路: 关键词工程、场景化引爆建立心智, 承接转化完成决策, 数据飞轮带来复利, 再回到心智, 一圈比一圈大">
       {BANDS.map((b, i) => (
-        <path key={i} className="gl-band" d={b.d} fill={STEPS[b.step].c} stroke={BG} strokeWidth="5" strokeLinejoin="round"
-          style={{ opacity: (lit(b.step) ? 1 : 0.16) * [0.42, 0.7, 1][b.lap], animationDelay: `${i * 55}ms` }} />
+        <path key={i} className={`gl-band${lit(b.step) ? "" : " off"}`} d={b.d} stroke="var(--surface)" strokeWidth="5" strokeLinejoin="round"
+          style={{ fillOpacity: [0.42, 0.7, 1][b.lap], animationDelay: `${i * 55}ms` }} />
       ))}
       {/* 复利那一段的尽头是箭头, 指回心智 */}
-      <path className="gl-band" d="M-326 4 L-190 4 L-262 -104 Z" fill={LAV} stroke={LAV} strokeWidth="10" strokeLinejoin="round" style={{ opacity: lit(3) ? 1 : 0.16, animationDelay: "660ms" }} />
+      <path className={`gl-band${lit(3) ? "" : " off"}`} d="M-331 7 L-185 7 L-262 -110 Z" style={{ animationDelay: "660ms" }} />
       {STEPS.map((s, i) => {
         const [x, y] = letterAt(i);
         const style = { opacity: lit(i) ? 1 : 0.25, fontSize: LETTER[i] };
         return s.k ? (
           <text key={i} className="gl-letter" x={x} y={y} textAnchor="middle" dominantBaseline="central" style={style}>{s.k}</text>
         ) : (
-          <g key={i} color={INKC} transform={`translate(${x - LETTER[i] / 2} ${y - LETTER[i] / 2})`} style={style}><LoopMark size={LETTER[i]} /></g>
+          <g key={i} color="var(--ink)" transform={`translate(${x - LETTER[i] / 2} ${y - LETTER[i] / 2})`} style={style}><LoopMark size={LETTER[i]} /></g>
         );
       })}
       {MINDS.map((m, i) => (
@@ -157,8 +155,8 @@ export default function GrowthLoop() {
   }, [open]);
 
   return (
-    <section className="gl">
-      <h2 className="gl-title">扶摇 <span style={{ color: LIME }}>ROC</span></h2>
+    <div className="gl">
+      <h2 className="gl-title dsp">扶摇 <span>ROC</span></h2>
       <Spiral on={open ?? hover} />
       <div className="gl-list">
         {STEPS.map((s, i) => (
@@ -172,9 +170,9 @@ export default function GrowthLoop() {
                 onPointerEnter={(ev) => { if (ev.pointerType === "mouse") setHover(i); }}
                 onPointerLeave={() => setHover(null)}
               >
-                <span className="gl-tile" style={{ background: s.c }}>{s.k || <LoopMark size={22} />}</span>
-                <span className="gl-ask">{s.ask}</span>
-                <span className="gl-by" style={{ color: s.c }}>{s.by}</span>
+                <span className="gl-tile">{s.k || <LoopMark size={24} />}</span>
+                <span className="gl-ask dsp" style={{ color: "inherit" }}>{s.ask}</span>
+                <span className="gl-by">{s.by}</span>
               </button>
             </h3>
             <ul id={`gl-how-${i}`} hidden={open !== i}>
@@ -183,6 +181,6 @@ export default function GrowthLoop() {
           </div>
         ))}
       </div>
-    </section>
+    </div>
   );
 }
