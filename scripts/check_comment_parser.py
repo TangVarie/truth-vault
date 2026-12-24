@@ -203,11 +203,23 @@ CASES_D242_UNCHANGED = [
     ("live图【贴主】好看", [("素人", "live图【贴主】好看")]),                     # 标签没有动作字
 ]
 
+# ── D-286: 身份标签后面紧跟「回复【…】」, 后面那个标签是被回的人, 不是换人说话 (生产 1 处, 例子是编的) ──
+CASES_D286 = [
+    ("【素人评论】浅色的会不会不耐脏？【贴主回复】回复【素人评论】：还好，我用了半年",
+     [("素人", "浅色的会不会不耐脏？"), ("贴主", "回复【素人评论】：还好，我用了半年")]),
+    ("【贴主回复】@ 【素人评论】学到了", [("贴主", "@ 【素人评论】学到了")]),
+    # 被回的人后面真换了人说话: 照样切
+    ("【贴主回复】回复【素人评论】：学到了【素人评论】不客气",
+     [("贴主", "回复【素人评论】：学到了"), ("素人", "不客气")]),
+    # 反例: 「回复」是正文的最后两个字、不紧跟在标签后面: 照 D-241 切开
+    ("【素人评论】等了两天终于有人回复【贴主回复】抱歉来晚了", [("素人", "等了两天终于有人回复"), ("贴主", "抱歉来晚了")]),
+]
+
 
 def check_cases() -> None:
     failed = []
     for i, (text, expected) in enumerate(CASES_BASE + CASES_D085 + CASES_D241_TAGS + CASES_D241_SPLIT + CASES_D241_UNCHANGED
-                                         + CASES_D242 + CASES_D242_UNCHANGED, 1):
+                                         + CASES_D242 + CASES_D242_UNCHANGED + CASES_D286, 1):
         actual = list(parse_comment_text(text))
         if actual != expected:
             failed.append(i)
@@ -237,7 +249,7 @@ def check_cases() -> None:
     assert M._is_lead_note("大字报+") and M._is_lead_note("全live图") and M._is_lead_note("有流量后评论")
     assert not M._is_lead_note("求链接") and not M._is_lead_note("求图") and not M._is_lead_note("大字报真好看！")
     print(f"  ✓ {len(CASES_BASE)} 条原用例 + {len(CASES_D085)} 条 D-085 + {len(CASES_D241_TAGS)} + {len(CASES_D241_SPLIT)} 条 D-241 + "
-          f"{len(CASES_D241_UNCHANGED)} 条反例 + {len(CASES_D242)} 条 D-243 + {len(CASES_D242_UNCHANGED)} 条反例全过; 只按换行切会并成 1 条、"
+          f"{len(CASES_D241_UNCHANGED)} 条反例 + {len(CASES_D242)} 条 D-243 + {len(CASES_D242_UNCHANGED)} 条反例 + {len(CASES_D286)} 条 D-286 全过; 只按换行切会并成 1 条、"
           "只靠 D-085 的正则认不出新写法、不按换人切条数不够、不管上一条只有标签身份传不过去 (反证)")
 
 
