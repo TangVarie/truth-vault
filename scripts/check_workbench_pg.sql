@@ -421,9 +421,9 @@ BEGIN
     IF NOT has_function_privilege('service_role', 'truth_vault.workbench_take_snapshot(date)', 'EXECUTE') THEN
         RAISE EXCEPTION 'A: service_role 不能执行快照函数';
     END IF;
-    IF NOT (SELECT prosecdef AND 'search_path=""' = ANY(proconfig) FROM pg_proc
+    IF NOT (SELECT prosecdef AND 'search_path=""' = ANY(proconfig) AND 'statement_timeout=30s' = ANY(proconfig) FROM pg_proc
              WHERE oid = 'truth_vault.workbench_take_snapshot(date)'::regprocedure) THEN
-        RAISE EXCEPTION 'A: 快照函数不是 SECURITY DEFINER 或 search_path 不是空';
+        RAISE EXCEPTION 'A: 快照函数不是 SECURITY DEFINER、search_path 不是空, 或时限不是 30 秒';
     END IF;
     -- 读视图的角色
     IF NOT (SELECT rolcanlogin AND NOT rolsuper AND NOT rolinherit AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
