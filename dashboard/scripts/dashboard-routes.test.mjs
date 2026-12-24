@@ -1441,3 +1441,25 @@ test("深色的每一层改了 --primary 就要跟着重写 --focus: 不然键�
   assert.equal(layers.length, 3, "浅色、深色、跟系统走的深色");
   for (const line of layers.slice(1)) assert.match(line, /--focus: var\(--primary\);/);
 });
+
+test("策略 × 受众矩阵: 选中记名字不记第几行第几列, 「重读」后重排、变少都不串格、不报错", () => {
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  // 重读是软导航, 组件的 state 留着: 这里直接给它「上次选的那一对」, 再换一份数据渲染
+  const render = (picked, props) => {
+    const { default: Matrix } = loadTs("components/ConsoleMatrix.tsx", { react: { ...React, useState: () => [picked, () => {}] } });
+    return renderToStaticMarkup(React.createElement(Matrix, { leverRate: {}, audienceRate: {}, ...props }));
+  };
+  const who = (html) => html.match(/<p class="mx-who">(.*?)<\/p>/)[1];
+  const on = (html) => html.match(/aria-label="([^"]*)"[^>]*aria-selected="true"|aria-selected="true"[^>]*aria-label="([^"]*)"/)?.slice(1).find(Boolean);
+  const full = { levers: ["甲", "乙", "丙"], audiences: ["学生", "妈妈"], counts: [[9, 1], [3, 4], [2, 0]] };
+  assert.equal(who(render(null, full)), "甲 × 学生", "一开始停在篇数最多的那格");
+  assert.equal(who(render(["丙", "学生"], full)), "丙 × 学生");
+  // 行列换了次序: 还是同一对, 面板和格子说的是同一格
+  const moved = render(["丙", "学生"], { levers: ["丙", "甲", "乙"], audiences: ["妈妈", "学生"], counts: [[0, 12], [1, 9], [4, 3]] });
+  assert.equal(who(moved), "丙 × 学生");
+  assert.equal(on(moved), "丙 × 学生: 12 篇");
+  // 选的那一行没了: 回到篇数最多的那格
+  const fewer = render(["丙", "学生"], { levers: ["甲", "乙"], audiences: ["学生", "妈妈"], counts: [[3, 1], [2, 8]] });
+  assert.equal(who(fewer), "乙 × 妈妈");
+});

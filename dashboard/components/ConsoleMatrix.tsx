@@ -7,7 +7,8 @@ import { comma } from "@/config/showcase";
 /**
  * 座舱的「策略 × 受众」矩阵, 只在 /console 用。圆的面积 = 这一格写了多少篇, 虚线圈 = 一篇都没有。
  * 点一格 (或用方向键走过去), 旁边的青色面板换成它: 篇数, 加上这种说法、这群人各自的整体命中率 (就是下面「命中率」两张榜里的数, 不另算)。
- * 一开始停在篇数最多的那格。整张表只占一个 Tab 位, 进去以后用方向键。
+ * 一开始停在篇数最多的那格。选中记的是名字不是第几行第几列: 「重读」之后行列按篇数重排、也可能变少, 选的还是同一对; 没了就回到篇数最多的那格。
+ * 整张表只占一个 Tab 位, 进去以后用方向键。
  */
 type Rates = Record<string, number>;
 
@@ -16,14 +17,15 @@ export default function ConsoleMatrix({ levers, audiences, counts, leverRate, au
 }) {
   const max = Math.max(1, ...counts.flat());
   const top = counts.flatMap((row, i) => row.map((n, j) => ({ n, i, j }))).reduce((m, x) => (x.n > m.n ? x : m));
-  const [at, setAt] = useState<[number, number]>([top.i, top.j]);
+  const [at, setAt] = useState<[string, string] | null>(null);
   const cells = useRef<Array<HTMLButtonElement | null>>([]);
-  const [r, c] = at;
+  const pr = at ? levers.indexOf(at[0]) : -1, pc = at ? audiences.indexOf(at[1]) : -1;
+  const [r, c] = pr >= 0 && pc >= 0 ? [pr, pc] : [top.i, top.j];
   const n = counts[r][c], w = audiences.length;
 
   const go = (i: number, j: number) => {
     const y = Math.min(levers.length - 1, Math.max(0, i)), x = Math.min(w - 1, Math.max(0, j));
-    setAt([y, x]);
+    setAt([levers[y], audiences[x]]);
     cells.current[y * w + x]?.focus();
   };
   const onKey = (ev: KeyboardEvent) => {
@@ -57,7 +59,7 @@ export default function ConsoleMatrix({ levers, audiences, counts, leverRate, au
                 const v = counts[i][j], d = Math.round(Math.sqrt(v / max) * 60), on = i === r && j === c;
                 return (
                   <button key={a} type="button" role="gridcell" ref={(el) => { cells.current[i * w + j] = el; }} className="mx-cell" aria-selected={on} tabIndex={on ? 0 : -1}
-                    aria-label={`${lev} × ${a}: ${v > 0 ? `${v} 篇` : "一篇都没有"}`} onClick={() => setAt([i, j])}>
+                    aria-label={`${lev} × ${a}: ${v > 0 ? `${v} 篇` : "一篇都没有"}`} onClick={() => setAt([lev, a])}>
                     {v === 0 ? <i className="none" /> : d >= 30 ? <i style={{ width: d, height: d }}>{v}</i> : <><i style={{ width: Math.max(6, d), height: Math.max(6, d) }} />{v}</>}
                   </button>
                 );
