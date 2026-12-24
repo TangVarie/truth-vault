@@ -1,5 +1,6 @@
 import type { Config } from "tailwindcss";
 
+/** 色值只有一份, 在 app/globals.css 的变量里 (芭梧线上设计 v7.0); 这里只起名字, 让 bg-field、text-t2 这样写得出来。 */
 const config: Config = {
   content: [
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
@@ -8,18 +9,13 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // v4 编辑级 brutalist 调色(Saving Goal 灵感 + 1 个 coral 点睛色)
-        ink:      "#0a0a0f",
-        paper:    "#f4f1ea",
-        coral:    "#E8765A",   // ⭐ 唯一点睛色(不是 teal)
-        "coral-deep": "#C9523A",
-        sage:     "#C8D4B8",
-        olive:    "#9A9750",
-        lavender: "#A6A2D8",
-        bone:     "#EFE9DC",
-        carbon:   "#1c1c22",
-        // 旧的 bywood / flywheel 色板和 spin / gradient / float 动画随死组件一起删了 (D-235, 生成的 CSS 逐字不变)
+        field: "var(--field)", ink: "var(--ink)", tint: "var(--tint)",
+        page: "var(--bg)", surface: "var(--surface)", fill: "var(--fill)",
+        t1: "var(--t1)", t2: "var(--t2)", t3: "var(--t3)",
+        primary: "var(--primary)", mark: "var(--accent-mark)", danger: "var(--danger)",
       },
+      borderRadius: { control: "var(--radius-control)", container: "var(--radius-container)" },
+      fontFamily: { sans: ["var(--f-sans)"], dsp: ["var(--f-dsp)"], num: ["var(--f-num)"] },
     },
   },
   plugins: [],

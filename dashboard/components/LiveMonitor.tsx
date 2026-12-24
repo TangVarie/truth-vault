@@ -9,13 +9,15 @@ import type { CSSProperties } from "react";
  *    看到的序号不同, 又始终贴近真值不发散; done 单调棘轮, 前进时出「第 N 篇 ✓」, 追平后出非计数的活动事件。
  * 核心总数 (曝光 / 爆款 / 经验卡) 在页面别处, 这里不再写一遍; 端口在跑就只写名字, 数收进悬停提示 (TV D-277)。
  * live=false (对内座舱) 不出模拟事件, 只列各端口传进来的真实计数。停了的端口 (alerts) 单独放大排在前面, 正常的一行小字;
- * 在线数按比例上色 (全在线绿 / 部分橄榄 / 0 个红), 不是绿色的端口圆点不动 (D-235)。
+ * 在线数按比例上色 (全在线青 / 部分橘 / 0 个红), 不在跑的端口圆点是空心的 (D-235)。
  */
 
-const MUTE = "#8A8F98", INKC = "#0E0E0E", LIME = "#C6F24E", LAV = "#BFB9E6", CORAL = "#F2542D", OLIVE = "#B0A41C";
+// 状态色: 在跑 / 陈旧 / 停了 / 不判。页面传进来的 port.color 和这里逐字比 (见 still), 所以 /board、/console 里的同名色值要跟着改。
+// 写成裸色值不写变量: 深浅两种底上都读得清, 而且要当字符串比。
+const ON = "#1F9D96", STALE = "#C2470F", DOWN = "#D92B3C", MUTE = "#8A8F98";
 
 export type Port = { name: string; color: string; val: string; kind?: "parse" };
-type Ev = { id: number; name: string; line: string; color: string };
+type Ev = { id: number; name: string; line: string };
 
 /**
  * 事件流里的四个环节名。本组件同时给对外看板 /board 和内部座舱 /console 用，而它是客户端组件，
@@ -40,11 +42,11 @@ function frac(n: number) { const x = ((n * 9301 + 49297) % 233280) / 233280; ret
 // 一类环节的一条事件; 抽到停着的环节, 换成还在跑的一类
 function stageEvent(want: Stage, run: Stage[], id: number, n: number, L: MonitorLabels): Ev {
   const stage = run.includes(want) ? want : run[n % run.length];
-  if (stage === "parse") return { id, name: L.parse, line: `第 ${n.toLocaleString()} 篇 ✓`, color: LAV };
-  if (stage === "hit") return { id, name: L.hit, line: `判级 · ${TIERS[n % TIERS.length]}`, color: CORAL };
-  if (stage === "reflow") return { id, name: L.reflow, line: "爆款入库 +1", color: LIME };
-  if (stage === "snapshot") return { id, name: L.snapshot, line: "采集窗口 · 同步", color: LIME };
-  return { id, name: L.lend, line: `借阅经验卡 ×${2 + (n % 4)}`, color: LIME };
+  if (stage === "parse") return { id, name: L.parse, line: `第 ${n.toLocaleString()} 篇 ✓` };
+  if (stage === "hit") return { id, name: L.hit, line: `判级 · ${TIERS[n % TIERS.length]}` };
+  if (stage === "reflow") return { id, name: L.reflow, line: "爆款入库 +1" };
+  if (stage === "snapshot") return { id, name: L.snapshot, line: "采集窗口 · 同步" };
+  return { id, name: L.lend, line: `借阅经验卡 ×${2 + (n % 4)}` };
 }
 // 锚定到真实解析序号的混合事件(seed/前进时用):多数是解析「第 N 篇」, 夹杂其它流水
 function makeEvent(id: number, seq: number, L: MonitorLabels, run: Stage[]): Ev {
@@ -114,7 +116,7 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
         if (head.current < target) {                         // done 棘轮前进 → 解析完成事件
           head.current += 1;
           const h = head.current;
-          setEv({ id: eid.current++, name: L.parse, line: `第 ${h.toLocaleString()} 篇 ✓`, color: LAV });
+          setEv({ id: eid.current++, name: L.parse, line: `第 ${h.toLocaleString()} 篇 ✓` });
         } else {                                             // 已追平在途量 → 非计数活动事件(流仍在动)
           setEv(activityEvent(eid.current++, Math.floor(nowSec) + n, L, run));
         }
@@ -124,11 +126,11 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
     return () => clearInterval(sim);
   }, [annotated, notes, cap, live, L, run]);
 
-  // 端口在线数的颜色: 对外看板有一个在跑就是绿的、全停了和端口一样灰; 对内座舱按在线比例 —— 全在线绿、部分在线橄榄、一个都不在线红(0/3 不再是绿的)
-  const onlineColor = live ? (online > 0 ? LIME : MUTE) : online > 0 && online >= total ? LIME : online > 0 ? OLIVE : CORAL;
-  // 对内座舱里不是绿色的端口(掉线 / 陈旧 / 无信号 / 不判)圆点不动, 不让掉线的端口看起来也在跑
-  // 对外看板里灰色的端口 (数据不新) 也不动
-  const still = (p: Port) => (live ? p.color === MUTE : p.color !== LIME);
+  // 端口在线数的颜色: 对外看板有一个在跑就是青的、全停了和端口一样灰; 对内座舱按在线比例 —— 全在线青、部分在线橘、一个都不在线红(0/3 不是青的)
+  const onlineColor = live ? (online > 0 ? ON : MUTE) : online > 0 && online >= total ? ON : online > 0 ? STALE : DOWN;
+  // 对内座舱里不在跑的端口(掉线 / 陈旧 / 无信号 / 不判)圆点空心, 不让掉线的端口看起来也在跑
+  // 对外看板里灰色的端口 (数据不新) 也空心
+  const still = (p: Port) => (live ? p.color === MUTE : p.color !== ON);
   const shown = ports.slice(0, 5);
   const bad = shown.filter((p) => alerts?.includes(p.name));
   const quiet = shown.filter((p) => !bad.includes(p));
@@ -136,45 +138,45 @@ export default function LiveMonitor({ ports, annotated, notes, online, total, li
   return (
     <div className="lm">
       <style dangerouslySetInnerHTML={{ __html: `
-        .lm{display:flex;flex-wrap:wrap;align-items:center;gap:14px 28px}
-        .lm-count{flex:none;font-size:14px;font-weight:600;color:${MUTE}}
-        .lm-now{flex:1 1 280px;min-width:0;display:flex;align-items:baseline;gap:14px;font-size:clamp(17px,1.7vw,22px);font-weight:700;overflow:hidden;white-space:nowrap}
-        .lm-now>span+span{color:#aeb4bd;font-weight:500;overflow:hidden;text-overflow:ellipsis}
-        .lm-ports{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;color:#cfd3da}
+        .lm{display:flex;flex-wrap:wrap;align-items:center;gap:16px 32px;color:var(--t1)}
+        .lm-count{flex:none;font-size:14px;font-weight:600;color:var(--t2)}
+        .lm-now{flex:1 1 280px;min-width:0;display:flex;align-items:baseline;gap:14px;font-size:clamp(18px,1.7vw,22px);font-weight:700;overflow:hidden;white-space:nowrap}
+        .lm-now>span+span{color:var(--t3);font-weight:500;overflow:hidden;text-overflow:ellipsis}
+        .lm-ports{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px 24px;font-size:14px;color:var(--t1)}
         .lm-ports li{display:flex;align-items:center;gap:8px;white-space:nowrap}
-        .lm-ports i{width:8px;height:8px;border-radius:99px;flex:none}
-        .lm-ports span{color:${MUTE}}
-        .lm-bad{flex:1 1 100%;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
-        .lm-bad li{border-radius:20px;padding:18px 22px;color:${INKC}}
-        .lm-bad b{display:block;font-size:clamp(24px,2.6vw,34px);font-weight:800;letter-spacing:-.02em;line-height:1.15}
-        .lm-bad span{display:block;margin-top:4px;font-size:16px;font-weight:600}
-        .lm-meter{width:72px;height:6px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden}
-        @media(max-width:560px){.lm-ports{gap:10px 22px}.lm-ports li{flex-wrap:wrap}.lm-meter{width:44px}}
-        .lm-meter::before{content:"";display:block;height:100%;width:var(--p);background:${LAV};border-radius:99px}
-        @keyframes lm-dot{0%,100%{opacity:.5;transform:scale(.82)}50%{opacity:1;transform:scale(1.2)}}
-        @keyframes lm-in{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:translateY(0)}}
-        .lm-dot{animation:lm-dot 1.6s ease-in-out infinite}
-        .lm-in{animation:lm-in .42s var(--ease-out-strong)}
+        .lm-ports i{width:8px;height:8px;border-radius:50%;flex:none;border:2px solid var(--c)}
+        .lm-ports i.lm-dot{background:var(--c)}
+        .lm-ports span{color:var(--t3);font-variant-numeric:tabular-nums}
+        .lm-bad{flex:1 1 100%;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px}
+        .lm-bad li{display:grid;grid-template-columns:12px minmax(0,1fr);column-gap:14px;align-items:center;border-radius:var(--radius-container);padding:18px 22px;background:var(--tint-accent)}
+        .lm-bad i{width:12px;height:12px;border-radius:50%;background:var(--c)}
+        .lm-bad b{font-size:clamp(24px,2.2vw,32px);font-weight:700;line-height:1.25;color:var(--t1)}
+        .lm-bad span{grid-column:2;margin-top:4px;font-size:16px;color:var(--t2)}
+        .lm-meter{width:72px;height:6px;border-radius:3px;background:var(--hl);overflow:hidden}
+        @media(max-width:560px){.lm-ports li{flex-wrap:wrap}.lm-meter{width:44px}}
+        .lm-meter::before{content:"";display:block;height:100%;width:var(--p);background:var(--field)}
+        @keyframes lm-in{from{opacity:0;transform:translateY(-7px)}}
+        .lm-in{animation:lm-in 420ms var(--ease-strong)}
       ` }} />
       {bad.length > 0 && (
         <ul className="lm-bad">
-          {bad.map((p) => <li key={p.name} style={{ background: p.color }}><b>{p.name}</b><span>{p.val}</span></li>)}
+          {bad.map((p) => <li key={p.name} style={{ "--c": p.color } as CSSProperties}><i aria-hidden="true" /><b>{p.name}</b><span>{p.val}</span></li>)}
         </ul>
       )}
-      <div className="lm-count"><div style={{ display: "inline-block", marginRight: 8, fontSize: 28, fontWeight: 800, color: onlineColor, letterSpacing: "-0.02em", lineHeight: 1 }}>{online}<span style={{ color: MUTE, fontSize: 17 }}>/{total}</span></div>端口在线</div>
+      <div className="lm-count"><div style={{ display: "inline-block", marginRight: 8, fontFamily: "var(--f-num)", fontSize: 28, fontWeight: 800, color: onlineColor, lineHeight: 1 }}>{online}<span style={{ color: "var(--t3)", fontSize: 18 }}>/{total}</span></div>端口在线</div>
       {live && (
         <div className="lm-now">
           {ev ? (
-            <><span key={ev.id} className="lm-in" style={{ color: ev.color }} suppressHydrationWarning>{ev.name}</span><span suppressHydrationWarning>{ev.line}</span></>
+            <><span key={ev.id} className="lm-in" suppressHydrationWarning>{ev.name}</span><span suppressHydrationWarning>{ev.line}</span></>
           ) : (
-            <span style={{ color: MUTE, fontWeight: 500 }}>暂时没有新的处理记录。</span>
+            <span style={{ color: "var(--t3)", fontWeight: 500 }}>暂时没有新的处理记录。</span>
           )}
         </div>
       )}
       <ul className="lm-ports">
-        {quiet.map((p, i) => (
+        {quiet.map((p) => (
           <li key={p.name} data-tip={live && !still(p) ? p.val : undefined}>
-            <i className={still(p) ? undefined : "lm-dot"} style={{ background: p.color, animationDelay: `${i * 0.3}s` }} />
+            <i className={still(p) ? undefined : "lm-dot"} style={{ "--c": p.color } as CSSProperties} />
             {p.name}
             {/* 对外看板: 在跑的只写名字, 停了的写最近更新到哪天; 对内座舱: 真实计数照列 */}
             {!live && p.kind === "parse" && <div className="lm-meter" style={{ "--p": `${notes > 0 ? Math.min(100, (annotated / notes) * 100) : 0}%` } as CSSProperties} aria-hidden="true" />}

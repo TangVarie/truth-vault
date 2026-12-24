@@ -11,7 +11,7 @@ const BUSY_RESTORE_MS = 4000;
  * /console 顶栏分区导航（态势 · 挖掘 · 战线）：
  * - 滚动时按视口 120px 基准线判定当前章节，共享胶囊底衬用 transform 平滑滑移；
  *   底衬的宽高直接设成目标按钮的像素尺寸(瞬变)，只给 transform 过渡 —— 不对带边框的盒子做 scaleX(那样边框和圆角会被放大几十倍)；
- * - 顶栏右侧带 data-console-navlink 的跨页链接点击后满 300ms 仍未离开，才加柔和呼吸忙碌态并锁宽，4s 兜底复原。
+ * - 顶栏右侧带 data-console-navlink 的跨页链接点击后满 300ms 仍未离开，才加变淡的忙碌态并锁宽，4s 兜底复原。
  * 只在 /console 使用，不挂 /console/workbench，也不新建 app/console/loading.tsx。
  */
 export default function ConsoleNav({ sections }: { sections: Section[] }) {

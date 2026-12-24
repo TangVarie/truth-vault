@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import Hill from "@/components/Hill";
 
 /**
- * 404 页。页面上的字和样式照抄 Next 自带的那一版(next/dist/client/components/http-access-fallback/error-fallback.js，
- * Next 14 和 16 自带的这一版画出来一样)，看到的和升级前一模一样。自己写一份只为把两处升级带来的变化改回 Next 14 时的样子(D-161)：
+ * 404 页。样子照芭梧线上设计 (大号 404 + 回首页), 不用 Next 自带那版。下面两处是框架升级带来的变化, 这里改回 Next 14 时的样子(D-161)：
  * 1. 标签页标题：Next 16 + React 19 下，自带 404 页的 <title> 排到了根布局的站点标题后面，浏览器标签显示成站点标题。
- *    这里用 metadata 把标题定成 "404: This page could not be found."，和升级前一样；自带那版里的 <title> 不再写。
+ *    这里用 metadata 把标题定成 "404: This page could not be found."，和升级前一样；不另写 <title>。
  * 2. 不许缓存：Next 16 把 404 页构建成静态页，直接访问 /_not-found 或 /%62oard 这种编码过的地址时会带
  *    Cache-Control: s-maxage=31536000(前面要是有共享缓存，能存一年)。await connection() 让 404 页每次现做，
  *    回到和升级前一样的 private, no-store。
@@ -13,37 +13,25 @@ import { connection } from "next/server";
  */
 export const metadata: Metadata = { title: "404: This page could not be found." };
 
+const css = `
+.nf{position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:flex-start;min-height:100svh;padding:12px clamp(20px,4.4vw,64px) 0;overflow:hidden;background:var(--surface);color:var(--t1)}
+.nf>.logo{min-height:56px}
+.nf h1{display:flex;flex-direction:column;margin:clamp(48px,11svh,140px) 0 32px}
+.nf h1 .num{margin-left:-.04em;font-size:clamp(120px,26vw,360px);font-weight:800;font-stretch:112%;letter-spacing:-.05em;line-height:.86}
+.nf h1 .dsp{margin-top:20px;font-size:clamp(28px,4vw,48px);line-height:1.3}
+.nf>p{position:relative;z-index:1;margin-bottom:auto}
+.nf .hill{position:absolute;inset-inline:0;bottom:min(0px,calc(100svh - 30.77vw - 560px));z-index:-1;width:100%;height:auto;color:var(--field)}
+`;
+
 export default async function NotFound() {
   await connection();
   return (
-    <div
-      style={{
-        fontFamily: 'system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji"',
-        height: "100vh",
-        textAlign: "center",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <div>
-        <style
-          dangerouslySetInnerHTML={{
-            __html:
-              "body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}",
-          }}
-        />
-        <h1
-          className="next-error-h1"
-          style={{ display: "inline-block", margin: "0 20px 0 0", padding: "0 23px 0 0", fontSize: 24, fontWeight: 500, verticalAlign: "top", lineHeight: "49px" }}
-        >
-          404
-        </h1>
-        <div style={{ display: "inline-block" }}>
-          <h2 style={{ fontSize: 14, fontWeight: 400, lineHeight: "49px", margin: 0 }}>This page could not be found.</h2>
-        </div>
-      </div>
-    </div>
+    <main className="nf">
+      <style dangerouslySetInnerHTML={{ __html: css }} />
+      <a href="/" aria-label="BYWOOD 芭梧,回公开首页" className="logo"><img src="/brand/bywood-horizontal-teal-on-light.svg" alt="" width={163} height={20} /></a>
+      <h1><span className="num">404</span><span className="dsp">没有这一页</span></h1>
+      <p><a href="/" className="btn">回首页</a></p>
+      <Hill />
+    </main>
   );
 }
