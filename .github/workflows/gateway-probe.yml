@@ -45,10 +45,6 @@ on:
         description: "只列能用的模型和价目 (免费, 不测模型)"
         type: boolean
         default: false
-      card_trial:
-        description: "背景卡换模型小试 (花钱): 分拣几次,审稿几次 (如 1,1); 模型填在 models"
-        type: string
-        default: ""
 
 # 拿着中转站钥匙: GITHUB_TOKEN 只给读本仓 (不依赖仓库默认权限)。
 permissions:
@@ -84,31 +80,8 @@ jobs:
           PROBE_TARGET: ${{ inputs.target || 'primary' }}
         run: python3 scripts/probe_relay_models.py "$PROBE_TARGET"
 
-      - uses: actions/checkout@v4
-        if: ${{ inputs.card_trial }}
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        if: ${{ inputs.card_trial }}
-        with:
-          repository: TangVarie/sanshengliubu
-          path: ssll
-          persist-credentials: false
-      - name: 装依赖
-        if: ${{ inputs.card_trial }}
-        run: pip install -q "anthropic>=0.25.0,<1.0.0"
-      - name: 背景卡换模型小试
-        if: ${{ inputs.card_trial }}
-        env:
-          ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          SSLL_DIR: ${{ github.workspace }}/ssll
-          TRIAL: ${{ inputs.card_trial }}
-          TRIAL_MODELS: ${{ inputs.models }}
-        run: python3 scripts/trial_card_models.py "$TRIAL_MODELS" "${TRIAL%,*}" "${TRIAL#*,}"
-
       - name: 分阶段探测
-        if: ${{ !inputs.balance && !inputs.list_models && !inputs.card_trial }}
+        if: ${{ !inputs.balance && !inputs.list_models }}
         env:
           ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
