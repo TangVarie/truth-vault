@@ -13191,3 +13191,29 @@ owner：「先出名单」→ 看过逐条对照的名单后回「备份后删�
 **Rejected**：
 - 让 `/console` 用 service_role：能读写三个 schema 的一切，D-101 就是要把它拿走。
 - 把变量也配给预览：预览分支谁推都会建，内部数字不该多一个出口。
+
+---
+
+## D-294 · 五个仓转私有：先转不碍事的三个，truth-vault 和 autowriter 准备好再转（2026-12-25，owner 点头；接 D-199 第 11 条，S-25）
+
+**起因**：owner 12-25 问五个仓全转私有会不会影响流程，「主要担心公开库的安全性」。D-199 第 11 条当时定的是先不转。
+
+**定了什么**：
+1. sanshengliubu、linkcheck、JevforCoentent 当天就转，owner 自己点的。工程随后核过：匿名打开都是 404，Railway 上几个服务都在跑，工程照样能读写。私有以后的自动部署要等各仓下一次合并才算验证过。
+2. truth-vault 和 autowriter 等准备做完再转。owner 12-25 说「开始准备这两个库」。
+
+**准备了什么**（四个 PR：本仓这一个、TangVarie/autowriter#238、TangVarie/JevforCoentent#69、TangVarie/linkcheck#233；合并时间 owner 定）：
+- **写手装插件**：以前按 GitHub 上那次提交装，转私有就取不到。改成发 npm（芭梧主题 12-10 已经这么做了）。DSH 只认同一个仓库里的更新，所以每位写手要卸掉重装一次，地址和钥匙不会丢。
+- **写手导 skill**：以前从 GitHub 导。改成从写作台下载、在 WorkBuddy 里上传。下载链接 7 天有效，由升级提醒当场生成；默认不切，配 `DESKCORE_SKILL_FROM_DESK=1` 才切。
+- **三把只读令牌**：Jev 的 CI 取 TV（`TV_READ_TOKEN`）、TV 的 phrase-dryrun 取 aw（`AW_READ_TOKEN`，12-02 就支持了）、linkcheck 的工作台读夜跑状态（`GITHUB_READ_TOKEN`）。都是没配照旧。矩阵在 RISKS R-032。
+- **CI 少跑**：TV、aw、Jev 开着 PR 的分支以前每推一次跑两遍一样的，改成一遍；`check_cover_match.py` 和 aw 的 pytest 按核数并行，查的东西没少。
+
+**分钟账**（12-25 按近 30 天每个 job 的时长算，不是账单）：约 14,300 分钟，其中 TV 约 10,460、aw 约 2,410、linkcheck 约 1,030、Jev 约 300、sanshengliubu 约 90。私有仓免费的是 2,000 分钟（Free 套餐），照旧跑约 74 美元一个月；上面几处改完估计每月 7,500～8,600 分钟，约 33～40 美元。**没有付款方式的话，免费的用完 Actions 就停，夜跑入库也跟着停**，所以转之前要先加付款方式或者花费上限。
+
+**Rejected**：
+- 五个一起转：写手当天就装不了插件、导不了 skill，Jev 的 CI 会红。
+- skill 放一个不要钥匙的固定下载地址：文件头上列着真的客户名，等于没转。
+- 另开一个公开小仓放 skill 副本：同一个问题，还多一份要记着同步的拷贝。
+- 按路径跳过 CI：一个月省不了几美元，却可能漏跑守卫。
+
+**Implications**：五个仓都私有之后，GitHub 上看状态、取文件的命令都要登录；aw 的插件从此发在公开 npm 上，包里不能有客户名、地址和钥匙（aw 有测试盯着）。
