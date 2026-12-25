@@ -70,8 +70,8 @@ npm run dev                  # http://localhost:3000
 Vercel 项目 → **Settings → Domains** → 加域名 → 按提示配一条 DNS(CNAME)。后期随时换/加。
 
 ## 安全
-- key(anon 或兼容的 service_role)**只在服务端**(Server Components)使用,**绝不进浏览器、绝不提交进 git**。看板只 `select` GRANT 给 anon 的 `public.v_dash_*` 聚合视图,**anon key 就够**;service_role 能读写三个 schema 的一切,放在看板上是多余的爆炸半径。谁持有哪把 key 见 `RISKS.md` R-032 矩阵。
-- `/console` 可以换成自己的只读身份(L-21):配了 `CONSOLE_DATABASE_URL` 就走只读角色 `tv_console_ro`(`lib/console-db.ts`),没配照旧用 anon;页面最底下写着「读库身份 · 只读角色 / 公开钥匙」。
+- key(anon 或兼容的 service_role)**只在服务端**(Server Components)使用,**绝不进浏览器、绝不提交进 git**。公开页只 `select` GRANT 给 anon 的 7 个 `public.v_dash_*` 聚合视图,**anon key 就够**;service_role 能读写三个 schema 的一切,放在看板上是多余的爆炸半径。谁持有哪把 key 见 `RISKS.md` R-032 矩阵。
+- `/console` 用自己的只读身份(L-21,**生产 2026-12-25 换好、权限也收了,D-293**):配了 `CONSOLE_DATABASE_URL` 就走只读角色 `tv_console_ro`(`lib/console-db.ts`),没配就用 anon(生产收权之后,用 anon 大部分块会空);页面最底下写着「读库身份 · 只读角色 / 公开钥匙」。
   换过去之后才能收回 anon 对内部视图的读权限。两份 SQL 按这个先后跑,次序反了 `/console` 会变空:
   1. 看板代码先部署;跑 `schemas/security_console_readonly_role.sql`;设密码(本机跑 `python3 scripts/workbench_role_password.py --role tv_console_ro`,把打出的那句原样贴进 SQL Editor);在 Vercel 加 `CONSOLE_DATABASE_URL`(只配 Production),重新部署。
   2. 打开 `/console`,看到「读库身份 · 只读角色」、各块都有数。

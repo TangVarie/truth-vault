@@ -6028,7 +6028,7 @@ UPDATE truth_vault.notes n SET source_autowriter_version_id = b.source_autowrite
 
 ### 挡不住什么
 
-- `/console` 的密码只挡 UI，不挡 REST：anon key 仍能读 18 个聚合视图（设计如此，视图里没有正文）。
+- `/console` 的密码只挡 UI，不挡 REST：anon key 仍能读 18 个聚合视图（设计如此，视图里没有正文）。（**2026-12-25 改了**：anon 只剩公开页要的 7 个，`/console` 走只读角色，D-293。）
 - ssll 新建 public 表会继承 anon 全权限（第 4 条）。
 
 ### 2026-10-22 补记（S-13，[Supabase 警告分诊](docs/supabase-advisors-2026-10-22.md)）
@@ -13164,3 +13164,30 @@ owner：「先出名单」→ 看过逐条对照的名单后回「备份后删�
 - 自动取的数写进原来那张「搜索指数」表：飞书一张表默认最多 2,000 行，6 个项目第一次就有约 4,900 行。
 - 每天取一次：约 ¥236 一个月，好处只是起量后早 3 天看到搜索动没动。
 - 竞品词这一版就算搜索份额：先只存数、列数。
+
+---
+
+## D-293 · `/console` 换成只读账号读库，公开钥匙不再读得到内部看板视图（2026-12-25，owner 点头；接 D-101、D-251，关 L-21）
+
+**起因**：18 个看板视图以前全给公开钥匙（anon）读，里面 11 个只有登录后的 `/console` 用、或者没有页面用。拿到公开钥匙的人不用登录就能读它们。D-101 第 3 条当时记成已接受，12-22 的蓝图又提了一次。owner 12-25 说「做 console 只读账号」。
+
+**做了什么**（都在 12-25，UTC）：
+1. 07:45 跑 `schemas/security_console_readonly_role.sql`（库里记作 `tv_security_console_readonly_role`）：建了 `tv_console_ro`。读回：public 下能读 13 个、能写 0 个，别的 schema 和提权函数都碰不到。
+2. 07:46 设密码，只传校验串，明文没进数据库日志。
+3. owner 在 Vercel 加了 `CONSOLE_DATABASE_URL`（说好只勾 Production；工程没权限看变量列表，没核），工程重新部署，08:09 上线。
+4. 08:11 owner 打开 `/console`：库里看到 13 个视图都是 `tv_console_ro` 读的，各成功 1 次，同一次没有用公开钥匙的读取。
+5. 08:12 跑 `schemas/security_revoke_anon_read_internal_dash_views.sql`（库里记作 `tv_security_revoke_anon_read_internal_dash_views`）：公开钥匙和登录账号（authenticated）只剩公开页要的 7 个。`service_role` 没动。
+
+**核过**：收之前翻了 12-22 08:00 到 12-25 08:00 的读取记录，这 11 个视图除了 owner 当天自己打开的 `/console`，没有别的来源读过。收完 `/`、`/board` 照常回 200、有数，没有「同步中」；拿公开钥匙的身份去读 `v_dash_matrix`，回「没有权限」。只读角色的权限读回没变（能读 13、能写 0）。收完之后 `/console` 还没有人再打开过，页面没再看一眼。
+
+**以后要记得的**：
+- 重跑 `dashboard_views_v2` / `v3` / `v4` 会把公开钥匙的读权限授回来，接着重跑第 5 步那份。
+- public 下新建的视图默认就给公开钥匙全部权限（D-101 第 4 条）。以后新加内部看板视图，名字用 `v_dash_` 开头，建完重跑第 5 步那份。
+- Vercel 预览里的 `/console` 没配这个变量，大部分块是空的，看座舱要看正式网址。
+- `/console` 写「聚合数据视图暂未响应」，先查这个变量和角色密码；它不会退回公开钥匙。
+
+**退回**：先照第 5 步那份 SQL 开头的回退把读权限授回来，再在 Vercel 删掉变量、重新部署。
+
+**Rejected**：
+- 让 `/console` 用 service_role：能读写三个 schema 的一切，D-101 就是要把它拿走。
+- 把变量也配给预览：预览分支谁推都会建，内部数字不该多一个出口。

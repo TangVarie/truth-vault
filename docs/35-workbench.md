@@ -323,7 +323,7 @@ LLM 和代码抽取的标签从 `truth_vault.note_feature_answers` 取：`run_ta
 
 ### 3.1 为什么不走现有那条路
 
-- 现在的看板在 Vercel 服务端用 anon key 读 `public.v_dash_*`。拿到 anon key 的人都能读这些视图。D-101 的防御口径：anon 当公网看。
+- 现在的看板在 Vercel 服务端用 anon key 读 `public.v_dash_*`。拿到 anon key 的人都能读这些视图。D-101 的防御口径：anon 当公网看。（12-25 起 `/console` 换成只读角色，anon 只读得到公开页要的 7 个，D-293。）
 - 11-25 生产只读核：anon、authenticated 在 `truth_vault` 没有 USAGE；`truth_vault` 67 张表、24 个视图对它们的授权都是 0；`v_paid_boost_evidence` 只给了 service_role。
 - `public` 的默认权限：以后在 `public` 新建的表、视图自动给 anon、authenticated 全部权限，新函数自动给 EXECUTE。**工作台的东西一个都不放 `public`。**
 - 不在 Vercel 放 service_role（D-101、R-032、`docs/24` §5）。
