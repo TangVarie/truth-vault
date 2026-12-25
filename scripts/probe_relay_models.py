@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from probe_relay_balance import _OPENER, TARGETS, TIMEOUT_S, root_of
@@ -42,17 +43,23 @@ def get_json(root: str, path: str, key: str) -> tuple[str, object]:
         return f"http={code} · 不是 JSON", None
 
 
-def model_names(body) -> list[str]:
+def printable(name: str, root: str) -> bool:
+    """能不能打进公开日志: 要像模型名, 不是网址, 也不带中转站自己的域名。"""
+    site = ".".join((urllib.parse.urlsplit(root).hostname or "").split(".")[-2:])
+    return bool(MODEL_NAME.fullmatch(name)) and "://" not in name and not (site and site in name.lower())
+
+
+def model_names(body, root: str = "") -> list[str]:
     rows = body.get("data") if isinstance(body, dict) else None
     names = {str(r.get("id") or "") for r in rows if isinstance(r, dict)} if isinstance(rows, list) else set()
-    return sorted(n for n in names if MODEL_NAME.fullmatch(n) and "://" not in n)
+    return sorted(n for n in names if printable(n, root))
 
 
 def _num(value) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def prices(body) -> dict[str, str]:
+def prices(body, root: str = "") -> dict[str, str]:
     """new-api 的 /api/pricing → {模型: 一句价}。认不出的形状回空表。"""
     rows = body.get("data") if isinstance(body, dict) else None
     if not isinstance(rows, list):
@@ -63,7 +70,7 @@ def prices(body) -> dict[str, str]:
         if not isinstance(r, dict):
             continue
         name = str(r.get("model_name") or "")
-        if not MODEL_NAME.fullmatch(name) or "://" in name:
+        if not printable(name, root):
             continue
         groups = [g for g in (r.get("enable_groups") or []) if isinstance(g, str)]
         mine = [v for v in ((_num(ratios.get(g))) for g in (ratios if "all" in groups else groups)) if v is not None]
@@ -94,10 +101,10 @@ def main(argv: list[str]) -> int:
             continue
         root = root_of(base)
         said, body = get_json(root, "/v1/models", key)
-        mine = model_names(body)
+        mine = model_names(body, root)
         print(f"[{label}] 这把钥匙能用的模型 · {said} · {len(mine)} 个", flush=True)
         priced_said, priced_body = get_json(root, "/api/pricing", key)
-        table = prices(priced_body)
+        table = prices(priced_body, root)
         print(f"[{label}] 价目表 · {priced_said} · {len(table)} 个 (美元 / 百万 token: 输入 / 输出)", flush=True)
         for name in mine:
             print(f"[{label}]   {name} · {table.get(name, '价目表里没有')}")
