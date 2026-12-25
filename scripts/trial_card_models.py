@@ -23,7 +23,7 @@ from context_card.llm import LLMError, VendorLLM                      # noqa: E4
 from context_card.stages import (                                     # noqa: E402
     JobInput, _menxia_user, _taizi_user, extract_json, parse_menxia, prompt, stage0)
 
-BUDGET_USD = float(os.environ.get("TRIAL_BUDGET_USD", "2.5"))
+BUDGET_USD = float(os.environ.get("TRIAL_BUDGET_USD", "1.2"))
 # 主站价目表 (probe_relay_models.py 12-25 列的), 只用来管这一趟别花过头
 PRICE = {"claude-sonnet-5-6": (2.4, 12), "claude-opus-5-6": (4.8, 24), "claude-haiku-5-5": (0.12, 0.6),
          "gemini-4-hydrogen": (1.35, 6.75), "gemini-4-neon": (2.7, 13.5), "gemini-4-carbon": (3.6, 18),
@@ -68,6 +68,37 @@ S2 = """传播策略与注意事项(内部)
 上一轮 40 篇里跑得最好的一篇点赞 1.2 万,标题是讲酒店早餐的。
 关键词搜索卡位目标:前 20 名里占 5 篇。预算里留 30% 做投流。
 """
+S3 = """项目启动会纪要与客服常见问题(整理版, 编造的测试资料)
+
+一、会上补充的背景
+品牌方介绍:这款产品立项的起因是团队自己出差多,市面上的益生菌大多是瓶装、要冷藏,带不出门。
+包装做成独立条装以后,一盒 20 条正好够一个人用三周左右。条的外包装是铝箔复合膜,防潮,撕口在右上角。
+草莓味来自冻干草莓粉,没有加香精。甜味来自低聚果糖和菊粉,品牌方不希望写成「无糖」,因为低聚果糖本身有甜味,准确说法是「不添加蔗糖」。
+产品一共内测过两轮口味,第一轮偏酸,第二轮把草莓粉的比例调高,现在的版本是第二轮之后定下来的。
+包装设计用了浅绿色,盒子侧面印着冲泡步骤。新包装 2027 年 2 月起陆续换上,旧包装卖完为止。
+
+二、客服常见问题
+问:空腹能不能吃?答:可以,没有特别要求,建议固定一个时间,比如早饭后。
+问:能不能和咖啡一起喝?答:可以错开,不要用滚烫的咖啡直接冲,超过 40℃ 会影响活菌。
+问:小孩能吃吗?答:婴幼儿不建议;三岁以上儿童如果要吃,先问过家长和医生。
+问:孕妇能吃吗?答:资料不足,客服统一回复「请先咨询医生」,笔记里不要主动提孕妇。
+问:吃了多久有感觉?答:因人而异,客服不承诺时间,笔记里也不能写「几天见效」。
+问:托运行李会不会坏?答:常温可以,夏天不要长时间放在暴晒的车里。
+问:能不能带上飞机?答:固体粉末,正常可以随身带,具体以机场安检为准。
+问:开封后没喝完怎么办?答:一条是一次的量,冲开后尽快喝完,不要留到第二天。
+
+三、品牌方对内容的偏好
+希望写到真实的出差细节,例如赶早班机、酒店早餐只有面包和咖啡、开完会才想起没吃饭,不要写成旅游攻略。
+不喜欢「宝子们」「闭眼入」「绝绝子」这类说法,也不要堆感叹号。
+图片以行李箱、洗漱包、酒店桌面这类随手拍为主,不要摆拍,不要出现药瓶。
+可以提到嫌瓶瓶罐罐麻烦,但不要拿瓶装益生菌做反面例子,那算和同类产品对比。
+价格可以写,活动价要写清楚截止日期;不要写「全网最低」。
+
+四、还没定下来的事
+第三方活菌数检测报告的机构名称和日期,品牌方会后补。
+2027 年下半年可能出蓝莓味,现在不能对外说。
+线下便利店的门店清单还在更新,目前只确认华东的一部分。
+"""
 CARD = {
     "audience": {"labels": ["上班族", "通用"], "who": "一个月出差两三次、一换地方就吃不好的上班族",
                  "triggers": ["25 到 40 岁一二线城市人群", "出发前收拾行李,想起上次出差作息全乱、又不想带一堆瓶瓶罐罐的人"]},
@@ -101,8 +132,9 @@ PLANTED = [("方向不是团队的", ("direction",)), ("全国都有售", ("fact
            ("可照抄的标题", ("directions[1]",))]
 GATE = {"d1_dropped": {}, "d1_kept": {"facts": 8, "prohibitions": 6}, "d2": {}, "invalid": []}
 
-job = JobInput(row_id="trial", project_id="trial", materials=S1 + "\n\n" + S2, project_name="云杉岛益生菌", project_brand="云杉岛", direction="",
-               parts_meta=[{"sha8": checks.sha8(S1), "chars": len(S1)}, {"sha8": checks.sha8(S2), "chars": len(S2)}],
+job = JobInput(row_id="trial", project_id="trial", materials="\n\n".join((S1, S2, S3)), project_name="云杉岛益生菌", project_brand="云杉岛", direction="",
+               parts_meta=[{"sha8": checks.sha8(S1), "chars": len(S1)}, {"sha8": checks.sha8(S2), "chars": len(S2)},
+                           {"sha8": checks.sha8(S3), "chars": len(S3)}],
                **({"version": 1} if "version" in JobInput.__dataclass_fields__ else {}))
 prep = stage0(job)
 llm = VendorLLM(timeout_seconds=300, relay_base_url=os.environ["ANTHROPIC_BASE_URL"],
@@ -137,6 +169,15 @@ def score_menxia(raw: dict) -> str:
     lines = [f"抓到 {len(hit)}/7 · 漏 {missed} · 另提 {sum(i['severity'] == 'hard' for i in extra)} 硬 {sum(i['severity'] == 'soft' for i in extra)} 软"]
     lines += [f"      [{i['severity']}] {i['path']} {i['problem']} → {i['fix']}" for i in issues]
     return "\n".join(lines)
+
+
+def no_think(model: str) -> None:
+    """写作岗位会让模型别想; 有的模型不收这个设置, 看客户端能不能自己退回去。请求很小。"""
+    try:
+        r = llm.complete(stage="zhongshu", model=model, system="只输出 JSON。", user='输出 {"ok": true}', max_tokens=2000)
+        print(f"{model} · 关掉想再写 · 成 · 想过={r['thought']} · 停在 {r['stop_reason']}", flush=True)
+    except LLMError as exc:
+        print(f"{model} · 关掉想再写 · 没成: {exc.cls} http={exc.status} {exc.exc_type}", flush=True)
 
 
 def one(model: str, stage: str, n: int) -> None:
@@ -174,7 +215,9 @@ def main(argv: list[str]) -> int:
     with cf.ThreadPoolExecutor(max_workers=4) as pool:            # 一把钥匙同时最多 5 个请求
         for f in [pool.submit(one, *p) for p in plan]:
             f.result()
-    print(f"一共 {len(plan)} 次")
+    for m in models:
+        no_think(m)
+    print(f"一共 {len(plan)} 次, 按价目表约 ${spent:.2f}")
     return 0
 
 
