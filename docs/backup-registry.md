@@ -48,3 +48,4 @@ D-136：备份表都留着，不删；新做的备份要登记。
 | `^truth_vault\.backup_notes_audience_inferred_at_20261208$` | 0（owner 跑 v1_40 之后 1） | 批 4 ⑩c 回填 notes.audience_inferred_at 前，要填的篇的原值（都是 NULL）和填进去的值（D-169 ⑦），`schemas/notes_v1_40_audience_inferred_at_backfill.sql`；回滚写在表注释里（只撤这份文件填的、之后没被 essence 改过的） |
 | `^autowriter\.user_calibration_notes_backup_w76$` | 1 | W-76 / D-208 存量共享调校笔记迁入 `autowriter.projects.calibration_notes` 前的整表快照（2026-12-09 生产创建，8 行，已开 RLS、收回 `anon` / `authenticated` 权限、仅授权 `service_role`，对应 `TangVarie/autowriter#202`）；回滚 SQL 写在表注释里 |
 | `^truth_vault\.backup_(comments\|nfa)_i49_20261224$` | 2 | I-49 / D-286 随贴评论一次性清理：清旧评论前的整行备份：315 条评论（删了 314 条，1 条留着）、2,178 行判分（2026-12-24 生产创建，已开 RLS、收回 `anon` / `authenticated` 权限）；回滚写在表注释里 |
+| `^truth_vault\.backup_(comments\|nfa)_i49_20261225$` | 2 | I-49 / D-286「续」随贴评论一次性清理的尾巴：5 条评论、9 行判分的整行备份（2026-12-25 生产创建，已开 RLS、收回 `anon` / `authenticated` 权限）；回滚写在表注释里 |
