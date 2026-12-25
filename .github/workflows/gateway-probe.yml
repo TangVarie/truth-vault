@@ -17,6 +17,7 @@ name: gateway-probe (中转站可达性自检)
 #   耗时、http 码、error.type, 从不打地址、域名、key 或报错原文。
 # 12-24 L-24 加: 勾 balance = 只问「用这把钥匙能不能免费读到余额」(scripts/probe_relay_balance.py), 不发模型请求、不花钱。
 #   只打哪个接口能用、认得的字段在不在, 从不打数字。
+# 12-25 D-291 加: 勾 list_models = 只列「这把钥匙能用哪些模型、价目表上什么价」(scripts/probe_relay_models.py), 不发模型请求、不花钱。
 on:
   workflow_dispatch:
     inputs:
@@ -40,6 +41,10 @@ on:
         description: "只问余额读不读得到 (免费, 不测模型, 日志里不出数字)"
         type: boolean
         default: false
+      list_models:
+        description: "只列能用的模型和价目 (免费, 不测模型)"
+        type: boolean
+        default: false
 
 # 拿着中转站钥匙: GITHUB_TOKEN 只给读本仓 (不依赖仓库默认权限)。
 permissions:
@@ -51,7 +56,7 @@ jobs:
     timeout-minutes: 30   # 到 12-22 为止最长一趟 9 分钟 (13 趟)
     steps:
       - uses: actions/checkout@v4
-        if: ${{ inputs.balance }}
+        if: ${{ inputs.balance || inputs.list_models }}
         with:
           persist-credentials: false
 
@@ -65,8 +70,18 @@ jobs:
           PROBE_TARGET: ${{ inputs.target || 'primary' }}
         run: python3 scripts/probe_relay_balance.py "$PROBE_TARGET"
 
+      - name: 列能用的模型和价目
+        if: ${{ inputs.list_models }}
+        env:
+          ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_BASE_URL_BACKUP: ${{ secrets.ANTHROPIC_BASE_URL_BACKUP }}
+          ANTHROPIC_API_KEY_BACKUP: ${{ secrets.ANTHROPIC_API_KEY_BACKUP }}
+          PROBE_TARGET: ${{ inputs.target || 'primary' }}
+        run: python3 scripts/probe_relay_models.py "$PROBE_TARGET"
+
       - name: 分阶段探测
-        if: ${{ !inputs.balance }}
+        if: ${{ !inputs.balance && !inputs.list_models }}
         env:
           ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
