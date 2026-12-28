@@ -4,7 +4,11 @@
 > 12-09 的四库交接 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md) 降为历史。以前这里一层层叠的交接（10-15 到 12-08）原样挪到了 [docs/history/HANDOFF-tv-2026-10-15-to-12-08.md](docs/history/HANDOFF-tv-2026-10-15-to-12-08.md)，只当历史看。
 > 12-09 到 12-16 带日期的进展段落（D-207 到 D-233）原样挪到了 [docs/history/HANDOFF-tv-2026-12-09-to-12-16.md](docs/history/HANDOFF-tv-2026-12-09-to-12-16.md)；以后每批进展只写进 DECISIONS，这里最多留最近一批。
 
-## 12-18 夜间预热修好（D-237，最新）
+## 12-28 夜间预热停了（D-295，最新）
+
+- daily-sync 里预热那一步摘了：12-19～12-28 十晚付费选卡 44 次，写手借卡一次都没用上，owner 定停。`librarian/` 里的代码留着，手动还能跑。下面 D-237、D-235 两段里讲夜间预热的话都是当时的情况。
+
+## 12-18 夜间预热修好（D-237）
 
 - 馆员夜间预热（daily-sync 预热那一步，D-233）从加上起一晚都没跑成：`librarian/core.py` 的 `_warm_paged` 一律按 `id` 排，`autowriter.tv_project_map` 没有 `id` 列，库回 400，每晚打一串 0 加一行 warning。没花过钱，也没写进过一行缓存。owner 12-18 定「修好预热」：映射表改按主键 `(tv_project_id, project_id)` 排；`check_librarian_shortlist.py` §14 的假库按生产真实列认排序、整条预热接起来跑；预热那一步读库失败时多打 `error=<异常类名>`。
 - 修之前只读核过：修好后每晚最多约 9 次付费选卡，可写手借卡几乎都带 delta，过去 30 天能被预热行命中的借卡只有约 2 次（D-237 ④），所以量命中提前到 12-28。工程建议现在就停，owner 12-18 回「跑到12-28再定」：预热照跑，12-28 量完报 owner 再定。
