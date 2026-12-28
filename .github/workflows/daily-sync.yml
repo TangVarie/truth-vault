@@ -470,39 +470,9 @@ jobs:
             exit 1
           fi
 
-      - name: D-233 warm active mapped projects once after curation
-        if: >-
-          steps.check.outputs.skip != 'true' &&
-          steps.curate_sync.outcome == 'success' &&
-          env.TV_SCHEDULED_RUN == 'true' &&
-          env.ANTHROPIC_API_KEY != '' &&
-          github.event.inputs.dry_run != 'true' &&
-          github.event.inputs.skip_essence != 'true' &&
-          github.event.inputs.project == ''
-        working-directory: scripts
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          # D-235: succeeded 含 skipped (新卡还没答完、没调模型); cached = 命中已有缓存。真花了钱的 = succeeded - skipped - cached。
-          # statuses 只有固定状态词 (ok / no_match / degraded / error / skipped_unanswered) 和整数。
-          # D-237: 读库那一步失败时再带上异常类名 (只认 ASCII 字母数字; 12-18 前每晚都死在这一步, 日志里却只看得到一串 0)。
-          if ! PYTHONPATH=.. python -m librarian.cli warm-active --days 30 2>/dev/null | python -c '
-          import json, sys
-          try:
-              x = json.load(sys.stdin)
-              keys = ("active_projects", "attempted", "succeeded", "skipped", "cached", "failed")
-              if not all(type(x[k]) is int and x[k] >= 0 for k in keys): sys.exit(1)
-              st = x.get("statuses") or {}
-              err = x.get("error")
-              print(" ".join(k+"="+str(x[k]) for k in keys), "statuses=" + ",".join(
-                  k+":"+str(v) for k, v in sorted(st.items()) if k.replace("_", "").isalpha() and type(v) is int),
-                  *(["error=" + err] if type(err) is str and err.isascii() and err.isalnum() else []))
-              sys.exit(int(bool(x.get("error") or x["failed"] or x["active_projects"] != x["attempted"] or x["succeeded"] != x["attempted"])))
-          except Exception:
-              sys.exit(1)
-          '; then
-            echo "::warning::librarian warm failed"
-          fi
+      # (2026-12-28 D-295 撤步: 「D-233 warm active mapped projects once after curation」(馆员夜间预热) 原来在这里。
+      #  12-19 ～ 12-28 十晚付费选卡 44 次, 写手借卡一次都没用上, owner 定停。代码留着, 要手动跑一次:
+      #  cd scripts && PYTHONPATH=.. python -m librarian.cli warm-active --days 30。)
 
       # D-217 旧提示词工具的参考表停止推送和回收。保留现有样本，策展与背景卡不受影响。
       # 通道2 push 已退役 (D-038 / docs/15): TV 不再写 autowriter.items;
