@@ -4,9 +4,12 @@
 > (3) 检测方法 (4) 缓解。owner 列表明拍板人 / 处理人。**任何 high-severity
 > 项打开前生产部署应该停**。
 
-最后更新: 2026-05-22 (Session #12 三项目深度审计落地 R-022..R-028, 共 28 条
-活跃 + 8 条已关历史). 后续每次 sprint 验收应该 review 这个列表 (加新风险 /
-关老风险).
+最后更新: 2026-12-30 (只改了这段头部和 R-007).
+
+**怎么读**: 除了 R-032 (密钥矩阵, 一直跟着现状改, CI 有守卫), 各条大多停在 2026-05-22
+那次三项目审计, 个别 6 月补过, 没有逐条重核; 讲三省六部老流水线、autowriter 网页工作台的
+几条, 说的代码后来停用或删了 (D-217, D-262). 现在带着走的限制看
+[版本说明 §5](docs/roc-1.0-release.md), 待办看 [OPEN-ITEMS.md](OPEN-ITEMS.md).
 
 ---
 
@@ -114,14 +117,16 @@
   留 raw 方向给标注 pass 解 —— 不再是"sync 只做单方向 lookup"。
 - **Owner**: 工程师 (2026-06 审计标为已解决)
 
-### R-007 · prepublish_evaluations 永远空
+### R-007 · prepublish_evaluations 有行，但没有人读 — 不当风险，标成 legacy-only (2026-09-20, D-072)
 
-- **是什么**: schema 表 + view 就绪，但无 sync 代码写入。autowriter 不存
-  显式评审记录
-- **后果**: `v_evaluator_calibration` 永远 0 行，无法判断哪个 evaluator (persona /
-  critic) 准
-- **缓解**: D-034 已落档为 Phase 2，等 autowriter 加 `evaluations` 表
-- **Owner**: cross-team (autowriter 维护者 + 工程师)
+- **是什么**: 标题原来是「永远空」，已经不对。12-30 只读核过：630 行，598 行是老网页工作台时代
+  反推的 (`unverified`，最后一条 2026-08-20)，32 行是 9 月 20～22 日写作台记的人工判断
+  (`human_via_agent`)；`actual_tier`、`was_correct` 一条都没填
+- **后果**: `v_evaluator_calibration` 还是 0 行，不能拿它说哪个评审准。现在没有下游读这张表，
+  不影响线上
+- **现在怎么办**: 不用管，也别把它没有新行当故障查。重新点亮的条件写在 D-072 (打分器过闸三、
+  开始写 `evaluator_type='model'` 的行之后)
+- **Owner**: 工程师
 
 ### R-008 · autowriter Memory Manager UI 没有负例 review tab ✅ 已关闭 2026-05-22
 
