@@ -1,5 +1,7 @@
 # Sister-repo Followups (2026-05-22 audit)
 
+> **历史（12-30 标）。** 和 [版本说明](roc-1.0-release.md) 冲突时以版本说明为准；里面讲的 autowriter 后台 worker、三省六部老流水线后来删了或停用了（D-262、D-217），别照着做。
+
 > 本文档面向 **AutoWriter 和 sanshengliubu 仓库的维护者**. truth-vault 自己的
 > 修复见 commit history; 这里只写需要在另两个仓里落地的事.
 >
