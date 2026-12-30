@@ -58,7 +58,7 @@
 §10 并排读数 (D-307): 删帖回算 (D-149 第 5 条) 和大项目两种数法 (F-18)。主读数的行和 rows_sha256 一个字节不动, 只在报告末尾多两节。
   12-30 在拷贝上逐个改坏确认变红:
   ㉚ 已删的混进主读数 / 回算没把已删的加回 / 换了行的也加回 / 没标签的不数 / 判定恒 clean / 不看方向 / 主读数没结论也给 clean /
-     占位题报警照判 / comparable 少查一条边 / 主读数用了 comparable / reads 也出这两节 / 连库时不取已删的     → §10 / §10b 红
+     占位题报警照判 / comparable 少查一条边 / 主读数用了 comparable / reads 也出这两节 / 连库时不取已删的 / 没扫完的一轮也算扫过 / 看不见的项目不报  → §10 / §10b 红
 
 跑法: cd scripts && python check_gate2_run.py
 """
@@ -2083,7 +2083,7 @@ def _side_dataset() -> dict:
     # 进不了分析集的两篇 (没 essence / 正文短)、在分析集里却一道题都没答过的一篇
     gone += [dict(gone[0], note_id="P0_gx1", has_essence=False), dict(gone[0], note_id="P0_gx2", body_len=10),
              dict(gone[0], note_id="P0_gx3", y=0)]
-    return {"notes": notes, "answers": answers, "vanished_side": {"notes": gone, "relisted": 4, "no_label": 7}}
+    return {"notes": notes, "answers": answers, "vanished_side": {"notes": gone, "relisted": 4, "no_label": 7, "scanned": ["P0", "P1", "P2", "P3"]}}
 
 
 SIDE_KW = dict(sha=SHA, extractors=EXTRACTORS, run_tag="gate2-test", allow_draft=True, unreliable=["own_experience"])
@@ -2129,6 +2129,7 @@ def check_side_reads() -> None:
     txt = G.render_deleted_read(res, side)
     assert "加回 301 篇 (爆 25)" in txt and "没有标签 7 篇" in txt and "正文 < 50 字 2 篇" in txt and "换了行, 不是删了) 4 篇" in txt \
         and "都没答过的 1 篇" in txt and "`title_is_question` 是" in txt.split("取决于被删的帖")[1].splitlines()[0], txt[:900]
+    assert side["blind"] == {"P4": 40} and "1 个项目没有整表扫描的记录" in txt and "(正例 40 / 200): P4 40" in txt, side["blind"]
     # 加回之后占位题报警 → 回算作废, 一行都不判; 主读数照旧
     bad = _side_dataset()
     for a in bad["answers"]:
@@ -2182,12 +2183,16 @@ def check_side_reads_cli() -> None:
                         for i, p, e in ids],
               "note_features": [{"note_id": n["note_id"], "body_len": n["body_len"]} for n in allnotes],
               "v_notes_vanished": [{"note_id": i} for i in gone],
+              "note_sync_runs": [{"run_seq": 1, "project_id": "P0", "completed_at": "2026-12-30"},
+                                 {"run_seq": 2, "project_id": "P0", "completed_at": "2026-12-30"},
+                                 {"run_seq": 3, "project_id": "P1", "completed_at": None}],
               "note_feature_answers": [dict(a) for a in ds["answers"]]}
     got = G.fetch_dataset(_FakeSB(tables), bank=BANK, sha=SHA, extractors=EXTRACTORS, with_vanished=True)
     vs = got["vanished_side"]
     assert {n["note_id"] for n in got["notes"]} == {n["note_id"] for n in ds["notes"]}, "主读数的篇不许混进已删的"
     assert {n["note_id"] for n in vs["notes"]} == {n["note_id"] for n in side} and (vs["relisted"], vs["no_label"]) == (1, 2), \
         (len(vs["notes"]), vs["relisted"], vs["no_label"])
+    assert vs["scanned"] == ["P0"], ("没扫完的一轮不算扫过", vs["scanned"])
     one = G.fetch_dataset(_FakeSB(tables), bank=BANK, sha=SHA, extractors=EXTRACTORS, with_vanished=True, projects={"P1"})
     assert {n["project_id"] for n in one["vanished_side"]["notes"]} == {"P1"} and one["vanished_side"]["no_label"] == 1 \
         and one["vanished_side"]["relisted"] == 0, "--projects 也要管住已删的"

@@ -649,9 +649,10 @@ def render_report(result: dict) -> str:
 
 def fetch_vanished(sb, labeled: list[dict], vanished: set[str], projects: Optional[set[str]] = None) -> dict:
     """删帖回算 (D-149 / D-307) 的取数。labeled: 已删、在 v_l2_labels 里的篇 (和主读数同样的字段, 最后的标签)。
-    回 {notes: 要加回的, relisted: 不加回的篇数, no_label: 已删却没有标签行的篇数}。
+    回 {notes: 要加回的, relisted: 不加回的篇数, no_label: 已删却没有标签行的篇数, scanned: 整表扫描记过账的项目}。
       · relisted: 发布链接还在没删的行里 —— 是换了行, 不是删了, 加回会把同一篇算两遍 (I-08), 只报篇数。按链接原文比, 换过短链的看不出来;
-      · no_label: 删的时候还在评估中 / 没判档, 没有标签可用, 只报篇数。"""
+      · no_label: 删的时候还在评估中 / 没判档, 没有标签可用, 只报篇数;
+      · scanned: note_sync_runs 里有完成的整表扫描的项目。没有的 (不进夜跑的老项目) 删没删过帖看不出来, 不是没删。"""
     from _common import fetch_all_pages
     rows = [r for r in fetch_all_pages(sb.schema("truth_vault").table("notes").select("note_id, project_id, publish_url"),
                                        order_by="note_id") if projects is None or r.get("project_id") in projects]
@@ -659,8 +660,11 @@ def fetch_vanished(sb, labeled: list[dict], vanished: set[str], projects: Option
     live = {u for nid, u in url.items() if u and nid not in vanished}
     notes = [n for n in labeled if not (url.get(n["note_id"]) and url[n["note_id"]] in live)]
     have = {n["note_id"] for n in labeled}
+    runs = fetch_all_pages(sb.schema("truth_vault").table("note_sync_runs").select("run_seq, project_id, completed_at"),
+                           order_by="run_seq")
     return {"notes": notes, "relisted": len(labeled) - len(notes),
-            "no_label": sum(1 for nid in url if nid in vanished and nid not in have)}
+            "no_label": sum(1 for nid in url if nid in vanished and nid not in have),
+            "scanned": sorted({r["project_id"] for r in runs if r.get("completed_at")})}
 
 
 def fetch_dataset(sb, *, bank: dict, sha: str, extractors: list[str], projects: Optional[set[str]] = None,
@@ -764,6 +768,10 @@ def side_reads(dataset: dict, bank: dict, main: dict, **kw) -> dict:
         per[n["project_id"]][0] += 1
         per[n["project_id"]][1] += int(n["y"])
     k = _by_key(kept)
+    pos: dict[str, int] = defaultdict(int)
+    for n in analysis_notes(dataset["notes"]):
+        pos[n["project_id"]] += int(n["y"])
+    out["blind"] = {p: c for p, c in sorted(pos.items(), key=lambda x: (-x[1], x[0])) if p not in set(side["scanned"])}
     out.update({"kept": kept, "kept_alt": kept_alt, "kept_void": list(kept["placebo_alarm"]),
                 "added": {p: tuple(v) for p, v in sorted(per.items())},
                 "left_out": {"no_label": side["no_label"], "relisted": side["relisted"],
@@ -797,6 +805,8 @@ def render_deleted_read(main: dict, side: dict) -> str:
               f"- 没加回: 没有标签 {lo['no_label']:,} 篇; 没 essence 或正文 < 50 字 {lo['out_of_scope']:,} 篇; "
               f"发布链接还在没删的行里 (换了行, 不是删了) {lo['relisted']:,} 篇",
               f"- 加回的里面一道题都没答过的 {lo['no_answer']:,} 篇 (在分析集里, 进不了任何一行的 2×2)",
+              f"- **看不见的**: {len(side['blind'])} 个项目没有整表扫描的记录, 删没删过帖看不出来, 这一遍管不到它们 (正例 "
+              f"{sum(side['blind'].values()):,} / {main['n_pos']:,}): " + (", ".join(f"{p} {c}" for p, c in side["blind"].items()) or "无"),
               f"- 分析集 {main['n_notes']:,} → {kept['n_notes']:,} 篇, 正例 {main['n_pos']:,} → {kept['n_pos']:,}; 大项目: "
               + (", ".join(f"{p} {c}" for p, c in kept["big_projects"].items()) or "无"), ""]
     if side["kept_void"]:
