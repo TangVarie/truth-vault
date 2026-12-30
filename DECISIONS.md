@@ -13476,7 +13476,9 @@ owner 看完说：「先加提醒吧，然后我再提醒一下写手让他们�
 
 **和 W-62 的关系**：不碰给卡规则、判稿口径、闸三打分模型；借卡的数没有读。
 
-**代码**：TangVarie/linkcheck#244、TangVarie/autowriter#247（迁移 `033_flow_signals_counting.sql`）、TangVarie/sanshengliubu#81、本仓这个 PR。033 只重建 `autowriter.flow_signals()` 这一个只读函数，不动表；什么时候在生产库跑由 owner 点头。
+**代码**：TangVarie/linkcheck#244、TangVarie/autowriter#247（迁移 `033_flow_signals_counting.sql`）、TangVarie/sanshengliubu#81、本仓这个 PR。033 只重建 `autowriter.flow_signals()` 这一个只读函数，不动表。
+
+**审查和上线**：Codex 额度用完了，owner 12-30 05:17 UTC 在卡片上选「我复核后就上线」（只对这 4 个有效，下一个还要问）：工程从头复核一遍再合，并在生产库跑 033。033 05:18 UTC 跑过了（函数体和仓里那一份 md5 一致，没有一段报 `err`；没向量的 0 篇、对比做齐到最近一次写回、自动起草 12-29 跑成过、投流认不出的 0 格）；三省六部 05:18 UTC 合、05:19 UTC 起来；linkcheck 05:22 UTC 合。autowriter 那个 PR 会重启写作台，排在当天北京时间 19 点以后；它只多一条体检说明，首页不等它。
 
 **退回**：autowriter 重跑一遍 032；另外三个仓回滚各自那个提交（linkcheck 多写的 `metrics.close_due` 那一格留着没人读）。
 
