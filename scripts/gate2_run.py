@@ -6,10 +6,11 @@ D-070 记着「闸二 SQL 仍在 docs/28 附录 B」。这个脚本把 §6.2 的
 numpy / statsmodels), 与 statsmodels 的核对靠闭式: 单层时 Robins–Breslow–Greenland 方差恰等于 Woolf 的
 1/a+1/b+1/c+1/d, 守卫 check_gate2_run.py 钉着这一点。
 
-四条判据 (§6.2, 一字不改):
+四条判据 (§6.2):
   1. 按项目分层的 Mantel–Haenszel 合并优势比, RGB 方差给 95% 区间 (B.1);
   2. Benjamini–Hochberg, q ≤ 0.10, 占位题同一个校正家族, bool 题只算「是」;
-  3. 正例 ≥ 20 的大项目 (动态算) 逐个看方向, 最多一个反向; 只数该取值真出现过的项目 (B.2 两条纪律);
+  3. 正例 ≥ 20 的大项目 (动态算) 逐个看方向, 最多一个反向; 只数能比较的项目: 该取值真出现过、「有 / 无」「爆 / 趴」四边都有帖
+     (B.2; 后半句 owner 12-30 定, F-18 / D-307; 副题库那条路照 D-128 预注册的写法, 不改);
   4. 再按「项目 × 账号先验爆率」分层重算: 方向变了或点估计变化 > 30% → confounded。账号先验只用该账号更早发布的、
      已清洗标签的笔记, ≥ 3 篇才算, 三档: 无记录 / 低于项目基线 / 不低于。
 状态: validated / reversed / no_signal / confounded / unreliable / insufficient (§6.2 表)。
@@ -46,7 +47,7 @@ B.3 组合对比 (留一项目 AUC + 配对自助) 与 B.4 置换反证在 gate2
     报告先给 reads 的表, 再给两种口径逐行的状态对照。只报不判 (判据是按「爆」预注册的), 不收 --write; 默认 hit 一个字节不变。
 报告末尾两段并排读数 (D-307; 只报, 不改主表的状态, 不进 feature_validation 的行和 rows_sha256; --outcome reads 不出):
     · 删帖回算 (D-149 第 5 条): 飞书里已删、有标签的帖按最后的标签算回去, 整套判据重跑一遍, 逐行对主读数;
-    · 大项目两种数法 (F-18): 现在是「有这个取值就算一个」, 旁边报「有 / 无、爆 / 趴四边都有帖才算」时哪些行会变。
+    · 大项目两种数法 (F-18): 主读数从 12-30 起「有 / 无、爆 / 趴四边都有帖才算」, 旁边报以前「有这个取值就算一个」时哪些行会变。
 """
 from __future__ import annotations
 
@@ -69,10 +70,11 @@ from secret_mask import mask_secrets
 Z95 = 1.959964
 STATUSES = ("validated", "no_signal", "reversed", "confounded", "unreliable", "insufficient")
 PRIOR_NONE, PRIOR_BELOW, PRIOR_AT_OR_ABOVE = "none", "below", "at_or_above"
-# 第 3 条「有支持的大项目」怎么数 (F-18): supported = 这个取值在项目里出现过 (a + b > 0, §6.2 / 附录 B.2 现在的写法);
-# comparable = 还要「有 / 无」两组、「爆 / 趴」两种结果都有帖 (四个边际都不为零)。主读数用 BIG_RULE, 另一种只在报告末尾并排报。
+# 第 3 条「有支持的大项目」怎么数 (F-18): comparable = 「有 / 无」两组、「爆 / 趴」两种结果都有帖 (四个边际都不为零);
+# supported = 这个取值在项目里出现过就算 (a + b > 0, 12-30 以前的写法)。主读数用 BIG_RULE, 另一种只在报告末尾并排报。
+# owner 12-30 选 comparable (D-307): 恒定的项目没法比, 方向是 +0.5 平滑补出来的。
 BIG_RULES = ("supported", "comparable")
-BIG_RULE = "supported"
+BIG_RULE = "comparable"
 
 
 class Gate2Refused(RuntimeError):
@@ -831,27 +833,27 @@ def render_deleted_read(main: dict, side: dict) -> str:
 
 
 def render_big_rules(main: dict, side: dict) -> str:
-    """报告里「大项目两种数法」一节 (F-18): 哪些行有大项目会被去掉、状态变不变, 主读数和删帖回算各报一遍。"""
+    """报告里「大项目两种数法」一节 (F-18): 哪些行有没法比的大项目、换成另一种数法状态变不变, 主读数和删帖回算各报一遍。"""
     lines = ["", "## 大项目两种数法 (F-18; 只报, 不改上面的状态)", "",
-             f"主读数用的是 {BIG_RULE}: 一个大项目里有帖是这个取值, 就算一个有支持的大项目。另一种 (comparable) 还要求这个项目里"
-             "「是 / 不是这个取值」「爆 / 趴」四边都有帖, 不然方向是补 0.5 补出来的。", ""]
+             f"主读数用的是 {BIG_RULE}, 旁边是 {side['alt_rule']}。comparable: 一个大项目里「是 / 不是这个取值」「爆 / 趴」四边都有帖才算一个; "
+             "supported: 有帖是这个取值就算 (四边不全时, 方向是补 0.5 补出来的)。", ""]
     m, a = _by_key(main), _by_key(side["alt"])
     k, ka = (_by_key(side["kept"]), _by_key(side["kept_alt"])) if side["kept"] else ({}, {})
 
-    def dropped(r: Optional[dict]) -> dict:
+    def lopsided(r: Optional[dict]) -> dict:
         return {p: t for p, t in ((r or {}).get("_big_tabs") or {}).items() if not counts_big_project(t, "comparable")}
-    hit = [key for key in m if dropped(m[key]) or dropped(k.get(key))]
+    hit = [key for key in m if lopsided(m[key]) or lopsided(k.get(key))]
     changed = [key for key in m if m[key]["status"] != a[key]["status"]]
     kchanged = [key for key in k if k[key]["status"] != ka[key]["status"]]
     name = lambda keys: "、".join(f"`{q}` {v}" for q, v in keys) or "无"  # noqa: E731
-    lines += [f"- 换成 comparable 会少算大项目的取值: {len(hit)} 行 (共 {len(m)} 行)",
-              f"- 状态会变的: 主读数 {len(changed)} 行 ({name(changed)})"
+    lines += [f"- 两种数法数出来的大项目不一样多的取值: {len(hit)} 行 (共 {len(m)} 行)",
+              f"- 换成 {side['alt_rule']} 状态会变的: 主读数 {len(changed)} 行 ({name(changed)})"
               + (f"; 删帖回算 {len(kchanged)} 行 ({name(kchanged)})" if side["kept"] else "")]
     if hit:
-        lines += ["", "| 题 | 取值 | 现在 (supported) | 改成 comparable | 回算 · 现在 | 回算 · 改成 | 去掉的大项目 (有且爆 / 有且趴 / 没有且爆 / 没有且趴) |",
-                  "|---|---|---|---|---|---|---|"]
+        lines += ["", f"| 题 | 取值 | 主读数 ({BIG_RULE}) | 主读数 ({side['alt_rule']}) | 回算 ({BIG_RULE}) | 回算 ({side['alt_rule']}) | "
+                  "没法比的大项目 (有且爆 / 有且趴 / 没有且爆 / 没有且趴) |", "|---|---|---|---|---|---|---|"]
         for key in sorted(hit):
-            d = dropped(m[key]) or dropped(k.get(key))
+            d = lopsided(m[key]) or lopsided(k.get(key))
             lines.append(f"| `{key[0]}` | {key[1]} | {_cell(m[key])} | {_cell(a[key])} | {_cell(k.get(key))} | {_cell(ka.get(key))} | "
                          + "; ".join(f"{p} {'/'.join(str(x) for x in t)}" for p, t in sorted(d.items())) + " |")
     return "\n".join(lines) + "\n"

@@ -58,7 +58,7 @@
 §10 并排读数 (D-307): 删帖回算 (D-149 第 5 条) 和大项目两种数法 (F-18)。主读数的行和 rows_sha256 一个字节不动, 只在报告末尾多两节。
   12-30 在拷贝上逐个改坏确认变红:
   ㉚ 已删的混进主读数 / 回算没把已删的加回 / 换了行的也加回 / 没标签的不数 / 判定恒 clean / 不看方向 / 主读数没结论也给 clean /
-     占位题报警照判 / comparable 少查一条边 / 主读数用了 comparable / reads 也出这两节 / 连库时不取已删的 / 没扫完的一轮也算扫过 / 看不见的项目不报  → §10 / §10b 红
+     占位题报警照判 / comparable 少查一条边 / 主读数用了 supported / reads 也出这两节 / 连库时不取已删的 / 没扫完的一轮也算扫过 / 看不见的项目不报  → §10 / §10b 红
 
 跑法: cd scripts && python check_gate2_run.py
 """
@@ -2095,7 +2095,8 @@ def check_side_reads() -> None:
     assert G.counts_big_project(full, "supported") and G.counts_big_project(full, "comparable")
     for tab, sup in (((0, 0, 4, 6), False), ((3, 5, 0, 0), True), ((0, 5, 0, 6), True), ((3, 0, 4, 0), True)):
         assert G.counts_big_project(tab, "supported") is sup and not G.counts_big_project(tab, "comparable"), tab
-    assert G.counts_big_project((0, 5, 4, 6), "comparable") and G.BIG_RULE == "supported", "出现过、只是没爆的项目是能比较的"
+    assert G.counts_big_project((0, 5, 4, 6), "comparable") and G.BIG_RULE == "comparable", \
+        "出现过、只是没爆的项目是能比较的; 主读数只数能比较的 (owner 12-30, F-18)"
     try:
         G.counts_big_project(full, "别的")
     except ValueError:
@@ -2152,15 +2153,16 @@ def check_side_reads() -> None:
     m2 = G.run_gate2(ds2, BANK, **SIDE_KW)
     s2 = G.side_reads(ds2, BANK, m2, **SIDE_KW)
     q, t = _row(m2, "has_direct_quote"), _row(m2, "title_is_question")
-    assert (q["n_or_above_1"], q["n_or_below_1"], q["status"]) == (3, 2, "no_signal"), q
-    assert t["status"] == "validated" and _row(s2["alt"], "title_is_question")["status"] == "insufficient", t
+    assert (q["n_or_above_1"], q["n_or_below_1"], q["status"]) == (3, 0, "validated"), q
+    assert t["status"] == "insufficient" and _row(s2["alt"], "title_is_question")["status"] == "validated", t
     qa = _row(s2["alt"], "has_direct_quote")
-    assert (qa["n_or_above_1"], qa["n_or_below_1"], qa["status"]) == (3, 0, "validated"), qa
+    assert s2["alt_rule"] == "supported" and (qa["n_or_above_1"], qa["n_or_below_1"], qa["status"]) == (3, 2, "no_signal"), qa
     rep = G.render_big_rules(m2, s2)
-    assert "少算大项目的取值: 2 行" in rep and "主读数 2 行" in rep and "P2 40/160/0/0" in rep and "回算 2 行" not in rep, rep
+    assert "主读数用的是 comparable, 旁边是 supported" in rep and "不一样多的取值: 2 行" in rep and "主读数 2 行" in rep \
+        and "P2 40/160/0/0" in rep and "删帖回算" not in rep.split("状态会变的")[1].splitlines()[0], rep
     print("  §10 并排读数: 主读数的行和报告带不带已删的都逐字节一样 (= §0 金样); 加回之后 clean / depends_on_deleted_posts / "
-          "only_with_deleted 各一例; 没加回的四种分开数; 占位题报警 → 回算作废; 大项目两种数法四条边都查, 恒定的项目去掉后 "
-          "no_signal → validated、validated → insufficient 两个方向都测到 ✓")
+          "only_with_deleted 各一例; 没加回的四种分开数; 占位题报警 → 回算作废; 大项目四条边都查, 主读数只数能比较的; "
+          "恒定的项目算不算, no_signal ↔ validated、insufficient ↔ validated 两个方向都测到 ✓")
 
 
 def check_side_reads_cli() -> None:
