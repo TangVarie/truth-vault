@@ -189,7 +189,7 @@ ROC 是芭梧对客户讲的执行框架（对外首页上那张绕回来的 R-O
 **依赖与运行环境没锁**
 
 - 只有下限、没有上限的：TV 的 `worker/requirements.txt`、`onboarder/requirements.txt` 和 Jev 的 `requirements.txt`（fastapi、uvicorn、pyyaml），每次部署都可能换大版本。TV 的 librarian 和 aw 的 Web 栈封了 `<1.0` 这类上限（aw 的 mcp、httptools、pypdf 钉死了），但 0.x 之内不钉，小版本照样会变。要先只读查 Railway 最近一次成功构建实际装的版本再钉；照本地钉反而会在下次部署时把线上升级。Jev 这一项还受 W-62 冻结约束。 **12-22 补**：TV 三个服务和 Jev 的直接依赖按线上现在装的版本钉死了（TangVarie/truth-vault#457、TangVarie/JevforCoentent#66，12-23 已合并）；间接依赖没钉，写作台没动。
-- autowriter 的 CI 只在 Python 3.11 上测，生产是 3.12 / 3.13。1.0 修好了 3.11 和 3.13 文档串缩进不同导致的守卫误报，3.13 全量本地也是 7435 过；改 CI 矩阵要带 workflow 权限的提交，放到 1.0 之后。
+- autowriter 的 CI 只在 Python 3.11 上测，生产是 3.12 / 3.13。1.0 修好了 3.11 和 3.13 文档串缩进不同导致的守卫误报，3.13 全量本地也是 7435 过；改 CI 矩阵要带 workflow 权限的提交，放到 1.0 之后。 **12-30 补**：自动检查改成 3.12（写作台）和 3.13（每晚同步）各跑一遍（TangVarie/autowriter#248，合并才生效）。
 
 **性能与可靠性**
 
