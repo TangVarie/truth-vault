@@ -193,7 +193,8 @@ flowchart TD
 
 - **Supabase**(共享 prod, schema `truth_vault`/`autowriter`/`public`, PG17) · **Railway** 3 服务
   (librarian / onboarder / worker) · **GitHub Actions**(cron + 手动) · **中转站/NewAPI**(LLM 网关,
-  `ANTHROPIC_BASE_URL`) · **飞书 OpenAPI**(数据源)。
+  `ANTHROPIC_BASE_URL`) · **飞书 OpenAPI**(数据源)。这里只数了 TV 自己的;**外部语料和判定服务(judge)
+  在 Jev 仓**,写作台、linkcheck、三省六部各有自己的服务,全系统谁跑在哪见 [版本说明 §2](roc-1.0-release.md)。
 - ⚠️ **D-100 起 essence 和策展由 runner 直连中转站,只有特征层走 Railway worker**(原来这里写「LLM 调用必须在 Railway、GitHub runner 连不上中转站」,已过时)。
 - ⚠️ **cron 漂移实测：daily-sync 4.8–5.4h / features-sync 3.7h / watchdog 1.9h**，每个 workflow
   漂得不一样。**「到点了没跑」在这个仓里不构成故障证据**，要等够一个漂移周期再判。
