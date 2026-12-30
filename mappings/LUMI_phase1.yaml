@@ -214,6 +214,8 @@ project_specific_fields_to_raw_extra:
   - 连续失败次数
   - 平台
   - 上次评论数                      # 巡查机器人上一轮快照; 【永不】映 comments_count
+  - 评论增长数                      # 飞书公式列 = 实时数据.评论数 − 上次评论数, 即距上一次巡查的增量 (D-246); 机器和人都不填。
+                                    # ⚠️ 【永不】映 comments_count 或任何指标列。新表自带, 一直收在 _undeclared, 12-30 登记 (D-304)
   - 作品ID
   - 评估基线评论数                  # 【永不】映 comments_count
   - 评估基线时间
