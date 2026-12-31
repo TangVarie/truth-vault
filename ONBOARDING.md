@@ -1,6 +1,6 @@
 # Truth Vault · 新人 ONBOARDING
 
-> **当前接手先读 [HANDOFF.md](HANDOFF.md) 和 [OPEN-ITEMS.md](OPEN-ITEMS.md)。** 本文下方的 2026-05-22 清单保留为历史：生产已运行，不能按它重新建库、迁移或启用 cron。架构阅读路线见 [docs/00-START-HERE.md](docs/00-START-HERE.md)。
+> **历史（12-31 标）。** 新人先读 [docs/system-overview.md](docs/system-overview.md)（整个系统的总览）；要动手改东西，再读 [docs/working-rules.md](docs/working-rules.md) 和 [HANDOFF.md](HANDOFF.md)。下面是 2026-05-22 的第一周清单，生产早已在跑，**不能按它重新建库、迁移或启用定时任务**。
 
 ---
 

@@ -1,5 +1,7 @@
 # 评论线云端接手 · Truth Vault · 2026-10-15
 
+> **历史（12-31 标）。** 10 月中的状态。评论后来在写作台上线了，现在的样子看 [系统总览](system-overview.md) 和 autowriter 的 `docs/deskcore.md`。
+
 **本轮决定：C4不推广。生产评论关闭，正式回填未启动。** 本页只整理已完成记录，没有新增模型调用、数据库写入或生产开关操作。
 
 [完整云端交接总览、180条对照及原始附件](https://github.com/TangVarie/JevforCoentent/blob/main/docs/handoff/2026-10-15/README.md)是本批材料的统一入口，不依赖原工作区。

@@ -1,5 +1,7 @@
 # Supabase 警告分诊 · 2026-10-22（S-13）
 
+> **历史（12-31 标）。** 当天的警告快照和判断。没收尾的看 [OPEN-ITEMS](../OPEN-ITEMS.md) S-13。
+
 项目 `kduysqedrclrfevrxiie`。只读：advisor 快照（10-22 05:43 UTC）、catalog 查询、24 小时 edge 日志、四个仓（TV / aw / Jev / linkcheck）的代码。没有执行任何改动。
 
 ## 1. 结论

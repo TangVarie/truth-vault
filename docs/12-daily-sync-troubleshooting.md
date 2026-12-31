@@ -1,6 +1,6 @@
 # docs/12 · Daily TV sync 失败排查手册 (runbook)
 
-> **1.0 起先看这一段（D-235，2026-12-17）**：§1–§7 是 2026-05-27 那次排查的快照，步骤名和步骤数以现在的 `.github/workflows/daily-sync.yml` 为准；D-217 起夜跑里没有通道 1 那一步，看真错先点「feishu → TV (per project from mappings/)」这一步；§7 随通道 1 作废；§8 备用中转站是现行的。系统入口见 [roc-1.0-release.md](roc-1.0-release.md)。
+> **1.0 起先看这一段（D-235，2026-12-17）**：§1–§7 是 2026-05-27 那次排查的快照，步骤名和步骤数以现在的 `.github/workflows/daily-sync.yml` 为准；D-217 起夜跑里没有通道 1 那一步，看真错先点「feishu → TV (per project from mappings/)」这一步；§7 随通道 1 作废；§8 备用中转站是现行的。系统入口见 [系统总览](system-overview.md)。
 
 > 2026-05-27 一次排查的沉淀。
 > 症状: GitHub Actions「Daily TV sync」红叉, 末尾 `Fail job on any sync failure`

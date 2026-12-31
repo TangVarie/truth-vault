@@ -1,6 +1,6 @@
 # Truth Vault · 实施手册 (Implementation Guide)
 
-> **生产早已运行，本文只当历史看（D-235，2026-12-17）。** 不要照本文建库、跑迁移（Step 3 / 4 的 `sanshengliubu-patches/`、`autowriter-migrations/` 已被各仓自己的 migrations 取代）或改 cron（Step 8：定时一直开着，12-07 起夜跑由 tv-worker 准时派，S-26）；通道 1（D-217）和通道 2 的 push（D-038）都已退役。现在的入口是 [docs/roc-1.0-release.md](docs/roc-1.0-release.md)，TV 日常看 [HANDOFF.md](HANDOFF.md)，部署设置见 [docs/railway-service-settings.json](docs/railway-service-settings.json)。
+> **生产早已运行，本文只当历史看（D-235，2026-12-17）。** 不要照本文建库、跑迁移（Step 3 / 4 的 `sanshengliubu-patches/`、`autowriter-migrations/` 已被各仓自己的 migrations 取代）或改 cron（Step 8：定时一直开着，12-07 起夜跑由 tv-worker 准时派，S-26）；通道 1（D-217）和通道 2 的 push（D-038）都已退役。现在的入口是 [docs/system-overview.md](docs/system-overview.md)，TV 日常看 [HANDOFF.md](HANDOFF.md)，部署设置见 [docs/railway-service-settings.json](docs/railway-service-settings.json)。
 
 > **这份文档给谁看**
 > - 第一次接手 Truth Vault 部署 / 集成 / 运维的工程师
