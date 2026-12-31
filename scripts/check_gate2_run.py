@@ -55,6 +55,12 @@
      fetch_dataset 里) / --outcome reads 的 hit 那一跑没带 code_v1_keys / 对账不限分析集 / NULL 对非空不算漂移 / 对账用筛之前
      的答案 / 判法一样的题多放一道会变的 / 取数不带 v1 的答案 / 报告头不写对账那一行                    → §9 / §9b 红
 
+§10 并排读数 (D-307): 删帖回算 (D-149 第 5 条) 和大项目两种数法 (F-18)。主读数的行和 rows_sha256 一个字节不动, 只在报告末尾多两节。
+  12-30 在拷贝上逐个改坏确认变红:
+  ㉚ 已删的混进主读数 / 回算没把已删的加回 / 换了行的也加回 / 没标签的不数 / 判定恒 clean / 不看方向 / 主读数没结论也给 clean /
+     占位题报警照判 / comparable 少查一条边 / 主读数用了 supported / reads 也出这两节 / 连库时不取已删的 / 没扫完的一轮也算扫过 / 看不见的项目不报 /
+     「没答过」按没筛的答案数 (12-31) / 同一条链接删两次加两行、挑错行 / 另一种数法占位题报警还照比 / 主读数自己报警还照判  → §10 / §10b 红
+
 跑法: cd scripts && python check_gate2_run.py
 """
 from __future__ import annotations
@@ -2057,6 +2063,215 @@ def check_g24_fetch() -> None:
           "code:v1 的键和答案 (sha 前缀 / primary / code:v1), 筛和逐行对账都和直接给 dataset 一样; --outcome reads 的 hit 那一跑用同一份 ✓")
 
 
+# ── §10 并排读数: 删帖回算 (D-149 / D-307) + 大项目两种数法 (F-18) ─────────────────────────
+def _side_dataset() -> dict:
+    """状态表那份合成数据 + 每个项目 60 篇已删的 (55 趴 5 爆)。已删的趴全答「是」的题: title_is_question (主读数 validated,
+    加回之后没了); 已删的趴全答「否」的: has_specific_place (主读数 no_signal, 加回之后 validated); efficacy_promise 按原来
+    的比例答 (加回前后一样)。占位题一半一半。"""
+    notes, answers = _status_matrix_dataset()
+    gone = []
+    for p in range(5):
+        for i in range(60):
+            y = int(i < 5)
+            nid = f"P{p}_g{i:03d}"
+            gone.append({"note_id": nid, "project_id": f"P{p}", "account_id": None, "publish_time": None, "y": y,
+                         "has_essence": True, "body_len": 300})
+            _answer(answers, nid, "title_is_question", "否" if y else "是")
+            _answer(answers, nid, "has_specific_place", "是" if y else "否")
+            _answer(answers, nid, "efficacy_promise", "是" if i % 10 < (6 if y else 3) else "否")
+            for k in (1, 2, 3):
+                _answer(answers, nid, f"placebo_rand_{k}", "是" if i % 2 else "否", extractor="code:v1")
+    # 进不了分析集的两篇 (没 essence / 正文短)、在分析集里却一道题都没答过的一篇
+    gone += [dict(gone[0], note_id="P0_gx1", has_essence=False), dict(gone[0], note_id="P0_gx2", body_len=10),
+             dict(gone[0], note_id="P0_gx3", y=0)]
+    return {"notes": notes, "answers": answers, "vanished_side": {"notes": gone, "relisted": 4, "duplicate": 3, "no_label": 7, "scanned": ["P0", "P1", "P2", "P3"]}}
+
+
+SIDE_KW = dict(sha=SHA, extractors=EXTRACTORS, run_tag="gate2-test", allow_draft=True, unreliable=["own_experience"])
+
+
+def check_side_reads() -> None:
+    # 大项目的两种数法: 四条边各缺一条
+    full = (3, 5, 4, 6)
+    assert G.counts_big_project(full, "supported") and G.counts_big_project(full, "comparable")
+    for tab, sup in (((0, 0, 4, 6), False), ((3, 5, 0, 0), True), ((0, 5, 0, 6), True), ((3, 0, 4, 0), True)):
+        assert G.counts_big_project(tab, "supported") is sup and not G.counts_big_project(tab, "comparable"), tab
+    assert G.counts_big_project((0, 5, 4, 6), "comparable") and G.BIG_RULE == "comparable", \
+        "出现过、只是没爆的项目是能比较的; 主读数只数能比较的 (owner 12-30, F-18)"
+    try:
+        G.counts_big_project(full, "别的")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("§10 数法不在两种里必须报错")
+
+    # 逐行的判定
+    r = lambda st, o=2.0, kind="llm": {"status": st, "mh_odds_ratio": o, "kind": kind}  # noqa: E731
+    dr = G.deleted_read
+    assert dr(r("validated"), r("validated")) == "clean" and dr(r("reversed", 0.4), r("reversed", 0.5)) == "clean"
+    for kept in (r("no_signal"), r("confounded"), r("insufficient", None), r("reversed", 0.5), r("validated", 0.5)):
+        assert dr(r("validated"), kept) == "depends_on_deleted_posts", kept
+    assert dr(r("no_signal"), r("validated")) == "only_with_deleted" and dr(r("no_signal"), r("confounded")) is None
+    assert dr(r("reversed", 2.0, "placebo"), r("no_signal")) is None and dr(None, r("validated")) is None
+
+    ds = _side_dataset()
+    main_only = {k: v for k, v in ds.items() if k != "vanished_side"}
+    base = G.run_gate2(main_only, BANK, **SIDE_KW)
+    res = G.run_gate2(ds, BANK, **SIDE_KW)
+    assert G.rows_digest(G.validation_rows(res)) == G.rows_digest(G.validation_rows(base)) == GOLDEN_ROWS_SHA256 \
+        and G.render_report(res) == G.render_report(base), "§10 带不带已删的, 主读数的行和报告都不许变"
+    side = G.side_reads(ds, BANK, res, **SIDE_KW)
+    assert side["kept"]["n_notes"] == res["n_notes"] + 301 and side["added"]["P0"] == (61, 5) and side["added"]["P1"] == (60, 5)
+    assert side["left_out"] == {"no_label": 7, "relisted": 4, "duplicate": 3, "out_of_scope": 2, "no_answer": 1}, side["left_out"]
+    reads = side["reads"]
+    assert reads[("title_is_question", "是")] == "depends_on_deleted_posts", _row(side["kept"], "title_is_question")
+    assert reads[("has_specific_place", "是")] == "only_with_deleted", _row(side["kept"], "has_specific_place")
+    assert reads[("efficacy_promise", "是")] == "clean", _row(side["kept"], "efficacy_promise")
+    assert reads[("own_experience", "是")] is None and not any(reads[(f"placebo_rand_{k}", "是")] for k in (1, 2, 3))
+    txt = G.render_deleted_read(res, side)
+    assert "加回 301 篇 (爆 25)" in txt and "没有标签 7 篇" in txt and "正文 < 50 字 2 篇" in txt and "换了行, 不是删了) 4 篇" in txt \
+        and "只加一行, 多出来 3 篇" in txt \
+        and "都没答过的 1 篇" in txt and "`title_is_question` 是" in txt.split("取决于被删的帖")[1].splitlines()[0], txt[:900]
+    assert side["blind"] == {"P4": 40} and "1 个项目没有整表扫描的记录" in txt and "(正例 40 / 200): P4 40" in txt, side["blind"]
+    # 加回之后占位题报警 → 回算作废, 一行都不判; 主读数照旧
+    bad = _side_dataset()
+    for a in bad["answers"]:
+        if a["question_id"] == "placebo_rand_1" and "_g" in a["subject_id"]:
+            a["answer"] = "否"                          # 已删的趴全是「否」
+    side2 = G.side_reads(bad, BANK, res, **SIDE_KW)
+    txt2 = G.render_deleted_read(res, side2)
+    assert side2["kept_void"] and not any(side2["reads"].values()) and "回算作废" in txt2 and "clean" not in txt2, side2["kept_void"]
+    # 「一道题都没答过」按这一跑真用得上的答案数 (codex review on #501): 只有 code:v2、没有对应 code:v1 的键 → 筛掉了, 照旧算没答过;
+    # 别的题库版本的答案也不算; 有键的才算答过
+    v2 = _side_dataset()
+    keys = [dict(a) for a in v2["answers"] if a["extractor"] == "code:v1"]
+    for a in v2["answers"]:
+        a["extractor"] = V2 if a["extractor"] == "code:v1" else a["extractor"]
+    kw2 = dict(SIDE_KW, extractors=[V2, "llm:test"])
+    _answer(v2["answers"], "P0_gx3", "placebo_rand_1", "是", extractor=V2)
+    _answer(v2["answers"], "P0_gx3", "title_is_question", "是", sha="f" * 12)
+    for extra, want in (([], 1), ([dict(keys[0], subject_id="P0_gx3", question_id="placebo_rand_1")], 0)):
+        d = dict(v2, code_v1_keys=keys + extra)
+        got = G.side_reads(d, BANK, G.run_gate2(d, BANK, **kw2), **kw2)["left_out"]["no_answer"]
+        assert got == want, ("no_answer 要按筛过的答案数", got, want)
+    # 主读数自己占位题报警 (--ignore-placebo-alarm 的排查跑): 也一行都不判
+    loud = {"notes": ds["notes"], "vanished_side": ds["vanished_side"],
+            "answers": [a for a in ds["answers"] if a["question_id"] != "placebo_rand_1"]}
+    _fill_bool(loud["answers"], ds["notes"], "placebo_rand_1", p_pos=0.5, p_neg=0.3, extractor="code:v1")
+    for n in ds["vanished_side"]["notes"][:300]:                      # 加回的正好抵掉: 回算不报警, 只有主读数报
+        _answer(loud["answers"], n["note_id"], "placebo_rand_1", "否" if n["y"] else "是", extractor="code:v1")
+    ml = G.run_gate2(loud, BANK, ignore_placebo_alarm=True, **SIDE_KW)
+    sl = G.side_reads(loud, BANK, ml, **SIDE_KW)
+    tl = G.render_deleted_read(ml, sl)
+    assert ml["placebo_alarm"] and not sl["kept_void"] and not any(sl["reads"].values()) and "一行都不判" in tl and "clean" not in tl, tl[-300:]
+    # 没带已删的 (老夹具): 说明没算, 不当成 0 篇
+    side3 = G.side_reads(main_only, BANK, base, **SIDE_KW)
+    assert side3["kept"] is None and "没算" in G.render_deleted_read(base, side3)
+
+    # F-18: P3 / P4 里人人都是「是」→ 两个项目没法比。has_direct_quote: 三个项目能比、都同向 + 两个恒定
+    n2, a2, _ = _dataset()
+    _fill_bool(a2, n2, "has_direct_quote", p_pos=0.6, p_neg=0.3, only_projects={"P0", "P1", "P2"})
+    _fill_bool(a2, n2, "has_direct_quote", p_pos=1.0, p_neg=1.0, only_projects={"P3", "P4"})   # 恒定
+    _fill_bool(a2, n2, "title_is_question", p_pos=0.6, p_neg=0.3, only_projects={"P0", "P1"})
+    _fill_bool(a2, n2, "title_is_question", p_pos=1.0, p_neg=1.0, only_projects={"P2"})        # 去掉它只剩 2 个大项目
+    ds2 = {"notes": n2, "answers": a2}
+    m2 = G.run_gate2(ds2, BANK, **SIDE_KW)
+    s2 = G.side_reads(ds2, BANK, m2, **SIDE_KW)
+    q, t = _row(m2, "has_direct_quote"), _row(m2, "title_is_question")
+    assert (q["n_or_above_1"], q["n_or_below_1"], q["status"]) == (3, 0, "validated"), q
+    assert t["status"] == "insufficient" and _row(s2["alt"], "title_is_question")["status"] == "validated", t
+    qa = _row(s2["alt"], "has_direct_quote")
+    assert s2["alt_rule"] == "supported" and (qa["n_or_above_1"], qa["n_or_below_1"], qa["status"]) == (3, 2, "no_signal"), qa
+    rep = G.render_big_rules(m2, s2)
+    assert "主读数用的是 comparable, 旁边是 supported" in rep and "不一样多的取值: 2 行" in rep and "主读数 2 行" in rep \
+        and "P2 40/160/0/0" in rep and "删帖回算" not in rep.split("状态会变的")[1].splitlines()[0], rep
+    assert "作废" not in rep, rep
+    # 换一种数法占位题才报警 (两个能比的大项目 + 一个恒定的, comparable 只剩 2 个 → 主读数没事): 那一列作废, 不当成「换了就会变」
+    # (codex review on #501)
+    a3 = [a for a in a2 if a["question_id"] != "placebo_rand_1"]
+    _fill_bool(a3, n2, "placebo_rand_1", p_pos=0.8, p_neg=0.2, only_projects={"P0", "P1"}, extractor="code:v1")
+    _fill_bool(a3, n2, "placebo_rand_1", p_pos=1.0, p_neg=1.0, only_projects={"P2"}, extractor="code:v1")
+    ds3 = {"notes": n2, "answers": a3, "vanished_side": {"notes": [], "relisted": 0, "duplicate": 0, "no_label": 0, "scanned": []}}
+    m3 = G.run_gate2(ds3, BANK, **SIDE_KW)
+    s3 = G.side_reads(ds3, BANK, m3, **SIDE_KW)
+    rep = G.render_big_rules(m3, s3)
+    line = rep.split("状态会变的")[1].splitlines()[0]
+    assert not m3["placebo_alarm"] and s3["alt"]["placebo_alarm"] and s3["kept_alt"]["placebo_alarm"] and not s3["kept_void"]
+    assert line.count("不比") == 2 and "title_is_question" not in line and "**主读数 (supported)作废**" in rep \
+        and "**回算 (supported)作废**" in rep and "(comparable)作废" not in rep, rep
+    row = next(x for x in rep.splitlines() if x.startswith("| `title_is_question` | 是 |")).split(" | ")
+    assert row[2].startswith("insufficient") and row[3] == "作废" and row[4].startswith("insufficient") and row[5] == "作废", row
+    print("  §10 并排读数: 主读数的行和报告带不带已删的都逐字节一样 (= §0 金样); 加回之后 clean / depends_on_deleted_posts / "
+          "only_with_deleted 各一例; 没加回的几种分开数, 「没答过」按筛过的答案数; 占位题报警 → 回算作废, 另一种数法报警 → 那一列作废; 大项目四条边都查, 主读数只数能比较的; "
+          "恒定的项目算不算, no_signal ↔ validated、insufficient ↔ validated 两个方向都测到 ✓")
+
+
+def check_side_reads_cli() -> None:
+    """连库那条路 (假库): 取数把已删的分出来, main 的报告末尾多两节, rows_sha256 和不带已删的一样; --outcome reads 不出。"""
+    import contextlib
+
+    import _common
+    ds = _side_dataset()
+    side = ds["vanished_side"]["notes"]
+    allnotes = ds["notes"] + side
+    gone = [n["note_id"] for n in side] + ["P1_nolabel", "P2_nolabel", "P0_relist"]
+    url = {n["note_id"]: f"https://x/{n['note_id']}" for n in allnotes}
+    url.update({"P0_g000": "", "P0_g001": None, "P0_relist": "https://x/P0_n000 "})      # 空链接不算换了行; 链接首尾空白不算差别
+    relist = dict(side[0], note_id="P0_relist")
+    # 删了重建、重建的又删了 (codex review on #501): 同一条链接只加一行 —— 挑最后见到的; 最后那行进不了分析集就挑进得了的
+    twice = [dict(side[1], note_id="P1_old", project_id="P1"), dict(side[1], note_id="P1_newer", project_id="P1", body_len=10)]
+    gone += ["P1_old", "P1_newer"]
+    url.update({"P1_old": "https://x/P1_g010", "P1_newer": " https://x/P1_g011"})
+    seen_at = {"P1_g010": "2026-12-20", "P1_old": "2026-12-10", "P1_g011": "2026-12-10", "P1_newer": "2026-12-20"}
+    labels = [{k: n[k] for k in ("note_id", "project_id", "account_id", "publish_time", "y")} for n in allnotes + [relist] + twice]
+    ids = [(n["note_id"], n["project_id"], n["has_essence"]) for n in allnotes + [relist] + twice] + \
+        [("P1_nolabel", "P1", True), ("P2_nolabel", "P2", True)]
+    tables = {"v_l2_labels": labels,
+              "notes": [{"note_id": i, "project_id": p, "emotional_lever": "x" if e else None, "publish_url": url.get(i)}
+                        for i, p, e in ids],
+              "note_features": [{"note_id": n["note_id"], "body_len": n["body_len"]} for n in allnotes + twice],
+              "v_notes_vanished": [{"note_id": i, "last_seen_at": seen_at.get(i, "2026-12-01")} for i in gone],
+              "note_sync_runs": [{"run_seq": 1, "project_id": "P0", "completed_at": "2026-12-30"},
+                                 {"run_seq": 2, "project_id": "P0", "completed_at": "2026-12-30"},
+                                 {"run_seq": 3, "project_id": "P1", "completed_at": None}],
+              "note_feature_answers": [dict(a) for a in ds["answers"]]}
+    got = G.fetch_dataset(_FakeSB(tables), bank=BANK, sha=SHA, extractors=EXTRACTORS, with_vanished=True)
+    vs = got["vanished_side"]
+    assert {n["note_id"] for n in got["notes"]} == {n["note_id"] for n in ds["notes"]}, "主读数的篇不许混进已删的"
+    assert {n["note_id"] for n in vs["notes"]} == {n["note_id"] for n in side} and (vs["relisted"], vs["duplicate"], vs["no_label"]) == (1, 2, 2), \
+        (len(vs["notes"]), vs["relisted"], vs["duplicate"], vs["no_label"])
+    assert vs["scanned"] == ["P0"], ("没扫完的一轮不算扫过", vs["scanned"])
+    one = G.fetch_dataset(_FakeSB(tables), bank=BANK, sha=SHA, extractors=EXTRACTORS, with_vanished=True, projects={"P1"})
+    assert {n["project_id"] for n in one["vanished_side"]["notes"]} == {"P1"} and one["vanished_side"]["no_label"] == 1 \
+        and one["vanished_side"]["relisted"] == 0, "--projects 也要管住已删的"
+
+    # main 用的是真题库 (REAL, 带闸一裁决), 不是 §0 那份中性副本, 所以摘要另算
+    want = G.rows_digest(G.validation_rows(G.run_gate2({"notes": ds["notes"], "answers": ds["answers"]}, REAL, **SIDE_KW)))
+    saved = _common.get_supabase_client
+    _common.get_supabase_client = lambda: _FakeSB(tables)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            out, rows = Path(td) / "r.md", Path(td) / "r.json"
+            base = ["--sha", SHA, "--extractors", ",".join(EXTRACTORS), "--allow-draft", "--unreliable", "own_experience",
+                    "--run-tag", "gate2-test", "--out", str(out), "--rows-out", str(rows)]
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc = G.main(base)
+            rep = out.read_text(encoding="utf-8")
+            assert rc == 0 and "## 删帖回算 (D-149" in rep and "加回 301 篇 (爆 25)" in rep and "## 大项目两种数法 (F-18" in rep
+            assert G.rows_digest(json.loads(rows.read_text(encoding="utf-8"))) == want and f"`rows_sha256` = `{want}`" in rep, \
+                "并排两节不许进行摘要: 要和一篇已删的都没有时一样"
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                fx = Path(td) / "fx.json"
+                fx.write_text(json.dumps(dict(got, notes_hit=got["notes"], outcome="reads"), ensure_ascii=False), encoding="utf-8")
+                rc = G.main(base + ["--outcome", "reads", "--fixture", str(fx)])
+            rep = out.read_text(encoding="utf-8")
+            assert rc == 0 and "## 删帖回算" not in rep and "## 大项目两种数法" not in rep, "reads 影子读数不出这两节"
+    finally:
+        _common.get_supabase_client = saved
+    print("  §10b 取数和 main (假库): 已删的不进主读数, 链接还在没删的行里的不加回、同一条链接删了两次只加一行、没标签的数出来, --projects 管得住; "
+          "报告多两节、rows_sha256 和没有已删的一样; --outcome reads 不出 ✓")
+
+
 def main() -> int:
     check_golden()
     check_single_stratum_is_woolf()
@@ -2073,6 +2288,8 @@ def main() -> int:
     check_projects_present()
     check_g24_v2_needs_v1()
     check_g24_fetch()
+    check_side_reads()
+    check_side_reads_cli()
     with tempfile.TemporaryDirectory() as td:
         t = Path(td)
         check_secondary_golden()
@@ -2093,7 +2310,7 @@ def main() -> int:
         check_secondary_current_labels()
         check_secondary_big_support()
         check_secondary_pinned_done_only()
-    print("\ncheck_gate2_run: 13 节 + §9 G-24 两节 + §8 副题库 18 节全过")
+    print("\ncheck_gate2_run: 13 节 + §9 G-24 两节 + §10 并排读数两节 + §8 副题库 18 节全过")
     return 0
 
 

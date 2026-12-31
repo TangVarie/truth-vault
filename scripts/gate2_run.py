@@ -6,10 +6,11 @@ D-070 记着「闸二 SQL 仍在 docs/28 附录 B」。这个脚本把 §6.2 的
 numpy / statsmodels), 与 statsmodels 的核对靠闭式: 单层时 Robins–Breslow–Greenland 方差恰等于 Woolf 的
 1/a+1/b+1/c+1/d, 守卫 check_gate2_run.py 钉着这一点。
 
-四条判据 (§6.2, 一字不改):
+四条判据 (§6.2):
   1. 按项目分层的 Mantel–Haenszel 合并优势比, RGB 方差给 95% 区间 (B.1);
   2. Benjamini–Hochberg, q ≤ 0.10, 占位题同一个校正家族, bool 题只算「是」;
-  3. 正例 ≥ 20 的大项目 (动态算) 逐个看方向, 最多一个反向; 只数该取值真出现过的项目 (B.2 两条纪律);
+  3. 正例 ≥ 20 的大项目 (动态算) 逐个看方向, 最多一个反向; 只数能比较的项目: 该取值真出现过、「有 / 无」「爆 / 趴」四边都有帖
+     (B.2; 后半句 owner 12-30 定, F-18 / D-307; 副题库那条路照 D-128 预注册的写法, 不改);
   4. 再按「项目 × 账号先验爆率」分层重算: 方向变了或点估计变化 > 30% → confounded。账号先验只用该账号更早发布的、
      已清洗标签的笔记, ≥ 3 篇才算, 三档: 无记录 / 低于项目基线 / 不低于。
 状态: validated / reversed / no_signal / confounded / unreliable / insufficient (§6.2 表)。
@@ -44,6 +45,9 @@ G-24 (D-179 11-27 补): 抽取器集合里有 code:v2 时, code:v2 的答案只�
 B.3 组合对比 (留一项目 AUC + 配对自助) 与 B.4 置换反证在 gate2_combo.py (D-106) —— 那是「组合进不进 L2」的决定, 不是单个特征值的闸。
 --outcome reads (W-64 ①, 影子读数): 结果换成「阅读过本项目中位数」(v_l2_outcomes, l2_outcome.py), 同一份快照、同一套判据再算一遍,
     报告先给 reads 的表, 再给两种口径逐行的状态对照。只报不判 (判据是按「爆」预注册的), 不收 --write; 默认 hit 一个字节不变。
+报告末尾两段并排读数 (D-307; 只报, 不改主表的状态, 不进 feature_validation 的行和 rows_sha256; --outcome reads 不出):
+    · 删帖回算 (D-149 第 5 条): 飞书里已删、有标签的帖按最后的标签算回去, 整套判据重跑一遍, 逐行对主读数;
+    · 大项目两种数法 (F-18): 主读数从 12-30 起「有 / 无、爆 / 趴四边都有帖才算」, 旁边报以前「有这个取值就算一个」时哪些行会变。
 """
 from __future__ import annotations
 
@@ -66,6 +70,11 @@ from secret_mask import mask_secrets
 Z95 = 1.959964
 STATUSES = ("validated", "no_signal", "reversed", "confounded", "unreliable", "insufficient")
 PRIOR_NONE, PRIOR_BELOW, PRIOR_AT_OR_ABOVE = "none", "below", "at_or_above"
+# 第 3 条「有支持的大项目」怎么数 (F-18): comparable = 「有 / 无」两组、「爆 / 趴」两种结果都有帖 (四个边际都不为零);
+# supported = 这个取值在项目里出现过就算 (a + b > 0, 12-30 以前的写法)。主读数用 BIG_RULE, 另一种只在报告末尾并排报。
+# owner 12-30 选 comparable (D-307): 恒定的项目没法比, 方向是 +0.5 平滑补出来的。
+BIG_RULES = ("supported", "comparable")
+BIG_RULE = "comparable"
 
 
 class Gate2Refused(RuntimeError):
@@ -200,6 +209,16 @@ def contrast_tables(notes: list[dict], answered: dict[str, str], value: str,
     return tabs
 
 
+def counts_big_project(tab: Iterable[float], rule: str = BIG_RULE) -> bool:
+    """一个大项目的 2×2 (a 有且爆 / b 有且趴 / c 没有且爆 / d 没有且趴) 算不算「有支持的大项目」(F-18, 两种数法见 BIG_RULES)。"""
+    if rule not in BIG_RULES:
+        raise ValueError(f"大项目的数法只有 {BIG_RULES}, 收到 {rule!r}")
+    a, b, c, d = tab
+    if a + b <= 0:
+        return False
+    return rule == "supported" or (c + d > 0 and a + c > 0 and b + d > 0)
+
+
 # ── 题库 → 要判的 (题, 版本, 取值, 预注册方向) ─────────────────────────────────
 
 def bank_targets(bank: dict) -> list[dict]:
@@ -309,6 +328,17 @@ def code_v2_parity_filter(answers: list[dict], v1_rows: Iterable[dict], sha: str
     return kept, dropped
 
 
+def usable_answers(dataset: dict, sha: str, ext: set[str]) -> tuple[list[dict], list[dict], Optional[list[tuple[str, str]]]]:
+    """这一跑真用得上的答案: 快照内、过了 code:v2 那条筛的。run_gate2 和删帖回算数「一道题都没答过」用同一份 (codex review on #501)。
+    回 (答案, code:v1 的行, 筛掉的 (笔记, 题)); 没有 code:v2 时后两个是空和 None。"""
+    answers = snapshot_answers(dataset, sha, ext)
+    if fb.CODE_EXTRACTOR_V2 not in ext:
+        return answers, [], None
+    v1_rows = code_v1_rows(dataset)
+    answers, dropped = code_v2_parity_filter(answers, v1_rows, sha)
+    return answers, v1_rows, dropped
+
+
 def code_question_ids(bank: dict) -> list[str]:
     """代码抽取器写的题 (8 道代码特征 + 3 道占位题): code:v2 那条筛要按这些题取 code:v1 的行。"""
     return sorted({t["question_id"] for t in bank_targets(bank) if t["kind"] in ("code", "placebo")})
@@ -376,18 +406,13 @@ def code_v2_coverage(v2_answers: Iterable[dict], v1_answers: dict, note_ids: set
 def run_gate2(dataset: dict, bank: dict, *, sha: str, extractors: list[str], run_tag: str,
               q_max: float = 0.10, min_support: int = 30, min_big: int = 3, big_pos: int = 20,
               confound_delta: float = 0.30, unreliable: Iterable[str] = (), allow_draft: bool = False,
-              ignore_placebo_alarm: bool = False) -> dict:
+              ignore_placebo_alarm: bool = False, big_rule: str = BIG_RULE) -> dict:
     sha = preregistration_check(bank, sha, allow_draft=allow_draft)
     # 闸一裁决两处来源取并集: 题库里的 gate1_status: fail (机器可读, D-103) ∪ --unreliable 手传的题号 (试算 / 追加)
     unreliable = set(unreliable) | gate1_unreliable(bank)
     ext = set(extractors)
 
-    answers = snapshot_answers(dataset, sha, ext)
-    v2_dropped: Optional[list[tuple[str, str]]] = None
-    v1_rows: list[dict] = []
-    if fb.CODE_EXTRACTOR_V2 in ext:
-        v1_rows = code_v1_rows(dataset)
-        answers, v2_dropped = code_v2_parity_filter(answers, v1_rows, sha)
+    answers, v1_rows, v2_dropped = usable_answers(dataset, sha, ext)
 
     versions: dict[str, set[int]] = defaultdict(set)
     answered: dict[str, dict[str, str]] = defaultdict(dict)       # qid → note_id → answer (answer 非空)
@@ -417,7 +442,8 @@ def run_gate2(dataset: dict, bank: dict, *, sha: str, extractors: list[str], run
         ans = {k: v for k, v in answered.get(qid, {}).items() if k in labeled_ids}
         by_proj = contrast_tables(notes, ans, value, lambda n: n["project_id"])
         support = sum(tab[0] + tab[1] for tab in by_proj.values())
-        big_tabs = {p: tab for p, tab in by_proj.items() if p in big and (tab[0] + tab[1]) > 0}
+        big_all = {p: tab for p, tab in by_proj.items() if p in big and (tab[0] + tab[1]) > 0}
+        big_tabs = {p: tab for p, tab in big_all.items() if counts_big_project(tab, big_rule)}
         n_above = sum(1 for tab in big_tabs.values() if (tab[0] + .5) * (tab[3] + .5) > (tab[1] + .5) * (tab[2] + .5))
         n_below = sum(1 for tab in big_tabs.values() if (tab[0] + .5) * (tab[3] + .5) < (tab[1] + .5) * (tab[2] + .5))
         mh = mh_odds_ratio(by_proj.values())
@@ -425,7 +451,7 @@ def run_gate2(dataset: dict, bank: dict, *, sha: str, extractors: list[str], run
                "gate2_run": run_tag, "hypothesis": t["hypothesis"], "kind": t["kind"],
                "support": int(support), "big_projects_n": len(big_tabs), "n_or_above_1": n_above, "n_or_below_1": n_below,
                "mh_odds_ratio": None, "ci_low": None, "ci_high": None, "q_value": None, "p_value": None,
-               "mh_prior": None, "hyp_note": t["hyp_note"]}
+               "mh_prior": None, "hyp_note": t["hyp_note"], "_big_tabs": {p: tuple(int(x) for x in tab) for p, tab in big_all.items()}}
         if mh is not None:
             row.update({"mh_odds_ratio": mh["or"], "ci_low": mh["ci_low"], "ci_high": mh["ci_high"]})
             row["p_value"] = wald_p(mh["or"], mh["se_log"])
@@ -629,13 +655,43 @@ def render_report(result: dict) -> str:
 
 # ── 取数 (生产) ───────────────────────────────────────────────────────────────
 
+def fetch_vanished(sb, labeled: list[dict], vanished: set[str], projects: Optional[set[str]] = None) -> dict:
+    """删帖回算 (D-149 / D-307) 的取数。labeled: 已删、在 v_l2_labels 里的篇 (和主读数同样的字段, 最后的标签)。
+    回 {notes: 要加回的, relisted / duplicate: 不加回的篇数, no_label: 已删却没有标签行的篇数, scanned: 整表扫描记过账的项目}。
+      · relisted: 发布链接还在没删的行里 —— 是换了行, 不是删了, 加回会把同一篇算两遍 (I-08), 只报篇数。按链接原文比, 换过短链的看不出来;
+      · duplicate: 删了重建、重建的又删了, 同一条链接有几行已删的 —— 只加一行 (先挑进得了分析集的, 再挑最后见到的), 别的只报篇数;
+      · no_label: 删的时候还在评估中 / 没判档, 没有标签可用, 只报篇数;
+      · scanned: note_sync_runs 里有完成的整表扫描的项目。没有的 (不进夜跑的老项目) 删没删过帖看不出来, 不是没删。"""
+    from _common import fetch_all_pages
+    rows = [r for r in fetch_all_pages(sb.schema("truth_vault").table("notes").select("note_id, project_id, publish_url"),
+                                       order_by="note_id") if projects is None or r.get("project_id") in projects]
+    url = {r["note_id"]: (r.get("publish_url") or "").strip() for r in rows}
+    live = {u for nid, u in url.items() if u and nid not in vanished}
+    gone = [n for n in labeled if not (url.get(n["note_id"]) and url[n["note_id"]] in live)]
+    seen = {r["note_id"]: str(r.get("last_seen_at") or "")
+            for r in fetch_all_pages(sb.schema("truth_vault").table("v_notes_vanished").select("note_id, last_seen_at"), order_by="note_id")}
+    best: dict[str, tuple] = {}
+    for n in gone:
+        u, rank = url.get(n["note_id"]), (bool(analysis_notes([n])), seen.get(n["note_id"], ""), n["note_id"])
+        if u and rank > best.get(u, ()):
+            best[u] = rank
+    notes = [n for n in gone if not url.get(n["note_id"]) or best[url[n["note_id"]]][-1] == n["note_id"]]
+    have = {n["note_id"] for n in labeled}
+    runs = fetch_all_pages(sb.schema("truth_vault").table("note_sync_runs").select("run_seq, project_id, completed_at"),
+                           order_by="run_seq")
+    return {"notes": notes, "relisted": len(labeled) - len(gone), "duplicate": len(gone) - len(notes),
+            "no_label": sum(1 for nid in url if nid in vanished and nid not in have),
+            "scanned": sorted({r["project_id"] for r in runs if r.get("completed_at")})}
+
+
 def fetch_dataset(sb, *, bank: dict, sha: str, extractors: list[str], projects: Optional[set[str]] = None,
-                  outcome: str = l2_outcome.DEFAULT_OUTCOME) -> dict:
+                  outcome: str = l2_outcome.DEFAULT_OUTCOME, with_vanished: bool = False) -> dict:
     """``bank`` 必须是 main() 里 --bank 读进来的那一份: 取哪些题按它算 (codex review on #169, P1 —— 以前这里重新
     load 默认题库, --bank 指向别的冻结题库时, 只在那份里的题永远取不到答案、报告里静默少题)。
     outcome=reads (W-64 ①): notes 换成 v_l2_outcomes 的阅读口径, 默认口径的那批放在 notes_hit, 答案只取一次。
     extractors 含 code:v2 (G-24, D-179 11-27 补): 另取代码题 code:v1 的键和答案放进 code_v1_keys, run_gate2 / gate2_combo
-    按键筛 code:v2, run_gate2 再拿答案给判法一样的几题逐行对账。"""
+    按键筛 code:v2, run_gate2 再拿答案给判法一样的几题逐行对账。
+    with_vanished (D-307): 另带 vanished_side = 删帖回算要加回的篇; notes 照旧不含已删的, 不给这个参数时返回的键和查询都不变。"""
     from _common import fetch_all_pages, fetch_vanished_note_ids
     label_cols = "note_id, project_id, account_id, publish_time, y"
     labels = fetch_all_pages(l2_outcome.label_query(sb, label_cols, l2_outcome.DEFAULT_OUTCOME), order_by="note_id")
@@ -645,11 +701,11 @@ def fetch_dataset(sb, *, bank: dict, sha: str, extractors: list[str], projects: 
             for r in fetch_all_pages(sb.schema("truth_vault").table("note_features").select("note_id, body_len"), order_by="note_id")}
     # 飞书里已删 (本项目最近一次完整同步没见到) 的篇不进闸二 (审计 B-21, D-103): 它们的标签是删前的快照, 之后没人维护。
     vanished = fetch_vanished_note_ids(sb)
-    def _notes(rows: list[dict]) -> list[dict]:
+    def _notes(rows: list[dict], deleted: bool = False) -> list[dict]:
         return [{"note_id": r["note_id"], "project_id": r["project_id"], "account_id": r.get("account_id"),
                  "publish_time": r.get("publish_time"), "y": int(r["y"]), "has_essence": ess.get(r["note_id"], False),
                  "body_len": blen.get(r["note_id"])}
-                for r in rows if (projects is None or r["project_id"] in projects) and r["note_id"] not in vanished]
+                for r in rows if (projects is None or r["project_id"] in projects) and (r["note_id"] in vanished) == deleted]
     notes = _notes(labels)
     n_vanished = sum(1 for r in labels if r["note_id"] in vanished and (projects is None or r["project_id"] in projects))
     # ⚠️ fetch_all_pages 按 order_by 那一列去重 (它要求唯一列)。账本一篇 31 行, 整表按 subject_id 翻页会把同一篇
@@ -665,6 +721,8 @@ def fetch_dataset(sb, *, bank: dict, sha: str, extractors: list[str], projects: 
                  .eq("question_id", qid).eq("extractor", ext))
             answers.extend(fetch_all_pages(q, order_by="subject_id"))
     out = {"notes": notes, "answers": answers, "vanished_dropped": n_vanished}
+    if with_vanished:
+        out["vanished_side"] = fetch_vanished(sb, _notes(labels, deleted=True), vanished, projects)
     if fb.CODE_EXTRACTOR_V2 in extractors:
         # G-24 (D-179 11-27 补): code:v2 的答案只留 code:v1 也答过的 (笔记, 题), 这里取 code:v1 的键 (NULL 也算答过) 和答案
         # (逐行对账用)。同一种翻页: 每道代码题一条, 切片里 subject_id 唯一。没有 code:v2 的跑一条都不多查, 返回的键也不多。
@@ -681,6 +739,152 @@ def fetch_dataset(sb, *, bank: dict, sha: str, extractors: list[str], projects: 
                     "notes": _notes(l2_outcome.fetch_labels(fetch_all_pages, l2_outcome.label_query(sb, label_cols, outcome),
                                                             outcome))})
     return out
+
+
+# ── 并排读数 (D-307): 删帖回算 (D-149) + 大项目两种数法 (F-18) —— 只报, 不改主读数 ─────────────────────────
+
+CONCLUSIVE = ("validated", "reversed")          # 「有结论」的状态; 别的都是没结论
+DELETED_READS = ("clean", "depends_on_deleted_posts", "only_with_deleted")
+
+
+def _by_key(res: dict) -> dict[tuple[str, str], dict]:
+    return {(r["question_id"], r["answer"]): r for r in res["rows"]}
+
+
+def deleted_read(main: Optional[dict], kept: Optional[dict]) -> Optional[str]:
+    """一行的「删帖回算」怎么说 (D-307 第 2 条, 照 D-149 第 3 条的规矩搬到逐行)。占位题不判。
+      · 主读数有结论、回算同一个结论同一个方向 → clean;
+      · 主读数有结论、回算不是 → depends_on_deleted_posts (取决于被删的帖, 不算干净的通过);
+      · 主读数没结论、回算有结论 → only_with_deleted: 只报, 不因此算过;
+      · 两边都没结论 → None。"""
+    if main is None or kept is None or main["kind"] == "placebo":
+        return None
+    if main["status"] in CONCLUSIVE:
+        same = kept["status"] == main["status"] and (kept["mh_odds_ratio"] > 1) == (main["mh_odds_ratio"] > 1)
+        return "clean" if same else "depends_on_deleted_posts"
+    return "only_with_deleted" if kept["status"] in CONCLUSIVE else None
+
+
+def side_reads(dataset: dict, bank: dict, main: dict, **kw) -> dict:
+    """main = 主读数 (run_gate2 的结果); kw = 主读数那次的参数 (sha / extractors / run_tag / 判据), 原样再用。
+    同一份取数上另跑: 主读数换一种大项目数法; 有 vanished_side 时把已删的加回来, 两种数法各跑一遍。
+    回算里占位题报警不拒跑, 记在 kept_void: 这时候回算本身不可信, 一行都不判。主读数自己报警 (--ignore-placebo-alarm 的排查跑)
+    也不判。另一种数法的那两跑报警时, render_big_rules 把那一列写成作废、不拿来比。"""
+    kw = dict(kw, ignore_placebo_alarm=True)
+    other = next(r for r in BIG_RULES if r != BIG_RULE)
+    out: dict = {"alt": run_gate2(dataset, bank, big_rule=other, **kw), "alt_rule": other, "kept": None}
+    side = dataset.get("vanished_side")
+    if side is None:
+        return out
+    kept_ds = dict(dataset, notes=dataset["notes"] + side["notes"])
+    kept, kept_alt = run_gate2(kept_ds, bank, **kw), run_gate2(kept_ds, bank, big_rule=other, **kw)
+    added = analysis_notes(side["notes"])
+    ids = {n["note_id"] for n in added}
+    asked = {row["question_id"] for row in kept["rows"]}
+    answered = {a["subject_id"] for a in usable_answers(dataset, kept["sha"], set(kept["extractors"]))[0]
+                if a["subject_id"] in ids and a["question_id"] in asked and a.get("answer") is not None}
+    per: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for n in added:
+        per[n["project_id"]][0] += 1
+        per[n["project_id"]][1] += int(n["y"])
+    k = _by_key(kept)
+    pos: dict[str, int] = defaultdict(int)
+    for n in analysis_notes(dataset["notes"]):
+        pos[n["project_id"]] += int(n["y"])
+    out["blind"] = {p: c for p, c in sorted(pos.items(), key=lambda x: (-x[1], x[0])) if p not in set(side["scanned"])}
+    out.update({"kept": kept, "kept_alt": kept_alt, "kept_void": list(kept["placebo_alarm"]),
+                "added": {p: tuple(v) for p, v in sorted(per.items())},
+                "left_out": {"no_label": side["no_label"], "relisted": side["relisted"], "duplicate": side["duplicate"],
+                             "out_of_scope": len(side["notes"]) - len(added), "no_answer": len(ids - answered)},
+                "reads": {key: (None if kept["placebo_alarm"] or main["placebo_alarm"] else deleted_read(r, k.get(key)))
+                          for key, r in _by_key(main).items()}})
+    return out
+
+
+def _cell(r: Optional[dict]) -> str:
+    """并排表里的一格: 状态 · OR (区间) · q · 大项目同向 / 有支持。"""
+    if r is None:
+        return "—"
+    if r["mh_odds_ratio"] is None:
+        return f"{r['status']} · 支持 {r['support']}"
+    return (f"{r['status']} · {r['mh_odds_ratio']:.2f} ({r['ci_low']:.2f}–{r['ci_high']:.2f}) · q {r['q_value']:.3f} · "
+            f"{r['big_projects_same_dir']}/{r['big_projects_n']}")
+
+
+def render_deleted_read(main: dict, side: dict) -> str:
+    """报告里「删帖回算」一节 (D-149 第 5 条 / D-307)。"""
+    lines = ["", "## 删帖回算 (D-149; 只报, 不改上面的状态)", ""]
+    kept = side["kept"]
+    if kept is None:
+        return "\n".join(lines + ["取数里没带已删的帖, 这一节没算。"]) + "\n"
+    n, pos = sum(v[0] for v in side["added"].values()), sum(v[1] for v in side["added"].values())
+    lo = side["left_out"]
+    lines += ["上面的主读数不含飞书里已经删掉的帖。运营删的多是流量差的, 剔掉会让留下来的看着更好。这里把已删的按最后的标签加回去, "
+              "整套判据原样再跑一遍 (大项目、账号先验、多重比较都按加回之后的重算)。", "",
+              f"- 加回 {n:,} 篇 (爆 {pos:,}): " + (", ".join(f"{p} {a} (爆 {b})" for p, (a, b) in side["added"].items()) or "无"),
+              f"- 没加回: 没有标签 {lo['no_label']:,} 篇; 没 essence 或正文 < 50 字 {lo['out_of_scope']:,} 篇; "
+              f"发布链接还在没删的行里 (换了行, 不是删了) {lo['relisted']:,} 篇; 同一条链接有几行已删的, 只加一行, 多出来 {lo['duplicate']:,} 篇",
+              f"- 加回的里面一道题都没答过的 {lo['no_answer']:,} 篇 (在分析集里, 进不了任何一行的 2×2)",
+              f"- **看不见的**: {len(side['blind'])} 个项目没有整表扫描的记录, 删没删过帖看不出来, 这一遍管不到它们 (正例 "
+              f"{sum(side['blind'].values()):,} / {main['n_pos']:,}): " + (", ".join(f"{p} {c}" for p, c in side["blind"].items()) or "无"),
+              f"- 分析集 {main['n_notes']:,} → {kept['n_notes']:,} 篇, 正例 {main['n_pos']:,} → {kept['n_pos']:,}; 大项目: "
+              + (", ".join(f"{p} {c}" for p, c in kept["big_projects"].items()) or "无"), ""]
+    if side["kept_void"]:
+        return "\n".join(lines + ["**回算作废**: 加回之后占位题报警 (" + "; ".join(side["kept_void"]) + ")。一行都不判, "
+                                  "主读数照旧; 先查清原因再重跑。"]) + "\n"
+    if main["placebo_alarm"]:
+        return "\n".join(lines + ["**一行都不判**: 主读数自己的占位题就报警了 (" + "; ".join(main["placebo_alarm"]) + ")。"]) + "\n"
+    reads, m, k = side["reads"], _by_key(main), _by_key(kept)
+    got = {w: [key for key, v in reads.items() if v == w] for w in DELETED_READS}
+    name = lambda keys: "、".join(f"`{q}` {a}" for q, a in keys) or "无"  # noqa: E731
+    lines += [f"主读数有结论的 {len(got['clean']) + len(got['depends_on_deleted_posts'])} 行:", "",
+              f"- 加回之后结论一样 (clean): {len(got['clean'])} 行",
+              f"- **取决于被删的帖** (depends_on_deleted_posts, 不算干净的通过): {len(got['depends_on_deleted_posts'])} 行: "
+              + name(got["depends_on_deleted_posts"]),
+              f"- 主读数没结论、加回才有结论 (only_with_deleted, 只报, 不因此算过): {len(got['only_with_deleted'])} 行: "
+              + name(got["only_with_deleted"]), ""]
+    show = [key for key in m if reads[key] or m[key]["status"] != (k.get(key) or {}).get("status")]
+    if show:
+        lines += ["| 题 | 取值 | 主读数 (状态 · OR · q · 大项目同向/有支持) | 删帖回算 | 判 |", "|---|---|---|---|---|"]
+        order = {"depends_on_deleted_posts": 0, "only_with_deleted": 1, None: 2, "clean": 3}
+        lines += [f"| `{key[0]}` | {key[1]} | {_cell(m[key])} | {_cell(k.get(key))} | {reads[key] or '状态变了, 两边都没结论'} |"
+                  for key in sorted(show, key=lambda x: (order[reads[x]], x))]
+    return "\n".join(lines) + "\n"
+
+
+def render_big_rules(main: dict, side: dict) -> str:
+    """报告里「大项目两种数法」一节 (F-18): 哪些行有没法比的大项目、换成另一种数法状态变不变, 主读数和删帖回算各报一遍。"""
+    lines = ["", "## 大项目两种数法 (F-18; 只报, 不改上面的状态)", "",
+             f"主读数用的是 {BIG_RULE}, 旁边是 {side['alt_rule']}。comparable: 一个大项目里「是 / 不是这个取值」「爆 / 趴」四边都有帖才算一个; "
+             "supported: 有帖是这个取值就算 (四边不全时, 方向是补 0.5 补出来的)。", ""]
+    runs = {f"主读数 ({BIG_RULE})": main, f"主读数 ({side['alt_rule']})": side["alt"],
+            f"回算 ({BIG_RULE})": side["kept"], f"回算 ({side['alt_rule']})": side["kept_alt"] if side["kept"] else None}
+    m, a, k, ka = (_by_key(res) if res else {} for res in runs.values())
+    # 占位题报警的那一跑作废 (和主读数一条规矩, docs/28 §6.2 反证 ①): 状态不写、不拿来比
+    void_m, void_a, void_k, void_ka = (bool(res and res["placebo_alarm"]) for res in runs.values())
+
+    def lopsided(r: Optional[dict]) -> dict:
+        return {p: t for p, t in ((r or {}).get("_big_tabs") or {}).items() if not counts_big_project(t, "comparable")}
+
+    def change(x: dict, y: dict, void: bool) -> str:
+        if void:
+            return "不比 (有一边占位题报警, 作废)"
+        keys = [key for key in x if x[key]["status"] != y[key]["status"]]
+        return f"{len(keys)} 行 ({'、'.join(f'`{q}` {v}' for q, v in keys) or '无'})"
+    hit = [key for key in m if lopsided(m[key]) or lopsided(k.get(key))]
+    lines += [f"- 两种数法数出来的大项目不一样多的取值: {len(hit)} 行 (共 {len(m)} 行)",
+              f"- 换成 {side['alt_rule']} 状态会变的: 主读数 {change(m, a, void_m or void_a)}"
+              + (f"; 删帖回算 {change(k, ka, void_k or void_ka)}" if side["kept"] else "")]
+    lines += [f"- **{name}作废**: 占位题报警 (" + "; ".join(res["placebo_alarm"]) + ")" for name, res in runs.items() if res and res["placebo_alarm"]]
+    if hit:
+        cell = lambda r, void: "作废" if void else _cell(r)  # noqa: E731
+        lines += ["", "| 题 | 取值 | " + " | ".join(runs) + " | 没法比的大项目 (有且爆 / 有且趴 / 没有且爆 / 没有且趴) |",
+                  "|---|---|---|---|---|---|---|"]
+        for key in sorted(hit):
+            d = lopsided(m[key]) or lopsided(k.get(key))
+            lines.append(f"| `{key[0]}` | {key[1]} | {cell(m[key], void_m)} | {cell(a[key], void_a)} | {cell(k.get(key), void_k)} | "
+                         f"{cell(ka.get(key), void_ka)} | " + "; ".join(f"{p} {'/'.join(str(x) for x in t)}" for p, t in sorted(d.items())) + " |")
+    return "\n".join(lines) + "\n"
 
 
 def render_outcome_compare(res_hit: dict, res_alt: dict, outcome: str) -> str:
@@ -1661,15 +1865,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             from _common import get_supabase_client
             sb = get_supabase_client()
             if args.outcome == l2_outcome.DEFAULT_OUTCOME:
-                dataset = fetch_dataset(sb, bank=bank, sha=args.sha, extractors=extractors, projects=projects)
+                dataset = fetch_dataset(sb, bank=bank, sha=args.sha, extractors=extractors, projects=projects, with_vanished=True)
             else:
                 dataset = fetch_dataset(sb, bank=bank, sha=args.sha, extractors=extractors, projects=projects,
                                         outcome=args.outcome)
         assert_projects_present(dataset, projects)
-        result = run_gate2(dataset, bank, sha=args.sha, extractors=extractors, run_tag=args.run_tag, q_max=args.q_max,
-                           min_support=args.min_support, min_big=args.min_big, big_pos=args.big_pos,
-                           confound_delta=args.confound_delta, unreliable=unreliable, allow_draft=args.allow_draft,
-                           ignore_placebo_alarm=args.ignore_placebo_alarm)
+        params = dict(sha=args.sha, extractors=extractors, run_tag=args.run_tag, q_max=args.q_max, min_support=args.min_support,
+                      min_big=args.min_big, big_pos=args.big_pos, confound_delta=args.confound_delta, unreliable=unreliable,
+                      allow_draft=args.allow_draft)
+        result = run_gate2(dataset, bank, ignore_placebo_alarm=args.ignore_placebo_alarm, **params)
+        side = side_reads(dataset, bank, result, **params) if args.outcome == l2_outcome.DEFAULT_OUTCOME else None
         result_hit = None
         if args.outcome != l2_outcome.DEFAULT_OUTCOME:
             if "notes_hit" not in dataset:
@@ -1689,6 +1894,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     if result_hit is not None:
         report = (report.replace("\n", f"\n\n> 结果口径: {l2_outcome.LABEL[args.outcome]}\n", 1)
                   + render_outcome_compare(result_hit, result, args.outcome))
+    if side is not None:
+        report += render_deleted_read(result, side) + render_big_rules(result, side)
     rows = validation_rows(result)
     digest = rows_digest(rows)
     if result_hit is None:
