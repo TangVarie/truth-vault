@@ -1,6 +1,6 @@
-# OPEN-ITEMS · 四仓未完成清单（truth-vault / autowriter·deskcore / JevforCoentent / linkcheck）
+# OPEN-ITEMS · 全系统未完成清单（六个仓库共用这一份）
 
-> **现在在哪（12-17 起只留这一段，先读这个）：** 系统入口是 [docs/roc-1.0-release.md](docs/roc-1.0-release.md)（扶摇ROC 1.0 版本说明，D-235）：系统地图、各仓修了什么、带着走的限制、等你拍板的（§6）、1.0 之后的顺序（§7）。12-09 那份四库交接 [docs/handoff-2026-12-09-four-repos.md](docs/handoff-2026-12-09-four-repos.md) 留作历史。这份清单照旧是五个库（四个主库 + 三省六部）唯一的待办；以前叠在这里的一层层横幅（10 月到 12-09）原样挪到了 [docs/history/open-items-banners-2026-10-to-12-09.md](docs/history/open-items-banners-2026-10-to-12-09.md)。以后有新进展：条目改在下面各节里，这一段只在入口换了的时候改。
+> **先读这个：** 系统入口是 [docs/system-overview.md](docs/system-overview.md)（系统总览，D-313），现在算数的规矩看 [HANDOFF.md](HANDOFF.md)「现行裁定」。这里是六个仓库唯一的待办；有新进展，改在下面各节的条目里，这一段只在入口换了的时候改。以前叠在这里的一层层横幅（10 月到 12-09）原样挪到了 [docs/history/open-items-banners-2026-10-to-12-09.md](docs/history/open-items-banners-2026-10-to-12-09.md)。
 
 > **这份清单为什么存在。** 定了「后做」「等闸二」「等 owner」的事，散落在 DECISIONS、各仓 docs 和审计报告里，没人追就没了。
 > Jev 的评论能力就是这么丢的：回路代码写好了，没有接口、没有工具、没跑过一次，写手那边一直用不上，没有任何地方提醒过。

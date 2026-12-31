@@ -1,5 +1,7 @@
 # 16 · 接表 Agent（飞书表 → mapping.yaml 自动起草）
 
+> **12-31 补：** 这个 agent 上线了（`onboarder/`），但 W-69 起**新表不再用它**，因为在 Actions 表单里填的表坐标会进公开日志。现在接新表照 [04-onboarding-sop](04-onboarding-sop.md) 走。
+
 > ⚠️ **设计提案 / 草稿状态（2026-06-03）**：本文档定稿"接表 agent"的逻辑、额度、
 > 运营界面与验收标准，供 review。代码骨架按本文档落地（`onboarder/` 包 + GitHub
 > Actions），分批 push。标 **[待定]** 的是实现期再敲死的细节。

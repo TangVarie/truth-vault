@@ -1,5 +1,7 @@
 # autowriter 接馆员 · 快速接入(照着做)+ 自测 curl
 
+> **历史（12-31 标）。** 6 月的快速接入步骤，针对的是已经删掉的网页工作台（D-262）。写作台现在怎么借卡，看 autowriter 的 `docs/deskcore.md`；接口以 `librarian/README.md` 为准。
+
 > 给 **autowriter 维护者**:把"写稿时向飞轮馆员借经验卡"接上(R-032)。
 > 这是飞轮的**最后一公里** —— TV 侧已把爆款策展成经验卡放上馆员书架(`v_flywheel_lesson_cards`),
 > 就差 aw 写稿时调一下馆员、把卡注入 prompt。

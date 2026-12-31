@@ -1,7 +1,7 @@
 # docs/14 · 通道2 v2 · Pull / 图书馆 + LLM 馆员（取代 D-024 通道2 push）
 
 **新增**: 2026-06-01（Session #15）
-**状态**: 设计已定稿（§6 决议已拍），**待建**。消费方改造跟踪：autowriter [docs/10 R-032](10-sister-repo-followups.md#r-032)、sanshengliubu [docs/10 R-033](10-sister-repo-followups.md#r-033)。
+**状态**: **早已建好并在用**（12-31 补：服务在 `librarian/`，跑在 Railway，写作台开项目、发角度时来借；原来这里写「待建」）。设计定稿见 §6。消费方改造跟踪：autowriter [docs/10 R-032](10-sister-repo-followups.md#r-032)、sanshengliubu [docs/10 R-033](10-sister-repo-followups.md#r-033)。
 **取代**: [D-024](../DECISIONS.md#d-024) 的**通道2（autowriter）部分**。通道1（ssll）的现状不变（但 ssll 是馆员的第二个消费方，见 R-033）。决策记录见 [DECISIONS.md D-038](../DECISIONS.md#d-038)。
 
 > **一句话**: 通道2 从"TV 预先把爆款 **push** 进 `autowriter.items`（example_label='positive'）"改为"TV 当**图书馆 + LLM 馆员**（独立共享服务），aw / ssll 写稿时按需借阅匹配的爆款经验"。

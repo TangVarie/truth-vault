@@ -1,5 +1,7 @@
 # docs/15 · autowriter 接入"飞轮馆员"接入说明(R-032)
 
+> **历史（12-31 标）。** 6 月给当时的网页工作台写的接入说明，那份工作台的代码删了（D-262）。写作台现在怎么借卡，看 autowriter 的 `docs/deskcore.md` 和 `deskcore/librarian_client.py`；接口本身以 `librarian/README.md` 为准。
+
 **面向**: autowriter 仓的维护者。
 **目标**: 让 autowriter 写稿时,向 TV 的 **LLM 馆员服务**借阅匹配的"真实爆款经验",注入 system prompt —— 即 pull 模型(D-038 / [docs/14](14-channel2-pull-librarian.md))的消费侧。
 **背景**: 通道2 已从 push(TV 预先把爆款塞进 `autowriter.items`)改为 pull(TV 当图书馆,aw 写稿时按 brief 来借)。TV 侧已全部建好 + 馆员服务**已上线 Railway**。aw 这边要做的就一件:**调一次 HTTP + 把返回注入 prompt**。

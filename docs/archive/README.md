@@ -12,7 +12,8 @@
 
 | 想知道什么 | 看哪儿 |
 |---|---|
-| 整个系统怎么串起来、写一篇稿碰哪些表 | `docs/00-START-HERE.md` 的数据流向图 |
+| 整个系统怎么回事、六个仓各管什么 | [`docs/system-overview.md`](../system-overview.md) |
+| 写一篇稿碰哪些表 | `docs/00-START-HERE.md` 第 3 节的数据流向图 |
 | 每个决定为什么这么做 | `DECISIONS.md` |
 | 每盏灯谁看、多久看、红了谁负责 | `docs/29-lights-registry.md` |
 | 夜跑怎么跑、出问题怎么查 | `scripts/README.md`、`docs/12-daily-sync-troubleshooting.md` |

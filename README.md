@@ -1,12 +1,12 @@
 # Truth Vault · 帆谷种草决策飞轮
 
-> **从这里读（扶摇ROC 1.0 起，2026-12-17，D-235）**，按顺序：
-> 1. [docs/roc-1.0-release.md](docs/roc-1.0-release.md)：系统入口。五个仓库谁管哪一步、1.0 修了什么、带着走的限制、等 owner 拍板的。
-> 2. [HANDOFF.md](HANDOFF.md)：这个仓日常跑着什么、怎么测、怎么合。
-> 3. [OPEN-ITEMS.md](OPEN-ITEMS.md)：唯一的待办清单。
-> 4. [DECISIONS.md](DECISIONS.md)：决定日志，只追加；最新一条以 DECISIONS.md 最后一个 `## D-` 标题为准。
->
-> 以前叠在这里的几层入口（10-15 评论线交接、10-15 的 HANDOFF、`docs/00-START-HERE.md`）都降为历史或阅读材料，和上面冲突时以 1.0 版本说明为准。
+> **第一次来，从这里读**
+> 1. [docs/system-overview.md](docs/system-overview.md)：整个系统的总览。做什么、六个仓库各管什么、每天什么时候跑什么、出问题先看哪里。
+> 2. [docs/working-rules.md](docs/working-rules.md)：要改代码、合并、动数据库的人看。
+> 3. [HANDOFF.md](HANDOFF.md)：现在算数的规矩，和这个仓自己跑着什么。
+> 4. [OPEN-ITEMS.md](OPEN-ITEMS.md)：全系统唯一的待办清单。[DECISIONS.md](DECISIONS.md)：全系统唯一的决定日志，只追加。
+
+本仓是扶摇ROC 系统的**数据库房**：把飞书表里每篇帖子的内容和结果存进数据库、标特征、拆成经验卡，写稿时借给写作台用；看板也在这里。「帆谷」就是我们自己（BYWOOD 芭梧），是老叫法。
 
 > 这个文档分两半。**上半是项目宪法**（定位 / 边界 / 三个原则）—— 一旦定稿不轻易修改。
 > **下半是当前事实**（跑了多少数据、有哪些闸、目录长什么样）—— 每次大变动后更新。
@@ -24,19 +24,19 @@ Truth Vault 是帆谷的私有数据基础设施 —— 把每一次小红书种
 
 让发的越多 → 数据库越准 → 判断越精 → 后续投放命中率越高 —— 形成数据飞轮。
 
-具体来说，Truth Vault 把真实爆款回流到两个现存系统的飞轮注入点 —— 通道 1 直接 INSERT（push，D-024；**D-217 起已停推**），通道 2 改为写稿时 pull（D-038）；都不是 HTTP RPC：
+具体来说，爆过的帖拆成「经验卡」，放进图书馆视图 `truth_vault.v_flywheel_lesson_cards`。写作台写稿时带着需求来问 **LLM 馆员服务**（`librarian/`，在 Railway 上），馆员按相关性挑几张借出去（D-038）。这是现在唯一一条回流的路。
 
-1. **sanshengliubu（三省六部）** —— **已退役（D-217，12-14 起停推）**：夜跑不再推，那张参考表只有三省六部停着的老提示词工具读，写作台不读；表里已有的不删，推送脚本已删（D-276）。〔原来是：〕Truth Vault 写入 `public.reference_samples`（v2 "证据包" 列：`post_title` / `post_body` / `top_comments` / `ai_analysis` / `quality_score`），sanshengliubu 的 `vibe_rewriter` 按 `platform + category` 检索并注入到 prompt 高权重位
-2. **autowriter（内容工作台）** —— **通道 2 已由 push 改为 pull（D-038）**：TV 不再写 `autowriter.items`，而是把合格爆款策展成"经验卡"放进图书馆视图 `truth_vault.v_flywheel_lesson_cards`；autowriter 写稿时带 brief 调 **LLM 馆员服务**（`librarian/`，Railway）按相关性借阅，注入 system prompt 的 P2 会话层。〔历史 push 路径（写 `autowriter.items`，`example_label='positive'`）已退役，脚本保留备查〕
-3. **去中心化写手网络（未来阶段）** —— 写手网络 codebase 尚未启动；规划是写手提交时由 TV 提供"这条相比历史爆款的差异点"诊断（具体集成模式待设计）
+以前还有两条，都停了，老文档和代码注释里还会提到：
 
-> ⚠️ v1 spec（D-023）曾设计为 HTTP REST API，要求三个系统主动调用 TV 的 `/v1/anchor/query` 等端点；Session #7 后改为双通道直插模式（D-024）以最小化对现存系统的改造；其后 D-038 又把**通道 2 从 push 改为 pull + LLM 馆员**（通道 1 仍为 push，直到 D-217 停推）。任何"三个系统调用 Truth Vault 的 HTTP API"的描述都属于过时表述。
+- **通道 1**：把爆帖推进三省六部的参考表。D-217 停推，脚本已删（D-276）。
+- **通道 2 的老做法**：把爆帖直接写进写作台的 `autowriter.items`。D-038 改成上面说的馆员借卡，脚本留着备查，CI 守着不让误跑。
+- 更早的「三个系统调用 Truth Vault 的 HTTP API」（D-023）从没上线，看到这种说法就是过时的。
 
 ## 不解决什么（边界）
 
 Truth Vault **不是**：
 
-- ❌ 内容生产工具（生产由 sanshengliubu / autowriter 做）
+- ❌ 内容生产工具（写稿在 autowriter）
 - ❌ 客户面向的 BI 仪表板（虽然底层数据可以服务这个，但不是首要目标）
 - ❌ MMM（媒介组合模型，那是 Robyn / LightweightMMM 的领域）
 - ❌ 实时归因系统（不是 Adjust / AppsFlyer）
@@ -87,12 +87,12 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 
 跟现有帆谷工具链对齐，不开新栈：
 
-- **数据库**: Supabase Postgres（跟 sanshengliubu 一致）
+- **数据库**: Supabase Postgres（和 autowriter、JevforCoentent、sanshengliubu 共用一个项目）
 - **导入器**: 飞书 OpenAPI（lark-oapi）
-- **调度**: GitHub Actions（夜间 cron）
-- **常驻服务**: Railway（`librarian/` 馆员 · `worker/` 特征层 + 夜跑准时派发 · `onboarder/` 接表；夜跑的 essence 和策展 D-100 起在 GitHub runner 上直连中转站）
+- **调度**: GitHub Actions；三趟每日任务由 `worker/` 准时派，GitHub 自带的定时兜底
+- **常驻服务**: Railway（`librarian/` 馆员 · `worker/` 标特征、准时派每日任务 · `onboarder/` 接表；essence 和策展在 GitHub runner 上直连中转站，D-100）
 - **看板**: Vercel（`dashboard/`）
-- **API 网关**: NewAPI / OneAPI（统一 LLM 调用入口）
+- **模型调用**: 经中转站，主备切换在 `relay_failover.py`
 - **向量索引**: pgvector（阶段 3 启用，尚未启用）
 
 ## 进化路径
@@ -102,7 +102,7 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 | 阶段 | 数据门槛 | 方法 | 状态 |
 |---|---|---|---|
 | 1·描述性 anchor | 几百条 | SQL + LLM 标签 | ✅ 在跑 |
-| 2·判别式分类 | 1k+ | LightGBM tabular | 数据量已过线，未启动 |
+| 2·判别式分类 | 1k+ | LightGBM tabular | 数据量已过线，没上线；内容特征那一层在跑（docs/28） |
 | 3·语义融合 | 5k+ | BERT + LightGBM stacking | 数据量刚过线，未启动 |
 | 4·因果评估 | 20k+ | CATE / Causal Forest | 远未到 |
 
@@ -110,27 +110,25 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 
 ---
 
-# 下半 · 当前事实（2026-09-16）
-
-> 下半的数字、表格和目录是 2026-09 前后的快照（个别格子到 10-08），没有守卫钉着，不再逐条更新；现在的状态看 [docs/roc-1.0-release.md](docs/roc-1.0-release.md)，TV 线上跑着什么看 [HANDOFF.md](HANDOFF.md)。「入库闸」和三条守卫纪律仍是现行规矩。
+# 下半 · 当前事实（2026-12-31 核过）
 
 ## 数据现状
 
-| | |
+| | 2026-12-31 生产库只读查 |
 |---|---|
-| 笔记总数 | **6,300**（2026-10-08） |
-| 项目数 | **17**（10 个进夜间 cron，7 个 on_demand） |
-| 爆款（爆 + 大爆） | 411 |
-| 已 essence 标注 | 6,300（100%） |
-| 已推三生六部 | 306（D-086 清掉 285 条误标后） |
-| 有真实受众数据 | 1,104 |
+| 笔记总数 | 7,696 |
+| 项目数 | 21（14 个每天同步，7 个 `on_demand`） |
+| 标着爆、大爆的 | 326 + 149（没剔掉铺评和推算的，不能直接当爆率用） |
+| 已标 essence | 7,696（全部） |
+| 书架上的经验卡 | 342 |
 
-> `on_demand` = 夜间 cron 跳过（D-047），要手动 `workflow_dispatch` 才跑。
-> 分项目数字在内部看板（`/console`，要登录）看。
+- 这些数每天在变，要最新的看内部看板 `/console`（要登录）。
+- **算爆没爆只用视图 `truth_vault.v_l2_labels`**（D-296）：`notes.tier` 里混着我们自己铺评论堆出来的爆帖。口径怎么来的见 [signal-definitions.md](data-analysis/signal-definitions.md)。
+- `on_demand` = 每天那趟跳过（D-047），要手动触发 `daily-sync` 才同步。
 
 ## 入库闸 —— 读代码前先读这一段
 
-从 6 月到 9 月，**这个仓库新增最多的不是功能，是闸**。原因：飞书表是运营在手改的，
+**这个仓库最要紧的代码不是功能，是闸**。原因：飞书表是运营在手改的，
 列会被加、被改名、被清空，而每一种都能静默污染库。这些闸决定了「什么数据进得来、
 什么时候算这一轮跑完整了」，改同步脚本之前必须先理解它们。
 
@@ -148,7 +146,7 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 - **要害字段整列空 = 直接红，不给认领** —— 同步跑绿但项目在看板上等于不存在，这种绿比红更坏。
 - **「反馈链接」是全库标准列名**（owner 2026-09-16）—— 落后的表把新名**并列声明**成别名，运营改名时同步无感。
 
-⚠️ **改这些闸之前先读 [DECISIONS.md](DECISIONS.md) 的 D-046 ~ D-059**。每一条都是某天夜跑连红换来的，
+⚠️ **改这些闸之前先读 [DECISIONS.md](DECISIONS.md) 的 D-046 ~ D-059**。每一条都是某天同步连红换来的，
 并且每一条都有 CI 守卫钉着 —— 守卫断的是**行为**不是源码字符串，改错了会立刻红。
 
 ## CI 与守卫
@@ -164,152 +162,109 @@ Schema 起点决定上限。在 v1 第一版就要包含 essence 层和 audience
 > 这三条不是形式主义。9 月里有两次是反证才发现守卫是空跑的：一次是 truthy 断言在值退化时照样过，
 > 一次是 fixture 根本没走到新写的分支。
 
-## 九个 workflow
+## 自动任务（`.github/workflows/`，18 个）
 
-| 文件 | 触发 | 干什么 |
+时间是北京时间。前三个由 `tv-worker` 准时派，GitHub 自带的定时晚很多小时才来，发现跑过了就自己退出。
+
+| 文件 | 什么时候 | 干什么 |
 |---|---|---|
-| `daily-sync.yml` | cron `17 2 * * *`（**实际起跑会漂到 06:30~08:00 UTC**，GitHub 排队） | 飞书→TV / 评论 / essence / 策展 / 回流（通道 1 已由 D-217 停推，不在夜跑里） |
-| `features-sync.yml` | cron `47 12 * * *` | 内容特征层增量抽取（D-073 从 daily-sync 拆出来） |
-| `sync-watchdog.yml` | cron `41 23 * * *` | 站在 job 外面查「昨天那几趟定时任务成了没有」（D-073）；再从外面打开一次工作台（D-274） |
-| `ci.yml` | push + PR | python 79 步 + SQL 50 步 + yaml 7 步（2026-10-08） |
+| `daily-sync.yml` | 每天 10:17 | 飞书到数据库、评论、essence、策展经验卡、各种检查灯 |
+| `features-sync.yml` | 每天 20:47 | 给新帖标内容特征 |
+| `first-image-sync.yml` | 每天 23:37 | 给新帖的首图标特征 |
+| `sync-watchdog.yml` | 每天，上午到中午 | 站在外面查「昨天那几趟成了没有」，再打开一次工作台（D-073、D-274） |
+| `workbench-snapshot.yml` | 每日入库跑完之后 | 给 `/console/workbench` 拍当天的快照 |
+| `feature-discovery.yml` | 每季第一个月 2 日 11:23 | 找新特征的候选题，只出报告 |
+| `ci.yml` | 推送和 PR | Python 守卫、SQL、yaml、看板四组检查 |
+| `gate2-run.yml` | 手动，每季 | 季度检验（闸二），默认只出报告 |
 | `preflight.yml` | 手动 | 接新表前的只读体检 |
-| `onboard-table.yml` | 手动 | 批量接表 |
-| `backfill-essence.yml` | 手动 | essence 补标 |
-| `backfill-features.yml` | 手动 | 特征层全库回填（闸二前一次性灌满） |
-| `gateway-probe.yml` | 手动 | LLM 网关连通性 |
+| `onboard-table.yml` | 手动 | 让 `onboarder` 起草新表的对照。**新表别用**，填的坐标会进公开日志（W-69），照 [04-onboarding-sop](docs/04-onboarding-sop.md) 走 |
+| `backfill-essence.yml`、`backfill-features.yml` | 手动，花钱 | 把一个项目没标的补完 |
+| `recurate-lessons.yml` | 手动，花钱 | 重做经验卡 |
+| `first-image-trial.yml` | 手动，花钱 | 首图识别的试跑 |
+| `gateway-probe.yml` | 手动 | 看中转站连不连得上 |
+| `cover-match.yml`、`audience-dryrun.yml`、`phrase-dryrun.yml` | 手动，只出计数 | 一次性的分析 |
 
-> ⚠️ 这张表 2026-09-20 之前写的是「六个 workflow」，漏了 `backfill-features`，还把
-> `gateway-probe` 记成「定时」（它只有 `workflow_dispatch`）。**没有守卫钉它**，所以它
-> 会一直过期——改 workflow 时顺手看一眼这里。
+没有守卫钉这张表，改了 workflow 顺手改这里。
 
 ## 目录结构
 
 ```
 truth-vault/
-├── README.md                ← 本文件 · 宪法 + 当前事实
-├── ONBOARDING.md            ← 新人第一周 checklist（05-22 的清单，只当历史看）
-├── IMPLEMENTATION_GUIDE.md  ← 部署 + 集成实操手册
-├── CURRENT_STATE.md         ← 当前进度快照 + 延后清单
-├── DECISIONS.md             ← 决策日志（只追加，最新以最后一个 ## D- 标题为准）⭐ 改任何闸之前必读
-├── RISKS.md                 ← 生产风险登记
-├── MIGRATION_PLAN.md        ← 跨库迁移计划
+├── README.md              ← 本文件：宪法 + 当前事实
+├── HANDOFF.md             ← 现在算数的规矩，本仓跑着什么
+├── OPEN-ITEMS.md          ← 全系统唯一的待办
+├── DECISIONS.md           ← 全系统唯一的决定日志，只追加；改任何闸之前先查
+├── TEAM-UPDATES.md        ← 改到团队用法的更新，说没说过
+├── RISKS.md               ← 只有 R-032（密钥清单）还在更新，别的停在 5 月
+├── CURRENT_STATE.md、ONBOARDING.md、IMPLEMENTATION_GUIDE.md、MIGRATION_PLAN.md  ← 历史
 │
-├── .github/workflows/       ← 9 个 workflow（见上表）
-├── docs/                    ← 设计文档（00 是入口，29 是灯登记册，99 是弯路存档）
-├── schemas/                 ← 28 个 SQL：notes_v1_2 ~ v1_19 + dashboard_views_v1~v6 + 安全补丁
-├── mappings/                ← 每项目一份 yaml（17 个项目 + _template）
-├── prompts/                 ← LLM prompt 库（essence / audience）
-├── scripts/                 ← 20+ 个 Python 脚本，见 scripts/README.md
-│   ├── sync_feishu_notes_to_truth_vault.py   ← ⭐ 主入口：飞书 → TV，所有入库闸都在这
-│   ├── _common.py                            ← 共享工具（client / mapping / 分页 / 隔离表）
-│   ├── preflight_mapping.py                  ← 接表前只读体检（投影真 sync 行为）
-│   ├── annotate_essence_pass.py              ← LLM 标注独立 pass（D-028）
-│   └── curate_flywheel_lessons.py            ← 策展经验卡上架（通道 2）
+├── docs/                  ← system-overview 是系统入口，working-rules 是动手规矩，其余见下面的导航
+├── schemas/               ← 建表和视图的 SQL，每份都能重复执行；哪些要跑、按什么顺序见 scripts/README.md
+├── mappings/              ← 每个项目一份字段对照 yaml，加 _template.yaml
+├── prompts/               ← 题库和提示词
+├── scripts/               ← 同步、标注、策展、检验的脚本；check_*.py 是守卫。说明见 scripts/README.md
+│   ├── sync_feishu_notes_to_truth_vault.py   ← 主入口：飞书到数据库，所有入库闸都在这
+│   ├── preflight_mapping.py                  ← 接表前的只读体检
+│   ├── annotate_essence_pass.py              ← 标 essence
+│   ├── curate_flywheel_lessons.py            ← 做经验卡
+│   └── codex_gate.py                         ← 合并闸，六个仓都用它
 │
-├── librarian/               ← Railway · LLM 馆员服务（通道 2 pull）
-├── worker/                  ← Railway · 特征层 + 夜跑准时派发（夜跑的 essence、策展 D-100 起在 runner 上跑）
-├── onboarder/               ← Railway · 接表 agent
-├── dashboard/               ← Vercel · 三界面看板
+├── librarian/             ← Railway：馆员，写稿时挑经验卡
+├── worker/                ← Railway：标特征，准时派每日任务
+├── onboarder/             ← Railway：起草新表对照
+├── dashboard/             ← Vercel：对外看板、内部座舱、工作台
 │
-├── sanshengliubu-patches/   ← 旧的通道 1 集成包，已停用、不要再部署（001 仍是 CI sql 作业的夹具）
-├── autowriter-migrations/   ← 旧的通道 2 集成包，已停用（写作台 schema 以 aw 仓 migrations/ 为准；001–003 仍是 CI 夹具）
-└── data-analysis/           ← 项目数据审计
+├── data-analysis/         ← 历次数据分析和检验报告，带日期，只当当时的结论看
+├── sanshengliubu-patches/ ← 通道 1 的旧集成包，停用，别再部署（001 还是 CI 的夹具）
+└── autowriter-migrations/ ← 通道 2 的旧集成包，停用；写作台的表以 aw 仓 migrations/ 为准（001–003 还是 CI 的夹具）
 ```
 
 ## 文档导航
 
-### 第一次接手
+系统级的现行文档列在 [system-overview](docs/system-overview.md) 第 12 节。下面只列这个仓自己的。
 
-先读顶上那四份（1.0 版本说明 → HANDOFF → OPEN-ITEMS → DECISIONS）。下表是想弄懂 TV 为什么这样设计时的阅读顺序。
-
-| 顺序 | 文件 | 用途 |
-|---|---|---|
-| 0 ⭐⭐ | [docs/00-START-HERE.md](docs/00-START-HERE.md) | **从零到最新的完整对齐**（含过时描述清单） |
-| 0 | [ONBOARDING.md](ONBOARDING.md) | 第一周 checklist + 找谁要凭证 + FAQ（05-22 的清单，只当历史看） |
-| 1 | 本文件 | 边界、原则、当前事实、入库闸 |
-| 2 | [CURRENT_STATE.md](CURRENT_STATE.md) | 当前 scope + 已知 gap + 延后清单 |
-| 3 ⭐ | [DECISIONS.md](DECISIONS.md) | 只追加，最新以 DECISIONS.md 最后一个 `## D-` 标题为准 · **改任何东西之前必读** |
-| 4 ⭐ | [docs/09-system-integration.md](docs/09-system-integration.md) | 双通道集成（核心理论） |
-| 5 | [docs/01-architecture.md](docs/01-architecture.md) | 三层架构 |
-| 6 | [RISKS.md](RISKS.md) | 生产前会咬人的事（05-22 起冻结，只有 R-032 密钥矩阵还在更新、有守卫读；现行风险看 OPEN-ITEMS §7 的 S- 条目） |
-
-### 运营 / 接新表
+**弄懂数据**
 
 | 文件 | 用途 |
 |---|---|
-| [docs/11-feishu-table-setup.md](docs/11-feishu-table-setup.md) ⭐ | **建飞书表入口** · 建哪些列 + 拿凭证 + 避坑 |
-| [docs/04-onboarding-sop.md](docs/04-onboarding-sop.md) | 新项目接入 SOP |
-| [docs/03-mapping-protocol.md](docs/03-mapping-protocol.md) | 飞书 → DB 映射协议 + schema 家族 |
-| [mappings/_template.yaml](mappings/_template.yaml) | 新项目 mapping 模板（已是「反馈链接」口径） |
-| [docs/12-daily-sync-troubleshooting.md](docs/12-daily-sync-troubleshooting.md) | 夜跑红了怎么查 |
+| [docs/01-architecture.md](docs/01-architecture.md) | 为什么分表层、内核、受众三层 |
+| [docs/02-schema-v1.md](docs/02-schema-v1.md) | 每个字段什么意思 |
+| [docs/00-START-HERE.md](docs/00-START-HERE.md) | 第 3 节那张图：每张表谁写谁读，有守卫盯着 |
+| [docs/05-controlled-vocab.md](docs/05-controlled-vocab.md) | 受控词表 |
+| [docs/28-content-feature-layer.md](docs/28-content-feature-layer.md) | 内容特征层和三道闸 |
+| [data-analysis/signal-definitions.md](data-analysis/signal-definitions.md) | 爆没爆怎么算，标签哪里不干净。做分析之前先读 |
 
-### 部署 / 实施
-
-| 文件 | 用途 |
-|---|---|
-| [docs/02-schema-v1.md](docs/02-schema-v1.md) | schema 字段级详解 |
-| [scripts/README.md](scripts/README.md) | 脚本的部署 + cron + 故障排查 |
-| [sanshengliubu-patches/README.md](sanshengliubu-patches/README.md) | 通道 1 集成 patch（已停用，只当历史） |
-| [autowriter-migrations/RUNBOOK.md](autowriter-migrations/RUNBOOK.md) | 通道 2 + schema 迁移（已停用，只当历史） |
-| [docs/14-channel2-pull-librarian.md](docs/14-channel2-pull-librarian.md) | 馆员服务设计 |
-
-### 数据 / 标注
+**接一张新的飞书表**
 
 | 文件 | 用途 |
 |---|---|
-| [docs/05-controlled-vocab.md](docs/05-controlled-vocab.md) | 受控词表 v0.2 |
-| [docs/06-essence-annotation.md](docs/06-essence-annotation.md) | LLM 标注双模式协议 |
-| [docs/07-audience-data.md](docs/07-audience-data.md) | 蒲公英真实 audience 接入 |
-| [docs/23-L3-audience-layer-plan.md](docs/23-L3-audience-layer-plan.md) | L3 受众层计划 |
-| [docs/28-content-feature-layer.md](docs/28-content-feature-layer.md) | **内容特征层**（D-065 拍板；P1 抽取 pass 已实现 D-070，闸一待运营定人）：原子问题进事实层，过三道闸才进 L2 / 经验卡 / 写作台 |
-| [prompts/feature_questions_v0_1.yaml](prompts/feature_questions_v0_1.yaml) | 问题库 fq-v0.1（草案，未冻结）：20 题 + 8 代码特征 + 3 占位题 |
-| [prompts/](prompts/) | prompt 文本 |
+| [docs/11-feishu-table-setup.md](docs/11-feishu-table-setup.md) | 建哪些列、怎么拿凭证、常见的坑 |
+| [docs/04-onboarding-sop.md](docs/04-onboarding-sop.md) | 接入步骤 |
+| [docs/03-mapping-protocol.md](docs/03-mapping-protocol.md)、[mappings/_template.yaml](mappings/_template.yaml) | 对照文件怎么写 |
 
-### 历史 / 演化
+**日常运行**
 
 | 文件 | 用途 |
 |---|---|
-| [docs/08-evolution-roadmap.md](docs/08-evolution-roadmap.md) | 4 阶段路径 |
-| [docs/99-rejected-ideas.md](docs/99-rejected-ideas.md) | 走过的弯路 |
-| [docs/archive/](docs/archive/) | **已归档**：7 份带日期的交接快照与一次全库审计。只作历史，**不要照着做决定**（判据与理由见 `docs/archive/README.md`） |
-| [data-analysis/10-project-audit.md](data-analysis/10-project-audit.md) | 10 项目数据审计（schema 的由来） |
-| [data-analysis/l2-feasibility.md](data-analysis/l2-feasibility.md) | L2 可行性实测（9/16，含复现 SQL） |
-| [data-analysis/signal-definitions.md](data-analysis/signal-definitions.md) | **信号定义与标签污染实测**（9/16，读 L2 之前先读这个） |
-| [data-analysis/l2-labels-v1-vs-v2-2026-09-19.md](data-analysis/l2-labels-v1-vs-v2-2026-09-19.md) | L2 正负例口径落成视图 `v_l2_labels` 的新旧差异 + 分档表重算（9/19，D-067） |
-| [data-analysis/ops-request-2026-09-16.md](data-analysis/ops-request-2026-09-16.md) | 给运营的补数清单（6 个问题 + 8 列，可直接转发） |
-| [data-analysis/ops-request-2026-09-19.md](data-analysis/ops-request-2026-09-19.md) | 给运营的第二份问卷（内容特征层开工前 6 件事，原来附的 .docx 已于 12-08 删除，以这份 md 为准；D-065 续） |
+| [docs/12-daily-sync-troubleshooting.md](docs/12-daily-sync-troubleshooting.md) | 每日入库红了怎么查；§8 是中转站切换 |
+| [docs/29-lights-registry.md](docs/29-lights-registry.md) | 每盏检查灯查什么、谁看、修在哪 |
+| [scripts/README.md](scripts/README.md) | 脚本怎么跑、SQL 按什么顺序上 |
+| [docs/35-workbench.md](docs/35-workbench.md)、[docs/34-first-image-pass.md](docs/34-first-image-pass.md)、[dashboard/README.md](dashboard/README.md) | 工作台快照、首图、看板 |
+| [docs/backup-registry.md](docs/backup-registry.md) | 备份表登记 |
 
-## 现在在哪 / 下一步
+**以前的想法和弯路**：[docs/08-evolution-roadmap.md](docs/08-evolution-roadmap.md)（四阶段路径）、[docs/99-rejected-ideas.md](docs/99-rejected-ideas.md)、[docs/archive/](docs/archive/)、[docs/history/](docs/history/)。
 
-✅ **飞轮在转**：17 个项目 6,300 篇入库，10 个每晚自动同步；通道 2（pull/馆员）live，通道 1（ssll）D-217 起停推；essence 标注覆盖 100%。哪里还没接上、哪里会断，看 `data-analysis/architecture-audit-2026-10-08.md`。
+## 知道、但还没解决的
 
-✅ **入库这一层基本稳了**：9 月密集补了 D-046 ~ D-059 一整套闸。现在运营改表的三种形态（加列 / 改名 / 清空）都能被正确分流 —— 加列不拖行、改名点名、要害字段空了直接红。
+待办和日期都在 [OPEN-ITEMS.md](OPEN-ITEMS.md)。这里只列看数的人必须知道的：
 
-🚧 **还欠着的**：
-
-- **L2 预测层从没启动** —— 数据量早就过了 1k 门槛，9/16 做过一次实测（[l2-feasibility.md](data-analysis/l2-feasibility.md)）：
-  留一项目验证 AUC ≈ 0.61，能稳定挑出最差的 20%（爆率 3.4% vs 基线 6.8%），但挑不准最好的 20%。
-  **别急着搭服务** —— 实测里「负面情绪撬动 vs 正面共鸣」项目内差 3–6 倍，这条规律本身不用模型就能交付。
-  9/19 起有了下一步的设计：[docs/28](docs/28-content-feature-layer.md)（D-065，9/19 拍板，9/20 P1 抽取 pass 落地 D-070）—— 让 LLM 抽发布前可得的结构化特征进事实层，过三道闸才进 L2。
-- **标签有 21% 是污染的** —— 373 个爆款里 79 个来自刷评 / 数值推断 / 运营手标的伪爆贴，
-  见 [signal-definitions.md](data-analysis/signal-definitions.md)。清洗后 AUC 0.612 → 0.624。
-- **投流只知道运营标过的那些**（11-15 改写；原句「投流数据全库不存在」是 9 月中的状态）—— 运营 09-22 起在飞书的维护列里用「日期 + 🍟」标投流，TV 把它做成投流事件、前后读数的视图（`schemas/notes_v1_22_paid_boost_evidence.sql`，D-133），经验卡上也写明这篇投过流（D-151 第 13 条）。**投了流但没人标的帖，库里看不出来**；投了多少钱没有记录（运营 09-17 不愿多填一列，owner 10-30 定先不加，D-155）。所以「内容差」和「没获得曝光机会」仍然只能在标过的帖上分开。
-- **评价来源此前不可信** —— 598 条 `prepublish_evaluations` 全部署名「人工」且 `evaluator_id` 是作者；
-  2026-09-17 已按 AW 的 `decision_source` 分流（D-061），历史行归入 `unverified` 待核验。
-- **L3 受众层只有 1,104 条有真实数据**（19%），其余靠推断。
-- **SPX 27 条「抖音接抖音」笔记进不来** —— owner 定了不修，那批笔记的文案归属说不清。
-- **pgvector 未启用**，阶段 3 语义融合没开始。
-
-📋 **下一步优先级**：数据量已经够喂 L2 了，闸也稳了 —— 瓶颈从"数据进不来"转移到"没人用这些数据做预测"。
-
-## 项目维护者
-
-- **策略 / 决策**: owner
-- **开发**: 待定
-- **AI 协作**: Claude (Anthropic) 通过多个会话窗口持续协作
+- **发布前预测会不会爆（L2）没启动。** 9 月实测过，能挑出最差的一批，挑不准最好的一批，见 [l2-feasibility.md](data-analysis/l2-feasibility.md)。
+- **投流和铺评只知道有人标过的。** 投了没标的帖库里看不出来，所以「内容不行」和「没拿到曝光」常常分不开。
+- **受众层大多是推断的**，只有一小部分帖有平台给的真实受众数据。
+- 有一个老项目的一批「抖音接抖音」笔记进不来，负责人定了不修。
+- pgvector 没启用。
 
 ---
 
-> 📌 **给下一个接手的人**：这个仓库最贵的东西不是代码，是 [DECISIONS.md](DECISIONS.md) 里一条条
-> "为什么当初那么做"（只追加，最新以最后一个 `## D-` 标题为准）。每一条 Rejected 段都是真的试过或者真的算过。改任何闸之前先翻它，
-> 大概率你想到的方案已经被试过并且记了为什么不行。
+> 📌 **给下一个接手的人**：这个仓库最贵的东西不是代码，是 [DECISIONS.md](DECISIONS.md) 里一条条「为什么当初那么做」。
+> 每一条 Rejected 都是真的试过或者真的算过。改任何闸之前先翻它，你想到的方案很可能已经被试过，并且记了为什么不行。

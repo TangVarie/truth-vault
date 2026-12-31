@@ -1,6 +1,6 @@
 # 08 · Truth Vault 四阶段进化路径
 
-> **历史（12-30 标）。** 和 [版本说明](roc-1.0-release.md) 冲突时以版本说明为准；1.0 之后的顺序看它的 §7，待办看 [OPEN-ITEMS.md](../OPEN-ITEMS.md)。
+> **历史（12-30 标）。** 和 [系统总览](system-overview.md) 冲突时以总览为准；待办看 [OPEN-ITEMS.md](../OPEN-ITEMS.md)。
 
 ## 为什么存在
 

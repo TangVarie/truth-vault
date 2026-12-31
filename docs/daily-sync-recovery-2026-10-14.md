@@ -1,5 +1,7 @@
 # 10-13/14 Daily TV sync 重复失败修复
 
+> **历史（12-31 标）。** 那两天故障的修复记录，已修好。每日入库现在红了，看 [12-daily-sync-troubleshooting](12-daily-sync-troubleshooting.md)。
+
 两天的每日同步均在 `feishu_sync`、`essence_sync` 判红；watchdog 是前者失败引发的派生告警。故障早于 TV#181/Jev#12 合并，合并后 CI 正常。
 
 - SPX 飞书列「互动量」已改名为「互动数」。mapping 同时兼容旧名与新名；两列共存按已有引擎的映射顺序以新名为准（含0和空值），断源检查按同一目标列聚合，任一源名存在即可。仍写 `notes.interactions` 和指标快照；不改变以 `comments_count` 判爆的规则。生产只读核查：535 条笔记、507 个新列数值；其中 7 条标准指标待补正（5 空、2 旧）。其余既有标准值多数保留。

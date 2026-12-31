@@ -1,5 +1,7 @@
 # Supabase 合并迁移计划 (2026-05-21)
 
+> **历史（12-31 标）。** 这次迁移 5 月就做完了，几个仓现在共用一个 Supabase 项目。别照着跑里面的步骤。现在数据放在哪、谁写谁读，看 [docs/system-overview.md](docs/system-overview.md) 第 6 节。
+
 > Truth Vault 飞轮上线阻塞项的解封工作。把分散在两个 Supabase project 的
 > autowriter / sansheng 数据，合并到一个共享 project 的不同 schema 里，
 > 让 D-024 设计能真正生效。
