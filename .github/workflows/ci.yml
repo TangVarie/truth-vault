@@ -1,8 +1,10 @@
 name: CI
 
+# 分支上的改动只由 pull_request 跑, 合进 main 再由 push 跑一遍。以前 push 也管 claude/**, 开着 PR 的分支每推一次跑两遍一样的;
+# 仓转私有以后 Actions 按分钟收钱 (D-294)。没开 PR 的分支推上来不跑, 开了 PR 就跑。
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -10,7 +12,7 @@ on:
 permissions:
   contents: read
 
-# 同一个 ref 连着推, 旧的那趟取消; main 上不取消, 每次合并都跑完。push 和 pull_request 的 ref 不同, 各算各的。
+# 同一个 PR 连着推, 旧的那趟取消; main 上不取消, 每次合并都跑完。
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}

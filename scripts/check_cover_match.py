@@ -68,6 +68,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import multiprocessing
 import os
 import random
 import re
@@ -75,7 +76,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1632,14 +1633,34 @@ def sec7b(M, c) -> str:
 
 
 
+def _once(fn, seen: dict):
+    """同样的参数只算一遍。只给下面那一节的解图和打分用: 都是给什么算什么 (没有随机、不看时间), 那几遍自检跑的又是同一批图。
+    图和附件按内容认 (各遍重新解出来的是新对象), 截图按对象认 (decode_shot 自己也走这里, 同一张图回的是同一个)。"""
+    def key(v):
+        if isinstance(v, bytes):
+            return hashlib.sha256(v).digest()
+        if hasattr(v, "frame"):                 # Att: 显示框和整张的大小定了, 打分就定了
+            return v.h, v.w, hashlib.sha256(v.frame.tobytes()).digest()
+        return v if isinstance(v, (str, int, float, bool)) else id(v)
+
+    def once(*args):
+        k = (fn.__name__, *map(key, args))
+        if k not in seen:
+            seen[k] = args, fn(*args)           # 参数一起留着: 对象不放掉, id 就不会被别人用
+        return seen[k][1]
+    return once
+
+
 def sec7c(M, c) -> str:
     """满 20 页的自检 (12-03): 容 2 页认不出, 第 3 页就不过; 解图不按 EXIF 摆正错的是转过的那一半 (10 页), 照样不过;
     认不出的页按「认成什么 | 转没转过」计数。"""
     n = M.SELFCHECK_PAGES + 1
     imgs = tuple(enc(scene(300 + i)) for i in range(n))
+    seen: dict = {}                              # 只在这一节、只给没另外改过的那份 (M) 用
 
     def run_sc(Mx, miss_first: int = 0) -> dict:
         orig = Mx.classify_shot
+        heavy = {name: getattr(Mx, name) for name in ("decode_shot", "tier_score")}
         left = [miss_first]
 
         def classify(item, thr, orb_ok):
@@ -1648,20 +1669,31 @@ def sec7c(M, c) -> str:
                 return "none", None
             return orig(item, thr, orb_ok)
         Mx.classify_shot = classify
+        if Mx is M:
+            for name, fn in heavy.items():
+                setattr(Mx, name, _once(fn, seen))
         try:
             run = Mx.Run(posts=[], download=lambda f: imgs[int(f["file_token"][1:])], workers=1, deadline=0)
             return Mx.selfcheck(run, [{"file_token": f"t{i}", "type": "image/jpeg", "name": "x.jpg"} for i in range(n)])
         finally:
             Mx.classify_shot = orig
+            for name, fn in heavy.items():
+                setattr(Mx, name, fn)
     old, new_ = SC_BREAKS["解图不按 EXIF 摆正"]
     noexif_mod = _load(c.src.replace(old, new_), "sc7c" + hashlib.md5(b"noexif").hexdigest()[:6])
-    green, two, three, noexif = run_sc(M), run_sc(M, 2), run_sc(M, 3), run_sc(noexif_mod)
+    # 一遍一遍跑、当场判: 前面那遍已经红了就不跑后面的
+    green = run_sc(M)
+    n_scored = len(seen)
     assert green["pages"] == M.SELFCHECK_PAGES == 20 and green["page_misses_allowed"] == M.SELFCHECK_PAGE_MISSES == 2, green
     assert green["status"] == "ok" and green["pages_ok"] == green["flips_ok"] == 20 and green["page_miss_kinds"] == {}, \
         f"没改坏的 20 页全认对, 没有认不出的: {green}"
+    two = run_sc(M, 2)
     assert two["status"] == "ok" and two["pages_ok"] == 18 and two["page_miss_kinds"] == {"none|plain": 1, "none|rotated": 1}, \
         f"满 20 页认不出 2 页还算过 (12-03 判定那一趟就是 18/20), 按认成什么、转没转过计数: {two}"
+    three = run_sc(M, 3)
     assert three["status"] == "failed" and three["pages_ok"] == 17, f"认不出第 3 页就不过: {three}"
+    assert len(seen) == n_scored, f"后两遍和第一遍跑的不是同一批图: 多算了 {len(seen) - n_scored} 次"
+    noexif = run_sc(noexif_mod)
     assert noexif["status"] == "failed" and noexif["pages"] == 20 and noexif["pages_ok"] <= 10 and \
         set(noexif["page_miss_kinds"]) <= {k for k in noexif["page_miss_kinds"] if k.endswith("|rotated")} and \
         sum(noexif["page_miss_kinds"].values()) >= 10, f"解图不按 EXIF 摆正: 转过的那一半全认不出, 容 2 页也不过: {noexif}"
@@ -2099,6 +2131,7 @@ def sec11(M, c) -> str:
 SECTIONS = [(1, sec1), (2, sec2), (3, sec3), (4, sec4), (5, sec5), (6, sec6), (60, sec6b), (7, sec7), (70, sec7b), (71, sec7c), (8, sec8),
             (9, sec9), (90, sec9b), (10, sec10), (11, sec11)]
 LABEL = {60: "6", 70: "7", 90: "9"}     # 一节分两部分的, 编号照样写那一节
+SLOWEST = (71, 7, 1, 70, 60, 9, 6)        # 多进程跑的时候慢的先派
 SLOW = {1, 7, 70}                      # 反证前那一遍不重跑 (§7 第二部分只在对准它的反证里跑)
 
 
@@ -2441,34 +2474,64 @@ MUTATIONS = [
 ]
 
 
-def selftest(raw: str, req: str, src: str) -> int:
-    base, _ = check(raw, req, src, only={n for n, _f in SECTIONS} - SLOW)
+def _break_one(job: tuple) -> str:
+    """改坏一处, 只跑对准它的那一节。回一行: ✓ 红了 / ❌ 没红。"""
+    i, raw, req, src = job
+    what, target, old, new, n, want = MUTATIONS[i]
+    text = {"wf": raw, "req": req, "src": src}[target]
+    got_n = text.count(old)
+    if got_n != n:
+        return f"  ❌ 反证「{what}」的原文在 {target} 里出现 {got_n} 次, 要 {n} 次: 原文改了就把反证一起改"
+    mut = text.replace(old, new)
+    label = LABEL.get(want, str(want))
+    try:
+        M = _load(mut, f"m{i}") if target == "src" else None
+    except Exception as e:  # noqa: BLE001 — 改坏了载不进来也算红 (但要红在该红的那一节: 这里不算)
+        return f"  ❌ 反证「{what}」改完载不进来: {type(e).__name__}"
+    fails, _ = check(mut if target == "wf" else raw, mut if target == "req" else req, mut if target == "src" else src,
+                     M=M, only={want})
+    if any(f.startswith(f"§{label} ") for f in fails):
+        return f"  ✓ 反证红了: {what} (§{label})"
+    return f"  ❌ 反证没红: {what} (要 §{label}, 实际 {fails or '全过'})"
+
+
+def _one_section(job: tuple) -> tuple[list[str], list[str]]:
+    n, raw, req, src = job
+    return check(raw, req, src, only={n})
+
+
+def spread(fn, jobs: list, slow_first) -> list:
+    """分到几个进程里跑 (各节、各条反证互不相干), 慢的先派; 结果照原来的次序回。子进程死了、抛了异常会原样抛出来 (红)。
+    开不了 fork 的系统上一条一条跑。"""
+    if "fork" not in multiprocessing.get_all_start_methods():
+        return [fn(j) for j in jobs]
+    order = sorted(range(len(jobs)), key=lambda i: slow_first(jobs[i]))
+    with ProcessPoolExecutor(os.cpu_count() or 1, mp_context=multiprocessing.get_context("fork")) as ex:
+        futs = {i: ex.submit(fn, jobs[i]) for i in order}
+        return [futs[i].result() for i in range(len(jobs))]
+
+
+def sections(raw: str, req: str, src: str, only) -> tuple[list[str], list[str]]:
+    """和 check 一样, 只是每一节各在一个进程里跑。"""
+    fails, oks = [], []
+    for f, o in spread(_one_section, [(n, raw, req, src) for n, _f in SECTIONS if n in only], lambda j: SLOWEST.index(j[0]) if
+                       j[0] in SLOWEST else len(SLOWEST)):
+        fails += f
+        oks += o
+    return fails, oks
+
+
+def selftest(raw: str, req: str, src: str, checked: bool = False) -> int:
+    """checked: 各节刚在 main 里跑过、都过了, 不再跑一遍。"""
+    base = [] if checked else sections(raw, req, src, {n for n, _f in SECTIONS} - SLOW)[0]
     if base:
         print("❌ selftest: 本仓本身就不过, 先修本仓:\n  " + "\n  ".join(base))
         return 1
-    bad = 0
-
-    def one(i_mut):
-        i, (what, target, old, new, n, want) = i_mut
-        text = {"wf": raw, "req": req, "src": src}[target]
-        got_n = text.count(old)
-        if got_n != n:
-            return f"  ❌ 反证「{what}」的原文在 {target} 里出现 {got_n} 次, 要 {n} 次: 原文改了就把反证一起改"
-        mut = text.replace(old, new)
-        label = LABEL.get(want, str(want))
-        try:
-            M = _load(mut, f"m{i}") if target == "src" else None
-        except Exception as e:  # noqa: BLE001 — 改坏了载不进来也算红 (但要红在该红的那一节: 这里不算)
-            return f"  ❌ 反证「{what}」改完载不进来: {type(e).__name__}"
-        fails, _ = check(mut if target == "wf" else raw, mut if target == "req" else req, mut if target == "src" else src,
-                         M=M, only={want})
-        if any(f.startswith(f"§{label} ") for f in fails):
-            return f"  ✓ 反证红了: {what} (§{label})"
-        return f"  ❌ 反证没红: {what} (要 §{label}, 实际 {fails or '全过'})"
-    for line in map(one, list(enumerate(MUTATIONS))):
-        print(line)
-        bad += line.startswith("  ❌")
-    if bad:
+    lines = spread(_break_one, [(i, raw, req, src) for i in range(len(MUTATIONS))],
+                   lambda j: SLOWEST.index(MUTATIONS[j[0]][5]) if MUTATIONS[j[0]][5] in SLOWEST else len(SLOWEST))
+    print("\n".join(lines))
+    bad = sum(not line.startswith("  ✓") for line in lines)
+    if bad or len(lines) != len(MUTATIONS):
         print(f"❌ selftest: {bad} 条反证没红")
         return 1
     print(f"✅ cover-match selftest: {len(MUTATIONS)} 条反证都红了")
@@ -2479,8 +2542,9 @@ def main(argv: list[str]) -> int:
     raw = WF.read_text(encoding="utf-8")
     req = REQ.read_text(encoding="utf-8")
     src = SCRIPT.read_text(encoding="utf-8")
-    if "--selftest" not in argv:
-        fails, oks = check(raw, req, src)
+    checked = "--selftest" not in argv
+    if checked:
+        fails, oks = sections(raw, req, src, {n for n, _f in SECTIONS})
         for line in oks:
             print(f"  {line} ✓")
         for f in fails:
@@ -2489,7 +2553,7 @@ def main(argv: list[str]) -> int:
             print(f"❌ check_cover_match: {len(fails)} 节不过")
             return 1
         print(f"check_cover_match: {len(SECTIONS)} 节全过")
-    return selftest(raw, req, src)   # 反证每次都跑 (CI 只调一行)
+    return selftest(raw, req, src, checked)   # 反证每次都跑 (CI 只调一行)
 
 
 if __name__ == "__main__":
